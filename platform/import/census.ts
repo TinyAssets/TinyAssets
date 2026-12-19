@@ -322,6 +322,9 @@ export function census(copy: Copy, tiers: Tiers): Census {
       not_carried: tally(mapped.flatMap((m) => m.notCarried.map((item) => item.why))),
     },
     stores,
+    // Each owned shared table's rows by where they went: archived to their owners (as many as
+    // the bundles copy), the platform's own and a withheld owner's dropped, refused.
+    shared_rows: fleet.sharedRows,
     problems: tally(problems.map((problem) => problem.code)),
     // Each entry no rule takes, by its level and its name when a rule elsewhere gives it,
     // else `<level>/#`: the per-owner table names that one by its digest.

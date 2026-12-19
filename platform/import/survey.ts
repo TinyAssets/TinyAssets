@@ -30,7 +30,7 @@ import {
 import {
   ACCOUNT, ACCOUNT_NAME, CENTER, CENTER_NAME, type EntryRule, type Level, ownerNamed,
   platformNamed, PUBLISHED, PUBLISHED_APPS, published, ROOT, ruleOf, SESSIONS, SHARED, SIDECAR,
-  type StoreRule, tableUse, type Use,
+  type RowOwner, type StoreRule, tableUse, type Use,
 } from "./rules";
 
 /** Where the archived stores go, in that tree and in each center's. */
@@ -128,9 +128,10 @@ export interface Archived {
   readonly tables: readonly TableCount[];
   /**
    * Whose rows of a shared store's tables are kept (`StoreRule` `owner`): those whose
-   * `column` is `principal`; null for an owner's own store, every row kept.
+   * `column` is one of `actors`, each the owner's by `attributeOwned`; null for an owner's
+   * own store, every row kept.
    */
-  readonly owner: { readonly column: string; readonly principal: string } | null;
+  readonly owner: { readonly column: string; readonly actors: readonly string[] } | null;
 }
 
 /** A store's tables, as the census counts them: where its rule is, and each table. */
@@ -240,9 +241,14 @@ export interface Fleet {
   /** Erasure tombstones no identity holds: by principal, and by digest alone. */
   readonly tombstones: { readonly principals: readonly string[]; readonly digests: readonly string[] };
   readonly orphanAccounts: number;
-  /** Fleet rows whose principal or digest is no owner's: each a fleet problem too. */
+  /**
+   * Fleet rows whose principal or digest is no owner's: each a fleet problem too, and the
+   * rows of a shared store's owned table no imported owner takes (one problem an actor).
+   */
   readonly orphans: { readonly admission: number; readonly plans: number; readonly volumes: number;
-                      readonly apps: number };
+                      readonly apps: number; readonly shared_rows: number };
+  /** Each owned shared table's rows by where they went (`attributeOwned`). */
+  readonly sharedRows: Readonly<Record<string, SharedRows>>;
   /** Identities with no volume row and no pin: owners who never had a box. */
   readonly noVolume: number;
   /**
@@ -415,12 +421,33 @@ export function visitLevel(dir: Buffer, rules: Level, where: string, visit: Leve
       } else {
         visit.user(value, path);
       }
+    } else if (rule.kind === "hollow") {
+      hollowFiles(path, `${where}/${value}`, problems);
     } else if (rule.kind === "empty") {
       // Absent or empty is fine; a link, a file, or a folder holding anything is not.
       const stat = lstatSync(path);
       if (!stat.isDirectory() || readdirSync(path).length > 0) {
         problems.push({ code: "unfinished_erasure", at: `${where}/${value}` });
       }
+    }
+  }
+}
+
+/**
+ * Every entry below `path`, a folder the move emptied (`HollowRule`), that is no folder:
+ * each refused where it is, by its own name at `where` (`unknownAt`). Links are not followed.
+ */
+function hollowFiles(path: Buffer, where: string, problems: Problem[]): void {
+  if (!lstatSync(path).isDirectory()) {
+    problems.push({ code: "unknown_entry", at: where, place: path });
+    return;
+  }
+  for (const name of entriesOf(path)) {
+    const child = at(path, name);
+    if (lstatSync(child).isDirectory()) {
+      hollowFiles(child, where, problems);
+    } else {
+      problems.push({ code: "unknown_entry", at: unknownAt(where, name), place: child });
     }
   }
 }
@@ -650,8 +677,16 @@ function rows(path: string, table: string): Record<string, unknown>[] {
 interface OwnedStore {
   readonly name: string;
   readonly path: Buffer;
-  readonly column: string;
+  readonly owner: RowOwner;
   readonly tables: readonly TableCount[];
+}
+
+/** An owned shared table's rows: archived to owners, the platform's, withheld, refused. */
+export interface SharedRows {
+  readonly archive: number;
+  readonly platform: number;
+  readonly withheld: number;
+  readonly orphan: number;
 }
 
 /** The shared layer's fleet stores, read once, and those whose rows are each an owner's. */
@@ -662,7 +697,7 @@ function fleetStores(shared: string, problems: Problem[], stores: StoreCount[]) 
     store: (name, path, rule, tables) => {
       seen.set(name, tables);
       if (rule.owner !== null) {
-        owned.push({ name, path, column: rule.owner, tables });
+        owned.push({ name, path, owner: rule.owner, tables });
       }
     },
   }, problems, stores);
@@ -673,31 +708,91 @@ function fleetStores(shared: string, problems: Problem[], stores: StoreCount[]) 
 }
 
 /**
- * The owner's rows of each shared store whose rows are each an owner's, archived to them at
- * `.records/shared/<store>` (`owner`, so the bundle copies theirs alone); none where they
- * have none.
+ * Each owned shared table's rows given out (`RowOwner`), once every owner's image is read:
+ * an imported owner's archived to them at `.records/shared/<store>` (`owner`, so the bundle
+ * copies theirs alone), the platform's own and a withheld owner's counted apart, and each
+ * actor no imported owner answers to refused (`orphan_row`, by its digest, placed on the
+ * host). The store's count in `stores` becomes what the bundles copy, and what drops.
  */
-function archiveOwned(owner: Owner, owned: readonly OwnedStore[]): void {
+function attributeOwned(owned: readonly OwnedStore[], owners: readonly Owner[],
+                        facts: ErasureFacts, problems: Problem[], stores: StoreCount[]):
+  { rows: Record<string, SharedRows>; orphans: number } {
+  const live = owners.filter((owner) => owner.erasure === null);
+  const byPrincipal = new Map(live.map((owner) => [owner.principal, owner]));
+  const withheld = new Set(owners.filter((owner) => owner.erasure !== null)
+    .map((owner) => owner.principal));
+  const byCenter = new Map<string, Owner[]>();
+  for (const owner of live) {
+    for (const center of owner.centers) {
+      byCenter.set(center.name, [...(byCenter.get(center.name) ?? []), owner]);
+    }
+  }
+  // `account_for_actor`: a person is their own account; `universe:<id>` is its owner's.
+  const ownerOf = (actor: string): Owner | null => {
+    const text = actor.trim();
+    if (text.startsWith("universe:")) {
+      const holders = byCenter.get(text.slice("universe:".length)) ?? [];
+      return holders.length === 1 ? holders[0]! : null;
+    }
+    return byPrincipal.get(text) ?? null;
+  };
+  const rows: Record<string, SharedRows> = {};
+  let orphans = 0;
   for (const store of owned) {
+    const { column, platform } = store.owner;
     const db = openStore(store.path);
-    let tables: TableCount[];
     try {
-      tables = store.tables.filter((table) => table.use === "archive").map((table) => ({
-        ...table,
-        rows: Number(db.prepare(`SELECT COUNT(*) AS n FROM ${quoted(table.table)} ` +
-                                `WHERE ${quoted(store.column)} = ?`).get(owner.principal)!["n"]),
-      })).filter((table) => table.rows > 0);
+      for (const table of store.tables.filter((t) => t.use === "archive")) {
+        const at = `shared/${store.name}/${table.table}`;
+        const count = { archive: 0, platform: 0, withheld: 0, orphan: 0 };
+        const actors = new Map<Owner, string[]>();
+        const own = platform === null ? "0" : `${quoted(platform.column)} = ?`;
+        const groups = db.prepare(`SELECT ${quoted(column)} AS actor, ${own} AS own, ` +
+                                  `COUNT(*) AS n FROM ${quoted(table.table)} GROUP BY 1, 2 ` +
+                                  "ORDER BY 1, 2")
+          .all(...(platform === null ? [] : [platform.value]));
+        for (const group of groups) {
+          const actor = String(group["actor"] ?? "");
+          const n = Number(group["n"]);
+          const owner = ownerOf(actor);
+          if (owner !== null) {
+            count.archive += n;
+            const mine = actors.get(owner) ?? [];
+            actors.set(owner, mine.includes(actor) ? mine : [...mine, actor]);
+          } else if (withheld.has(actor.trim()) || names(facts, actor)) {
+            count.withheld += n;
+          } else if (platform !== null && actor === platform.actor && Number(group["own"]) === 1) {
+            count.platform += n;
+          } else {
+            count.orphan += n;
+            problems.push({ code: "orphan_row", at: `${at}/${hidden(actor)}`, place: store.path });
+          }
+        }
+        for (const [owner, mine] of actors) {
+          const sql = `SELECT COUNT(*) AS n FROM ${quoted(table.table)} WHERE ` +
+            `${quoted(column)} IN (${mine.map(() => "?").join(", ")})`;
+          owner.tree.archived.push({
+            path: `${IMPORTED}/${RECORDS}/shared/${store.name}`, source: store.path, whole: false,
+            size: lstatSync(store.path).size,
+            tables: [{ ...table, rows: Number(db.prepare(sql).get(...mine)!["n"]) }],
+            owner: { column, actors: mine },
+          });
+        }
+        rows[at] = count;
+        orphans += count.orphan;
+        const index = stores.findIndex((counted) => counted.at === `shared/${store.name}`);
+        stores[index] = {
+          at: `shared/${store.name}`,
+          tables: [...stores[index]!.tables.filter((t) => t.table !== table.table),
+                   { table: table.table, use: "archive", rows: count.archive },
+                   { table: table.table, use: "drop", rows: count.platform + count.withheld }],
+        };
+      }
     } finally {
       db.close();
     }
-    if (tables.length > 0) {
-      owner.tree.archived.push({
-        path: `${IMPORTED}/${RECORDS}/shared/${store.name}`, source: store.path, whole: false,
-        size: lstatSync(store.path).size, tables,
-        owner: { column: store.column, principal: owner.principal },
-      });
-    }
   }
+  return { rows, orphans };
 }
 
 /**
@@ -806,7 +901,7 @@ export function survey(copy: Copy): Fleet {
 
   // Every fleet row is some identity's, or a counted problem: never a row nothing reads.
   const principals = new Set(identities.map((identity) => identity.principal));
-  const orphans = { admission: 0, plans: 0, volumes: 0, apps: 0 };
+  const orphans = { admission: 0, plans: 0, volumes: 0, apps: 0, shared_rows: 0 };
   for (const [digest, admission] of admitted) {
     if (!digests.has(digest) && admission.state !== "erased") {
       orphans.admission += 1;
@@ -916,7 +1011,6 @@ export function survey(copy: Copy): Fleet {
     if (accountDirs.has(digest)) {
       surveyAccount(owner, join(accounts, digest));
     }
-    archiveOwned(owner, owned);
     if (volume === null && pins.has(identity.uid)) {
       // A pinned image no volume row binds: never left unread.
       owner.tree.problems.push({ code: "pin_mismatch", at: `volume/${identity.uid}` });
@@ -924,6 +1018,9 @@ export function survey(copy: Copy): Fleet {
     }
     return surveyVolume(owner, copy, pins.get(volume?.uid ?? -1) ?? null, matcher);
   });
+  // The owned shared stores' rows, once every owner's centers are read.
+  const shared = attributeOwned(owned, owners, facts, problems, stores);
+  orphans.shared_rows = shared.orphans;
   for (const pin of copy.manifest.snapshots) {
     if (!owners.some((owner) => owner.uid === pin.uid)) {
       problems.push({ code: "pin_mismatch", at: `pin/${pin.uid}` });
@@ -942,7 +1039,7 @@ export function survey(copy: Copy): Fleet {
   }
   const erasurePending = owners.filter((owner) => owner.erasure === "pending").length;
   return { problems, stores, owners, orphanAccounts, orphans, noVolume, neverRan, erasurePending,
-           erasure: facts,
+           erasure: facts, sharedRows: shared.rows,
            tombstones: {
              principals: tombstones.filter(([, fact]) => fact.principal !== null)
                .map(([, fact]) => fact.principal!),

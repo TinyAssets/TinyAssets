@@ -415,7 +415,9 @@ Each run against `guards/census.test.ts` and `guards/rules.test.ts`, then restor
   where each refused entry and unknown center is, and `checklist.md` how to read them there.
 - [ ] The 28 `#` entries of run 50547805271 (`center/#: 22`, `sessions/#: 2`, `shared/#: 4`),
   and any `unknown_center`, read on the import host from the table's `place` lines and settled
-  there (live: the operator, after the next `reh2` census; `census-ready-2.md`, Owed).
+  there, with what the next census newly refuses: a file in a shared folder the move emptied,
+  an upload left in the shared run-file custody, and each `orphan_row` of `shared_rows` (live:
+  the operator, after the next `reh2` census; `census-ready-2.md`, Owed; `checklist.md`).
 - [x] ~~Founder call: what the import does with entries an owner or their agent named at a
   center's or the image root's top, which no public rule can name and `rules.ts` forbids a
   default for, and whether an owner's entry that happens to carry a platform rule's name may

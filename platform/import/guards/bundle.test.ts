@@ -254,12 +254,15 @@ describe("the bundle builder", () => {
   });
 
   it("archives each owner's rows of the commons' published versions, theirs alone, listed in " +
-     "the README", () => {
+     "the README, as many as the census counts", () => {
     const { f, out, options } = setup();
     makeStore(join(f.work, "data", "_data", ".published", ".runs.db"), BRANCH_VERSIONS, {
       branch_versions: [branchVersion("v1", ALICE), branchVersion("v2", BOB),
-                        branchVersion("v3", ALICE), branchVersion("v4", "user_gone")],
+                        branchVersion("v3", ALICE), branchVersion("v4", "user_gone"),
+                        branchVersion("v5", "universe:novel"),
+                        branchVersion("v6", "universe:main")],
     });
+    const counted = census(f.copy, TIERS).report["stores"] as Record<string, number>;
     buildBundles(f.copy, options);
     const work = mkdtempSync(join(tmpdir(), "ta-archive-"));
     temps.push(work);
@@ -279,9 +282,13 @@ describe("the bundle builder", () => {
                                           `branch_versions | ${found.length} |`);
       return found;
     };
-    expect(publishers(ALICE)).toEqual(['v1 user_alice {"name": "v1"}',
-                                       'v3 user_alice {"name": "v3"}']);
-    expect(publishers(BOB)).toEqual(['v2 user_bob {"name": "v2"}']);
+    const alice = publishers(ALICE);
+    const bob = publishers(BOB);
+    expect(alice).toEqual(['v1 user_alice {"name": "v1"}', 'v3 user_alice {"name": "v3"}',
+                           'v5 universe:novel {"name": "v5"}']);
+    expect(bob).toEqual(['v2 user_bob {"name": "v2"}', 'v6 universe:main {"name": "v6"}']);
+    expect(counted["shared/.published/.runs.db/branch_versions archive"])
+      .toBe(alice.length + bob.length);
   });
 
   it("tells the owner's agent first what to say of the move, promising only what the app " +

@@ -39,12 +39,26 @@ export interface StoreRule {
   readonly kind: "store";
   readonly tables: Readonly<Record<string, Use>> | "archive" | "drop";
   /**
-   * The column naming each row's owner (a principal), on a shared store whose rows are each
-   * one owner's (`owned`): each owner's rows of its archived table archived to them alone.
-   * Null on every other store, whose archive is the owner's whole.
+   * Whose each row is, on a shared store whose rows are each one owner's (`owned`): each
+   * owner's rows of its archived table archived to them alone. Null on every other store,
+   * whose archive is the owner's whole.
    */
-  readonly owner: string | null;
+  readonly owner: RowOwner | null;
   readonly why: string;
+}
+
+/**
+ * Whose a shared store's row is: the actor its `column` names, read as the old stack charged
+ * it (`storage_accounting.py` `account_for_actor`): a principal is their own, and
+ * `universe:<id>` is the owner whose image lists that center. The platform's own rows are
+ * the ones whose `column` is `platform.actor` and whose `platform.column` is
+ * `platform.value`, dropped and counted. A row of a withheld owner (any erasure fact names
+ * them) is withheld as they are; any other is refused (`orphan_row`), never dropped unread.
+ */
+export interface RowOwner {
+  readonly column: string;
+  readonly platform: { readonly actor: string; readonly column: string;
+                       readonly value: string } | null;
 }
 
 /** An entry the import carries as the owner's files, every name below it walked. */
@@ -75,7 +89,18 @@ export interface EmptyRule {
   readonly why: string;
 }
 
-export type EntryRule = StoreRule | UserRule | DropRule | DirRule | EmptyRule;
+/**
+ * A folder the owner-box move emptied file by file (`_publish_cutover`): it may hold folders
+ * at any depth, never a file. The move moved or unlinked every file it could place and
+ * refused to run on any other (`unattributed_files`), so a file here was written since or
+ * is no file the move knew: refused (`unknown_entry`) and read on the host, never dropped.
+ */
+export interface HollowRule {
+  readonly kind: "hollow";
+  readonly why: string;
+}
+
+export type EntryRule = StoreRule | UserRule | DropRule | DirRule | EmptyRule | HollowRule;
 export type Level = Readonly<Record<string, EntryRule>>;
 
 /** Each name in each group with that group's use; a name in two groups is refused. */
@@ -111,13 +136,14 @@ function named(names: string, rule: EntryRule): (readonly [string, EntryRule])[]
 
 const store = (tables: StoreRule["tables"], why: string): StoreRule =>
   Object.freeze({ kind: "store", tables, owner: null, why });
-/** A shared store's `table` whose rows are each the owner `column` names: theirs alone. */
-const owned = (table: string, column: string, why: string): StoreRule =>
-  Object.freeze({ kind: "store", tables: uses({ archive: table }), owner: column, why });
+/** A shared store's `table` whose rows are each an owner's (`RowOwner`): theirs alone. */
+const owned = (table: string, owner: RowOwner, why: string): StoreRule =>
+  Object.freeze({ kind: "store", tables: uses({ archive: table }), owner, why });
 const user = (why: string): UserRule => Object.freeze({ kind: "user", why });
 const drop = (why: string): DropRule => Object.freeze({ kind: "drop", why });
 const dir = (entries: Level, why: string): DirRule => Object.freeze({ kind: "dir", entries, why });
 const empty = (why: string): EmptyRule => Object.freeze({ kind: "empty", why });
+const hollow = (why: string): HollowRule => Object.freeze({ kind: "hollow", why });
 
 /**
  * `account_deletion.py`'s two folders. Nothing writes them today (account deletion runs
@@ -135,19 +161,27 @@ const RUNTIME = "the platform's own runtime state, locks and receipts";
 const MEMORY = "the owner's memory and history: kept verbatim (research §2)";
 
 /**
- * The data root's own runtime names (`storage_accounting.py` `ROOT_ENTRIES`' platform locks,
- * liveness, staging and registries): at the image root, the owner box's data root
- * (`owner_runtime.py`), and at the shared root, the data root before the owner-box move,
- * which left their folders there (`SHARED`).
+ * The data root's runtime names whose every file the owner-box move regenerated or dropped
+ * (`box_layout_migration.py` `_census_files`: `regenerated`, `dropped_roots`): platform
+ * locks, liveness, staging and pointers, dropped whole at the image root and at the shared
+ * root, the data root before the move, which left their folders there (`SHARED`).
  */
-const DATA_ROOT_RUNTIME = ".owner-boxd .runtime .workspace-staging .agent-turn-runners " +
+const MOVE_REGENERATED = ".runtime .workspace-staging .custody.lock .agent-turn-runners " +
   ".consumer_liveness .owner_tree .universe-tool-slots .outbound-proxy .run-execution-locks " +
   ".run-file-operation-locks .delivery-locks .workspace-family-locks .run_recovery.lock " +
   ".run_recovery.lock.pid .ui-preview.lock .deploy-pending.json .runtime_status.json " +
-  ".worker_supervisor.json .engine_mcp_http_routes.json .scoped-reset.barrier " +
-  ".scoped-reset-journal .scoped-reset-staging .locks .layout.json .layout.lock .custody.lock " +
-  ".run-file-custody .executors .node_registry.json .active_universe ledger.json scratch " +
-  "activity.log activity.log.1 .platform .cutover-shared";
+  ".worker_supervisor.json .engine_mcp_http_routes.json .scoped-reset.barrier scratch " +
+  ".active_universe activity.log activity.log.1";
+
+/**
+ * The data root's other runtime names (`storage_accounting.py` `ROOT_ENTRIES`), dropped
+ * whole at the image root, the owner box's data root (`owner_runtime.py`). At the shared
+ * root the move placed what they held file by file, and refused what it could not, so
+ * there they are ruled one by one (`SHARED_OWN`) or refused.
+ */
+const DATA_ROOT_RUNTIME = `${MOVE_REGENERATED} .owner-boxd .scoped-reset-journal ` +
+  ".scoped-reset-staging .locks .layout.json .layout.lock .run-file-custody .executors " +
+  ".node_registry.json ledger.json .platform .cutover-shared";
 
 /** The outbound connections' ledger (`ConnectionLedger`): connections, grants, the vault. */
 const OUTBOUND = store("drop", CREDENTIALS);
@@ -356,14 +390,28 @@ const SHARED_OWN: Level = level([
     [".command-center-packages", drop("the commons' copy of the packages' published blobs and " +
                                       "versions: published blobs drop with the commons, as " +
                                       "each image's `packages.db` tables and `blobs` do")],
-    [".runs.db", owned("branch_versions", "publisher", "the public versions of each owner's " +
-                       "branches, the commons' copy alone: archived to their publisher, as " +
-                       "the versions in their image's `.runs.db` are")],
+    [".runs.db", owned("branch_versions", {
+      // `branch_versions.py` `publish_branch_version`: the version is charged to its publisher.
+      column: "publisher",
+      // `selector_dispatch.py`: the platform's default selector, which it publishes itself.
+      platform: { actor: "platform", column: "branch_def_id",
+                  value: "platform_default_selector_v1_20260521" },
+    }, "the public versions of each owner's branches, the commons' copy alone: archived to " +
+       "their publisher, as the versions in their image's `.runs.db` are")],
   ]), "the router-readable copies of what owners published (`storage_accounting.py`)")],
-  [".agent-sessions", drop("what the move left of each center's sessions once it took them " +
-                           "into the owner's image (`_build_cutover`): their folders")],
-  [".universe-sidecars", drop("what the move left of each center's sockets and consents " +
-                              "once it took them into the owner's image: their folders")],
+  [".agent-sessions", hollow("what the move left of each center's sessions once it took them " +
+                             "into the owner's image (`_build_cutover`): their folders")],
+  [".universe-sidecars", hollow("what the move left of each center's sockets and consents " +
+                                "once it took them into the owner's image: their folders")],
+  // `.executors/<id>/.codex/config.toml` dropped as CLI state, `.platform`'s agent homes,
+  // credential vaults and refresh locks dropped or removed (`classify`, `_remove_tree`).
+  [".executors", hollow("the retired executors' folders, their CLI settings unlinked")],
+  [".platform", hollow("the old platform folder, its agent homes and vaults removed")],
+  // `classify`: the blob root's lock regenerated, each upload (`<id>.body`) moved to its
+  // owner's image or unlinked; nothing else written there was the move's to place.
+  [".run-file-custody", dir(level([
+    [".blob-root.lock", drop("the blob root's lock (`blob_proof.py`), regenerated")],
+  ]), "the run-file uploads' custody: each upload taken into its owner's image")],
   [".command-center-packages", drop("the published blobs the move kept in place (`classify`: " +
                                     "`published`): they drop with the commons, as each " +
                                     "image's `blobs` do")],
@@ -379,8 +427,8 @@ const SHARED_OWN: Level = level([
          ".billing_webhook_verified.json .custody.lock .deploy-pending.json", drop(RUNTIME)),
    named(".deleting .account-deletions", UNFINISHED_ERASURE));
 
-/** The shared root: its own entries, and the data root's runtime names it rules no other way. */
-export const SHARED: Level = level(Object.entries(SHARED_OWN), named(DATA_ROOT_RUNTIME,
+/** The shared root: its own entries, and the move's regenerated names it rules no other way. */
+export const SHARED: Level = level(Object.entries(SHARED_OWN), named(MOVE_REGENERATED,
   drop(RUNTIME)).filter(([name]) => !Object.hasOwn(SHARED_OWN, name)));
 
 // ---------------------------------------------------------------------------------------

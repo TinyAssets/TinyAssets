@@ -91,9 +91,9 @@ export const BRANCH_VERSIONS = "CREATE TABLE branch_versions (" +
   "rolled_back_reason TEXT, watch_window_seconds INTEGER NOT NULL DEFAULT 86400, " +
   "public INTEGER NOT NULL DEFAULT 0);";
 
-/** A public version `id` its `publisher` published, as the owner-box move copied it. */
-export function branchVersion(id: string, publisher: string): unknown[] {
-  return [id, `bd-${id}`, sha(id), `{"name": "${id}"}`, "", publisher, "2026-09-01T00:00:00Z",
+/** A public version `id` of `branch` its `publisher` published, as the owner-box move copied. */
+export function branchVersion(id: string, publisher: string, branch = `bd-${id}`): unknown[] {
+  return [id, branch, sha(id), `{"name": "${id}"}`, "", publisher, "2026-09-01T00:00:00Z",
           null, "active", null, null, null, 86400, 1];
 }
 

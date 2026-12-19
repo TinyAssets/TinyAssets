@@ -855,6 +855,15 @@ under a name the census reads as the platform's, a folder holding a center's fil
 in the window's decision log by its count and kind, never its name. Until then the census
 refuses its owner.
 
+An `orphan_row` at `shared/<store>/<table>/#<digest>` is the same read: rows of a shared table
+whose rows are each an owner's (`rules.ts` `RowOwner`) that name an actor no imported owner
+answers to (`shared_rows` counts them). Its `place` is the store; the digest is the first 12
+hex of the SHA-256 of the actor column's value (`publisher` in `.published/.runs.db`), so a
+read-only `GROUP BY` of that column on the host finds it. The actor read as the old stack
+charged it (a person, or `universe:<center>` of exactly one imported owner) is ruled in
+`survey.ts` `attributeOwned` and the census runs again; anything else goes in the decision log
+by its count, and the window does not open while one is refused.
+
 | `production` secret | What it is | Scope |
 |---|---|---|
 | `IMPORT_RESERVED_IP` | One reserved IPv4 in `sfo3` (step 1). | Every run's import host is given it in turn. Free while assigned, $0.01 an hour while not. |
