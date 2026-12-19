@@ -23,8 +23,10 @@ disk, the device also failed before it pruned (design item 6).
    scratch, least recently used first: `main` (the run's own agent, live at its own start,
    `device.ts` `#launch` puts it among the live runs before it runs), `locked` (a file its user
    locked, `chflags uchg`), `idle` (half the disk), `recent` (written a MiB at a time, each
-   synced, until the rule's own `low(diskOf(...))` reads the disk low). The
-   threshold is never written in the test. One run of `main` on a fake pi CLI. Held: it ends 0;
+   synced, until the rule's own `low(diskOf(...))` reads the disk low, then a MiB more: short
+   enough that the run's own writes, its sync-in's SQLite mirror, fail unless the room is made
+   first, which is what shows the order, design item 6). The threshold is never written in the
+   test. One run of `main` on a fake pi CLI. Held: it ends 0;
    it tells exactly one `ta.scratch_cleared` with `place: "device"`, `evicted: ["idle"]`,
    `uncleared: ["locked"]`, freed bytes above zero and the disk's total; the disk no longer
    low; `idle`'s scratch and stamp gone, the other three kept where they were, the locked file
@@ -90,17 +92,20 @@ disk, the device also failed before it pruned (design item 6).
 - macOS CI (`scratch-disk`): the test failed on main's order (design item 6), the run's
   failure in its first assertion; a diagnostic commit, since removed, ran the device on the
   image before the fill (ended 0, 32.8 MB free) to tell SQLite on APFS from a disk short of
-  room. With the order fixed, the test passes at `e818d3c5e` (722 ms), where it wrote a MiB
-  past low; review 6125b dropped that margin, since nothing between the fill and the pruning
-  frees room (a fresh layout, and the pruning reads the disk before it removes anything). One
-  mutation was pushed as its own commit, its job read red, and restored; the others were run
-  by hand only, to keep CI pushes few.
+  room. With the order fixed, the test passes at `e818d3c5e` (722 ms). `4561e1ade` dropped the
+  MiB it writes past low, which held the order: it leaves the disk short enough that the
+  sync-in's mirror fails when the pruning comes after it. The margin is back, and the order's
+  mutation was pushed again on the restored test (the table). The fill's room holds to the
+  pruning only because the layout is fresh: `pruneScratch` sweeps held-aside trees and forgets
+  stamps of scratch gone before its first read, and here there are none. Two mutations were
+  pushed as their own commits, their jobs read red, and restored; the others were run by hand
+  only, to keep CI pushes few.
 - By hand on Linux, uncommitted: the same test with a 32 MiB tmpfs for the image and
   `chattr +i` for the lock (this host is root, and an immutable file refuses root's unlink):
   it passes in about a second, on main's order too (SQLite has its room on tmpfs).
 
-Each mutation was applied with `sed` to `run.ts`, run, and restored with `sed` (`cmp` against
-the original):
+Each mutation was applied to `run.ts` with `sed` or a script, run, and restored (`cmp`
+against the original):
 
 | Mutation (`run.ts`) | By hand (tmpfs) | macOS CI |
 |---|---|---|
