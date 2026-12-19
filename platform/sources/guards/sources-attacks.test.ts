@@ -21,7 +21,9 @@ import { PLATFORM } from "../../ci/paths";
 import { URL_MAX } from "../../contract/src/egress-scope";
 import { SOURCE_ID_CHARS } from "../../contract/src/text";
 import { ownerRecord, SOURCE_RECORD_MAX } from "../src/catalog";
-import { sourceRecord } from "../src/check";
+import {
+  MODEL_PATTERNS_MAX, ROUTERS_MAX, sourceRecord, STATUSES_MAX, TEXT_MAX,
+} from "../src/check";
 import { SourceRecordError } from "../src/schema";
 
 type Json = Record<string, unknown>;
@@ -348,20 +350,20 @@ describe("an owner's record's fields the seal does not carry", () => {
   };
 
   // Every field the seal does not carry that an owner's record may hold, at the most the check
-  // takes, written as wide as compact JSON writes it. A model pattern (`MODEL_ID`, 200) is
-  // printable ASCII, so the widest are of `"` and a backslash, two characters each, made
-  // distinct by writing the index in binary in the two. The name (`TEXT`, 128) is of lone
-  // surrogates, which it admits and `JSON.stringify` writes as six (`\ud800`). A canonical URL
-  // is ASCII and percent-encodes `"`, so it never escapes. `engines` is the one engine record
-  // that runs a declared key. The tests below hold each count and length as the check's most:
-  // one more is refused.
+  // takes, its widths and counts the check's own constants, written as wide as compact JSON
+  // writes it. A model pattern (`MODEL_ID`, 200) is printable ASCII, so the widest are of `"`
+  // and a backslash, two characters each, made distinct by writing the index in binary in the
+  // two. The name (`TEXT_MAX`) is of lone surrogates, which it admits and `JSON.stringify`
+  // writes as six (`\ud800`). A canonical URL is ASCII and percent-encodes `"`, so it never
+  // escapes. `engines` is the one engine record that runs a declared key. The tests below hold
+  // each count and length as the check's most: one more is refused.
   const PATTERN = 200;
   const escaped = (count: number, chars: number, from = 0) => Array.from({ length: count },
     (_, at) => (from + at).toString(2).padStart(chars, "0").replaceAll("0", '"')
       .replaceAll("1", "\\"));
   const fields = {
-    id: "m".repeat(SOURCE_ID_CHARS), display_name: "\uD800".repeat(128), suggested: true,
-    help_url: url(URL_MAX), not_interactive: escaped(16, PATTERN),
+    id: "m".repeat(SOURCE_ID_CHARS), display_name: "\uD800".repeat(TEXT_MAX), suggested: true,
+    help_url: url(URL_MAX), not_interactive: escaped(MODEL_PATTERNS_MAX, PATTERN),
   };
   // The fields only the platform's records carry (`catalog.ts` `PLATFORM_ONLY`, `VENDOR_KEYS`),
   // each as a platform record may hold it: an owner's record carrying any is refused.
@@ -398,14 +400,26 @@ describe("an owner's record's fields the seal does not carry", () => {
 
   it.each<[string, Json, string]>([
     ["a longer id", { id: "m".repeat(SOURCE_ID_CHARS + 1) }, "holds no record of its id"],
-    ["a longer name", { display_name: "\uD800".repeat(129) }, "display_name is invalid"],
+    ["a longer name", { display_name: "\uD800".repeat(TEXT_MAX + 1) },
+     `display_name is 1 to ${TEXT_MAX} characters`],
     ["a longer help_url", { help_url: url(URL_MAX + 1) }, "help_url is a canonical"],
-    ["one more pattern not run interactively", { not_interactive: escaped(17, PATTERN) },
-     "not_interactive is a list of at most 16"],
-    ["longer patterns not run interactively", { not_interactive: escaped(16, PATTERN + 1) },
-     "not_interactive is a list of at most 16"],
+    ["one more pattern not run interactively",
+     { not_interactive: escaped(MODEL_PATTERNS_MAX + 1, PATTERN) },
+     `not_interactive is a list of at most ${MODEL_PATTERNS_MAX}`],
+    ["longer patterns not run interactively",
+     { not_interactive: escaped(MODEL_PATTERNS_MAX, PATTERN + 1) },
+     `not_interactive is a list of at most ${MODEL_PATTERNS_MAX}`],
   ])("refuses it with %s", (_what, change, why) => {
     expect(refusal(own({ ...fields, ...sealed, ...change }))).toContain(why);
+  });
+
+  it("holds its engines by the catalog's rule, not a count: each a CLI record running a key " +
+     "of its provider, once", () => {
+    const more = ["pi", ...Array.from({ length: 16 }, (_, at) => `engine-${at}`)];
+    expect(refusal(own({ ...fields, ...sealed, engines: more })))
+      .toContain('engine "engine-0" is a CLI record that runs on an API key of provider');
+    expect(refusal(own({ ...fields, ...sealed, engines: ["pi", "pi"] })))
+      .toContain("engines names each CLI record once");
   });
 
   it.each(Object.entries(platformOnly))("refuses its %s, which only the platform's records carry",
@@ -413,5 +427,19 @@ describe("an owner's record's fields the seal does not carry", () => {
     expect(refusal(own({ ...fields, ...sealed, [key]: value })))
       .toContain(`an owner's record carries no ${key}, which only the platform's ` +
                  "records carry");
+  });
+
+  // A platform record's counts the check holds it to, each refusal naming its constant.
+  const { credit, routers } = platformOnly;
+  it.each<[string, Json, string]>([
+    ["one more refused status",
+     { credit: { ...credit,
+                 refused: Array.from({ length: STATUSES_MAX + 1 }, (_, at) => 400 + at) } },
+     `credit.refused lists 1 to ${STATUSES_MAX} HTTP error statuses`],
+    ["one more router", { routers: Array.from({ length: ROUTERS_MAX + 1 }, () => routers[0]) },
+     `routers lists 1 to ${ROUTERS_MAX} routers`],
+  ])("holds a platform record's %s to its named count", (_what, change, why) => {
+    expect(() => sourceRecord(own({ ...fields, ...sealed, ...platformOnly, ...change })))
+      .toThrow(why);
   });
 });

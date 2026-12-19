@@ -5,6 +5,7 @@
  */
 import { describe, expect, it } from "vitest";
 
+import { text } from "../src/checks";
 import { doorbellInput, metering, ringRequest } from "../src/gateway";
 import { manifestLists, objectPrefix } from "../src/files";
 import { MANIFEST_PARTS } from "../src/limits";
@@ -144,5 +145,15 @@ describe("objectPrefix", () => {
     for (const ns of ["../x", "A".repeat(32), 7]) {
       expect(code(() => objectPrefix(ns))).toBe("invalid");
     }
+  });
+});
+
+describe("text", () => {
+  it("bounds a value by its pattern alone unless its caller names a most, as whole and count " +
+     "bound by their range alone: no width of its own", () => {
+    const long = "x".repeat(100_000);
+    expect(text(long, /^x+$/)).toBe(long);
+    expect(code(() => text(long, /^x+$/, long.length - 1))).toBe("invalid_source");
+    expect(code(() => text("y", /^x+$/))).toBe("invalid_source");
   });
 });
