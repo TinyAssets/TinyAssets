@@ -81,7 +81,9 @@ which no restore loads, and the backup lane sets no job. Research first (Fact 14
    and a quiet unit and a marking one do the same. No test reaches it without a test-only
    hook or a made-up migration list, so M9 (the unit always marking) survives here. It is
    live once a null migration is newest: with #6123's `e9923ad1` (null 56) merged into a
-   scratch copy, M9 fails "of the schema before" (owed below).
+   scratch copy, M9 fails "of the schema before" (owed below). #6123 landed first
+   (`d8b630e46`) and is merged into this branch, so the branch is live here: M9 fails "of the
+   schema before" on this head (review 6127b), and the owed line is ticked.
 4. **An open cursor keeps its generation**, unchanged: its pages go through
    `openExports.named`, never `forExport`.
 5. **The fallback's test reads its premise from a record.** `restore.test.ts`'s "lets the
@@ -120,17 +122,19 @@ which no restore loads, and the backup lane sets no job. Research first (Fact 14
   that the schema-before test expected no mark whatever the newest migration was, so it failed
   with #6096 merged. It now expects the mark across a refusal: checked by merging #6096's
   `6cd03ea9` into the head before, then on main with it. M8 (`migrate`'s unit always quiet)
-  fails two restart cases without #6096 and three with it (the PR body's mutation table). This
+  fails two restart cases without #6096, three with its 55 newest, and two again once #6123's
+  null 56 is newest, "of the schema before" then reused (the PR body's mutation table). This
   PR ticks #6096's owed line for it (`vendor-limit-move-2.md`, Owed).
-- #6123 (`FORWARD` null, a table not exported), now at 56 (`e9923ad1`): its generation from
-  before stays current and is reused, and it makes this PR's quiet `migrate` branch live
-  (Decided 3): merged into a scratch copy, all 12 restart cases and the gate test pass, and
-  M9 fails one.
+- #6123 (`FORWARD` 56 null, a table not exported), merged first (`d8b630e46`) and merged into
+  this branch: its generation from before stays current and is reused, and it makes this
+  PR's quiet `migrate` branch live (Decided 3). Merged into a scratch copy at `e9923ad1`, all
+  12 restart cases and the gate test passed and M9 failed one; on this branch's head, all 14
+  restart cases and the gate test pass and M9 fails "of the schema before".
 - #6124, #6034: hunks in `owner-do.ts`, `backup.ts` and `export.test.ts` that do not meet
   these.
 
 ## Owed
 
-- [ ] Whichever of #6127 and #6123 lands second re-runs M9 (`owner-do.ts`'s `migrate` unit
+- [x] Whichever of #6127 and #6123 lands second re-runs M9 (`owner-do.ts`'s `migrate` unit
   always marking, `const unit = false`) on the restart cases and sees "of the schema before"
   fail: the quiet branch is dormant until a null migration is newest (Decided 3).
