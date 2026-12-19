@@ -54,10 +54,11 @@ export function bundledSources(): Sources {
  * an owner's record carries none, these and `VENDOR_KEYS`: what a key can pay for (`credit`)
  * and which models its vendor lists it (`listing`), each read by the key's lane from its
  * platform record (`owner/src/connections.ts`), and its routers (`routers`, the reserve's
- * price, `owner/src/egress.ts` `pricedBy`); what a vendor states the same for each of its
- * records (`VENDOR_KEYS`: its fallback list, its limit's reset and class) is read by the key's
- * provider (`providerVendor`) in the pick, the runner and the gateway. A declared endpoint's
- * would be read by nothing.
+ * price, `owner/src/egress.ts` `pricedBy`, and the pick's `joins`); what a vendor states the
+ * same for each of its records (`VENDOR_KEYS`: its fallback list, its limit's reset and class)
+ * is read by the pick from the key's own record (`owner/src/runs.ts`: `fallbacksMost`,
+ * `heldAtMost`, `joins`) and by the key's provider in the runner and the gateway. So an owner's
+ * value would be read where it must not be, or by nothing; it is refused instead.
  */
 const OWNER_UNREAD = Object.freeze(["credit", "listing", "routers"] as const);
 

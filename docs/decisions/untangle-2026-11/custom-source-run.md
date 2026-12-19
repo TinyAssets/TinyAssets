@@ -67,7 +67,8 @@ end to end, on an engine the owner's own record names. The research, in short, i
    names the refusal in place of the key's offer, and `ids()` lists only the ids `get`
    answers.
 4. **An owner's record carries none of the fields read from the platform's records alone**
-   (`catalog.ts` `OWNER_UNREAD`: `credit`, `listing`, `routers` and `VENDOR_KEYS`): one is
+   (`catalog.ts` `OWNER_UNREAD` (`credit`, `listing`, `routers`) and `VENDOR_KEYS`
+   (`fallbacks`, `limit_reset`, `limit_class`)): one is
    refused at the check, saying so, never kept unread (Fact 8). A declared key's run gets no
    fallbacks. The ceiling's note, its audit row and the widest-record test
    (`sources-attacks.test.ts`) now measure what an owner's record may hold: 57,471 bytes at its
