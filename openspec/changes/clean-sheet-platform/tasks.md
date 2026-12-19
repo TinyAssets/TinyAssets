@@ -185,11 +185,14 @@ d3 §A10), held to the tree by `ci/guards/cutover.test.ts`.
     on the droplet `sudo systemctl stop daemon-watchdog.timer tinyassets-watchdog.timer`, then
     `sudo docker stop tinyassets-tunnel`; `checklist.md`, "The
     old stack stops taking requests before the window's backup"; `i-deletion-withhold.md`).
-  - The full backup, then the census on that copy. Any paid owner or Stripe id it counts is
-    raised before the window, and any edge case (digest-only tombstones, live capability URLs,
-    unacked mail, an owner past 30,000 entries) stops it loudly and goes to the founder (the
-    founder, 2026-11-07). The window is not announced. The exclusion list and tester B are owed
-    from the old stack's records and `docs/host-actions.md`.
+  - Every box asleep with its snapshot published, read from `owner_volumes` on the droplet
+    until it holds no work the census counts (`pending_work`; `checklist.md`, "Then every box
+    sleeps"); then the full backup by hand, then the census on that copy. Any paid owner or
+    Stripe id it counts is raised before the window, and any edge case (digest-only
+    tombstones, live capability URLs, unacked mail, an owner past 30,000 entries) stops it
+    loudly and goes to the founder (the founder, 2026-11-07). The window is not announced. The
+    exclusion list and tester B are owed from the old stack's records and
+    `docs/host-actions.md`.
   - Mode `offsite` copies the final backup to `tinyassets-final-backup` and reads each object
     back against its manifest (the founder, 2026-11-09).
 - [ ] **Step 11. `bundle`, `stage`, `verify`, `admit` with its deletion check.**
@@ -922,10 +925,13 @@ platform's tests, and `platform/deploy/` is release-critical (d3 §B2–§B4, §
       - [x] A sync removal in the workspace its user is refused (a run's read-only folder) told
         and left, the run going on (`untangle/sync-unremovable`, owed in
         `device-scratch-clear.md`). Done: `sync-unremovable.md`.
-        - [ ] A sync write a run's read-only folder refuses told and left, the owner's file
+        - [x] A sync write a run's read-only folder refuses told and left, the owner's file
           taken once it can be: the workspace's, which throws, and a resume's `placeIn` into a
           session home, which fails the resume, named (`untangle/sync-unwritable`, owed in
-          `sync-unremovable.md`).
+          `sync-unremovable.md`). Done: `sync-unwritable.md`; the resume stays failed, named,
+          by its research.
+          - [ ] `fsafe.ts` `commit` lets its temp file go where its rename is refused, with the
+            next image build (`untangle/fsafe-commit-temp`, owed in `sync-unwritable.md`).
     - [ ] The core's `homeDirs` makes a home's `tmp` by `homeTmp`, landing with the image build it
       needs (`untangle/home-tmp-image`, owed in `device-scratch.md`).
     - [ ] The first Developer ID release and the founder's signed install, a write into the app

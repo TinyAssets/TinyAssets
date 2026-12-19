@@ -22,9 +22,10 @@ the runner, never on a host, with the DigitalOcean calls of `scripts/do_api_requ
       cloud-init (`cloud_init`: docker.io, rclone, xfsprogs and curl; the default route
       through the reserved IP's anchor gateway and the metadata service dropped for Docker's
       containers, each kept across boots; then the marker /etc/tinyassets-import-host,
-      holding the run's id). Then the reserved IP is assigned to it. Every other mode refuses
-      when the run has none (`clean` has nothing to do), or when the reserved IP is not on it;
-      `clean` alone takes such a host, unreached, to destroy it. Writes `id`, `address` (the
+      holding the run's id). Then the reserved IP is assigned to it, once no event of the
+      Droplet's own is pending (`on_droplet`). Every other mode refuses when the run has none
+      (`clean` has nothing to do), or when the reserved IP is not on it; `clean` alone takes
+      such a host, unreached, to destroy it. Writes `id`, `address` (the
       reserved IP, which the host is reached by; empty for a host not to be reached) and
       `hostkey`.
   host.py pin     --run <id> --hostkey <hex> --known-hosts <file> --identity <key>
@@ -41,8 +42,8 @@ the runner, never on a host, with the DigitalOcean calls of `scripts/do_api_requ
       first, in the run's own Node by the digest census pinned (`egress_command`).
   host.py destroy --run <id> --kind <rehearsal|window> --id <droplet>
       The Droplet held to this run's name, tags and kind (as dr-drill.yml holds its retained
-      Droplet), then destroyed; its reserved IP goes back to unassigned. A failed delete is an
-      error that names the Droplet.
+      Droplet), then destroyed once no event of its own is pending; its reserved IP goes back
+      to unassigned. A failed delete is an error that names the Droplet.
 
 Each refusal is one line, `refused: ...`, and exit 2; nothing prints a credential.
 """
@@ -60,8 +61,8 @@ import subprocess
 import sys
 import tempfile
 import time
-from collections.abc import Callable
-from datetime import datetime, timezone
+from collections.abc import Callable, Iterator
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
@@ -168,6 +169,22 @@ def now() -> datetime:
 sleep: Callable[[float], None] = time.sleep
 
 
+def rounds(seconds: float) -> Iterator[None]:
+    """A wait's rounds, until `seconds` have passed by the clock, at most 10 s apart.
+
+    By the clock, not a count: a round's own calls take time (each is bounded: a DigitalOcean
+    request by `do_api_request.py`'s timeout, ssh by its own), and the wait still ends on time.
+    A pause never runs past the deadline.
+    """
+    deadline = now() + timedelta(seconds=seconds)
+    while True:
+        yield
+        left = (deadline - now()).total_seconds()
+        if left <= 0:
+            return
+        sleep(min(10.0, left))
+
+
 def call(method: str, path: str, body: object | None = None) -> dict:
     raw = transport(method, f"{API}{path}",
                     None if body is None else json.dumps(body).encode())
@@ -178,10 +195,16 @@ def name_of(run: str) -> str:
     return f"tinyassets-import-{run}"
 
 
-def import_hosts() -> list[dict]:
-    listed = call("GET", f"/droplets?tag_name={TAG}&per_page=200")
+def one_page(listed: dict, what: str) -> dict:
+    """A listing whole on its one page, or refused: what is past it is never read."""
     if (listed.get("links") or {}).get("pages", {}).get("next"):
-        raise Refused("DigitalOcean lists more import-window Droplets than one page holds")
+        raise Refused(f"DigitalOcean lists more {what} than one page holds")
+    return listed
+
+
+def import_hosts() -> list[dict]:
+    listed = one_page(call("GET", f"/droplets?tag_name={TAG}&per_page=200"),
+                      "import-window Droplets")
     return list(listed.get("droplets") or [])
 
 
@@ -237,13 +260,32 @@ def reserved_on(address: str) -> int | None:
     return None if not droplet else int(droplet["id"])
 
 
-def wait_active(droplet_id: int) -> dict:
-    for _ in range(60):
-        droplet = call("GET", f"/droplets/{droplet_id}")["droplet"]
-        if droplet.get("status") == "active":
-            return droplet
-        sleep(10)
-    raise Refused(f"Droplet {droplet_id} did not become active")
+def idle(droplet_id: int) -> bool:
+    """No event of the Droplet's own is pending, by DigitalOcean's three signals.
+
+    DigitalOcean (API reference, Droplet Actions): an uncompleted action leaves the Droplet
+    `locked` and makes a new action on it fail with 422, and its actions, its `create` among
+    them, are listed with their `status`. Run 50516604422 read only `status`: the Droplet read
+    `active`, then the assign met "Droplet already has a pending event". So all three are read:
+    past `new`, unlocked, and no action of its own `in-progress`.
+    """
+    droplet = call("GET", f"/droplets/{droplet_id}")["droplet"]
+    if droplet.get("status") == "new" or droplet.get("locked") is not False:
+        return False
+    listed = one_page(call("GET", f"/droplets/{droplet_id}/actions?per_page=200"),
+                      f"of Droplet {droplet_id}'s actions")
+    return not any(action.get("status") == "in-progress"
+                   for action in listed.get("actions") or [])
+
+
+def on_droplet(droplet_id: int, method: str, path: str, body: object | None = None) -> None:
+    """A request that acts on the Droplet, made once it is idle; any error is raised."""
+    for _ in rounds(600):
+        if idle(droplet_id):
+            call(method, path, body)
+            return
+    raise Refused(f"Droplet {droplet_id} still had an event of its own pending after ten "
+                  "minutes")
 
 
 def assign(address: str, droplet_id: int) -> None:
@@ -252,11 +294,11 @@ def assign(address: str, droplet_id: int) -> None:
         return
     if on is not None:
         raise Refused(f"the reserved IP is on Droplet {on}, which is not this run's import host")
-    call("POST", f"/reserved_ips/{address}/actions", {"type": "assign", "droplet_id": droplet_id})
-    for _ in range(30):
+    on_droplet(droplet_id, "POST", f"/reserved_ips/{address}/actions",
+               {"type": "assign", "droplet_id": droplet_id})
+    for _ in rounds(300):
         if reserved_on(address) == droplet_id:
             return
-        sleep(10)
     raise Refused(f"the reserved IP did not reach Droplet {droplet_id}")
 
 
@@ -358,7 +400,6 @@ def ensure(args: argparse.Namespace) -> int:
         return 0
     hostkey = hostkey_of(droplet)
     if args.mode == "census":
-        wait_active(droplet_id)
         assign(address, droplet_id)
     elif reserved_on(address) != droplet_id:
         raise Refused("the reserved IP is not on this run's import host: run census again")
@@ -386,7 +427,7 @@ def pin(args: argparse.Namespace) -> int:
     if not re.fullmatch(r"[0-9a-f]{64}", args.hostkey):
         raise Refused("the host key's tag is no SHA-256")
     pinned = None
-    for _ in range(90):
+    for _ in rounds(900):
         scan = subprocess.run(["ssh-keyscan", "-T", "10", "-t", "ed25519", address],
                               capture_output=True, text=True, stdin=subprocess.DEVNULL,
                               check=False)
@@ -402,17 +443,15 @@ def pin(args: argparse.Namespace) -> int:
                 pinned = f"{address} ssh-ed25519 {fields[2]}\n"
         if pinned:
             break
-        sleep(10)
     if not pinned:
         raise Refused("the host offered no key whose SHA-256 is its tag's")
     Path(args.known_hosts).write_text(pinned, encoding="utf-8")
     print("the import host's key is pinned from its tag")
-    for _ in range(90):
+    for _ in rounds(900):
         marker = ssh(args.known_hosts, args.identity, address, f"cat {MARKER}")
         if marker.returncode == 0 and marker.stdout.strip() == args.run:
             print("the import host is set up for this run")
             return 0
-        sleep(10)
     raise Refused("the import host's set-up did not finish (its marker never named the run)")
 
 
@@ -473,8 +512,8 @@ def destroy(args: argparse.Namespace) -> int:
         raise Refused(f"Droplet {args.id} answered as another")
     held(droplet, args.run, args.kind)
     try:
-        call("DELETE", f"/droplets/{args.id}")
-    except DigitalOceanRequestError as exc:
+        on_droplet(int(args.id), "DELETE", f"/droplets/{args.id}")
+    except (DigitalOceanRequestError, Refused) as exc:
         print(f"::error::the import host's deletion failed: Droplet {args.id} may still be "
               f"billing; delete it by hand ({exc})")
         return 1
