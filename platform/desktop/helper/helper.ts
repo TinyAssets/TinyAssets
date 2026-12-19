@@ -179,7 +179,6 @@ interface Ask {
   readonly op?: unknown;
   readonly device_code?: unknown;
   readonly interval?: unknown;
-  readonly expires_in?: unknown;
   readonly capacity?: unknown;
   readonly folders?: unknown;
   readonly engine?: unknown;
@@ -459,9 +458,9 @@ export class Helper {
 
   /**
    * The pairing of `ask.device_code`, which the app asked with this helper's key, claimed by
-   * the helper itself: polled at the app's `interval` and `expires_in` (`devicePoll`), each poll
-   * with its proof over the pairing's code hash, until it is answered. Its key is kept here
-   * alone; the client is told the device, or why not.
+   * the helper itself: polled at the app's `interval` (`devicePoll`), each poll with its proof
+   * over the pairing's code hash, until it is answered. Its key is kept here alone; the client
+   * is told the device, or why not.
    *
    * One at a time: a new claim, or a `cancel`, ends the one under way before its next poll, so
    * the pairing it was polling is polled no more, and an approval of it that comes later
@@ -504,7 +503,7 @@ export class Helper {
       return { ok: true, paired: { device_id: id, name, claimed_at: device.claimed_at } };
     }
     return { ok: false, said: error === PAIR_STATES.expired
-      ? "the code lapsed before it was approved"
+      ? "the pairing has ended"
       : typeof error === "string" ? error : "the claim was refused" };
   }
 

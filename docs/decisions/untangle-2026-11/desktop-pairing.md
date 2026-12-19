@@ -68,8 +68,9 @@ the key's end (its entry deleted by a revoke or an erasure).
 
 So: wait `interval` before each poll; `slow_down` adds `SLOW_DOWN_S` (the contract's 5) for
 good; a poll that gets no answer doubles the interval; `authorization_pending` polls again;
-anything else stops with words (`access_denied`, `expired_token`, `invalid_grant`, a `5xx`);
-the code's own `expires_in` ends the wait locally too, so a computer with no network stops.
+anything else stops with words (`access_denied`, `expired_token`, `invalid_grant`, a `5xx`).
+The poll ends only by an answer or the owner's cancel: a pairing has no `expires_in`, living
+as its row (`pairing-life.md`), and the interval, however grown, is held at `LINK_PING_S`.
 Nothing restarts on its own: the owner presses "Pair this computer" again.
 
 ### 4. Keeping a link open
