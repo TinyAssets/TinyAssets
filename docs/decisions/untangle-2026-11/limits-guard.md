@@ -213,14 +213,20 @@ no founder choice is left on them:
   the claim; the owner's withdrawal of any unclaimed pairing, each shown in the owner's list
   whatever its state; the app's cancel of the pairing it recorded, when it next starts or asks
   another; an erasure; and a new pairing past `MAX_PAIRINGS` taking the oldest unclaimed one's
-  slot. A poll that gets no answer doubles its wait up to `LINK_PING_S` (30 s), a technical
+  slot. The poll's interval, grown by a `slow_down` or doubled by a poll that gets no answer,
+  is held at `LINK_PING_S` (30 s) on the device's side and the row's alike, a technical
   ceiling: a linked device pings at that cadence, and RFC 8628 §3.5 sets none. No security needs
   a fixed life, so nothing is left for the founder. (900 s was not RFC 8628's example, which is
   1800; it was GitHub's and Microsoft's.)
 - `contract/src/limits.ts` `RUN_FALLBACKS`, 7: removed, owed to `untangle/fallbacks-vendor-limit`.
   No platform fact forces 7: the vendor's own list limit (its record's `Fallbacks.most`, a
   vendor limit) is what binds, and a call through the gateway naming more than 7 is refused
-  `unmetered`.
+  `unmetered`. The constant's other reasons (`contract/src/limits.ts:207-214`) fall away with it:
+  each listed model is one more the egress door reserves a call over, but the reserve is the
+  owner's own call's and the vendor refuses a list past its limit, so 7 bounds nothing the
+  vendor's `most` does not; each model a vendor tries may count toward a free key's daily
+  requests, which is the vendor's limit on the owner's own key, and the owner chose the list;
+  and the list's bytes ride in a request body that its body bound already holds (review 6069n).
 - `contract/src/limits.ts` `INBOUND_AGENT_MAX`, 64: removed, owed to
   `untangle/inbound-agent-width`. An inbound binding's agent is an agent id by its one
   definition (`contract/src/text.ts` `AGENT_ID`), as wide as any, by a rebuild of the exported
@@ -654,7 +660,8 @@ method and a private method a row names.
   (`contract/src/sandbox.ts`); a record's `fallbacks.most` (`sources/src/check.ts:2123`) a
   whole number of 1 or more, bounded only by the vendor's documented limit its own `said`,
   `cite` and `read` record (a vendor limit), so a vendor documenting 10 is recorded at 10;
-  `RUN_FALLBACKS` and its row gone.
+  the comments that state the ceiling rewritten (`sandbox/runner/core/engine.ts:202`,
+  `sources/src/schema.ts:708`); `RUN_FALLBACKS`, its comment's reasons and its row gone.
 - [ ] `untangle/hook-timeout-setting`: a hook's `timeout_s` off by default (`sandbox/runner/core/
   engine.ts` `runHooks`, `core/hooks.ts`), the dispatcher stopping its hooks when its engine
   ends it, after research on how each engine ends a hook past its own timeout;
@@ -673,10 +680,15 @@ method and a private method a row names.
   unclaimed pairing gives way, never refused; the pair answer has no `expires_in`, and its
   readers go with it (`contract/src/device.ts` `devicePoll`, `doors/src/device.ts`,
   `desktop/app/store.ts:68-73` and `:599-602`, `desktop/app/pairing.ts:74`,
-  `desktop/helper/helper.ts`); `devicePoll`'s doubling wait (`contract/src/device.ts:107`) held
-  at `LINK_PING_S`, a technical ceiling with its row (a linked device pings at that cadence;
-  RFC 8628 §3.5 sets none), and `desktop-pairing.md:72` saying the poll ends only by an answer
-  or the owner's cancel; `PAIR_S` and its row gone.
+  `desktop/helper/helper.ts`); the poll's interval itself held at `LINK_PING_S` on both sides,
+  so the client's never sits below the server's: the row's `interval` after `slow_down`
+  (`owner/src/devices.ts:283-285`) and `devicePoll`'s after `slow_down` (`contract/src/
+  device.ts:111`) and after a poll that throws (`:107`), a technical ceiling with its row (a
+  linked device pings at that cadence; RFC 8628 §3.5 sets none; review 6069n), and
+  `desktop-pairing.md:72` saying the poll ends only by an answer or the owner's cancel; the
+  lines resting on `PAIR_S` rewritten: the `MAX_PAIRINGS` audit row ("a pairing refused past
+  either"), `contract/src/limits.ts:174-175` ("each gone at its `PAIR_S`", "refused until one
+  ends") and `owner/src/schema.ts:2986` ("gone in `PAIR_S`"); `PAIR_S` and its row gone.
 - [x] The commitments table's `limits` row (#6065, merged during this PR's CI) cites
   `platform/ci/guards/limits.test.ts` "ties every number in Worker and runner source to
   limits-audit.md, as a cap or no cap" for what it holds, and stays `owed` on the five lines
