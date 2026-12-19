@@ -654,18 +654,20 @@ method and a private method a row names.
   `inbound_bindings` table whose column CHECK names no width of its own
   (`owner/guards/frozen-bounds.test.ts`, `owner/test/admit.test.ts`, `owner/src/inbound.ts`);
   `INBOUND_AGENT_MAX` and its row gone.
-- [x] `untangle/fallbacks-vendor-limit` (done: `fallbacks-vendor-limit.md`): a call's fallbacks
-  held to the vendor's own list limit (its record's `Fallbacks.most`, none where it names no
-  list: `sources/src/catalog.ts` `fallbacksMost`) at the gateway (`gateway/src/forward.ts`)
-  and the owner's reserve (`owner/src/egress.ts`); the reservation's held list
-  (`contract/src/gateway.ts` `metering`) and a start's (`contract/src/sandbox.ts`) hold no
-  count, the first held to the call's own list, the second since a runner older than the
-  owner's records would refuse a list its vendor now takes (corrected: the start was to be
-  held too); a record's `fallbacks.most` (`sources/src/check.ts`) a whole number of 1 or
-  more, bounded only by the vendor's documented limit its own `said`, `cite` and `read`
-  record (a vendor limit), so a vendor documenting 10 is recorded at 10; the comments that
-  state the ceiling rewritten (`sandbox/runner/core/engine.ts`, `sources/src/schema.ts`);
-  `RUN_FALLBACKS`, its comment's reasons and its row gone.
+- [x] ~~`untangle/fallbacks-vendor-limit`: a call's and a start's fallbacks held to the vendor's
+  own list limit (its record's `Fallbacks.most`) at the gateway (`gateway/src/forward.ts`,
+  `contract/src/gateway.ts:129`), the owner's reserve (`owner/src/egress.ts`) and the sandbox
+  (`contract/src/sandbox.ts`); a record's `fallbacks.most` (`sources/src/check.ts:2123`) a
+  whole number of 1 or more, bounded only by the vendor's documented limit its own `said`,
+  `cite` and `read` record (a vendor limit), so a vendor documenting 10 is recorded at 10;
+  the comments that state the ceiling rewritten (`sandbox/runner/core/engine.ts:202`,
+  `sources/src/schema.ts:708`); `RUN_FALLBACKS`, its comment's reasons and its row gone.~~
+  Done by `untangle/fallbacks-vendor-limit` (`fallbacks-vendor-limit.md`), but for the start:
+  a call's fallbacks are held to its vendor's `most` (`sources/src/catalog.ts` `fallbacksMost`)
+  at the gateway and the reserve, and the reservation's held list (`contract/src/gateway.ts`)
+  and a start's (`contract/src/sandbox.ts`) hold no count, the first held to the call's own
+  list, the second since a runner older than the owner's records would refuse a list its
+  vendor now takes; nothing of it is owed.
 - [ ] `untangle/hook-timeout-setting`: a hook's `timeout_s` off by default (`sandbox/runner/core/
   engine.ts` `runHooks`, `core/hooks.ts`), the dispatcher stopping its hooks when its engine
   ends it, after research on how each engine ends a hook past its own timeout;
