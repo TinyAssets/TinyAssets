@@ -11,28 +11,28 @@
  * 2. Its engine's CLI must be installed here, its record's pinned package (`engineBin`); one
  *    that is not is refused, never a CLI found on the user's `PATH`. A runner that can't keep
  *    a run to its own paths refuses every run (`device_unconfined`, `confine.ts`).
- * 3. A run that carries a hook (the owner's rules naming a tool its CLI's hook matches, or the
+ * 3. Old scratch is let go while the disk is low, as at the sandbox (the core's
+ *    `pruneScratch`), never a live run's agent, and what went told (`ta.scratch_cleared`):
+ *    before anything the run writes, its hook's checks, its sync-in and its CLI among them.
+ * 4. A run that carries a hook (the owner's rules naming a tool its CLI's hook matches, or the
  *    agent's own hooks) runs only where its record places that hook at a device and the
  *    device's policy tier holds for its credential (`placesAt`, `tierCovers`); any other is
  *    refused `device_hooks_owed`, so no rule is skipped at a device.
- * 4. Old scratch is let go first while the disk is low, as at the sandbox (the core's
- *    `pruneScratch`), never a live run's agent, and what went told (`ta.scratch_cleared`),
- *    before anything the run writes. Then the owner's files are synced in (the core's
- *    `syncIn`, by the device's own credential), and the agent's skills projected, one sync at
- *    a time here.
- * 5. Its home: the engine's one home for a vendor sign-in, which its runs here share, at once,
+ * 5. The owner's files are synced in (the core's `syncIn`, by the device's own credential),
+ *    and the agent's skills projected, one sync at a time here.
+ * 6. Its home: the engine's one home for a vendor sign-in, which its runs here share, at once,
  *    each run's own files under its own folder (`{system}`); a key run's own, made fresh from
  *    the engine's store and kept back into it at its end, as the sandbox's. The vendor home
  *    and the store are the device's two session homes of an engine (`sessionHomes`): a
  *    resume's session is gathered into the run's and fetched in from the owner's files before
  *    its CLI starts (the core's `storeResume`).
- * 6. Its CLI's doors are the forwarder's (`relocated`); its frames are its lines, its session
+ * 7. Its CLI's doors are the forwarder's (`relocated`); its frames are its lines, its session
  *    ids read from them, each owed (`#owe`) as it arrives, as the start's is before its resume.
  *    Its CLI, and each hook check run before it, is kept to the run's own paths (`runReach`),
  *    its agent's scratch in the device's cache folder (`layout.ts`) and the folders the owner
  *    granted this computer's runs among them, each folder also handed to its CLI as its record
  *    says (`cli.folders`).
- * 7. At its end, its sessions are staged out by id (`#stage`), its files synced out, what the
+ * 8. At its end, its sessions are staged out by id (`#stage`), its files synced out, what the
  *    sync reported said, and its end posted.
  */
 import { existsSync, lstatSync, readdirSync, readFileSync } from "node:fs";

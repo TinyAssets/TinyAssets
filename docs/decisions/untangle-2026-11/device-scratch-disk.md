@@ -43,8 +43,9 @@ disk, the device also failed before it pruned (design item 6).
    a second, the job's time is its install, and a size parameter would be one caller's.
 4. **One harness for a device run**: `test/fakes.ts` now holds the hook program the runner
    carries (`PROGRAM`, built in `device.test.ts` and `confined-run.test.ts` alike) and the fake
-   CLI (`installFake`, `device.test.ts`'s `install` moved as it was, taking the layout); both
-   tests and the new one call them.
+   CLI (`installFake`, `device.test.ts`'s `install` moved as it was, taking the layout).
+   `device.test.ts` and `scratch-disk.test.ts` call both; `confined-run.test.ts`, which runs
+   the real CLI, takes `PROGRAM` alone.
 5. **The job** (`platform-desktop-macos.yml` `scratch-disk`): the guard setup and `npm run
    test:guards -w desktop -- runner/scratch-disk.test.ts`, a 10-minute watchdog as
    `fold-disk`'s. The test is `describe.skipIf(process.platform !== "darwin")` with
@@ -89,7 +90,7 @@ disk, the device also failed before it pruned (design item 6).
 - macOS CI (`scratch-disk`): the test failed on main's order (design item 6), the run's
   failure in its first assertion; a diagnostic commit, since removed, ran the device on the
   image before the fill (ended 0, 32.8 MB free) to tell SQLite on APFS from a disk short of
-  room. With the order fixed, the test passes on the PR's head (`e818d3c5e`, 722 ms). One
+  room. With the order fixed, the test passes at `e818d3c5e` (722 ms). One
   mutation was pushed as its own commit, its job read red, and restored; the others were run
   by hand only, to keep CI pushes few.
 - By hand on Linux, uncommitted: the same test with a 32 MiB tmpfs for the image and
