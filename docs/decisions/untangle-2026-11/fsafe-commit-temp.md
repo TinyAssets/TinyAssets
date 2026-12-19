@@ -73,6 +73,13 @@ and the commit) read `unlink EACCES false` on the PR's first head, and reads `re
 true`, one file kept, now. Mutation: `failed`'s `try` around the close and unlink removed, the
 test fails again with `unlink EACCES false`.
 
+Fixed (review 6149a): `failed` closed and unlinked in one `try`, so where `append`'s write
+failed and its close failed too (a close can report a deferred write's failure, such as
+`EIO`), the unlink was never tried and each retry kept another `.ta-` file. Now the close has
+its own `try` and the file goes whether or not it succeeds; the file is named kept only where
+the unlink itself is refused. A close that fails cannot be provoked in the root suite, so this
+rests on review; the refused-unlink test above still holds it.
+
 ## Untangle check
 
 - Found: `commit` let its temp file go at two of its three failures, by two spellings (`failed`,

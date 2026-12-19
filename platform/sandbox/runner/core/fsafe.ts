@@ -115,11 +115,17 @@ export function safeStream(base: string, path: string, mode: number,
       closeSync(fd);
     }
   };
-  // The first failure is thrown. Where letting the temporary file go is refused too (its
-  // folder made read-only since the open), the file is kept, and the thrown failure says so.
+  // The first failure is thrown. The file goes whether or not its close succeeds (a close can
+  // report a deferred write's failure, which the first failure already stands for); where
+  // letting it go is refused too (its folder made read-only since the open), the file is
+  // kept, and the thrown failure says so.
   const failed = (error: unknown): never => {
     try {
       close();
+    } catch {
+      // The first failure is the one thrown.
+    }
+    try {
       unlinkSync(temp);
     } catch (kept) {
       if (error instanceof Error) {
