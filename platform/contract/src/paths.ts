@@ -64,6 +64,13 @@ export const RANKING = "/workspace/model-ranking.json";
  */
 export const SOURCES_DIR = "/workspace/sources";
 
+/**
+ * The packages the owner publishes (`agent-definition.ts` `publishedPackages`): another owner
+ * finds and reads only the folders it names (`owner/src/packages.ts`), so it is the owner's own
+ * word, outside every package's folder, so a copy never carries it.
+ */
+export const PUBLISHED = "/workspace/published.json";
+
 /** Where the owner's record of source `id` is. */
 export function sourceFile(id: string): string {
   return `${SOURCES_DIR}/${id}.json`;
@@ -75,12 +82,13 @@ export function sourceFile(id: string): string {
 export const IMPORTED = "/workspace/imported";
 /**
  * Every tree only the owner's own authority changes: the agent definitions, the abilities'
- * trees, the goals, the profile, the model ranking and the source records (which say where a
- * pasted key is sent). A grant the owner narrowed changes nothing in them
+ * trees, the goals, the profile, the model ranking, the source records (which say where a
+ * pasted key is sent) and what it publishes. A grant the owner narrowed changes nothing in them
  * (`owner/src/paths.ts`'s `ownersOnly`).
  */
 export const OWNER_TREES: readonly string[] = Object.freeze([
-  AGENTS_DIR, ABILITIES_DIR, SKILLS_DIR, PROMPTS_DIR, GOALS_DIR, PROFILE, RANKING, SOURCES_DIR]);
+  AGENTS_DIR, ABILITIES_DIR, SKILLS_DIR, PROMPTS_DIR, GOALS_DIR, PROFILE, RANKING, SOURCES_DIR,
+  PUBLISHED]);
 /**
  * What an outside client's sandbox holds read-only and never sends back: the agent
  * definitions and the abilities' trees, its always-read set (owner-object spec, a client's
@@ -112,13 +120,15 @@ export function storedPath(value: unknown): string {
     throw new Refusal("invalid", "a path holds no NUL character");
   }
   if (LONE_SURROGATE.test(value) || utf8Bytes(value) > MAX_PATH_BYTES) {
-    throw new Refusal("invalid", "a path is well-formed Unicode of at most 4096 bytes");
+    throw new Refusal("invalid",
+                      `a path is well-formed Unicode of at most ${MAX_PATH_BYTES} bytes`);
   }
   const parts = value.split("/").slice(1);
   if (parts.some((part) => part === "" || part === "." || part === ".."
                            || utf8Bytes(part) > MAX_NAME_BYTES)) {
     throw new Refusal("invalid",
-                      "a path has no empty, . or .. component, and names of at most 255 bytes");
+                      "a path has no empty, . or .. component, and names of at most " +
+                      `${MAX_NAME_BYTES} bytes`);
   }
   if (!within(value, WORKSPACE)) {
     throw new Refusal("invalid", "a path is under /workspace");

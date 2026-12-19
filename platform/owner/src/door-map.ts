@@ -65,6 +65,10 @@ export interface DoorRows {
     { readonly module: "files"; readonly caller: "account"; readonly gate: "filing" };
   readonly packageCopy:
     { readonly module: "packages"; readonly caller: "account"; readonly gate: "units" };
+  readonly publishedPackages:
+    { readonly module: "packages"; readonly caller: "visitor"; readonly gate: "units" };
+  readonly publishedFiles:
+    { readonly module: "packages"; readonly caller: "visitor"; readonly gate: "units" };
   readonly agentSubmit:
     { readonly module: "runs"; readonly caller: "account"; readonly gate: "units" };
   readonly agentRun:
@@ -550,6 +554,9 @@ export interface DoorMethods<H> {
    */
   packageCopy(binding: Binding, request: RequestIn<H, "packageCopy">):
     Promise<AnswerIn<H, "packageCopy">>;
+  publishedPackages(binding: Binding): Promise<AnswerIn<H, "publishedPackages">>;
+  publishedFiles(binding: Binding, request: RequestIn<H, "publishedFiles">):
+    Promise<AnswerIn<H, "publishedFiles">>;
   /**
    * Send a message to one of the owner's agents: a run of its engine in a new conversation, or in
    * one of yours by conversation_id. A retry with the same client_send_id is the same run. Waits up

@@ -76,6 +76,10 @@ export interface DeviceStore {
   /** Whether this computer can keep a device here at all. */
   can(): Promise<boolean>;
   open(): Promise<Opened>;
+  /**
+   * The device kept, and whether it was. The keychain's keeps and forgets run one at a time in
+   * the order asked (`keychain.ts` `Kept`); the helper's keep writes nothing.
+   */
   keep(device: Device): Promise<boolean>;
   forget(): Promise<void>;
   link(device: Device): LinkView;
@@ -93,9 +97,11 @@ export interface DeviceStore {
   helperKey(): string | null;
   /**
    * A pairing asked with `helperKey`, claimed by the helper itself, which keeps its key: the
-   * device without it, or why not. The keychain's store claims nothing: the app polls.
+   * device without it, or the doors' `error` (as the app's own poll hears it), or why the
+   * helper did not claim it (`said`). The keychain's store claims nothing: the app polls.
    */
-  claim?(asked: Claimable): Promise<Device | { readonly said: string }>;
+  claim?(asked: Claimable): Promise<Device | { readonly error: string }
+    | { readonly said: string }>;
   /** The claim under way ended, its pairing polled no more (`claim`'s store alone). */
   cancelClaim?(): Promise<void>;
   /** The protected copy's key's fingerprint and its file; null where there is none. */
@@ -595,12 +601,13 @@ export class HelperStore extends EventEmitter<{ changed: [] }>
     return (await this.#status()).paired !== null;
   }
 
-  async claim(asked: Claimable): Promise<Device | { said: string }> {
+  async claim(asked: Claimable): Promise<Device | { error: string } | { said: string }> {
     const answer = await this.ask("claim", { device_code: asked.device_code,
                                              interval: asked.interval });
     const paired = answer["paired"] as Omit<Device, "device_key"> | undefined;
     return answer["ok"] === true && paired !== undefined ? { ...paired, device_key: "" }
-      : { said: typeof answer["said"] === "string" ? answer["said"] : "the helper refused it" };
+      : typeof answer["error"] === "string" ? { error: answer["error"] }
+        : { said: typeof answer["said"] === "string" ? answer["said"] : "the helper refused it" };
   }
 
   helperKey(): string | null {

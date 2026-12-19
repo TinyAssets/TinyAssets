@@ -24,6 +24,7 @@ import { installed } from "../../ci/deps.ts";
 import { callersFolder, TMPFS } from "../../ci/temp.ts";
 import { EGRESS_HOST, EGRESS_ORIGIN } from "../../contract/src/egress.ts";
 import { CANARY_ONLY, MAINTENANCE } from "../../contract/src/control.ts";
+import { newSecret } from "../../contract/src/api-key.ts";
 import {
   claimMessage, helperFingerprint, helperFingerprintFile,
 } from "../../contract/src/device.ts";
@@ -703,7 +704,21 @@ test("the owner makes an agent, starts a run and sees its live frames and its re
                                    third.model}): ` +
                                    written });
   assert.deepEqual(shown.bubble, { last: "fact", facts: [written], text: `(${written})` });
+  // A run whose engine ended with no answer, though it exited 0, failed, in the app's words.
+  await page.getByPlaceholder(talkTo("helper")).fill("and again");
+  await page.getByRole("button", { name: "Send" }).click();
+  const silent = await startBeyond([start.run, again.run, third.run]);
+  await report(silent, { frames: [], end: { exit_code: 0 } });
+  const unanswered = "its engine ended without an answer TinyAssets could read, so it gave you " +
+    "nothing";
+  await page.locator(".said.agent", { hasText: unanswered }).waitFor();
+  assert.ok((await page.locator("main").innerText())
+    .includes(`Failed in your TinyAssets sandbox, with pi (${silent.model}): ${unanswered}`));
 });
+
+/** pi's final message, as its `--mode json` prints it: the answer a run that is done gives. */
+const ANSWERED = Object.freeze({ frames: [{ seq: 1, at: 1, event: { type: "message_end",
+  message: { role: "assistant", content: "done" } } }], end: { exit_code: 0 } });
 
 /** The first start the sandbox was asked for whose run is none of `known`, once it comes. */
 async function startBeyond(known) {
@@ -752,7 +767,7 @@ test("a run no plan can take waits, saying where and why; it moves onto the owne
     .waitFor();
   const first = await startBeyond(known);
   assert.equal(first.credential, "api_key");
-  await report(first, { frames: [], end: { exit_code: 0 } });
+  await report(first, ANSWERED);
   await page.locator("main p.muted", { hasText: /^Done in your TinyAssets sandbox, with / })
     .waitFor();
   // The next run waits for the owner's word again: nothing of the move was kept.
@@ -766,7 +781,7 @@ test("a run no plan can take waits, saying where and why; it moves onto the owne
   assert.deepEqual(held.policy.places.metered, { fallback_agents: ["waiter"] });
   const second = await startBeyond([...known, first.run]);
   assert.equal(second.credential, "api_key");
-  await report(second, { frames: [], end: { exit_code: 0 } });
+  await report(second, ANSWERED);
   await page.locator("main p.muted", { hasText: /^Done in your TinyAssets sandbox, with / })
     .waitFor();
   // The page draws what the offer saved: the agent's fallback ticked, and set again from here,
@@ -792,7 +807,7 @@ test("a run no plan can take waits, saying where and why; it moves onto the owne
   assert.equal(await offered.count(), 0);
   const third = await startBeyond([...known, first.run, second.run]);
   assert.equal(third.credential, "api_key");
-  await report(third, { frames: [], end: { exit_code: 0 } });
+  await report(third, ANSWERED);
   await page.locator("main p.muted", { hasText: /^Done in your TinyAssets sandbox, with / })
     .waitFor();
   // Past runs says each run's state and place in words.
@@ -2154,8 +2169,7 @@ test("a protected copy's pairing says so and what it replaces, and its claim rem
                /no protected copy of TinyAssets runs on windows yet/);
   await row.getByRole("button", { name: "Pair it" }).click();
   await page.locator(".message.good", { hasText: "Paired Laptop." }).waitFor();
-  const claimed = await pairClaim({ ...asked, held: { proof: (code) => sign(
-    null, Buffer.from(claimMessage(heldTokenHash(code))), privateKey).toString("base64url") } });
+  const claimed = await pairClaim({ ...asked, held: heldBy(privateKey) });
   assert.equal(claimed.status, 200, JSON.stringify(claimed.body));
   await page.goto(`${ORIGIN}/app#devices`);
   const listed = page.locator("li", { hasText: "Laptop" });
@@ -2197,7 +2211,9 @@ test("a computer pairs by the code it shows, approved on its screen, and is remo
   assert.equal(new URL(page.url()).hash, new URL(asked.body.verification_uri_complete).hash);
   const claimed = await poll();
   assert.equal(claimed.status, 200, JSON.stringify(claimed.body));
-  assert.match(claimed.body.device_key, /^ta_key_[0-9a-f]{16}_/);
+  // Its id alone: the key's secret is the computer's own, made by it, never answered.
+  assert.deepEqual(Object.keys(claimed.body).sort(), ["device_id", "name"]);
+  assert.match(claimed.body.device_id, /^[0-9a-f]{16}$/);
   await page.goto(`${ORIGIN}/app#devices`);
   assert.equal(await page.locator("li", { hasText: asked.body.user_code }).count(), 0);
   const paired = page.locator("li", { hasText: "Studio Mac" });
@@ -2284,14 +2300,22 @@ async function api(path, body = {}) {
 
 /**
  * A pairing asked as the desktop app asks it, on the owner's token, naming a key it made for
- * it: the answer, and that key's proof over a device code.
+ * it: the answer, and that key's claim (`heldBy`).
  */
 async function pairAsk(fields) {
   const { privateKey, publicKey } = generateKeyPairSync("ed25519");
-  const held = { proof: (code) => sign(null, Buffer.from(claimMessage(heldTokenHash(code))),
-                                       privateKey).toString("base64url") };
-  return { held, ...await bare("devices/pair", { ...fields,
-                                                 key: publicKey.export({ format: "jwk" }).x }) };
+  return { held: heldBy(privateKey), ...await bare("devices/pair", { ...fields,
+    key: publicKey.export({ format: "jwk" }).x }) };
+}
+
+/**
+ * A claim by the pairing key `privateKey`, as a device makes one (`deviceClaim`): the hash of
+ * a key secret made for it, and the key's proof over a device code's hash and that hash.
+ */
+function heldBy(privateKey) {
+  const { hash } = newSecret();
+  return { secret_hash: hash, proof: (code) => sign(null, Buffer.from(
+    claimMessage(heldTokenHash(code), hash)), privateKey).toString("base64url") };
 }
 
 /** The device's poll of the pairing `asked`, with its key's proof. */
@@ -2299,7 +2323,8 @@ async function pairClaim(asked) {
   const code = asked.body.device_code;
   const answer = await mf.dispatchFetch(`${ORIGIN}/device/token`, { method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ device_code: code, proof: asked.held.proof(code) }) });
+    body: JSON.stringify({ device_code: code, secret_hash: asked.held.secret_hash,
+                           proof: asked.held.proof(code) }) });
   return { status: answer.status, body: await answer.json() };
 }
 

@@ -11,26 +11,28 @@
  * 2. Its engine's CLI must be installed here, its record's pinned package (`engineBin`); one
  *    that is not is refused, never a CLI found on the user's `PATH`. A runner that can't keep
  *    a run to its own paths refuses every run (`device_unconfined`, `confine.ts`).
- * 3. A run that carries a hook (the owner's rules naming a tool its CLI's hook matches, or the
+ * 3. Old scratch is let go while the disk is low, as at the sandbox (the core's
+ *    `pruneScratch`), never a live run's agent, and what went told (`ta.scratch_cleared`):
+ *    before anything the run writes, its hook's checks, its sync-in and its CLI among them.
+ * 4. A run that carries a hook (the owner's rules naming a tool its CLI's hook matches, or the
  *    agent's own hooks) runs only where its record places that hook at a device and the
  *    device's policy tier holds for its credential (`placesAt`, `tierCovers`); any other is
  *    refused `device_hooks_owed`, so no rule is skipped at a device.
- * 4. The owner's files are synced in (the core's `syncIn`, by the device's own credential),
+ * 5. The owner's files are synced in (the core's `syncIn`, by the device's own credential),
  *    and the agent's skills projected, one sync at a time here.
- * 5. Its home: the engine's one home for a vendor sign-in, which its runs here share, at once,
+ * 6. Its home: the engine's one home for a vendor sign-in, which its runs here share, at once,
  *    each run's own files under its own folder (`{system}`); a key run's own, made fresh from
  *    the engine's store and kept back into it at its end, as the sandbox's. The vendor home
  *    and the store are the device's two session homes of an engine (`sessionHomes`): a
  *    resume's session is gathered into the run's and fetched in from the owner's files before
  *    its CLI starts (the core's `storeResume`).
- * 6. Its CLI's doors are the forwarder's (`relocated`); its frames are its lines, its session
+ * 7. Its CLI's doors are the forwarder's (`relocated`); its frames are its lines, its session
  *    ids read from them, each owed (`#owe`) as it arrives, as the start's is before its resume.
  *    Its CLI, and each hook check run before it, is kept to the run's own paths (`runReach`),
  *    its agent's scratch in the device's cache folder (`layout.ts`) and the folders the owner
  *    granted this computer's runs among them, each folder also handed to its CLI as its record
- *    says (`cli.folders`). Before it, old scratch is let go while the disk is low, as at the
- *    sandbox (the core's `pruneScratch`), and what went told (`ta.scratch_cleared`).
- * 7. At its end, its sessions are staged out by id (`#stage`), its files synced out, what the
+ *    says (`cli.folders`).
+ * 8. At its end, its sessions are staged out by id (`#stage`), its files synced out, what the
  *    sync reported said, and its end posted.
  */
 import { existsSync, lstatSync, readdirSync, readFileSync } from "node:fs";
@@ -61,6 +63,7 @@ import { relocated } from "../../sandbox/runner/core/forwarder.ts";
 import { FLUSH_MS, lineEvent, Outbox, Poster } from "../../sandbox/runner/core/frames.ts";
 import { listed, remove, safeDirs, safeRead, safeWrite, sweepAside }
   from "../../sandbox/runner/core/fsafe.ts";
+import { holdRun } from "../../sandbox/runner/core/hooks.ts";
 import { installedAt, runnerOnly, scratchOf } from "../../sandbox/runner/core/layout.ts";
 import { markUsed, pruneScratch, readIndex } from "../../sandbox/runner/core/scratch.ts";
 import {
@@ -80,14 +83,15 @@ import {
 } from "../../sandbox/runner/core/spawn.ts";
 import {
   fetchSessions, heldOf, type Mirror, openMirror, type Place, reportSync, type SessionSource,
-  sessionsIn, sessionsOut, stageSessions, storeResume, SyncClient, SyncFenced, syncIn, syncOut,
-  type SyncReport, tookSessions,
+  reportUnremoved, sessionsIn, sessionsOut, stageSessions, storeResume, SyncClient, SyncFenced,
+  syncIn, syncOut, type SyncReport, tookSessions,
 } from "../../sandbox/runner/core/sync.ts";
 
 import { type Confinement, type Reach, runReach } from "./confine.ts";
 import { heldFolders, ownPaths, runnerOwn } from "./folders.ts";
 import { Fence } from "./fence.ts";
 import { type DeviceLayout, type DeviceSystem, deviceSystem, engineHomeName } from "./layout.ts";
+import type { Serial } from "./serial.ts";
 import { engineHome, homeKeychain, policyTier, statusesOnce } from "./signins.ts";
 
 /** Whether a start carries the agent's own hooks. */
@@ -341,25 +345,6 @@ function busyAgents(layout: DeviceLayout, live: readonly StartDoc[]): Set<string
   return agents;
 }
 
-/** Work that runs one at a time by its key (one sync here). */
-export class Serial {
-  readonly #tails = new Map<string, Promise<unknown>>();
-
-  async run<T>(key: string, work: () => Promise<T>): Promise<T> {
-    const before = this.#tails.get(key) ?? Promise.resolve();
-    const done = before.then(work, work);
-    const tail = done.then(() => undefined, () => undefined);
-    this.#tails.set(key, tail);
-    try {
-      return await done;
-    } finally {
-      if (this.#tails.get(key) === tail) {
-        this.#tails.delete(key);
-      }
-    }
-  }
-}
-
 /** What a run here is handed by its device. */
 export interface RunPlace {
   readonly layout: DeviceLayout;
@@ -456,6 +441,15 @@ export class DeviceRun {
       rec = record(this.start.engine);
       if (!installedAt(layout.engines, rec)) {
         this.#refuse("engine_not_installed");
+      }
+      // The room first, before anything the run writes (its hook's checks, its sync-in's
+      // mirror, its CLI): on a disk its scratch filled, the user's writes fail where root's
+      // (the sandbox's runner) would not, and a run failing before the pruning would never let
+      // that scratch go (`device-scratch-disk.md`).
+      const cleared = pruneScratch(layout, readIndex(layout), Date.now(),
+                                   busyAgents(layout, this.#place.live()));
+      if (cleared !== null) {
+        this.outbox.push(cleared);
       }
       const hook = await this.#hookOf(rec);
       await serial.run("sync", () => this.#syncIn(client, place, rec!));
@@ -625,9 +619,10 @@ export class DeviceRun {
     const homes = sessionHomes(layout, rec);
     const kind = this.#kind();
     const session = this.start.session_id;
-    await storeResume(layout, this.start.run, rec, this.start.authority, session,
-                      agentFolder(layout.workspace, this.start.agent), homes[kind],
-                      homes[kind === "engine" ? "store" : "engine"], {
+    reportUnremoved(this.outbox, await storeResume(
+      layout, this.start.run, rec, this.start.authority, session,
+      agentFolder(layout.workspace, this.start.agent), homes[kind],
+      homes[kind === "engine" ? "store" : "engine"], {
       fetch: (have) => this.#mirrored(async (mirror) => {
         safeDirs("/", place.sessionsIn, 0o700);
         return await fetchSessions(client, place, mirror, rec.id, resumePaths(rec, session),
@@ -635,7 +630,7 @@ export class DeviceRun {
       }),
       took: (took, cursor) => this.#mirrored((mirror) => tookSessions(mirror, took, cursor)),
       known: (paths) => this.#mirrored((mirror) => heldOf(mirror, paths)),
-    });
+    }));
   }
 
   /**
@@ -696,12 +691,14 @@ export class DeviceRun {
       return Object.values(sessionHomes(layout, own))
         .map((home): SessionSource => ({ rec: own, home, kept }));
     });
-    const { refused, unsent } = await stageSessions(
+    const staged = await stageSessions(
       layout, this.start.authority, this.start.run, atoms,
       (paths) => Promise.resolve(heldOf(mirror, paths)), sources);
-    for (const path of refused) {
+    for (const path of staged.refused) {
       this.outbox.push({ type: "ta.sync_refused", path, code: "secret_bytes" });
     }
+    reportUnremoved(this.outbox, staged);
+    const { unsent } = staged;
     const held = unkept(layout);
     writeOwed(layout, [...entries.filter(others), ...ours.filter((each) =>
       (held.get(each.engine) ?? []).some((rel) =>
@@ -710,14 +707,17 @@ export class DeviceRun {
         && isKept(resumePaths(session.rec, each.sid), session.rel)))]);
   }
 
-  /** The owner's files synced in, and the agent's skills projected, under the sync's turn. */
+  /**
+   * The owner's files synced in, what of their removals could not be made here told, and the
+   * agent's skills projected, under the sync's turn.
+   */
   async #syncIn(client: SyncClient, place: Place, rec: Served): Promise<void> {
     const { layout } = this.#place;
     safeDirs("/", layout.sync, 0o700);
     safeDirs("/", layout.workspace, 0o700);
     const mirror = openMirror(this.#mirror());
     try {
-      await syncIn(client, place, mirror);
+      reportUnremoved(this.outbox, await syncIn(client, place, mirror));
     } finally {
       mirror.close();
     }
@@ -801,19 +801,11 @@ export class DeviceRun {
     const program = hook === undefined ? null : this.#program();
     const folders = heldFolders(this.#place.folders,
                                 ownPaths(runnerOwn(layout)));
-    // Old scratch let go first while the disk is low, never a busy agent's, by the rule
-    // every place runs; then its agent's, the user's alone, kept between its runs as a cache,
-    // made and marked used. On a full disk the user's writes fail where root's would not, so
-    // the room comes first (`device-scratch-clear.md`).
-    const index = readIndex(layout);
-    const now = Date.now();
-    const cleared = pruneScratch(layout, index, now, busyAgents(layout, this.#place.live()));
-    if (cleared !== null) {
-      this.outbox.push(cleared);
-    }
+    // Its agent's scratch, the user's alone, kept between its runs as a cache, made and marked
+    // used (old scratch was let go at the run's start, `run`).
     const scratch = scratchOf(layout, this.start.agent);
     safeDirs("/", scratch, 0o700);
-    markUsed(index, this.start.agent, now);
+    markUsed(readIndex(layout), this.start.agent, Date.now());
     const call = this.#invoked(() => invocation(rec, relocated(this.start, this.#place.doors),
                                                 process.env, {
       layout, home, sessions: sessionHomes(layout, rec)[this.#kind()].dir, system, folders,
@@ -842,14 +834,22 @@ export class DeviceRun {
       return tierCovers(rec.cli.decide, this.start.credential, reported)
         && tierCovers(rec.cli.definition.hooks, this.start.credential, reported);
     };
+    // Held until its CLI's end: its hooks' dispatchers end at its close, wherever its engine
+    // put them (a session of their own, outside the CLI's group, `core/hooks.ts`).
+    const release = await holdRun(system, null);
     // The fence first: who is signed in, the files' digests and their watches are its
     // baseline, so a change from here on is a change it sees.
-    const fence = new Fence([system, ...(program === null ? [] : [program]), ...fenced.paths],
-                            () => {
-      altered = true;
-      this.cancel();
-    }, undefined, fenced.signin.length === 0 ? null : {
-      paths: fenced.signin, holds, ...(fenced.who === null ? {} : { who: fenced.who }) });
+    let fence: Fence;
+    try {
+      fence = new Fence([system, ...(program === null ? [] : [program]), ...fenced.paths], () => {
+        altered = true;
+        this.cancel();
+      }, undefined, fenced.signin.length === 0 ? null : {
+        paths: fenced.signin, holds, ...(fenced.who === null ? {} : { who: fenced.who }) });
+    } catch (error) {
+      release();
+      throw error;
+    }
     try {
       // Then the start's judgement of its tier, the one that counts (`#hookOf`'s is the fast
       // refusal): a switch before the baseline, during the sync-in, is read here. No await
@@ -867,6 +867,7 @@ export class DeviceRun {
       return code;
     } finally {
       fence.close();
+      release();
     }
   }
 

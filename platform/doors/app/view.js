@@ -365,6 +365,17 @@ export function eventShown(event) {
              facts: { type, count: event.count, collided: event.collided
                .map((each) => ({ path: each.path, kept: each.kept })) } };
   }
+  if (type === "ta.sync_unremoved" && whole(event.count) && event.count >= 1
+      && texts(event.paths) && event.paths.length >= 1) {
+    return { words: "Where this run ran, the sync tried to remove these paths and may not: each " +
+      "holds something it may not remove, such as a folder a run made read-only (Go's module " +
+      "cache makes its folders so), and it never changes a mode to force it. Each stays there " +
+      "as it was and the run went on. A conversation resumed from one goes on from it while " +
+      "neither your files nor another copy of it on that computer holds a newer version; once " +
+      "one does, its resume fails, saying so, until that folder is writable. To let one go, " +
+      "make it writable and delete it there.",
+             facts: { type, count: event.count, paths: event.paths } };
+  }
   if (type === "ta.sync_ignore_slow" && whole(event.match_ms)) {
     return { words: `Matching /workspace/.ta/sync-ignore took ${
       Math.round(event.match_ms / 1000)} s of this sync; its lines with * or ? cost the most.`,

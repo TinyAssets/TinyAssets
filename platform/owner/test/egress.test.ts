@@ -46,8 +46,8 @@ import {
 } from "../src/launch";
 import { LANE_CALL_MS } from "../src/schedule";
 import {
-  defineAgent, hashed, keyPin, later, meteredFallback, ownerFile, ownerRun, recorder, released,
-  runnerBinding, runnerSandbox, sandboxOf, scripted, whileOut,
+  answeredEnd, defineAgent, hashed, keyPin, later, meteredFallback, ownerFile, ownerRun,
+  recorder, released, runnerBinding, runnerSandbox, sandboxOf, scripted, whileOut,
 } from "./runs-support";
 import { secretOf } from "../../ci/workerd";
 import {
@@ -236,11 +236,12 @@ async function ended(opened: EgressOpened): Promise<boolean> {
 const held = ({ lease_id, epoch }: Leased) => ({ lease_id, epoch });
 
 /**
- * The lease's run ended, as its runner reports its CLI's exit: the run settles, and its
- * lease, with no run left under it, is given back (its tokens refused, its streams ended).
+ * The lease's run ended with its answer, as its runner reports its CLI's exit: the run settles,
+ * and its lease, with no run left under it, is given back (its tokens refused, its streams
+ * ended).
  */
 async function over(r: Gated, lease: Leased): Promise<void> {
-  await r.stub.runEvents(runnerBinding(r, lease.start), { frames: [], end: { exit_code: 0 } });
+  await r.stub.runEvents(runnerBinding(r, lease.start), answeredEnd());
 }
 
 /** One reservation's state and outcome. */
@@ -2435,6 +2436,33 @@ describe("a connector", () => {
     await egress([{ host: "mcp.example.com", port: 443 }]);
     expect(await r.stub.egressOpen(lease.as(3), call(connector)))
       .toMatchObject({ ok: true, connection: connector });
+  });
+
+  it("leaves whose limit its run's vendor refused the run's model calls for to those calls: " +
+     "its own refusal, as a model connection's free read's, names none", async () => {
+    const r = await gated();
+    const connector = await r.connectService(KEY, SERVER);
+    const model = await r.connect("sk-good");
+    await served(r);
+    const lease = await leased(r, true, onKey(model));
+    const limit = async () => ((await r.stub.agentStatus(r.bind(), { run_id: lease.run })) as
+      { limit?: unknown }).limit;
+    // The connector's server answers 404, and so does a read of the model connection's list.
+    for (const [connection, path, method] of [[connector, "/mcp/", "POST"],
+                                              [model, "/v1/models", "GET"]] as const) {
+      const opened = await r.stub.egressOpen(lease.as(), call(connection, path, method));
+      if (!opened.ok) {
+        throw new Error(`refused ${opened.code}`);
+      }
+      expect(await r.stub.egressSettle(lease.as(), settle(opened.reservation, {
+        status: 404, spend: { state: "failed" } }))).toEqual({ settled: true });
+    }
+    expect(await limit()).toBeNull();
+    // Its model call refused for an upstream provider's limit: the run's is the provider's.
+    const refused = await admitted(r, lease, model);
+    expect(await r.stub.egressSettle(lease.as(), settle(refused.reservation, {
+      status: 429, spend: { state: "failed", limit: "upstream" } }))).toEqual({ settled: true });
+    expect(await limit()).toBe("upstream");
   });
 
   it("stops at its revoke: its open streams end, and no call is admitted after", async () => {

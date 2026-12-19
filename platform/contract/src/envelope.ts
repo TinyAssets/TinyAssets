@@ -167,7 +167,8 @@ export function ringText(ring: Ring): string {
   const text = JSON.stringify({ active: ring.active, keys: Object.fromEntries(
     [...ring.keys].map(([kid, key]) => [kid, base64(key)])) });
   if (parseRing(text) === null) {
-    throw new Error("a ring is at most 64 kids, each a 32-byte key, its active kid among them");
+    throw new Error(`a ring is at most ${KIDS_MAX} kids, each a ${KEY_BYTES}-byte key, ` +
+                    "its active kid among them");
   }
   return text;
 }
@@ -272,7 +273,7 @@ function objectAad(objectKey: string): Uint8Array {
 /** A data key as AES-256-GCM takes it; anything but 32 bytes fails loudly. */
 function objectCipher(dataKey: ArrayBuffer): Promise<CryptoKey> {
   if (dataKey.byteLength !== KEY_BYTES) {
-    throw new Error("a data key is 32 bytes");
+    throw new Error(`a data key is ${KEY_BYTES} bytes`);
   }
   return crypto.subtle.importKey("raw", dataKey, "AES-GCM", false, ["encrypt", "decrypt"]);
 }

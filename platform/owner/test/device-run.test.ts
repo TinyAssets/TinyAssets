@@ -15,7 +15,7 @@ import { served } from "../../sources/src/served";
 import { RUNS_CEILING } from "../../contract/src/control";
 import type { SandboxStart } from "../../contract/src/sandbox";
 import {
-  AWAY_BOUND, claimMessage, DEVICE_CLOSE, DEVICE_LOST, DEVICE_QUIT, DEVICE_REVOKED,
+  AWAY_BOUND, DEVICE_CLOSE, DEVICE_LOST, DEVICE_QUIT, DEVICE_REVOKED,
   helperFingerprint, helperFingerprintFile, reportMessage,
 } from "../../contract/src/device";
 import { sha256Hex } from "../../contract/src/digest";
@@ -25,19 +25,20 @@ import {
   NOT_DEVICE, NOT_DEVICES_CLAIM, NOT_HELPERS_REPORT, NOT_PROTECTED, notHelpedOn,
   REPORT_STALE,
 } from "../src/devices";
-import { DEVICE_BUSY, MODEL_CHOSEN, SOURCE_MOVED } from "../src/runs";
-import { QUIT_FRAME } from "../../contract/src/run-events";
+import { DEVICE_BUSY, MODEL_CHOSEN, SOURCE_MOVED, VENDOR_HELD } from "../src/runs";
+import { QUIT_FRAME, VENDOR_LIMIT } from "../../contract/src/run-events";
 import {
-  asRun, attach, cancelled, CLAUDE, deviceToken, helper, keyed, lanePass, launched, paired,
-  placedAt, report, signedReport, status, submit,
+  asRun, attach, cancelled, claimOf, CLAUDE, deviceToken, helper, keyed, lanePass, launched,
+  paired, placedAt, report, SECRET_HASH, signedReport, status, submit,
 } from "./device-support";
+import { restored } from "./generation-support";
 import { gated, type Gated } from "./gateway-support";
 import {
   defineAgent, keyPin, later, meteredFallback, ownerFile, ownerPlaces, ownerRun, pinSource,
   recorder, runnerBinding, startOf,
 } from "./runs-support";
 import { signedIn } from "./ledger-support";
-import { failure } from "./support";
+import { drainDue, failure } from "./support";
 
 afterEach(() => {
   vi.useRealTimers();
@@ -227,6 +228,211 @@ describe("a plan at its vendor's limit", () => {
   });
 });
 
+describe("a schedule the vendor's limit met", () => {
+  it("fires at its own time on a plan on the owner's computer, not at the vendor's reset, the " +
+     "owner told of the move", async () => {
+    const r = await gated();
+    await defineAgent(r.stub, r.bind(), "main", CLAUDE);
+    await r.stub.agentRun(r.bind(), { agent: "main", input: "brief", cron: "0 7 * * *" });
+    const fire = () => sqlIn(r.stub, "UPDATE run_schedules SET next_at = ?",
+                             Date.now() / 1000 - 1);
+    // Its run on Claude's plan in the sandbox, refused to a reset three days off.
+    await fire();
+    await lanePass(r);
+    const start = await startOf(r.stub, (await recorder(r.stub)).starts.at(-1)!.run);
+    expect(start).toMatchObject({ engine: "claude-code", credential: "vendor_login" });
+    const reset = Math.floor(Date.now() / 1000) + 3 * 86_400;
+    await r.stub.runEvents(runnerBinding(r, start), { frames: [
+      { seq: 1, at: 1, event: { type: "rate_limit_event", session_id: "s", rate_limit_info: {
+        status: "rejected", resetsAt: reset, rateLimitType: "seven_day",
+        isUsingOverage: false } } },
+      { seq: 2, at: 2, event: { type: "result", is_error: true, result: "limit reached" } }],
+      end: { exit_code: 1 } });
+    // Its next time is its own, before the reset.
+    const [{ next_at: due }] = await sqlIn(r.stub, "SELECT next_at FROM run_schedules") as
+      [{ next_at: number }];
+    expect(due).toBeLessThan(reset);
+    // The computer, its own sign-in to the plan: at its time, the schedule's run goes there.
+    const device = await paired(r);
+    const link = await attach(r, device);
+    await report(r, device, link, { capacity: 1 });
+    await fire();
+    await lanePass(r);
+    const [scheduled] = (await r.stub.runList(r.bind(), { limit: 1 })).runs;
+    expect(scheduled!.run_id).not.toBe(start.run);
+    await until(() => launched(link).includes(scheduled!.run_id), "the scheduled run's launch");
+    expect(await r.stub.agentStatus(r.bind(), { run_id: scheduled!.run_id }))
+      .toMatchObject({ initiator: "schedule", engine: "claude-code",
+                       place: `device:${device}` });
+    expect(await sqlIn(r.stub, "SELECT last_error FROM run_schedules"))
+      .toEqual([{ last_error: null }]);
+    expect((await r.stub.noticeList(r.bind())).notices
+      .filter((notice) => notice.type === SOURCE_MOVED).map(({ detail }) => detail))
+      .toEqual(["main (unattended): its runs now run on your claude-code plan, in your " +
+                "computer."]);
+  });
+
+  it("keeps the sandbox's notice of its limit when a run is served on the same plan at the " +
+     "owner's computer, so a fire the limit holds still says why", async () => {
+    const r = await gated();
+    await defineAgent(r.stub, r.bind(), "main", CLAUDE);
+    await r.stub.agentRun(r.bind(), { agent: "main", input: "brief", cron: "0 7 * * *" });
+    const fire = () => sqlIn(r.stub, "UPDATE run_schedules SET next_at = ?",
+                             Date.now() / 1000 - 1);
+    const holding = async () => (await r.stub.noticeList(r.bind())).notices
+      .filter((notice) => notice.type === VENDOR_LIMIT
+        && notice.detail.includes("for the vendor's own rate limit"))
+      .map(({ detail }) => detail.split(",")[0]);
+    // Its run on Claude's plan in the sandbox, refused to a reset three hours off.
+    await fire();
+    await lanePass(r);
+    const start = await startOf(r.stub, (await recorder(r.stub)).starts.at(-1)!.run);
+    const reset = Math.floor(Date.now() / 1000) + 3 * 3_600;
+    await r.stub.runEvents(runnerBinding(r, start), { frames: [
+      { seq: 1, at: 1, event: { type: "rate_limit_event", session_id: "s", rate_limit_info: {
+        status: "rejected", resetsAt: reset, rateLimitType: "five_hour",
+        isUsingOverage: false } } },
+      { seq: 2, at: 2, event: { type: "result", is_error: true, result: "limit reached" } }],
+      end: { exit_code: 1 } });
+    expect(await holding()).toEqual(["main"]);
+    // The owner's own run, on the same sign-in at their computer, is served: that place's
+    // plan was never refused, so the sandbox's limit, and its notice, stand.
+    const device = await paired(r);
+    const link = await attach(r, device);
+    await report(r, device, link, { capacity: 1 });
+    const served = (await placedAt(r, device, link)).start;
+    await r.stub.runEvents(asRun(r, deviceToken("device", device, secretOf(served)), served.run),
+                           { frames: framed(1, INIT("sess-1")), end: { exit_code: 0 } });
+    expect(await holding()).toEqual(["main"]);
+    // The agent kept to the sandbox: its next fire is held there, and the notice says why.
+    await ownerPlaces(r.stub, r.bind(), (places) => ({
+      ...places, agents: { main: { places: ["sandbox"] } } }));
+    const runs = (await r.stub.runList(r.bind(), { limit: 10 })).runs.length;
+    await fire();
+    await lanePass(r);
+    expect((await r.stub.runList(r.bind(), { limit: 10 })).runs).toHaveLength(runs);
+    expect(await sqlIn(r.stub, "SELECT last_error FROM run_schedules"))
+      .toEqual([{ last_error: VENDOR_HELD }]);
+    expect(await holding()).toEqual(["main"]);
+  });
+});
+
+describe("a scheduled run waiting when the vendor's limit met its plan", () => {
+  /** Claude Code's report of the plan's window rejected to `reset`. */
+  const window = (reset: number) => [
+    { seq: 1, at: 1, event: { type: "rate_limit_event", session_id: "s", rate_limit_info: {
+      status: "rejected", resetsAt: reset, rateLimitType: "five_hour",
+      isUsingOverage: false } } },
+    { seq: 2, at: 2, event: { type: "result", is_error: true, result: "limit reached" } }];
+
+  /** Claude Code's report of the plan's usage limit, no reset stated. */
+  const billing = [{ seq: 1, at: 1, event: { type: "assistant", message: { content: [] },
+                                             error: "billing_error" } }];
+
+  /** The sandbox's starts the recorder saw, by run. */
+  const starts = async (r: Gated) => (await recorder(r.stub)).starts.map((start) => start.run);
+
+  /**
+   * Claude's plan in the sandbox refused main's run with `frames`; then main's schedule
+   * (`trigger`) fired while the owner's computer, its own sign-in to the plan, was busy with
+   * desk's run, so its run was written waiting for room there; then the computer was removed,
+   * so at the run's turn only the plan at its limit could take it. The waiting run.
+   */
+  async function waitingOffLimit(r: Gated, frames: readonly unknown[],
+                                 trigger: { cron: string } | { at: number }): Promise<string> {
+    await defineAgent(r.stub, r.bind(), "main", CLAUDE);
+    await defineAgent(r.stub, r.bind(), "desk", CLAUDE);
+    await ownerPlaces(r.stub, r.bind(), (places) => ({ ...places,
+                                                     agents: { desk: { places: ["device"] } } }));
+    const { run, start } = await ownerRun(r.stub, r.bind());
+    expect(run).toMatchObject({ engine: "claude-code", place: "sandbox" });
+    await r.stub.runEvents(runnerBinding(r, start), { frames: frames as never,
+                                                      end: { exit_code: 1 } });
+    expect(await status(r, run)).toMatchObject({ state: "failed", code: "vendor_limit" });
+    const device = await paired(r);
+    const link = await attach(r, device);
+    await report(r, device, link, { capacity: 1 });
+    await placedAt(r, device, link, "desk");
+    await r.stub.agentRun(r.bind(), { agent: "main", input: "brief", ...trigger });
+    await sqlIn(r.stub, "UPDATE run_schedules SET next_at = ?", Date.now() / 1000 - 1);
+    await lanePass(r);
+    const [scheduled] = (await r.stub.runList(r.bind(), { limit: 1 })).runs;
+    expect(scheduled).toMatchObject({ agent: "main", initiator: "schedule", state: "waiting",
+                                      code: DEVICE_BUSY });
+    await r.stub.deviceRevoke(r.bind(), { device_id: device });
+    return scheduled!.run_id;
+  }
+
+  /**
+   * `run`'s state, what holds it and its code, as its row stands, and whether the sandbox saw
+   * its start: read from the rows, as a door the test calls hands its own control record, which
+   * rings what waits for a place.
+   */
+  async function where(r: Gated, run: string) {
+    const [row] = await sqlIn(r.stub, "SELECT state, held, code FROM runs WHERE id = ?", run);
+    return { ...row, started: (await starts(r)).includes(run) };
+  }
+
+  it("keeps it waiting at its turn, never started on the plan before the reset its vendor " +
+     "stated, then starts it there at the reset", async () => {
+    const r = await gated();
+    const reset = Math.floor(Date.now() / 1000) + 3 * 3_600;
+    const run = await waitingOffLimit(r, window(reset), { cron: "0 7 * * *" });
+    await lanePass(r);
+    expect(await where(r, run)).toEqual({ state: "waiting", held: "place",
+                                          code: "place_waiting", started: false });
+    // Told as its fire would be: its schedule says why, and the plan's notice its reset.
+    expect(await sqlIn(r.stub, "SELECT last_error FROM run_schedules"))
+      .toEqual([{ last_error: VENDOR_HELD }]);
+    expect((await sqlIn(r.stub, "SELECT detail, said FROM owner_notices WHERE type = ?",
+                        VENDOR_LIMIT)).map(({ detail, said }) => ({
+      holds: String(detail).includes("a waiting run of it starts at it"), said })))
+      .toEqual([{ holds: true, said: new Date(reset * 1000).toISOString() }]);
+    // The reset passes, and nothing else happens: the lane's own alarm starts it on the plan.
+    later(reset - Date.now() / 1000 + 1);
+    await drainDue(r.stub);
+    expect(await where(r, run)).toMatchObject({ state: "running", started: true });
+    expect(await startOf(r.stub, run)).toMatchObject({ engine: "claude-code",
+                                                       credential: "vendor_login" });
+  });
+
+  it("starts it on the plan at its turn once the reset its vendor stated has passed",
+     async () => {
+    const r = await gated();
+    const reset = Math.floor(Date.now() / 1000) + 3 * 3_600;
+    const run = await waitingOffLimit(r, window(reset), { cron: "0 7 * * *" });
+    await sqlIn(r.stub, "UPDATE vendor_limits SET reset = ?", Date.now() / 1000 - 1);
+    await lanePass(r);
+    expect(await where(r, run)).toMatchObject({ state: "running", started: true });
+    expect(await startOf(r.stub, run)).toMatchObject({ engine: "claude-code",
+                                                       credential: "vendor_login" });
+  });
+
+  it("with no reset stated, keeps a repeating schedule's run waiting until a run is served on " +
+     "the plan, and starts a one-off's there, as their fires do", async () => {
+    const cron = await gated();
+    const repeating = await waitingOffLimit(cron, billing, { cron: "0 7 * * *" });
+    await lanePass(cron);
+    expect(await where(cron, repeating)).toEqual({ state: "waiting", held: "place",
+                                                   code: "place_waiting", started: false });
+    // The owner's own run is the try: served on the plan, it ends the limit, and the waiting
+    // run starts there.
+    const { run, start } = await ownerRun(cron.stub, cron.bind());
+    expect(run).toMatchObject({ engine: "claude-code", place: "sandbox" });
+    await cron.stub.runEvents(runnerBinding(cron, start), { frames: [
+      { seq: 1, at: 1, event: { type: "result", is_error: false, result: "done" } }],
+                                                            end: { exit_code: 0 } });
+    expect(await status(cron, run)).toMatchObject({ state: "succeeded" });
+    await drainDue(cron.stub);
+    expect(await where(cron, repeating)).toMatchObject({ state: "running", started: true });
+    // A one-off cannot wait for a reset none stated: it starts where the rule places it.
+    const once = await gated();
+    const oneOff = await waitingOffLimit(once, billing, { at: Date.now() / 1000 + 3600 });
+    await lanePass(once);
+    expect(await where(once, oneOff)).toMatchObject({ state: "running", started: true });
+  });
+});
+
 describe("the owner's Move toâ€¦ of one run", () => {
   it("tells no move of the agent's runs for the run the owner moved, nor for the next one the " +
      "rule places where it placed the one before", async () => {
@@ -369,7 +575,8 @@ describe("a device's run away", () => {
     expect(await status(r, run)).toMatchObject({ state: "unknown", code: AWAY_BOUND });
   });
 
-  it("is settled unknown by its computer's revoke, which takes its sign-ins too", async () => {
+  it("is settled unknown by its computer's revoke, which takes its sign-ins and its vendors' " +
+     "limits too", async () => {
     const r = await gated();
     await defineAgent(r.stub, r.bind(), "main", CLAUDE);
     const device = await paired(r);
@@ -378,11 +585,62 @@ describe("a device's run away", () => {
     const { run } = await placedAt(r, device, link);
     later();
     await lanePass(r);
+    // Its plan at its vendor's limit there, and in the owner's sandbox.
+    await sqlIn(r.stub, "INSERT INTO vendor_limits (agent, client, source, credential, place, " +
+                "kind, reset, at) VALUES ('main', '', 'claude-code', 'vendor_login', ?, NULL, " +
+                "NULL, 1), ('main', '', 'claude-code', 'vendor_login', 'sandbox', NULL, NULL, 1)",
+                `device:${device}`);
     expect(await r.stub.deviceRevoke(r.bind(), { device_id: device }))
       .toEqual({ device_id: device, revoked: true, runs: 1 });
     expect(await status(r, run)).toMatchObject({ state: "unknown", code: DEVICE_REVOKED });
     expect(await sqlIn(r.stub, "SELECT COUNT(*) AS n FROM engine_signins")).toEqual([{ n: 0 }]);
+    // Its limits go with it; the sandbox's stays.
+    expect(await sqlIn(r.stub, "SELECT place FROM vendor_limits")).toEqual([{ place: "sandbox" }]);
   });
+
+  for (const state of ["queued", "running", "away"] as const) {
+    it(`${state} at an export, is settled unknown by the restore's fence, which revokes its ` +
+       "computer, and its conversation goes on at a computer paired again", async () => {
+      const r = await gated();
+      await defineAgent(r.stub, r.bind(), "main", CLAUDE);
+      const device = await paired(r);
+      const link = await attach(r, device);
+      await report(r, device, link);
+      const { run, epoch, start } = await placedAt(r, device, link);
+      // The run as its computer's runner holds it: its own token, under its computer's key.
+      const own = (at: Gated) => asRun(at, deviceToken("device", device, secretOf(start)),
+                                       start.run);
+      if (state === "running") {
+        await r.stub.runEvents(own(r), { frames: framed(1, { type: "system" }) });
+      } else if (state === "away") {
+        later();
+        await lanePass(r);
+      }
+      expect(await status(r, run)).toMatchObject({ state, settled_at: null });
+      await restored(r.stub, r.name);
+      const again = await gated(r.name);
+      expect(await status(again, run)).toMatchObject({ state: "unknown", code: DEVICE_REVOKED });
+      // No authority of the export's comes back: its computer is revoked, its report of the
+      // run refused, and so is the run's own token; the run holds no grant and no lease.
+      expect(await sqlIn(again.stub, "SELECT revoked_at IS NOT NULL AS revoked FROM devices"))
+        .toEqual([{ revoked: 1 }]);
+      expect((await failure(() => report(again, device, link, {
+        runs: [{ run_id: run.run_id, epoch }] }))).message).toBe(NOT_DEVICE);
+      expect((await failure(() => again.stub.runEvents(own(again), {
+        frames: framed(2, { type: "system" }) }))).message).toBe(NOT_DEVICE);
+      expect(await sqlIn(again.stub, "SELECT (SELECT COUNT(*) FROM run_grants) AS grants, " +
+                         "(SELECT COUNT(*) FROM sandbox_leases) AS leases"))
+        .toEqual([{ grants: 0, leases: 0 }]);
+      // Its conversation's next input runs at the computer the owner paired again.
+      const desk = await paired(again, "Desk again");
+      const relinked = await attach(again, desk);
+      await report(again, desk, relinked);
+      const { run: next } = await placedAt(again, desk, relinked, "main", run.conversation_id);
+      expect(next).toMatchObject({ conversation_id: run.conversation_id });
+      await lanePass(again);
+      expect(await status(again, next)).toMatchObject({ state: "queued", settled_at: null });
+    });
+  }
 });
 
 describe("a device's run whose TinyAssets quit", () => {
@@ -410,6 +668,74 @@ describe("a device's run whose TinyAssets quit", () => {
     const plain = await placedAt(r, device, link);
     await posted(r, device, plain.start, 1, [], { exit_code: 143 });
     expect(await status(r, plain.run)).toMatchObject({ state: "failed", code: "exit" });
+  });
+
+  it("is settled failed when its engine ended with no answer read, though it exited 0, and for " +
+     "the quit if it quit", async () => {
+    const r = await gated();
+    await defineAgent(r.stub, r.bind(), "main", CLAUDE);
+    const device = await paired(r);
+    const link = await attach(r, device);
+    await report(r, device, link);
+    const silent = await placedAt(r, device, link);
+    await posted(r, device, silent.start, 1, [INIT("sess-d")], { exit_code: 0 });
+    expect(await status(r, silent.run)).toMatchObject({ state: "failed", code: "no_answer" });
+    const quit = await placedAt(r, device, link);
+    await posted(r, device, quit.start, 1, [{ type: QUIT_FRAME }], { exit_code: 0 });
+    expect(await status(r, quit.run)).toMatchObject({ state: "failed", code: DEVICE_QUIT });
+  });
+
+  it("is settled failed for the quit when its device quit it, though its engine answered first " +
+     "and exited 0: what it said before the stop is no answer", async () => {
+    const r = await gated();
+    await defineAgent(r.stub, r.bind(), "main", CLAUDE);
+    const device = await paired(r);
+    const link = await attach(r, device);
+    await report(r, device, link);
+    const { run, start } = await placedAt(r, device, link);
+    await posted(r, device, start, 1, [INIT("sess-q"), { type: "result", result: "I'll check" },
+                                       { type: QUIT_FRAME }], { exit_code: 0 });
+    expect(await status(r, run)).toMatchObject({ state: "failed", code: DEVICE_QUIT });
+  });
+
+  describe("keeps its quit beside each other fact its batches read, so it fails for it", () => {
+    const ANSWER = { type: "result", result: "half done" };
+    const LIMIT = { type: "rate_limit_event", rate_limit_info: {
+      status: "rejected", isUsingOverage: false,
+      resetsAt: Math.floor(Date.now() / 1000) + 3_600 } };
+    const DEFERRED = { type: "result", result: "", stop_reason: "tool_deferred" };
+    /** A device run's state and code once its `batches` are posted, the last with its end. */
+    const ended = async (batches: unknown[][]) => {
+      const r = await gated();
+      await defineAgent(r.stub, r.bind(), "main", CLAUDE);
+      const device = await paired(r);
+      const link = await attach(r, device);
+      await report(r, device, link);
+      const { run, start } = await placedAt(r, device, link);
+      let seq = 1;
+      for (const [at, events] of batches.entries()) {
+        await posted(r, device, start, seq, events,
+                     at === batches.length - 1 ? { exit_code: 0 } : null);
+        seq += events.length;
+      }
+      const { state, code } = await status(r, run) as { state: string; code: string | null };
+      return { state, code };
+    };
+
+    it("a vendor's limit read in the quit's batch, its end in the next", async () => {
+      expect(await ended([[ANSWER, LIMIT, { type: QUIT_FRAME }], []]))
+        .toEqual({ state: "failed", code: VENDOR_LIMIT });
+    });
+
+    it("a vendor's limit read in a batch after the quit's", async () => {
+      expect(await ended([[ANSWER, { type: QUIT_FRAME }], [LIMIT], []]))
+        .toEqual({ state: "failed", code: VENDOR_LIMIT });
+    });
+
+    it("a deferred stop read with the quit", async () => {
+      expect(await ended([[{ type: QUIT_FRAME }, DEFERRED], []]))
+        .toEqual({ state: "failed", code: DEVICE_QUIT });
+    });
   });
 
   it("is settled unknown for the quit once its heartbeat lapses with no end, never away",
@@ -704,16 +1030,17 @@ describe("the protected install's helper, the one word for a device's install (Â
     const key = randomHex(8);
     const other = await helper();
     for (const claim of [
-      {},
-      { proof: await other.sign(claimMessage(code)) },
+      { secret_hash: SECRET_HASH },
+      await claimOf(other, code),
       // Its own key, over another pairing's code: the proof names the pairing it claims.
-      { proof: await held.sign(claimMessage(sha256Hex("another code"))) },
+      { secret_hash: SECRET_HASH, proof: (await claimOf(held, sha256Hex("another code"))).proof },
+      // Its own key's proof, beside another secret's hash: the proof names the secret it keys.
+      { ...await claimOf(held, code), secret_hash: sha256Hex("another secret") },
     ]) {
       expect((await failure(() => r.stub.devicePairClaim({ code, key_id: key, ...claim })))
         .message).toBe(NOT_DEVICES_CLAIM);
     }
-    expect(await r.stub.devicePairClaim({ code, key_id: key,
-                                          proof: await held.sign(claimMessage(code)) }))
+    expect(await r.stub.devicePairClaim({ code, key_id: key, ...await claimOf(held, code) }))
       .toEqual({ state: "paired", device_id: key, name: "Desk" });
   });
 
@@ -762,8 +1089,7 @@ describe("the protected install's helper, the one word for a device's install (Â
     expect(pairings).toMatchObject([{ fingerprint: helperFingerprint(held.key),
                                       replaces: "Laptop" }]);
     const key = randomHex(8);
-    expect(await r.stub.devicePairClaim({ code, key_id: key,
-                                          proof: await held.sign(claimMessage(code)) }))
+    expect(await r.stub.devicePairClaim({ code, key_id: key, ...await claimOf(held, code) }))
       .toEqual({ state: "paired", device_id: key, name: "Desk", replaced: old });
     expect((await r.stub.deviceList(r.bind())).devices.map((device) => device.device_id))
       .toEqual([key]);
@@ -824,7 +1150,7 @@ describe("the protected install's helper, the one word for a device's install (Â
     const held = await helper();
     const { code } = await helperPairing(r, held, device);
     const key = randomHex(8);
-    await r.stub.devicePairClaim({ code, key_id: key, proof: await held.sign(claimMessage(code)) });
+    await r.stub.devicePairClaim({ code, key_id: key, ...await claimOf(held, code) });
     // The device it replaced is gone, and its notice with it.
     expect(await told()).toEqual([]);
     const ownLink = await attach(r, key);

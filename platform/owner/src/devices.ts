@@ -8,15 +8,26 @@
  *   and a user code. It has no life of its own: its row is its codes' life
  *   (`docs/decisions/untangle-2026-11/pairing-life.md`). The owner answers it in their own
  *   session (`devicePairAnswer`), seeing the name, the system and the code the device shows
- *   (RFC 8628 §5.4). The device polls with its device code and its key's proof
- *   (`devicePairClaim`, through the doors' token door), so a copy of the code claims nothing:
- *   pending, too soon (its interval grows by `SLOW_DOWN_S`, to `LINK_PING_S` at most), denied,
- *   gone, or approved, when the doors' new key's id becomes the device's in the claim's unit
- *   and the pairing is gone. Every pairing not claimed ends by an event the owner sees or the
- *   device takes: the owner's withdrawal of it, pending or approved (each shown in the owner's
- *   list); its device's cancel (`devicePairCancel`, through the doors' cancel door); a new
- *   pairing past `MAX_PAIRINGS`, which takes the oldest one's slot; an erasure. The key's
- *   secret is the doors' alone (its directory entry holds its hash, as an API key's: ADR-028).
+ *   (RFC 8628 §5.4). The device polls with its device code, the hash of a key secret it made,
+ *   and its key's proof over both (`devicePairClaim`, through the doors' token door), so a
+ *   copy of the code claims nothing: pending, too soon (its interval grows by `SLOW_DOWN_S`,
+ *   to `LINK_PING_S` at most), denied, gone, or approved, when the key id the doors offer
+ *   becomes the device's in the claim's unit and the pairing is claimed. Every pairing not
+ *   claimed ends by an event the owner sees or the device takes: the owner's withdrawal of
+ *   it, pending or approved (each shown in the owner's list); its device's cancel
+ *   (`devicePairCancel`, through the doors' cancel door); a new pairing past `MAX_PAIRINGS`,
+ *   which takes the oldest one's slot; an erasure. The key's secret is the device's alone: it
+ *   sends only its hash, which the doors write as the key's directory entry (as an API key's:
+ *   ADR-028).
+ * - **A claimed pairing** stays, naming its device, until the device's key is in its hands, so
+ *   a claim whose answer was lost is answered again: a retry with the key's proof is the same
+ *   device, answered as it was, and the doors write the same hash again, so it is answered the
+ *   same key (`docs/decisions/untangle-2026-11/pairing-claim-retry.md`). It ends at the
+ *   device's first attach, at the device's removal, at a retry that finds its device fenced by
+ *   a restore (revoked, its row kept), or at the device's cancel, which then revokes the device
+ *   its claim made: the device gives up a pairing whose device it never held (the app waits
+ *   for a cancelled helper's claim first, and drops a device it answered: the helper forgets
+ *   it, then it is revoked, Unpair's order reversed, so no link says it was removed).
  * - **A device's row** is its key: a call bound by the key (`device` binding) acts only while
  *   the row stands. A revoke (`deviceRevoke`) deletes the row, settles every live run at the
  *   device `unknown` (ADR-040 decision 7) and closes its socket `device_revoked`; the doors
@@ -159,7 +170,7 @@ interface PairingRow {
   user_code: string;
   name: string;
   os: string;
-  state: "pending" | "approved" | "denied";
+  state: "pending" | "approved" | "denied" | "claimed";
   created_at: number;
   polled_at: number | null;
   interval: number;
@@ -167,6 +178,8 @@ interface PairingRow {
   /** 1 when `key` is the protected install's helper's, which then signs the device's reports. */
   helper: number;
   replaces: string | null;
+  /** The device its claim made, while `claimed`; else null. */
+  device: string | null;
 }
 
 function deviceName(value: unknown): string {
@@ -192,6 +205,12 @@ export function deviceId(value: unknown): string {
   return value;
 }
 
+/** A claim's answer: the device it made, and the device it replaced, if any. */
+function paired(device: string, name: string, replaces: string | null): Claimed {
+  return { state: "paired", device_id: device, name,
+           ...replaces === null ? {} : { replaced: replaces } };
+}
+
 export class Devices {
   readonly #storage: OwnerStorage;
 
@@ -205,15 +224,18 @@ export class Devices {
    * In a unit: a pairing in flight for the device code whose secret's hash is `code`, naming
    * the key its device holds, with a fresh user code unused by any other. Past `MAX_PAIRINGS`
    * the oldest pairing not claimed gives way (its device then hears `expired_token`), never
-   * this one refused. Its user code.
+   * this one refused. A claimed one is no pairing in flight: it names a device's row, one a
+   * device row at most, and ends with it (or at its retry, once a fence revoked it). Its user
+   * code.
    */
   pair(code: string, name: string, os: string, now: number, held: PairingKey): string {
     const sql = this.#storage.sql;
-    const over = sql.exec<{ n: number }>("SELECT COUNT(*) AS n FROM device_pairings").one().n
+    const over = sql.exec<{ n: number }>(
+      "SELECT COUNT(*) AS n FROM device_pairings WHERE state != 'claimed'").one().n
       - MAX_PAIRINGS + 1;
     if (over > 0) {
       sql.exec("DELETE FROM device_pairings WHERE code IN (SELECT code FROM device_pairings " +
-                 "ORDER BY rowid LIMIT ?)", over);
+                 "WHERE state != 'claimed' ORDER BY rowid LIMIT ?)", over);
     }
     let user = newUserCode();
     while (sql.exec("SELECT 1 FROM device_pairings WHERE user_code = ?", user).toArray()
@@ -268,10 +290,11 @@ export class Devices {
   /**
    * In a unit: a device's poll by its device code's hash `code`, its key's proof already
    * checked, which claims the key `keyId` once its pairing is approved (the key's row is the
-   * device's, and the pairing is gone). RFC 8628's answer otherwise: gone or unknown, denied
-   * (the pairing gone), pending, or polled sooner than its interval, which grows by
-   * `SLOW_DOWN_S` to `LINK_PING_S` at most, the device's own most (`devicePoll`), so a device
-   * that polls at its most is never held below it.
+   * device's, and the pairing is claimed, naming it). A claimed pairing's poll is its device's
+   * retry, its answer lost: answered as it was, `keyId` unused, while its device stands. RFC
+   * 8628's answer otherwise: gone or unknown, denied (the pairing gone), pending, or polled
+   * sooner than its interval, which grows by `SLOW_DOWN_S` to `LINK_PING_S` at most, the
+   * device's own most (`devicePoll`), so a device that polls at its most is never held below it.
    */
   claim(code: string, keyId: string, now: number): Claimed {
     const sql = this.#storage.sql;
@@ -279,6 +302,15 @@ export class Devices {
       "SELECT * FROM device_pairings WHERE code = ?", code).toArray()[0];
     if (row === undefined) {
       return { state: PAIR_STATES.expired };
+    }
+    if (row.state === "claimed") {
+      // Its device revoked by a restore's fence: it must pair again, as every device there.
+      const name = this.named(row.device!);
+      if (name === null) {
+        sql.exec("DELETE FROM device_pairings WHERE code = ?", code);
+        return { state: PAIR_STATES.expired };
+      }
+      return paired(row.device!, name, row.replaces);
     }
     if (row.state === "denied") {
       sql.exec("DELETE FROM device_pairings WHERE code = ?", code);
@@ -298,9 +330,9 @@ export class Devices {
     if (row.helper === 1) {
       sql.exec("INSERT INTO device_helpers (key_id, helper_key) VALUES (?, ?)", keyId, row.key);
     }
-    sql.exec("DELETE FROM device_pairings WHERE code = ?", code);
-    return { state: "paired", device_id: keyId, name: row.name,
-             ...row.replaces === null ? {} : { replaced: row.replaces } };
+    sql.exec("UPDATE device_pairings SET state = 'claimed', device = ? WHERE code = ?", keyId,
+             code);
+    return paired(keyId, row.name, row.replaces);
   }
 
   // -- devices ---------------------------------------------------------------------------
@@ -334,12 +366,13 @@ export class Devices {
   }
 
   /**
-   * In a unit: the pairing of device code hash `code` gone, its device's cancel. Whether it
-   * stood.
+   * In a unit: the pairing of device code hash `code` gone, its device's cancel. Null when none
+   * stood; else the device its claim made, which its device gave up without its key (the
+   * pairing would be gone at its first attach), or null when it was not claimed.
    */
-  cancel(code: string): boolean {
-    return this.#storage.sql.exec("DELETE FROM device_pairings WHERE code = ? RETURNING code",
-                                  code).toArray().length === 1;
+  cancel(code: string): { readonly device: string | null } | null {
+    return this.#storage.sql.exec<{ device: string | null }>(
+      "DELETE FROM device_pairings WHERE code = ? RETURNING device", code).toArray()[0] ?? null;
   }
 
   /** The key of device `id`'s helper, the one its reports are taken from; null for none. */
@@ -366,8 +399,13 @@ export class Devices {
                            Math.floor(now));
   }
 
-  /** In a unit: the device seen, at most once a `SEEN_INTERVAL_S`. */
-  seen(id: string, now: number): void {
+  /**
+   * In a unit: the device attached, so its key is in its hands: the pairing that made it, if it
+   * stands, gone (nothing is left to answer again), and the device seen, at most once a
+   * `SEEN_INTERVAL_S`.
+   */
+  attached(id: string, now: number): void {
+    this.#storage.sql.exec("DELETE FROM device_pairings WHERE device = ?", id);
     this.#storage.sql.exec(
       "UPDATE devices SET seen_at = ? WHERE key_id = ? AND revoked_at IS NULL AND " +
         "(seen_at IS NULL OR seen_at <= ?)",
@@ -389,6 +427,7 @@ export class Devices {
 
   /** In a unit: the device's row gone, and what is kept beside it. Whether it stood. */
   remove(id: string): boolean {
+    this.#storage.sql.exec("DELETE FROM device_pairings WHERE device = ?", id);
     this.#storage.sql.exec("DELETE FROM device_helpers WHERE key_id = ?", id);
     this.#storage.sql.exec("DELETE FROM device_syncs WHERE key_id = ?", id);
     return this.#storage.sql.exec("DELETE FROM devices WHERE key_id = ? RETURNING key_id", id)
@@ -621,11 +660,18 @@ export interface AnswerRequest {
   readonly approve: boolean;
 }
 
-/** A device's poll, through the doors: its device code's hash, and the key the doors made. */
+/**
+ * A device's poll, through the doors: its device code's hash, the id the doors made for its
+ * key, and the hash of the key secret the device made, which the doors write as its key's.
+ */
 export interface ClaimRequest {
   readonly code: string;
   readonly key_id: string;
-  /** Its pairing key's signature over the pairing's code hash (`claimMessage`); none refused. */
+  readonly secret_hash: string;
+  /**
+   * Its pairing key's signature over the pairing's code hash and `secret_hash`
+   * (`claimMessage`); none refused.
+   */
   readonly proof?: string;
 }
 
@@ -712,21 +758,33 @@ export function noticeSubject(devices: Pick<Devices, "named">, device: string): 
 }
 
 /**
- * In a unit: device `device`'s states let go, as it goes: that no helper holds it, and that its
- * files have names that do not sync (`runs.ts` `unnamedNotice`).
+ * In a unit: device `device` revoked: its states let go (that no helper holds it, and that its
+ * files have names that do not sync, `runs.ts` `unnamedNotice`), its row gone with what is kept
+ * beside it, so its key opens nothing, every live run at it settled `unknown`
+ * (`device_revoked`, ADR-040 decision 7), and its socket closed. The runs it settled, or null
+ * when its row did not stand. The doors then delete its key's directory entry.
  */
-function letGo(o: Pick<DevicesDoorNeeds, "notices">, device: string, now: number): void {
+function revoke(o: Pick<DevicesDoorNeeds, "notices" | "devices" | "runs" | "link">,
+                device: string, now: number): string[] | null {
   o.notices.state(NOT_PROTECTED, noticeKey(device), null, now);
   o.notices.state(SYNC_UNNAMED, noticeKey(device), null, now);
+  const ended = o.devices.remove(device)
+    ? o.runs.endPlace(`device:${device}`, DEVICE_REVOKED, now) : null;
+  o.link.close(device, "revoked");
+  return ended;
 }
 
 /** A device code's hash, as the doors hand it from a poll or a cancel. */
 function codeHash(request: unknown): string {
-  const code = (request as { code?: unknown } | null)?.code;
-  if (typeof code !== "string" || !HEX64.test(code)) {
-    throw new Refusal("invalid", "a device code's hash is 64 hex");
+  return hash64((request as { code?: unknown } | null)?.code, "a device code's hash");
+}
+
+/** `value`, the SHA-256 hex it names as `what`; else refused. */
+function hash64(value: unknown, what: string): string {
+  if (typeof value !== "string" || !HEX64.test(value)) {
+    throw new Refusal("invalid", `${what} is 64 hex`);
   }
-  return code;
+  return value;
 }
 
 /** Whether `signed` is the helper key `key`'s over device `device`'s report of `epoch`. */
@@ -779,36 +837,39 @@ export const devicesDoors = Object.freeze({
   },
   /**
    * A device's poll by its device code (no binding: the doors verified the code's MAC and
-   * routed it here; the hash is checked against the pairing's own row), claiming the key the
-   * doors made once the owner approved. An erased or erasing owner pairs nothing.
+   * routed it here; the hash is checked against the pairing's own row), claiming the key id
+   * the doors offer once the owner approved, its proof over the code's hash and the device's
+   * secret hash (`claimMessage`), or answered again as its claim was (the device's own id,
+   * whose entry the doors write with the same hash) when that answer was lost. An erased or
+   * erasing owner pairs nothing.
    */
   async devicePairClaim(o: DevicesDoorNeeds, door: Door<ClaimRequest, "none">):
       Promise<Claimed> {
-    const { key_id: keyId, proof } = (door.request ?? {}) as Partial<ClaimRequest>;
+    const { key_id: keyId, secret_hash: secret, proof } =
+      (door.request ?? {}) as Partial<ClaimRequest>;
     const code = codeHash(door.request);
     const key = deviceId(keyId);
+    const secretHash = hash64(secret, "a device key's secret hash");
     if (o.gone()) {
       return { state: PAIR_STATES.expired };
     }
     // A pairing is claimed only with its key's proof over the pairing's own code hash, so a
-    // process that copied the device code claims nothing, however long its row stands.
-    // Checked before the unit (WebCrypto is async); a bad proof leaves it as it was.
+    // process that copied the device code claims nothing, however long its row stands; and
+    // over the hash of the secret the doors key it with, so a proof copied from a poll, its
+    // claim's or a retry's, keys only a secret its device alone holds. Checked before the unit
+    // (WebCrypto is async); a bad proof leaves it as it was.
     const held = await o.door(() => o.devices.pairingKey(code));
     if (held !== null && !(typeof proof === "string"
-        && await keySigned(held, claimMessage(code), proof))) {
+        && await keySigned(held, claimMessage(code, secretHash), proof))) {
       throw new Refusal("invalid", NOT_DEVICES_CLAIM);
     }
     const claimed = await o.door(() => {
       const now = clock();
       const done = o.devices.claim(code, key, now);
-      // The device it replaces revoked in the same unit: its row gone, its runs settled, its
-      // socket closed, so every copy of its old key opens nothing from here on.
+      // The device it replaces revoked in the same unit, so every copy of its old key opens
+      // nothing from here on (a retry's finds it gone already).
       if (done.state === "paired" && done.replaced !== undefined) {
-        letGo(o, done.replaced, now);
-        if (o.devices.remove(done.replaced)) {
-          o.runs.endPlace(`device:${done.replaced}`, DEVICE_REVOKED, now);
-        }
-        o.link.close(done.replaced, "revoked");
+        revoke(o, done.replaced, now);
       }
       return done;
     });
@@ -818,15 +879,26 @@ export const devicesDoors = Object.freeze({
   /**
    * A device's cancel of its pairing by its device code (no binding: the doors verified the
    * code's MAC and routed it here), as it gives the pairing up: its row gone, whatever its
-   * state, so the owner is shown it no more and nothing claims it. Whether it stood.
+   * state, so the owner is shown it no more and nothing claims it. A claimed one's device is
+   * revoked with it (`revoked`, whose key's directory entry the doors delete): its claim's
+   * answer was lost, and its device gave up without its key. Whether it stood.
    */
   async devicePairCancel(o: DevicesDoorNeeds, door: Door<CancelRequest, "none">):
-      Promise<{ cancelled: boolean }> {
+      Promise<{ cancelled: boolean; revoked?: string }> {
     const code = codeHash(door.request);
     if (o.gone()) {
       return { cancelled: false };
     }
-    return { cancelled: await o.door(() => o.devices.cancel(code)) };
+    const answer = await o.door(() => {
+      const ended = o.devices.cancel(code);
+      if (ended === null || ended.device === null) {
+        return { cancelled: ended !== null };
+      }
+      revoke(o, ended.device, clock());
+      return { cancelled: true, revoked: ended.device };
+    });
+    await o.sync();
+    return answer;
   },
   /**
    * A device's report (`work`, the device's key), the answer to its attach's `signin-check`
@@ -891,10 +963,7 @@ export const devicesDoors = Object.freeze({
     const answer = await o.door(() => {
       door.check();
       const device = deviceId(door.request?.device_id);
-      letGo(o, device, clock());
-      const ended = o.devices.remove(device)
-        ? o.runs.endPlace(`device:${device}`, DEVICE_REVOKED, clock()) : null;
-      o.link.close(device, "revoked");
+      const ended = revoke(o, device, clock());
       return { device_id: device, revoked: ended !== null, runs: ended?.length ?? 0 };
     });
     await o.sync();

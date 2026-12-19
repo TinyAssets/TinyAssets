@@ -434,7 +434,9 @@ API reference says to branch on `limit_source`. Part 3's rejection of both is re
   its capture triggers rebuilt to image it). `Egress.limitOf(run)` is the run's `RunLimit`: null
   where none of its calls was refused (as `refusedOf` counts them), else `account` where any
   refused call says so, else `unknown` where any names none (another vendor's, an older
-  gateway's, an unmapped value), else `upstream`.
+  gateway's, an unmapped value), else `upstream`. Changed by `vendor-limit-move-2.md`
+  (decision 2): the run keeps it (`runs.vendor_limit`), folded in at each refused call's
+  settle, so the receipts' prune changes nothing of it, and `Egress.limitOf` is gone.
 - **Hold by limit** (`runs.ts` `#limited`): `upstream` holds nothing, and lets go (`#lift`) a
   hold a batch made before its calls' limit settled; `account` and `unknown` hold as before. The
   run settles `failed`, `vendor_limit`, in every class (Fact 8). The egress door hands every

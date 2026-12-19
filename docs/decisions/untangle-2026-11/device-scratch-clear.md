@@ -32,7 +32,9 @@ home has no cleaner.
    key run both reach): the index read, old scratch let go while the disk is low, never a live
    run's agent, then its agent's folder made (0700) and marked used, and what went pushed as
    `ta.scratch_cleared`. The room comes first because a user's write fails on a full disk where
-   root's (the sandbox's runner) does not.
+   root's (the sandbox's runner) does not. (Corrected by `device-scratch-disk.md`: `#runCli`
+   came after the sync-in, whose SQLite mirror failed on a low disk before the room was made;
+   the pruning now runs in `DeviceRun#run`, before anything the run writes.)
 3. **A run is handed the starts of the runs live in its runner** (`RunPlace.live`, from
    `DeviceRunner#runs`), as the sandbox's `liveStarts`: `reclaimHomes` reads their ids, the
    pruning their agents. It replaces `live: (run) => boolean`. Handing the map of runs itself
@@ -234,8 +236,9 @@ mutation, then the tests that failed):
 - the words name the sandbox's disk wherever (`view.js`): the words' scratch test.
 - `join(layout.scratch, agent)` for `scratchOf` (`core/scratch.ts`): none: the same string, so no
   behaviour tells them apart; one spelling is held by there being one.
-- the device pushes nothing it cleared (`run.ts`): none in CI (no low disk in the unprivileged
-  suite); the hand run above failed. Owed below.
+- the device pushes nothing it cleared (`run.ts`): none in CI here (no low disk in the
+  unprivileged suite); the hand run above failed. Held since by `scratch-disk.test.ts` on macOS
+  CI (`device-scratch-disk.md`).
 - `removeWithin` never makes the tree writable (`fsafe.ts`): the core's 0555, sweep-first, home and
   swapped-link tests.
 - `writable` adds read and search, not write (`fsafe.ts`): the core's 0555 test.
@@ -322,14 +325,17 @@ mutation, then the tests that failed):
 
 ## Owed
 
-- [ ] A device run on a real small disk in CI, so the device's told event is held by a test:
+- [x] A device run on a real small disk in CI, so the device's told event is held by a test:
   a macOS `hdiutil` image, as `runner/fold.test.ts` makes one, in a job of
-  `platform-desktop-macos.yml` (`untangle/device-scratch-disk`).
-- [ ] A sync-in removal in the workspace that is refused (a run made a folder 0555 and the owner
+  `platform-desktop-macos.yml` (`untangle/device-scratch-disk`). Done:
+  `desktop/runner/scratch-disk.test.ts` in the `scratch-disk` job, the image helper shared
+  (`device-scratch-disk.md`).
+- [x] A sync-in removal in the workspace that is refused (a run made a folder 0555 and the owner
   deleted its folder) throws, so every later run fails at its sync-in until the user fixes the
   modes by hand (`core/sync.ts` `theirs` and `goneFolder`, each `remove`; main's behaviour, review
   6102d). Its fix: the sync tells the owner which folder it could not remove, leaves it, and
-  carries on, so the run goes on (`untangle/sync-unremovable`).
+  carries on, so the run goes on (`untangle/sync-unremovable`). Done, sync-out's removals with
+  it: `sync-unremovable.md`.
 
 ## Sources (read 2026-12-13; [GNU1], [LL1] 2026-12-19)
 

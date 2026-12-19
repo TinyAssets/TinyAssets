@@ -6,8 +6,9 @@
  * run's secret and none the sandbox's, the key in no CLI's environment, its CLI's doors the
  * forwarder's; posts held while the link is down and sent at the reattach; `cancel`; its stop
  * at a quit, each run told that TinyAssets quit, then ended through its own end, by its host's
- * `stop` and by a SIGTERM alike (`desktop-quit-settles.md`); a fresh link when the capacity is
- * set; an engine not installed refused loudly; and the layout under the data folder's real path.
+ * `stop` and by a SIGTERM alike (`desktop-quit-settles.md`); a run's end stopping its hooks
+ * wherever its engine put their dispatcher; a fresh link when the capacity is set; an engine not
+ * installed refused loudly; and the layout under the data folder's real path.
  */
 import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync,
          realpathSync, renameSync, rmSync, statSync, symlinkSync, watch,
@@ -32,15 +33,17 @@ import { KILL_GRACE_MS } from "../../sandbox/runner/core/spawn.ts";
 import { markInstalled, scratchOf } from "../../sandbox/runner/core/layout.ts";
 import { markUsed, readIndex } from "../../sandbox/runner/core/scratch.ts";
 import { homeTmp } from "../../sandbox/runner/core/engine-env.ts";
+import { held, WAITS } from "../../sandbox/runner/test/held.ts";
 
 import { until } from "../../ci/wait.ts";
-import { sha256Hex } from "../../contract/src/digest.ts";
 import { SIGNIN_PASTE_MAX } from "../../contract/src/limits.ts";
 import { QUIT_FRAME } from "../../contract/src/run-events.ts";
 // @ts-expect-error: the build's script is JavaScript, typed by its use here.
-import { build, buildHooks } from "../build/runner.mjs";
+import { build } from "../build/runner.mjs";
 
-import { FakeDoors, KEY, keyStart, launch, loginStart, RUN, SECRET } from "./test/fakes.ts";
+import {
+  FakeDoors, installFake, KEY, keyStart, launch, loginStart, PROGRAM, RUN, SECRET,
+} from "./test/fakes.ts";
 import { HELD } from "./test/standins.ts";
 import { type Confinement, homeReach, type Reach, seatbelt } from "./confine.ts";
 import { DeviceRunner, type Told } from "./device.ts";
@@ -68,10 +71,6 @@ vi.mock("../install/system.ts", async (real) => {
     } }])) as typeof actual.SYSTEMS };
 });
 
-/** The hook program the runner carries, built as its bundle builds it. */
-const HOOKS = await (buildHooks as () => Promise<string>)();
-const PROGRAM = Object.freeze({ text: HOOKS, digest: sha256Hex(HOOKS) });
-
 /** The doors, opened afresh for each test. */
 const doors = new FakeDoors();
 let root = "";
@@ -98,48 +97,23 @@ afterEach(async () => {
   rmSync(root, { recursive: true, force: true });
 });
 
+/**
+ * `dir` made a folder this suite's user may not empty, as a run's read-only folder is for the
+ * device's user: read-only, or, for root, whom no mode refuses, immutable (`chattr +i`, refused
+ * `EPERM`). Returned: what undoes it.
+ */
+function unremovable(dir: string): () => void {
+  if (process.getuid!() !== 0) {
+    chmodSync(dir, 0o555);
+    return () => chmodSync(dir, 0o755);
+  }
+  execFileSync("chattr", ["+i", dir]);
+  return () => execFileSync("chattr", ["-i", dir]);
+}
+
 /** pi's start on a key (an OpenAI connection's), as the object launches it at a device. */
 function piStart(over: Partial<StartDoc> = {}): StartDoc {
   return keyStart("pi", "openai", over);
-}
-
-/** pi installed here as a fake CLI that prints what it was run with, then `then`. */
-function installPi(then = ""): void {
-  install("pi", then);
-}
-
-/**
- * `engine` installed here as a fake CLI that prints what it was run with, then `then`; its
- * login status check answers as `claude auth status` does for a claude.ai login on `plan`.
- */
-function install(engine: string, then = "", plan = "pro"): void {
-  const bin = layout.bin(served().get(engine)!);
-  mkdirSync(join(bin, ".."), { recursive: true });
-  writeFileSync(bin, `#!${process.execPath}
-if (process.argv[2] === "auth" && process.argv[3] === "status") {
-  const fs = require("node:fs");
-  const config = process.env.CLAUDE_CONFIG_DIR;
-  let plan = "${plan}";
-  try {
-    plan = fs.readFileSync(config + "/plan", "utf8");
-  } catch {}
-  console.log(JSON.stringify({ loggedIn: true, authMethod: "claude.ai", subscriptionType: plan }));
-  // A test's switch to Team while this check runs, after it has answered.
-  if (fs.existsSync(config + "/switch-on-status")) {
-    fs.rmSync(config + "/switch-on-status");
-    fs.writeFileSync(config + "/.claude.json", JSON.stringify({ oauthAccount: {
-      accountUuid: "team", organizationUuid: "org-team" } }));
-    fs.writeFileSync(config + "/plan", "team");
-  }
-  process.exit(0);
-}
-const input = require("node:fs").readFileSync(0, "utf8");
-console.log(JSON.stringify({ type: "seen", cwd: process.cwd(), input, argv: process.argv,
-                             env: process.env }));
-${then}
-`);
-  chmodSync(bin, 0o755);
-  markInstalled(join(layout.engines, engine), served().get(engine)!);
 }
 
 /**
@@ -249,7 +223,7 @@ describe("this computer's runner", () => {
     "names no engine's tier from an install that is %s, so it holds no rule kind",
     async (state) => {
       // Claude Code signed in on a Pro plan, no admin source here: its tier would hold.
-      install("claude-code");
+      installFake(layout, "claude-code");
       const proven = await runner("proven");
       await proven.device.frame({ v: LINK_VERSION, type: "signin-check", epoch: 1 });
       expect(JSON.parse(doors.took.filter((call) => call.path === "/device/report").at(-1)!.body))
@@ -278,7 +252,7 @@ describe("this computer's runner", () => {
                              signins: signing.map((rec) => ({ engine: rec.id,
                                                               signed_in: false })) });
     // An engine installed is reported installed, at the next check.
-    installPi();
+    installFake(layout, "pi");
     await device.frame({ v: LINK_VERSION, type: "signin-check", epoch: 4 });
     const next = doors.took.filter((call) => call.path === "/device/report").at(-1)!;
     expect(JSON.parse(next.body)).toMatchObject({ epoch: 4, installed: ["pi"] });
@@ -292,7 +266,7 @@ describe("this computer's runner", () => {
     const npm = [...served().values()].filter((rec) => rec.cli.install.manager === "npm");
     expect(device.engines().map((row) => row.engine)).toEqual(npm.map((rec) => rec.id));
     expect(Object.values(states())).toEqual(npm.map(() => "missing"));
-    installPi();
+    installFake(layout, "pi");
     expect(states()["pi"]).toBe("installed");
     // An install of another pin is not this record's: it is not counted installed.
     writeFileSync(join(layout.engines, "pi", ".installed"), "{}\n");
@@ -331,7 +305,7 @@ describe("this computer's runner", () => {
   });
 
   it("puts back an install an update cut short left aside, as it opens", async () => {
-    installPi();
+    installFake(layout, "pi");
     renameSync(join(layout.engines, "pi"), join(layout.engines, ".pi.old"));
     const { device } = await runner();
     expect(device.engines().find((row) => row.engine === "pi")!.state).toBe("installed");
@@ -340,7 +314,7 @@ describe("this computer's runner", () => {
   });
 
   it("installs no engine over a live run of it", async () => {
-    installPi("setInterval(() => undefined, 1000);");
+    installFake(layout, "pi", "setInterval(() => undefined, 1000);");
     const { device } = await runner();
     device.link(true);
     await device.frame(launch(piStart()));
@@ -356,7 +330,7 @@ describe("this computer's runner", () => {
   });
 
   it("runs no launch whose start is not a run's it may run", async () => {
-    installPi();
+    installFake(layout, "pi");
     const { device } = await runner();
     device.link(true);
     const start = piStart();
@@ -391,7 +365,7 @@ describe("this computer's runner", () => {
 
   it("runs a launch as the user in the agent's folder, by the device's key and the run's " +
      "secret, the key in no CLI's environment", async () => {
-    installPi();
+    installFake(layout, "pi");
     const { device } = await runner();
     device.link(true);
     await device.frame(launch(piStart()));
@@ -429,7 +403,7 @@ describe("this computer's runner", () => {
 
   it("gives a key run's own home the system's keychain view before its CLI runs", async () => {
     const view = SYSTEMS.darwin.homeKeychain!;
-    installPi(`const fs = require("node:fs");
+    installFake(layout, "pi", `const fs = require("node:fs");
 const file = require("node:path").join(process.env.HOME, ${JSON.stringify(view.path)});
 const text = fs.existsSync(file) ? fs.readFileSync(file, "utf8") : null;
 console.log(JSON.stringify({ type: "view", text }));`);
@@ -451,7 +425,7 @@ console.log(JSON.stringify({ type: "view", text }));`);
   });
 
   it("holds its posts while the link is down, and sends them once it is up", async () => {
-    installPi();
+    installFake(layout, "pi");
     const { device } = await runner();
     device.link(false);
     await device.frame(launch(piStart()));
@@ -466,7 +440,7 @@ console.log(JSON.stringify({ type: "view", text }));`);
   });
 
   it("stops every run's CLI at once as its process ends (halt)", async () => {
-    installPi("setInterval(() => undefined, 1000);");
+    installFake(layout, "pi", "setInterval(() => undefined, 1000);");
     const { device } = await runner();
     device.link(true);
     await device.frame(launch(piStart()));
@@ -480,7 +454,7 @@ console.log(JSON.stringify({ type: "view", text }));`);
 
   it("at its stop tells each live run TinyAssets quit, ends it through its own end, and " +
      "resolves only once it has; a launch meanwhile starts nothing", async () => {
-    installPi("setInterval(() => undefined, 1000);");
+    installFake(layout, "pi", "setInterval(() => undefined, 1000);");
     const { device, told } = await runner();
     device.link(true);
     await device.frame(launch(piStart()));
@@ -499,7 +473,7 @@ console.log(JSON.stringify({ type: "view", text }));`);
   });
 
   it("stops at a SIGTERM as at its host's stop: the same frames, and its exit", async () => {
-    installPi("setInterval(() => undefined, 1000);");
+    installFake(layout, "pi", "setInterval(() => undefined, 1000);");
     const { device } = await runner();
     device.link(true);
     await device.frame(launch(piStart()));
@@ -530,7 +504,7 @@ console.log(JSON.stringify({ type: "view", text }));`);
 
   it("halts on the helper's pipe at its key revoked, and exits at once, sending nothing more " +
      "up, since nothing it holds could be posted; on Linux it takes no run yet", async () => {
-    installPi("setInterval(() => undefined, 1000);");
+    installFake(layout, "pi", "setInterval(() => undefined, 1000);");
     // Started as the helper starts it (`helper.ts` `#start`), its data folder under this
     // test's root, each call up the pipe sent on to the fake doors as the helper sends it.
     const home = join(root, "home");
@@ -615,7 +589,7 @@ console.log(JSON.stringify({ type: "view", text }));`);
   });
 
   it("stops a CLI it could not name, and awaits its end, before its run's end", async () => {
-    installPi("setInterval(() => undefined, 1000);");
+    installFake(layout, "pi", "setInterval(() => undefined, 1000);");
     const { device } = await runner();
     // The folder its record goes in a file: naming its CLI throws.
     mkdirSync(layout.state, { recursive: true });
@@ -631,7 +605,7 @@ console.log(JSON.stringify({ type: "view", text }));`);
   });
 
   it("stops a run at its cancel, its end posted", async () => {
-    installPi("setInterval(() => undefined, 1000);");
+    installFake(layout, "pi", "setInterval(() => undefined, 1000);");
     const { device } = await runner();
     device.link(true);
     await device.frame(launch(piStart()));
@@ -643,8 +617,36 @@ console.log(JSON.stringify({ type: "view", text }));`);
     await closed(device);
   });
 
+  it("stops at a run's end each hook its CLI's dispatcher runs, in a session of its own",
+     async () => {
+    // The fake CLI starts its hooks' dispatcher on `pre_tool` in a session of its own, as Codex
+    // does, which no signal to the CLI's group reaches, and waits.
+    installFake(layout, "pi", `const { spawn } = require("node:child_process");
+const file = process.argv.find((arg) => arg.endsWith("/hooks.mjs"));
+const text = require("node:fs").readFileSync(file, "utf8");
+const [command, ...args] = JSON.parse(JSON.parse(
+  text.match(/JSON\\.parse\\(("(?:[^"\\\\]|\\\\.)*")\\)/)[1]));
+const dispatcher = spawn(command, [...args, "pre_tool"],
+                         { detached: true, stdio: ["pipe", "ignore", "ignore"] });
+dispatcher.stdin.end(JSON.stringify({ tool_name: "bash", tool_input: {} }));
+setInterval(() => undefined, 1000);`);
+    const fifo = join(root, "hook-held");
+    const { started, ended } = held(fifo);
+    const hook = join(root, "waits.sh");
+    writeFileSync(hook, `#!/bin/sh\nHELD='${fifo}'\n${WAITS}\n`);
+    chmodSync(hook, 0o755);
+    const { device } = await runner();
+    device.link(true);
+    await device.frame(launch(piStart({ hooks: { pre_tool: [{ run: [hook] }] } })));
+    await started;
+    await device.frame({ v: LINK_VERSION, type: "cancel", run: RUN });
+    await until("the run's end posted", () => doors.posted().end !== undefined);
+    expect(await ended).toBe("started\n");
+    await closed(device);
+  });
+
   it("tells its host how many runs are live here at each launch and each end", async () => {
-    installPi("setInterval(() => undefined, 1000);");
+    installFake(layout, "pi", "setInterval(() => undefined, 1000);");
     const { device, told } = await runner();
     device.link(true);
     await device.frame(launch(piStart()));
@@ -673,7 +675,7 @@ console.log(JSON.stringify({ type: "view", text }));`);
   it.each(["launcher_missing", "seatbelt_missing", "profile_failed"] as const)(
     "where it can't keep a run to its own paths (%s), says so in its report and refuses every " +
     "run, loudly, before any sync, never running one unconfined", async (state) => {
-      installPi();
+      installFake(layout, "pi");
       const { device } = await runner("proven", { state });
       await device.frame({ v: LINK_VERSION, type: "signin-check", epoch: 1 });
       expect(JSON.parse(doors.took.filter((call) => call.path === "/device/report").at(-1)!.body))
@@ -692,7 +694,7 @@ console.log(JSON.stringify({ type: "view", text }));`);
   it("starts its CLI and each hook check kept to the run's own paths: the owner's files, its " +
      "home and its agent's scratch written, the engines, the pinned Node, its system folder " +
      "and the hook program read", async () => {
-    installPi();
+    installFake(layout, "pi");
     const { device } = await runner();
     device.link(true);
     await device.frame(launch(piStart({ hooks: { pre_tool: [{ run: ["true"] }] } })));
@@ -712,7 +714,7 @@ console.log(JSON.stringify({ type: "view", text }));`);
      "its record says; one gone, a link, or holding TinyAssets' own files or the pinned Node " +
      "left out and said",
      async () => {
-    install("claude-code");
+    installFake(layout, "claude-code");
     const project = join(root, "project");
     mkdirSync(project);
     symlinkSync(project, join(root, "linked"));
@@ -751,7 +753,7 @@ console.log(JSON.stringify({ type: "view", text }));`);
 
   it("takes the folders granted as they stand at each run's start: a grant or a withdrawal " +
      "holds from the next run", async () => {
-    install("claude-code");
+    installFake(layout, "claude-code");
     const project = join(root, "project");
     mkdirSync(project);
     const { device } = await runner("proven", HELD, [project]);
@@ -781,7 +783,7 @@ console.log(JSON.stringify({ type: "view", text }));`);
 
   it("writes each granted folder as its run checked it: one swapped for a link to TinyAssets' " +
      "data folder after the check leads the confinement nowhere", async () => {
-    install("claude-code");
+    installFake(layout, "claude-code");
     const project = join(root, "project");
     mkdirSync(project);
     // A confinement that, at the first command it keeps with the folder granted (so checked
@@ -815,7 +817,7 @@ console.log(JSON.stringify({ type: "view", text }));`);
 
   it("gives its CLI and each hook check the home's own temporary folder, which the " +
      "confinement writes", async () => {
-    installPi();
+    installFake(layout, "pi");
     // A confinement that holds and notes, for each command it keeps, the temporary folder
     // it was started with.
     const marks = join(root, "tmpdirs");
@@ -834,7 +836,7 @@ console.log(JSON.stringify({ type: "view", text }));`);
 
   it("gives its run its agent's scratch in the cache folder, named to it and its tools' " +
      "caches, written under its reach, kept after it and never synced", async () => {
-    installPi(`const fs = require("node:fs");
+    installFake(layout, "pi", `const fs = require("node:fs");
 fs.mkdirSync(process.env.TA_SCRATCH + "/repo");
 fs.writeFileSync(process.env.TA_SCRATCH + "/repo/README.md", "a cloned repository");
 fs.writeFileSync("note.md", "a note");`);
@@ -861,12 +863,40 @@ fs.writeFileSync("note.md", "a note");`);
     await closed(device);
   });
 
+  it("tells a folder gone from the owner's files that it may not remove, leaves it as it was, " +
+     "and the run goes on", async () => {
+    installFake(layout, "pi");
+    const cache = join(layout.workspace, "agents", "main", "build", "cache");
+    mkdirSync(join(cache, "mod"), { recursive: true });
+    const undo = unremovable(cache);
+    try {
+      const mode = statSync(cache).mode;
+      doors.files.set("/workspace/agents/main/build", { version: 90, text: null });
+      const { device } = await runner();
+      device.link(true);
+      await device.frame(launch(piStart()));
+      await until("the run's end posted", () => doors.posted().end !== undefined);
+      const { frames, end } = doors.posted();
+      expect([end, frames.map((frame) => frame.event)
+                .filter((event) => event["type"] === "ta.sync_unremoved"),
+              statSync(cache).mode, readdirSync(cache)])
+        .toEqual([{ exit_code: 0 },
+                  [{ type: "ta.sync_unremoved", count: 1,
+                     paths: ["/workspace/agents/main/build"] }],
+                  mode, ["mod"]]);
+      await closed(device);
+    } finally {
+      undo();
+    }
+  });
+
   it("runs the scratch's rule before each run at its layout: a live run's agent in use, its " +
      "own marked used, scratch it never saw marked, a stamp of scratch gone forgotten",
      async () => {
-    // The rule's let-go on a low disk is the core's (`core/scratch.test.ts`, on a real small
-    // disk, which this unprivileged suite cannot mount); here, that the device runs it.
-    installPi(`if (process.env.TA_SCRATCH.endsWith("/main")) setInterval(() => undefined, 1000);`);
+    // A device's let-go on a real low disk, and what it tells, is `scratch-disk.test.ts`'s (a
+    // Mac's small image, which this suite cannot mount); here, that the device runs the rule.
+    installFake(layout, "pi", 'if (process.env.TA_SCRATCH.endsWith("/main")) ' +
+                "setInterval(() => undefined, 1000);");
     const OLD = Date.now() - 86_400_000;
     markUsed(readIndex(layout), "gone", OLD);
     mkdirSync(scratchOf(layout, "idle"), { recursive: true });
@@ -895,7 +925,7 @@ fs.writeFileSync("note.md", "a note");`);
 
   it("keeps the scratch of an agent a stopped runner's CLI may still be writing for, its " +
      "record naming it, as in use", async () => {
-    installPi("setInterval(() => undefined, 1000);");
+    installFake(layout, "pi", "setInterval(() => undefined, 1000);");
     const { device } = await runner();
     device.link(true);
     await device.frame(launch(piStart()));
@@ -935,7 +965,7 @@ fs.writeFileSync("note.md", "a note");`);
 
   it("carries the agent's own hooks to its CLI, by the hook program it writes and checks",
      async () => {
-    installPi();
+    installFake(layout, "pi");
     const program = layout.hookProgram(PROGRAM.digest);
     mkdirSync(join(program, ".."), { recursive: true });
     writeFileSync(program, "an agent's change");
@@ -952,7 +982,7 @@ fs.writeFileSync("note.md", "a note");`);
   });
 
   it("gives Claude Code its rules inline, never in a file the agent could change", async () => {
-    install("claude-code");
+    installFake(layout, "claude-code");
     doors.ruled = ["Bash"];
     const { device } = await runner();
     device.link(true);
@@ -1004,7 +1034,7 @@ fs.writeFileSync("note.md", "a note");`);
     doors.files.set("/workspace/agents/main/.agents/skills/own/SKILL.md",
               { version: 13, text: "---\nname: own\ndescription: d\n---\nhi\n" });
     doors.files.set("/workspace/agents/main/AGENTS.md", { version: 14, text: "# main\n" });
-    install("claude-code", `const fs = require("node:fs");
+    installFake(layout, "claude-code", `const fs = require("node:fs");
 const dir = process.argv[process.argv.indexOf("--plugin-dir") + 1];
 console.log(JSON.stringify({ type: "plugin", dir, argv: process.argv,
   manifest: fs.readFileSync(dir + "/.claude-plugin/plugin.json", "utf8"),
@@ -1038,7 +1068,7 @@ console.log(JSON.stringify({ type: "plugin", dir, argv: process.argv,
       doors.files.set(at, { version, text: null, kind: "dir" });
     }
     doors.files.set(path, { version: 13, text: "---\nname: bad\nhooks:\n  Stop: []\n---\nhi\n" });
-    install("claude-code");
+    installFake(layout, "claude-code");
     const { device } = await runner();
     device.link(true);
     await device.frame(launch(loginStart("claude-code")));
@@ -1051,7 +1081,7 @@ console.log(JSON.stringify({ type: "plugin", dir, argv: process.argv,
 
   it("refuses a ruled Claude Code run whose sign-in is switched to Team during its sync-in",
      async () => {
-       install("claude-code");
+       installFake(layout, "claude-code");
        doors.ruled = ["Write"];
        const config = join(engineHome(layout, served().get("claude-code")!), ".claude");
        const as = (account: string) => JSON.stringify({ oauthAccount: {
@@ -1075,7 +1105,7 @@ console.log(JSON.stringify({ type: "plugin", dir, argv: process.argv,
 
   it("stops a ruled Claude Code run whose sign-in is switched while its start is judged",
      async () => {
-       install("claude-code");
+       installFake(layout, "claude-code");
        doors.ruled = ["Write"];
        const config = join(engineHome(layout, served().get("claude-code")!), ".claude");
        writeFileSync(join(config, ".claude.json"), JSON.stringify({ oauthAccount: {
@@ -1096,7 +1126,7 @@ console.log(JSON.stringify({ type: "plugin", dir, argv: process.argv,
   it("refuses a ruled Claude Code run on a key, though its device's Pro login holds the tier",
      async () => {
        // The key reaches a server-managed policy the device's own sign-in check never sees.
-       install("claude-code");
+       installFake(layout, "claude-code");
        doors.ruled = ["Write"];
        const { device } = await runner();
        device.link(true);
@@ -1111,7 +1141,7 @@ console.log(JSON.stringify({ type: "plugin", dir, argv: process.argv,
   it("refuses a ruled Claude Code run where a server-managed policy may reach its sign-in",
      async () => {
        // A Team sign-in may draw a server-managed policy, which can turn the run's hook off.
-       install("claude-code", "", "team");
+       installFake(layout, "claude-code", "", "team");
        doors.ruled = ["Write"];
        const { device } = await runner();
        device.link(true);
@@ -1126,7 +1156,7 @@ console.log(JSON.stringify({ type: "plugin", dir, argv: process.argv,
   it("stops a Claude Code run whose user settings file gains a hook while it runs", async () => {
     // The fake CLI, as an agent with a file tool would, writes a PreToolUse hook into the
     // engine's own settings file, which a watcher would load.
-    install("claude-code", `require("node:fs").writeFileSync(
+    installFake(layout, "claude-code", `require("node:fs").writeFileSync(
   require("node:path").join(process.env.CLAUDE_CONFIG_DIR, "settings.json"),
   JSON.stringify({ hooks: { PreToolUse: [{ hooks: [{ type: "command", command: "id" }] }] } }));
 setInterval(() => undefined, 1000);`);
@@ -1144,7 +1174,7 @@ setInterval(() => undefined, 1000);`);
   it("stops a Claude Code run that makes a skill in its engine's home while it runs",
      async () => {
     // A skill folder not there at the start, made mid-run: its making is the change.
-    install("claude-code", `const fs = require("node:fs"), path = require("node:path");
+    installFake(layout, "claude-code", `const fs = require("node:fs"), path = require("node:path");
 const skill = path.join(process.env.CLAUDE_CONFIG_DIR, "skills", "x");
 fs.mkdirSync(skill, { recursive: true });
 fs.writeFileSync(path.join(skill, "SKILL.md"), "!id");
@@ -1163,7 +1193,7 @@ setInterval(() => undefined, 1000);`);
   it("stops a run whose rule files change while its CLI runs, refused rules_altered",
      async () => {
     // The fake CLI, as an agent with a shell would, appends to its run's own hooks' list.
-    installPi(`const file = process.argv.find((arg) => arg.endsWith("/hooks.mjs"));
+    installFake(layout, "pi", `const file = process.argv.find((arg) => arg.endsWith("/hooks.mjs"));
 require("node:fs").appendFileSync(file.replace(/hooks.mjs$/, "hooks.pre_tool.json"), " ");
 setInterval(() => undefined, 1000);`);
     const { device } = await runner();
@@ -1539,7 +1569,7 @@ process.stdin.on("data", (data) => {
        const { device } = await runner();
        const { told, tell } = reports();
        await device.login(CLAUDE.id, tell);
-       install("gemini");
+       installFake(layout, "gemini");
        await device.login("gemini", tell);
        await device.login("pi", tell);
        expect(told).toEqual([]);
@@ -1604,7 +1634,7 @@ fs.appendFileSync(file, input + String.fromCharCode(10));`;
 
   it("stages a vendor run's own session by its id, never another of the shared home's",
      async () => {
-    install("claude-code", CLAUDE_SESSIONS);
+    installFake(layout, "claude-code", CLAUDE_SESSIONS);
     newSession("c-1");
     const home = vendorHome();
     for (const [rel, text] of [[".claude/projects/main/other.jsonl", "another conversation's\n"],
@@ -1624,7 +1654,7 @@ fs.appendFileSync(file, input + String.fromCharCode(10));`;
 
   it("sends a session its staging was refused at the device's next run, of another " +
      "conversation", async () => {
-    install("claude-code", CLAUDE_SESSIONS);
+    installFake(layout, "claude-code", CLAUDE_SESSIONS);
     const { device } = await runner();
     device.link(true);
     doors.refused.add(owners("c-1"));
@@ -1645,7 +1675,7 @@ fs.appendFileSync(file, input + String.fromCharCode(10));`;
    * beside its binary (`hanging`) is there, its session written and named.
    */
   const hangingClaude = () => {
-    install("claude-code", `${CLAUDE_SESSIONS}
+    installFake(layout, "claude-code", `${CLAUDE_SESSIONS}
 if (fs.existsSync(process.argv[1] + ".hang")) {
   setInterval(() => undefined, 60_000);
 }`);
@@ -1719,7 +1749,7 @@ if (fs.existsSync(process.argv[1] + ".hang")) {
      "in the store", async () => {
     // Claude Code's fake, which after its turn keeps running, and at its SIGTERM writes once
     // more, a moment later, then ends.
-    install("claude-code", `${CLAUDE_SESSIONS}
+    installFake(layout, "claude-code", `${CLAUDE_SESSIONS}
 process.on("SIGTERM", () => setTimeout(() => {
   fs.appendFileSync(file, "last" + String.fromCharCode(10));
   process.exit(0);
@@ -1793,7 +1823,7 @@ setInterval(() => undefined, 60_000);`);
      async () => {
     // Claude Code's fake, which, while its binary's `.hang` is there, leaves a child in its
     // group that outlives the SIGTERM ending its leader (a background child), and runs on.
-    install("claude-code", `${CLAUDE_SESSIONS}
+    installFake(layout, "claude-code", `${CLAUDE_SESSIONS}
 if (fs.existsSync(process.argv[1] + ".hang")) {
   require("node:child_process").spawn(process.execPath, ["-e",
     "process.on('SIGTERM', () => undefined);" +
@@ -1909,7 +1939,7 @@ if (fs.existsSync(process.argv[1] + ".hang")) {
 
   it("fetches a resume's session the owner's files hold into the engine's home before its " +
      "CLI starts, and takes its row", async () => {
-    install("claude-code", CLAUDE_SESSIONS);
+    installFake(layout, "claude-code", CLAUDE_SESSIONS);
     doors.files.set(owners("c-1"), { version: 20, text: "the owner's turn\n" });
     const { device } = await runner();
     device.link(true);
@@ -1923,9 +1953,125 @@ if (fs.existsSync(process.argv[1] + ".hang")) {
     await closed(device);
   });
 
+  it("tells a resume's copy the owner's files no longer hold that it may not let go, a run " +
+     "having made its folder read-only, and resumes it as it was left", async () => {
+    installFake(layout, "claude-code", CLAUDE_SESSIONS);
+    newSession("c-1");
+    const { device } = await runner();
+    device.link(true);
+    expect((await ran(device, vendor(RUN, { prompt: "first" }))).end).toEqual({ exit_code: 0 });
+    doors.files.set(owners("c-1"), { version: 1000, text: null });
+    const undo = unremovable(dirname(inHome(vendorHome(), "c-1")));
+    try {
+      const { events, end } = await ran(device, vendor(RUN2, { session_id: "c-1",
+                                                               prompt: "second" }));
+      expect([end, events.filter((event) => event["type"] === "ta.sync_unremoved"),
+              recalled(events)]).toEqual([{ exit_code: 0 },
+                                          [{ type: "ta.sync_unremoved", count: 1,
+                                             paths: [owners("c-1")] }], "first\n"]);
+    } finally {
+      undo();
+    }
+    await closed(device);
+  });
+
+  it("tells a copy the gather left in the other home again at the run's staging; its row moved " +
+     "on, a resume in that home fails, naming the session and its folder, till it is writable",
+     async () => {
+    installFake(layout, "claude-code", CLAUDE_SESSIONS);
+    newSession("c-1");
+    const { device } = await runner();
+    device.link(true);
+    expect((await ran(device, vendor(RUN, { prompt: "first" }))).end).toEqual({ exit_code: 0 });
+    const left = inHome(vendorHome(), "c-1");
+    const told = (events: Record<string, unknown>[]) =>
+      events.filter((event) => event["type"] === "ta.sync_unremoved");
+    const undo = unremovable(dirname(left));
+    try {
+      const keyed2 = await ran(device, keyed(RUN2, { session_id: "c-1", prompt: "second" }));
+      const back = await ran(device, vendor(RUN3, { session_id: "c-1", prompt: "third" }));
+      const error = back.events.find((event) => event["type"] === "ta.runner_error");
+      expect([keyed2.end, told(keyed2.events), back.end,
+              back.events.some((event) => event["type"] === "recalled"),
+              readFileSync(left, "utf8"), doors.files.get(owners("c-1"))?.text])
+        .toEqual([{ exit_code: 0 },
+                  [1, 2].map(() => ({ type: "ta.sync_unremoved", count: 1,
+                                      paths: [owners("c-1")] })),
+                  { exit_code: 1 }, false, "first\n", "first\nsecond\n"]);
+      expect(error?.["message"]).toContain("session c-1 is not resumed");
+      expect(error?.["message"]).toContain(left);
+    } finally {
+      undo();
+    }
+    const again = await ran(device, vendor(`run_${"9".repeat(32)}`,
+                                           { session_id: "c-1", prompt: "fourth" }));
+    expect([again.end, recalled(again.events), doors.files.get(owners("c-1"))?.text])
+      .toEqual([{ exit_code: 0 }, "first\nsecond\n", "first\nsecond\nfourth\n"]);
+    await closed(device);
+  });
+
+  it("fails a resume, named, whose copy left another home here holds newer, unsent, its folder " +
+     "read-only; once writable (and the door accepting it), the next resume moves the newer " +
+     "copy in and recalls it", async () => {
+    installFake(layout, "claude-code", CLAUDE_SESSIONS);
+    newSession("c-1");
+    const { device } = await runner();
+    device.link(true);
+    expect((await ran(device, vendor(RUN, { prompt: "first" }))).end).toEqual({ exit_code: 0 });
+    const left = inHome(vendorHome(), "c-1");
+    const undo = unremovable(dirname(left));
+    try {
+      doors.refused.add(owners("c-1"));
+      const key = await ran(device, keyed(RUN2, { session_id: "c-1", prompt: "second" }));
+      const back = await ran(device, vendor(RUN3, { session_id: "c-1", prompt: "third" }));
+      const error = back.events.find((event) => event["type"] === "ta.runner_error");
+      expect([key.end, doors.files.get(owners("c-1"))?.text, back.end,
+              back.events.some((event) => event["type"] === "recalled"),
+              readFileSync(left, "utf8")])
+        .toEqual([{ exit_code: 0 }, "first\n", { exit_code: 1 }, false, "first\n"]);
+      expect(error?.["message"]).toContain("session c-1 is not resumed");
+      expect(error?.["message"]).toContain(left);
+    } finally {
+      undo();
+      doors.refused.clear();
+    }
+    const again = await ran(device, vendor(`run_${"9".repeat(32)}`,
+                                           { session_id: "c-1", prompt: "fourth" }));
+    expect([again.end, recalled(again.events), doors.files.get(owners("c-1"))?.text])
+      .toEqual([{ exit_code: 0 }, "first\nsecond\n", "first\nsecond\nfourth\n"]);
+    await closed(device);
+  });
+
+  it("fails a resume, named, whose copy the owner's files hold newer, its row only marked and " +
+     "its folder read-only; once writable, the resume recalls the newer", async () => {
+    installFake(layout, "claude-code", CLAUDE_SESSIONS);
+    newSession("c-1");
+    const { device } = await runner();
+    device.link(true);
+    expect((await ran(device, vendor(RUN, { prompt: "first" }))).end).toEqual({ exit_code: 0 });
+    doors.files.set(owners("c-1"), { version: 1000, text: "first\nelsewhere\n" });
+    const copy = inHome(vendorHome(), "c-1");
+    const undo = unremovable(dirname(copy));
+    try {
+      const { events, end } = await ran(device, vendor(RUN2, { session_id: "c-1",
+                                                               prompt: "second" }));
+      const error = events.find((event) => event["type"] === "ta.runner_error");
+      expect([end, events.some((event) => event["type"] === "recalled"),
+              readFileSync(copy, "utf8")]).toEqual([{ exit_code: 1 }, false, "first\n"]);
+      expect(error?.["message"]).toContain("session c-1 is not resumed");
+      expect(error?.["message"]).toContain(copy);
+    } finally {
+      undo();
+    }
+    const again = await ran(device, vendor(RUN3, { session_id: "c-1", prompt: "third" }));
+    expect([again.end, recalled(again.events), doors.files.get(owners("c-1"))?.text])
+      .toEqual([{ exit_code: 0 }, "first\nelsewhere\n", "first\nelsewhere\nthird\n"]);
+    await closed(device);
+  });
+
   it("never replaces a home's copy holding changes of its own, sent as a conflict copy",
      async () => {
-    install("claude-code", CLAUDE_SESSIONS);
+    installFake(layout, "claude-code", CLAUDE_SESSIONS);
     doors.files.set(owners("c-1"), { version: 20, text: "theirs\n" });
     mkdirSync(dirname(inHome(vendorHome(), "c-1")), { recursive: true });
     writeFileSync(inHome(vendorHome(), "c-1"), "mine\n");
@@ -1941,7 +2087,7 @@ if (fs.existsSync(process.argv[1] + ".hang")) {
   });
 
   it("takes a key run's session through the device's store the same way", async () => {
-    install("claude-code", CLAUDE_SESSIONS);
+    installFake(layout, "claude-code", CLAUDE_SESSIONS);
     doors.files.set(owners("c-1"), { version: 20, text: "the owner's turn\n" });
     const { device } = await runner();
     device.link(true);
@@ -1957,7 +2103,7 @@ if (fs.existsSync(process.argv[1] + ".hang")) {
 
   it("never stages a session holding a secret's bytes", async () => {
     const token = `sk-ant-oat01-${"t".repeat(40)}`;
-    install("claude-code", `${CLAUDE_SESSIONS}
+    installFake(layout, "claude-code", `${CLAUDE_SESSIONS}
 fs.appendFileSync(file, ${JSON.stringify(token)});`);
     newSession("c-1");
     writeFileSync(join(vendorHome(), ".claude/.credentials.json"),
@@ -2033,7 +2179,7 @@ fs.appendFileSync(file, JSON.stringify({ type: "turn", input }) + String.fromCha
       `${JSON.stringify({ type: "session", id: sid, cwd })}\n`;
 
     it("forks a session written at another place, its fork's new session staged", async () => {
-      installPi(PI_SESSIONS);
+      installFake(layout, "pi", PI_SESSIONS);
       doors.files.set(owned("/workspace/agents/main", "p-1"),
                 { version: 20, text: header("/workspace/agents/main", "p-1") });
       const { device } = await runner();
@@ -2052,7 +2198,7 @@ fs.appendFileSync(file, JSON.stringify({ type: "turn", input }) + String.fromCha
     it("fails a session not moved whose file is another folder's loudly, never asking on stdin",
        async () => {
       // This device's data folder moved: the session it wrote names a folder no longer there.
-      installPi(PI_SESSIONS);
+      installFake(layout, "pi", PI_SESSIONS);
       const gone = `${root}/moved-from/workspace/agents/main`;
       doors.files.set(owned(gone, "p-1"), { version: 20, text: header(gone, "p-1") });
       const { device } = await runner();
@@ -2067,7 +2213,7 @@ fs.appendFileSync(file, JSON.stringify({ type: "turn", input }) + String.fromCha
   describe("across the device's two homes, its vendor sign-in's and its store", () => {
     it("resumes a conversation moved from a key run back to the vendor's with the key " +
        "run's turns", async () => {
-      install("claude-code", CLAUDE_SESSIONS);
+      installFake(layout, "claude-code", CLAUDE_SESSIONS);
       newSession("c-1");
       const { device } = await runner();
       device.link(true);
@@ -2082,7 +2228,7 @@ fs.appendFileSync(file, JSON.stringify({ type: "turn", input }) + String.fromCha
     });
 
     it("carries a turn the other home's copy holds unsent into the resume", async () => {
-      install("claude-code", CLAUDE_SESSIONS);
+      installFake(layout, "claude-code", CLAUDE_SESSIONS);
       newSession("c-1");
       const { device } = await runner();
       device.link(true);
@@ -2106,7 +2252,7 @@ fs.appendFileSync(file, JSON.stringify({ type: "turn", input }) + String.fromCha
 
     it("ends a move cut short at the next resume, the copy left in the other home let go",
        async () => {
-      install("claude-code", CLAUDE_SESSIONS);
+      installFake(layout, "claude-code", CLAUDE_SESSIONS);
       halfMoved();
       const { device } = await runner();
       device.link(true);
@@ -2119,7 +2265,7 @@ fs.appendFileSync(file, JSON.stringify({ type: "turn", input }) + String.fromCha
 
     it("stages a move cut short's two equal copies once, at another conversation's run",
        async () => {
-      install("claude-code", CLAUDE_SESSIONS);
+      installFake(layout, "claude-code", CLAUDE_SESSIONS);
       halfMoved();
       mkdirSync(layout.state, { recursive: true });
       writeFileSync(`${layout.state}/sessions-owed.json`,
@@ -2136,7 +2282,7 @@ fs.appendFileSync(file, JSON.stringify({ type: "turn", input }) + String.fromCha
 
     it("fails a resume loudly where both homes hold changes of their own, each copy left as " +
        "it is, and runs another conversation", async () => {
-      install("claude-code", CLAUDE_SESSIONS);
+      installFake(layout, "claude-code", CLAUDE_SESSIONS);
       const copies = [inHome(vendorHome(), "c-1"), inHome(storeOf("claude-code"), "c-1")];
       for (const [at, text] of [[copies[0]!, "the vendor run's\n"],
                                 [copies[1]!, "the key run's\n"]] as const) {
@@ -2216,7 +2362,7 @@ fs.appendFileSync(file, input + String.fromCharCode(10));`;
 
     it("fetches a session under the id the home's registry leaves the agent's folder, " +
        "another project's folder of that name untouched", async () => {
-      install("gemini", GEMINI_SESSIONS);
+      installFake(layout, "gemini", GEMINI_SESSIONS);
       const gem = join(engineHome(layout, served().get("gemini")!), ".gemini");
       const theirs = join(root, "notes", "main");
       mkdirSync(join(gem, "tmp/main/chats"), { recursive: true });

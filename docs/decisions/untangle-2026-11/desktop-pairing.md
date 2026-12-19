@@ -140,7 +140,10 @@ Nothing restarts on its own: the owner presses "Pair this computer" again.
   (review 6102731936).
 - **A seal finishing after an Unpair** (a keychain prompt left open) puts the file back to
   what is held now, so no forgotten key outlives its Unpair in the keychain (review
-  6102731936).
+  6102731936). Corrected by `pairing-store-order.md`: the put-back came after Unpair had
+  ended and the window said unpaired, the key on disk meanwhile; a kept file's writes now run
+  one at a time in the order asked, so Unpair's forget runs after the seal, and Unpair and the
+  window wait for it.
 - **Unpair revokes at the doors first** (`devices/revoke`, a `caller: owner` door the desktop
   app's first-party token opens), then forgets the key. Forgetting alone would leave a key that
   still opens the link if copied, a row the owner's app shows as paired, and, once PL5 places
@@ -272,9 +275,11 @@ Left, with reasons:
   30 to 60 s of real time per assertion, and the test's fake clock does not reach Electron's
   main process. The doors' side of presence is `device.test.ts`'s; a real computer's sleep and
   wake is owed live below.
-- A claim answered once and lost on the way (the network failing mid-answer) leaves a paired
-  row the device never got a key for, as a quit before a locked keychain seals does: rare,
-  visible in "Your computers" as never seen, and removed there.
+- A claim answered once and lost on the way (the network failing mid-answer) left a paired
+  row the device never got a key for. Corrected by `pairing-claim-retry.md`: the claim is
+  answered again at the next poll, and the app's cancel of a claim whose device it never held
+  revokes that device. The one case still left: a device held but never sealed strays at a
+  quit (`pairing-claim-retry.md`, Owed: `untangle/pairing-seal-refused`).
 
 ## Owed
 

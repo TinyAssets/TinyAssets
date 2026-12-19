@@ -1,21 +1,22 @@
 /**
  * The owner's paired devices in its object (`devices.ts`): a pairing lives as its row, claimed
  * only by its key's proof and ended by an event the owner sees or its device takes
- * (`untangle-2026-11/pairing-life.md`); a revoke settles the device's live runs `unknown`
- * (ADR-040 decision 7) and fences its key at once.
+ * (`untangle-2026-11/pairing-life.md`), its claim answered again until its device attaches
+ * (`untangle-2026-11/pairing-claim-retry.md`); a revoke settles the device's live runs
+ * `unknown` (ADR-040 decision 7) and fences its key at once.
  */
 import { env } from "cloudflare:workers";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
-  claimMessage, DEVICE_REVOKED, DEVICE_SOCKET_URL, LINK_PING_S, PAIR_INTERVAL_S, PAIR_STATES,
+  DEVICE_REVOKED, DEVICE_SOCKET_URL, LINK_PING_S, PAIR_INTERVAL_S, PAIR_STATES,
 } from "../../contract/src/device";
 import { BINDING_HEADER } from "../../contract/src/socket-shape";
 import { randomHex } from "../../contract/src/ids";
 import { MAX_PAIRINGS } from "../../contract/src/limits";
 import { ROW_LIVED, verifyToken } from "../../contract/src/routing-mac";
 import { NOT_DEVICE, NOT_DEVICES_CLAIM, NOT_PAIRING } from "../src/devices";
-import { helper, type Helper } from "./device-support";
+import { claimOf, helper, type Helper, SECRET_HASH } from "./device-support";
 import { rig, type Rig } from "./ledger-support";
 import { clockAt, failure, inFiles } from "./support";
 
@@ -29,13 +30,13 @@ async function asked(r: Rig, held: Helper, name = "Desk") {
   return { ...answer, code: verifyToken(env.ROUTING_KEYRING, "pair", answer.device_code)!.hash };
 }
 
-/** The pairing of `code` polled with `held`'s proof, claiming `key` once approved. */
+/** The pairing of `code` polled with `held`'s claim, claiming `key` once approved. */
 async function poll(r: Rig, held: Helper, code: string, key = randomHex(8)) {
-  return r.stub.devicePairClaim({ code, key_id: key, proof: await held.sign(claimMessage(code)) });
+  return r.stub.devicePairClaim({ code, key_id: key, ...await claimOf(held, code) });
 }
 
-/** A device paired in the object: asked, approved in the owner's session, claimed. */
-async function paired(r: Rig): Promise<string> {
+/** A device's pairing claimed in the object: asked, approved in the owner's session, claimed. */
+async function claimed(r: Rig): Promise<{ device: string; held: Helper; code: string }> {
   const held = await helper();
   const { user_code: user, code } = await asked(r, held);
   const key = randomHex(8);
@@ -43,7 +44,28 @@ async function paired(r: Rig): Promise<string> {
   await r.stub.devicePairAnswer(r.session(null), { user_code: user, approve: true });
   expect(await poll(r, held, code, key))
     .toEqual({ state: "paired", device_id: key, name: "Desk" });
-  return key;
+  return { device: key, held, code };
+}
+
+/** A device paired in the object: its pairing claimed. */
+async function paired(r: Rig): Promise<string> {
+  return (await claimed(r)).device;
+}
+
+/** Device `device`'s socket attached, as the binder forwards its key's upgrade; then closed. */
+async function attach(r: Rig, device: string): Promise<void> {
+  const upgrade = await r.stub.fetch(new Request(DEVICE_SOCKET_URL, { headers: {
+    Upgrade: "websocket",
+    [BINDING_HEADER]: JSON.stringify({ owner: r.owner, caller: r.owner, origin: null,
+                                       device }) } }));
+  expect(upgrade.status).toBe(101);
+  upgrade.webSocket!.accept();
+  upgrade.webSocket!.close(1000, "done");
+}
+
+/** The owner's devices' ids. */
+async function devices(r: Rig): Promise<string[]> {
+  return (await r.stub.deviceList(r.bind(null))).devices.map((device) => device.device_id);
 }
 
 describe("a device's pairing", () => {
@@ -59,10 +81,9 @@ describe("a device's pairing", () => {
     const { user_code: user, code } = await asked(r, held);
     const other = await helper();
     const copies = async () => {
-      for (const proof of [undefined, await other.sign(claimMessage(code))]) {
+      for (const claim of [{ secret_hash: SECRET_HASH }, await claimOf(other, code)]) {
         expect((await failure(() => r.stub.devicePairClaim({
-          code, key_id: randomHex(8), ...proof === undefined ? {} : { proof } }))).message)
-          .toBe(NOT_DEVICES_CLAIM);
+          code, key_id: randomHex(8), ...claim }))).message).toBe(NOT_DEVICES_CLAIM);
       }
     };
     await copies();
@@ -120,6 +141,66 @@ describe("a device's pairing", () => {
     expect(names).toEqual(Array.from({ length: MAX_PAIRINGS }, (_, n) => `Desk ${n + 1}`));
     expect(await poll(r, held, codes[0]!)).toEqual({ state: PAIR_STATES.expired });
     expect(await poll(r, held, codes[1]!)).toEqual({ state: PAIR_STATES.pending });
+  });
+
+  it("answers a claim whose answer was lost again, by its key's proof alone, as the same " +
+     "device, with no second one, until that device attaches", async () => {
+    const r = await rig();
+    const { device, held, code } = await claimed(r);
+    // The answer lost, the device polls again: the key id the doors offer is unused, and
+    // the device's own is answered.
+    expect(await poll(r, held, code)).toEqual({ state: "paired", device_id: device,
+                                                name: "Desk" });
+    expect(await poll(r, held, code)).toEqual({ state: "paired", device_id: device,
+                                                name: "Desk" });
+    expect(await devices(r)).toEqual([device]);
+    // Another key's proof is no retry: it claims nothing.
+    const other = await claimOf(await helper(), code);
+    expect((await failure(() => r.stub.devicePairClaim({ code, key_id: randomHex(8), ...other })))
+      .message).toBe(NOT_DEVICES_CLAIM);
+    // The claimed pairing is shown to the owner no more, and takes no slot of a pairing in
+    // flight.
+    expect((await r.stub.deviceList(r.bind(null))).pairings).toEqual([]);
+    for (let n = 0; n < MAX_PAIRINGS; n++) {
+      await asked(r, held, `Desk ${n}`);
+    }
+    expect((await r.stub.deviceList(r.bind(null))).pairings).toHaveLength(MAX_PAIRINGS);
+    expect(await poll(r, held, code)).toEqual({ state: "paired", device_id: device,
+                                                name: "Desk" });
+    // Attached, its key is in its hands: nothing is left to answer again.
+    await attach(r, device);
+    expect(await poll(r, held, code)).toEqual({ state: PAIR_STATES.expired });
+    expect(await devices(r)).toEqual([device]);
+  });
+
+  it("ends a claimed pairing with its device's removal or a restore's fence, so its retry is " +
+     "gone", async () => {
+    const r = await rig();
+    const { device, held, code } = await claimed(r);
+    await r.stub.deviceRevoke(r.bind(null), { device_id: device });
+    expect(await r.sql("SELECT code FROM device_pairings")).toEqual([]);
+    expect(await poll(r, held, code)).toEqual({ state: PAIR_STATES.expired });
+    // A restore's fence revokes every device, keeping its row: its retry is gone too.
+    const fenced = await claimed(r);
+    await r.sql("UPDATE devices SET revoked_at = 1");
+    expect(await poll(r, fenced.held, fenced.code)).toEqual({ state: PAIR_STATES.expired });
+    expect(await r.sql("SELECT code FROM device_pairings")).toEqual([]);
+  });
+
+  it("revokes the device a claimed pairing made at its device's cancel, given up without its " +
+     "key, and not one that attached", async () => {
+    const r = await rig();
+    const lost = await claimed(r);
+    const kept = await claimed(r);
+    const here = await liveAt(r, lost.device);
+    await attach(r, kept.device);
+    expect(await r.stub.devicePairCancel({ code: lost.code }))
+      .toEqual({ cancelled: true, revoked: lost.device });
+    expect(await r.stub.devicePairCancel({ code: kept.code })).toEqual({ cancelled: false });
+    expect(await devices(r)).toEqual([kept.device]);
+    expect(await r.sql("SELECT state, code FROM runs WHERE id = ?", here))
+      .toEqual([{ state: "unknown", code: DEVICE_REVOKED }]);
+    expect(await poll(r, lost.held, lost.code)).toEqual({ state: PAIR_STATES.expired });
   });
 
   it("slows a poll sooner than its interval, which grows by 5 s to LINK_PING_S at most, " +

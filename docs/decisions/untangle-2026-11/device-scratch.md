@@ -138,7 +138,7 @@ Each mutation was applied with `sed`, run against its tests, and restored with `
   `scratchOf`, never `join(scratch, agent)`; then the `scratch` skill says it is told at both
   places (`untangle/device-scratch-clear`). Done: `core/scratch.ts`, `scratchCleared` folded
   into `pruneScratch`, the event naming its place (`device-scratch-clear.md`), its CI-held
-  low-disk device test owed there to `untangle/device-scratch-disk`.
+  low-disk device test done in `untangle/device-scratch-disk` (`scratch-disk.test.ts`).
 - [ ] `homeDirs` makes the home's `tmp` by `homeTmp`, so the folder's path is written once,
   landing with the image build it needs: a new recipe, the build and the pin
   (`untangle/home-tmp-image`).

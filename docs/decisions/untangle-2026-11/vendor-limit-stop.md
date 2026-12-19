@@ -36,6 +36,12 @@ ADR-034 decision 7: on a subscription, "the vendor's own limits apply. A vendor'
    - **Considered: every schedule that would run on the source.** No schedule knows its source until its run is admitted (`choose` reads the agent's file), so this would need a new table of holds (a migration, export and restore) read at admit. It would also let one agent's sandbox stop every other agent's schedules with one forged event, since the sandbox is untrusted.
    - **What this choice costs:** every agent on the same plan meets the limit once and is then held. That is one refused call per agent per window, not a retry storm. The ADR's own words are "the agent's scheduled runs".
 4. **How long the hold lasts** (`Runs.#hold`, from the batch that brings the limit).
+   - Changed by `vendor-limit-move-2.md`: no settle moves or stops a schedule. Each fire is
+     decided by the place rule (`Runs.held`), and held only where nothing but the source at
+     its limit could take the run: a cron's fire is skipped, so it next fires at its first
+     time after the reset; a one-off waits to the reset. The mark stays, and the notice is
+     kept and let go only by `Notices.limitNotice`, from `Runs.#letGo`, once no place's limit
+     of its engine and credential stands. The bullets below are as built then.
    - Changed by `vendor-limit-reset.md`: the reset is the run's, the later of its engine's and
      the one its vendor stated at the egress door, and a refused call's settle after the batch
      holds again, so either order holds alike.
