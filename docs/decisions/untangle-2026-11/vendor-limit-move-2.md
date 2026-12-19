@@ -97,14 +97,11 @@ subscription at its own time, and is held only where nothing else can take it.
    there: the old hold's contract where nothing else can take it. The one exception is a
    one-off with no reset stated, which fires on the refused source (above). The limit is a row
    of its own (decision 2), so no prune of the receipts or the runs changes any of this.
-   - **Not yet: a run a fire wrote waiting** (for room at another place) is placed at its turn
-     by `choose` alone, as any waiting run. Where only the source at its limit can take it
-     then (that other place gone meanwhile), it starts there before the reset and may be
-     refused again (review 6096). Deciding that turn by the same rule needs what the fire
-     does not: an outcome for a run already written (a cron's fire is spent, and a one-off's
-     row has fired), and, to wait to the reset, the ring at it considered below. So the
-     claim is the fire's, the notice says a waiting run may be refused again, and the turn
-     is owed (`untangle/vendor-limit-held-wait`).
+   - **A run a fire wrote waiting** (for room at another place) was placed at its turn by
+     `choose` alone, as any waiting run: where only the source at its limit could take it then
+     (that other place gone meanwhile), it started there before the reset (review 6096). Its
+     turn is now decided by the same rule, and it waits to the reset
+     (`vendor-limit-held-wait.md`).
    - **Considered: the fire settling waiting**, a waiting run held until the reset, a served run
      or a place change. It needs a new waiting code, a ring at the reset that `next()` has no
      reset to read for, and a cron would run its catch-up at the reset instead of at its first
@@ -287,7 +284,9 @@ subscription at its own time, and is held only where nothing else can take it.
    reset beside it. The sentence
    `place-rule.test.ts` holds gains the waiting run: "A run started before then, or a
    waiting one no other can take, may be refused again." Each stays under the notice's
-   1,024 characters (`NOTICE_DETAIL`).
+   1,024 characters (`NOTICE_DETAIL`). (Corrected by `vendor-limit-held-wait.md` decision 4:
+   the holding words did not fit for the longest subject, and now say a schedule's waiting
+   run starts at the reset.)
 4. **Migration 55**: every cron whose last error is the old hold's text is due since it was made
    (`next_at = created_at`, a constant: no seed reads a clock), so its next fire decides it. A
    one-off the old hold moved keeps its time, as the new hold would move it. It adds
@@ -368,7 +367,7 @@ reader left, inlined), `Notices.saidGone`, the host's `noticeOutdated` and `noti
 the one method's one caller, the store's refusal closing its evasions. The store's refusal of
 `VENDOR_LIMIT` in its general methods is the one place that type's rule lives, so no caller
 carries a check of its own. Left: a run a fire wrote waiting, placed at its turn as any waiting
-run (decision 1, owed below); the notice store's bound, a revoked sandbox's notices and a
+run (decision 1, done since by `vendor-limit-held-wait.md`); the notice store's bound, a revoked sandbox's notices and a
 restore (decision 2); the table's ceiling, past which the oldest limit goes, told (decision 2).
 The diff adds no shim, alias, copied value, one-caller parameter, test-only hook or optional
 binding. The migration's literal is the old `VENDOR_HELD` text as it was written, frozen with
@@ -376,10 +375,10 @@ the migration, not a copy that must follow the constant.
 
 ## Owed
 
-- [ ] A run a schedule's fire wrote waiting is decided at its turn by the same rule as the
+- [x] A run a schedule's fire wrote waiting is decided at its turn by the same rule as the
   fire (`Runs.held`'s), so it never starts on a source at its vendor's limit before the
   reset, with an outcome for the run already written (decision 1;
-  `untangle/vendor-limit-held-wait`).
+  `untangle/vendor-limit-held-wait`): it waits to the reset (`vendor-limit-held-wait.md`).
 - [ ] live: at the dark redeploy's first scheduled run that meets a vendor's limit with another
   plan connected, the schedule's next fire lands on that plan at its time (`SOURCE_MOVED`). No
   session here can provoke a vendor's limit (with `vendor-limit-move.md`'s live line).

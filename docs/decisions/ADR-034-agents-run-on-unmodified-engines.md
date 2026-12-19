@@ -106,7 +106,8 @@ Evidence read for this ADR:
      where nothing else acceptable can take them: another subscription, or a key only by
      the owner's policy. It notifies the owner
      (`untangle-2026-11/vendor-limit-stop.md`,
-     `untangle-2026-11/vendor-limit-move-2.md`). Where the vendor says an
+     `untangle-2026-11/vendor-limit-move-2.md`), a scheduled run already waiting too
+     (`untangle-2026-11/vendor-limit-held-wait.md`). Where the vendor says an
      upstream provider's limit refused it, not the key's, the owner is told and nothing stops
      (`untangle-2026-11/vendor-limit-reset.md` part 7). On a key whose vendor
      takes a fallback list, a run `auto` chose the model for is handed the connection's next

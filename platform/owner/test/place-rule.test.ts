@@ -11,7 +11,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { writeControl } from "../../ci/fixtures";
 import { CONTROL_KEY } from "../../contract/src/control";
-import { INLINE_BYTES } from "../../contract/src/limits";
+import { INLINE_BYTES, NOTICE_DETAIL } from "../../contract/src/limits";
 import { AGENTS_DIR } from "../../contract/src/paths";
 import { KEY_OFFERED, SANDBOX_NOT_LAST } from "../../contract/src/placement";
 import { type Binding, PLATFORM_CALLER } from "../../contract/src/binding";
@@ -541,13 +541,20 @@ describe("a vendor's limit", () => {
     // Each tells where the runs someone waits on go, the client's as the owner's: none says
     // "you start" or "directly", which a person's mail and a run's own launch would belie.
     for (const detail of await told(r, "vendor_limit")) {
-      expect(detail).toContain("A run someone is waiting on goes back to the refused one where " +
-                               "it stated no reset, or a week after the refusal; scheduled " +
-                               "runs, runs started by a run, and mail or events from agents " +
-                               "and outside apps stay off it. A run started before then, or a " +
-                               "waiting one no other can take, may be refused again.");
+      expect(detail).toContain("A run someone waits on goes back to it with none stated, or a " +
+                               "week after the refusal; scheduled runs, runs started by a run, " +
+                               "and mail or events from agents and apps stay off it. A run " +
+                               "started before then, or a waiting one no schedule started, may " +
+                               "be refused again.");
       expect(detail).not.toMatch(/you start|run it yourself|directly/);
     }
+    // Told whole, never cut, for the longest agent id (`AGENT_ID`'s 128) on a plan's sign-in
+    // in a client's sandbox, the longest subject.
+    const clients = (await told(r, "vendor_limit"))
+      .find((detail) => detail.startsWith(`main (in ${MUSE.client}'s sandbox)`))!;
+    expect([...clients.replace(/^main/, "a".repeat(128))
+      .replace("on its API key", "on its plan's sign-in")].length)
+      .toBeLessThanOrEqual(NOTICE_DETAIL);
     // The client revoked: its limits go with it, the owner's own stays.
     await r.stub.grantRevoke(r.bind(), { client: MUSE.client });
     expect(await r.sql("SELECT client, source FROM vendor_limits"))
