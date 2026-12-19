@@ -989,7 +989,7 @@ function orderShown(name, own, platform, facts, saved) {
 
 /**
  * What `who`, a run of an agent, would be given now (`agent/model`): what and where, why it
- * would wait, or why the read was refused.
+ * would wait, or why it, or its read, would be refused.
  */
 function modelLine(who, preview) {
   // A refusal can name a file of the agent's (`agent_file_invalid`), and a wait names the

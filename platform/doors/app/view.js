@@ -231,14 +231,31 @@ function unnamedWords(count, shown) {
     one ? "it" : "them"} to sync ${one ? "it" : "them"}.`;
 }
 
-function scratchWords({ evicted, freed_bytes, free_bytes, total_bytes }) {
-  if (!texts(evicted) || !whole(freed_bytes) || !whole(free_bytes) || !whole(total_bytes)) {
+/** The disk a run's scratch is on, by its place (`contract/src/sandbox.ts` `EnginePlace`). */
+const SCRATCH_DISK = Object.freeze({ sandbox: "The sandbox's working disk",
+                                     device: "This computer's disk" });
+
+/**
+ * What scratch went (`evicted`) and what could not (`uncleared`), on which disk; null unless
+ * of its shape, one of them named.
+ */
+function scratchWords({ place, evicted, uncleared, freed_bytes, free_bytes, total_bytes }) {
+  if (!Object.hasOwn(SCRATCH_DISK, place) || !texts(evicted) || !texts(uncleared)
+      || evicted.length + uncleared.length === 0 || !whole(freed_bytes) || !whole(free_bytes)
+      || !whole(total_bytes)) {
     return null;
   }
-  return "The sandbox's working disk was running low, so old scratch was cleared (the " +
-    `agents in evicted; ${diskBytes(freed_bytes)} freed; ${diskBytes(free_bytes)} of ${
-    diskBytes(total_bytes)} free now). Scratch is a temporary cache: a cleared repository ` +
-    "is cloned again when needed. Your storage is unaffected.";
+  const free = `${diskBytes(free_bytes)} of ${diskBytes(total_bytes)} free now`;
+  const went = evicted.length === 0
+    ? `${SCRATCH_DISK[place]} is running low (${free}).`
+    : `${SCRATCH_DISK[place]} was running low, so old scratch was cleared (the agents in ` +
+      `evicted; ${diskBytes(freed_bytes)} freed; ${free}). Scratch is a temporary cache: a ` +
+      "cleared repository is cloned again when needed.";
+  const stuck = uncleared.length === 0 ? ""
+    : " The scratch of the agents in uncleared could not be cleared: it holds files the " +
+      "runner may not remove, such as a folder another user owns, so it stays until they are " +
+      "removed.";
+  return `${went}${stuck} Your storage is unaffected.`;
 }
 
 function diskLowWords({ store_bytes, free_bytes, total_bytes }) {
@@ -355,7 +372,8 @@ export function eventShown(event) {
   }
   if (type === "ta.scratch_cleared") {
     const words = scratchWords(event);
-    return words === null ? came : { words, facts: { type, evicted: event.evicted } };
+    return words === null ? came
+      : { words, facts: { type, evicted: event.evicted, uncleared: event.uncleared } };
   }
   if (type === "ta.disk_low") {
     const words = diskLowWords(event);
