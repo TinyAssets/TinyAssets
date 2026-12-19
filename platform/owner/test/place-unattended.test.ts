@@ -16,6 +16,7 @@ import type { Binding } from "../../contract/src/binding";
 import { PLACE_BYTES } from "../../contract/src/limits";
 import { DUE_PASSED, RESERVED_MESSAGE_ID } from "../src/ledger";
 import { HANDOFF_MISSES, MODEL_CHOSEN, type RunReceipt } from "../src/runs";
+import { restored } from "./generation-support";
 import { gated, type Gated } from "./gateway-support";
 import { dm, MCP, MUSE, signedIn, subscription } from "./ledger-support";
 import {
@@ -264,6 +265,37 @@ describe("a run handed to the owner's own AI app's agent", () => {
     await lanePass(r);
     expect(await status(r, run)).toMatchObject({ state: "unknown", result: null });
     expect((await r.stub.runList(r.bind(), {})).runs).toHaveLength(1);
+  });
+
+  it("live at an export, is settled lost by the restore's fence, which fences its agent's " +
+     "grant, and its conversation's next input runs", async () => {
+    const r = await gated();
+    await defineAgent(r.stub, r.bind(), "main", MAIN);
+    const muse = await ownMuse(r);
+    const run = await scheduled(r, "the morning brief");
+    expect(run).toMatchObject({ place: `main:${muse.agent}`, state: "running" });
+    const [handed] = (await r.stub.mailboxRead(muse.client, { limit: 10 })).messages;
+    await restored(r.stub, r.name);
+    const again = await gated(r.name);
+    expect(await status(again, run)).toMatchObject({ state: "unknown", code: "lost" });
+    // No authority of the export's comes back: Muse, its grant fenced, neither reads the
+    // hand-off again nor answers it, and the run is offered to no one.
+    expect((await failure(() => again.stub.mailboxRead(muse.client, { limit: 10 }))).message)
+      .toBe("outside client revoked");
+    expect((await failure(() => again.stub.roomPost(muse.client, {
+      room_id: handed!.room_id, client_message_id: "late", body: "Brief.",
+      parent_id: handed!.message_id }))).message).toBe("outside client revoked");
+    expect(await again.sql("SELECT run FROM run_offers")).toEqual([]);
+    // Its conversation's next input runs, on the owner's plan in the sandbox.
+    const next = await again.stub.agentSubmit(again.bind(), {
+      message: "and now?", client_send_id: "next-1", agent_id: "main",
+      conversation_id: run.conversation_id });
+    expect(next).toMatchObject({ conversation_id: run.conversation_id, place: "sandbox",
+                                 state: "running" });
+    await lanePass(again);
+    expect(await status(again, next)).toMatchObject({ state: "running", settled_at: null });
+    expect(await status(again, run)).toMatchObject({ state: "unknown", code: "lost" });
+    expect(await again.sql("SELECT run FROM run_grants")).toEqual([{ run: next.run_id }]);
   });
 
   it("held back by its agent's own wake cap is unread: withdrawn at its due, and offered on",
