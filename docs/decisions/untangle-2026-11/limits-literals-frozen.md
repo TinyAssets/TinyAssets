@@ -29,8 +29,12 @@ What the widths' code and its callers held, each under the fix that removes it:
     caller names `"sandbox"` and the lease has no door (`files-lease.test.ts` holds that).
 - A special case: `readEvent` dropped a session id past 256 silently (null, no error), while
   one of any other wrong shape was refused `session_id_refused` by its readers. The width is
-  part of the shape (`SESSION_ID`), so `readEvent` reads the id as named, and both readers
-  (`owner/src/runs.ts`, `desktop/runner/run.ts`) already hold it to `SESSION_ID`.
+  part of the shape (`SESSION_ID`), so `readEvent` reads the id as named. The owner
+  (`owner/src/runs.ts`) and the desktop's runner (`desktop/runner/run.ts`) hold it to
+  `SESSION_ID`; the sandbox's runner (`sandbox/runner/runner.ts`, `probes.ts`) keeps it
+  unchecked, so a wider id it would resume by is refused at the resume
+  (`core/engine.ts` `resumePaths`, "is not one name") where main resumed by the id held
+  before: still loud, the run still refused by the owner's `session_id_refused` (review 6150).
 - Left, and owed below: an E2B sandbox's id (`sandbox_live.sandbox_id`, 128) and a model's 256
   (`MODEL_NAME`), both in files the rest's line names; the owner-bound guard's terms, which
   spell widths as figures.
