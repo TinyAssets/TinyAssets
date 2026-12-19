@@ -344,6 +344,13 @@ describe("a published package, as another owner reads it", () => {
     ["a delete of a file a page sent", (r) => inFiles(r.stub, (files, unit) => unit(
       () => files.remove(`${MAIN}/SOUL.md`, { expected: files.stat(`${MAIN}/SOUL.md`)!.etag,
                                               writer: OWNER })))],
+    // Its history let go too, so no row tells of it: the feed's floor does.
+    ["a delete of a file a page sent, its history purged", (r) => inFiles(r.stub,
+      (files, unit) => unit(() => {
+        files.remove(`${MAIN}/SOUL.md`, { expected: files.stat(`${MAIN}/SOUL.md`)!.etag,
+                                          writer: OWNER });
+        return files.purge(`${MAIN}/SOUL.md`);
+      }))],
     ["another folder under its name", (r) => inFiles(r.stub, (files, unit) => unit(() => {
       const moved = (from: string, to: string) => files.rename(from, to, {
         expected: files.stat(from)!.etag, replace: false, writer: OWNER });
