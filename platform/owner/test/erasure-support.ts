@@ -2,7 +2,7 @@
  * The owner's erasure as the tests drive it, through its doors and its own job alone: begun
  * at `ownerErase`; its outside record confirmed by the test as the doors confirm it
  * (`erasureOutsideDone`) once the erasure queue took the object's message (the fake
- * consumer, `fake-erasures.ts`); and the put grace (`PUT_GRACE_MS`) and the retry interval
+ * consumer, `fake-queues.ts`); and the put grace (`PUT_GRACE_MS`) and the retry interval
  * (`ERASE_RETRY_MS`) passed on the object's clock by a fake `Date` (`later`), its job then
  * run by its alarm. A test that uses these makes the clock real again after it.
  */
@@ -12,6 +12,7 @@ import { env } from "cloudflare:workers";
 import { sqlIn, until } from "../../ci/workerd";
 import { type Binding, PLATFORM_CALLER } from "../../contract/src/binding";
 import { ERASE_CONFIRM } from "../../contract/src/owner";
+import { QUEUES } from "../../contract/src/queue-names";
 import { PUT_GRACE_MS } from "../src/erasure";
 import type { OwnerDO } from "../src/owner-do";
 import { later } from "./runs-support";
@@ -20,7 +21,7 @@ type Stub = DurableObjectStub<OwnerDO>;
 
 /** How many messages `owner`'s object sent the erasure queue, as its consumer took them. */
 export async function erasuresSent(owner: string): Promise<number> {
-  return (await env.ERASURES_SENT.of(owner)).length;
+  return (await env.QUEUES_SENT.of(QUEUES.ERASURES, owner)).length;
 }
 
 /** The owner's own tables: none of the runtime's (`_cf_`). */

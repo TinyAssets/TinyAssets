@@ -67,6 +67,10 @@
       {
         "workers": ["sandbox"],
         "why": "the image moves to tinyassets-sandbox:sf3784618f138a34a (Claude Code's temp folder in its home, CLAUDE_CODE_TMPDIR, untangle-2026-11/device-confine.md; the install staged off /tmp, untangle-2026-11/template-pin.md): a sandbox created from it holds the engine records with that home, and a sandbox Worker from before would resume it with its older runner and engine records"
+      },
+      {
+        "workers": ["postmaster"],
+        "why": "the postmaster's ring (tinyassets-postmaster, untangle-2026-11/package-directory-2.md): the owner Worker from this change, forward-only by its migration 58, rings it for each message an act posts to another owner, and the postmaster's version before has no queue handler and throws on its every batch, so each act a rollback past it would leave waiting fails unavailable"
       }
     ]
   },

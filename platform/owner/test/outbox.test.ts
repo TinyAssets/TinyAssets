@@ -1,0 +1,134 @@
+/**
+ * The outbox (`src/outbox.ts`; ADR-032 d2, `package-directory-2.md`), as the postmaster meets
+ * it: an act's message posted to it, the ring naming this owner alone, the message read and
+ * answered under the postmaster's own binding, the act taking its first answer, or its
+ * refusal, unchanged, once; and its doors taking the postmaster alone. The test is the
+ * postmaster here: the postmaster's own suite carries one through the queue.
+ */
+import { env, runInDurableObject } from "cloudflare:test";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+import { until } from "../../ci/workerd";
+import { type Binding, PLATFORM_CALLER } from "../../contract/src/binding";
+import { MAX_LIST } from "../../contract/src/limits";
+import { QUEUES } from "../../contract/src/queue-names";
+import { POST_WAIT_MS } from "../src/outbox";
+import { rig, type Rig } from "./ledger-support";
+import { failure } from "./support";
+
+const DIRECTORY = { packages: [{ package: "main", description: "The default agent." }],
+                    refused: [] };
+
+/** The postmaster's binding for `r`'s owner, as only the postmaster builds it. */
+const postmaster = (r: Rig): Binding =>
+  ({ owner: r.owner, caller: PLATFORM_CALLER, origin: null, postmaster: true }) as Binding;
+
+/** The messages `r`'s outbox holds, as the postmaster reads them. */
+const waiting = async (r: Rig) => (await r.stub.outboxRead(postmaster(r))).messages as
+  { id: string; recipient: string; door: string }[];
+
+/** `r`'s listing of `publisher`'s packages, begun, and its one message once it is posted. */
+async function listing(r: Rig, publisher: string) {
+  const listed = r.stub.packageList(r.bind(null), { owner: publisher });
+  const settled = listed.then(() => null, (error: unknown) => error);
+  await until(async () => (await waiting(r)).length === 1, "the listing's message");
+  const [message] = await waiting(r);
+  return { listed, settled, message: message! };
+}
+
+describe("the outbox", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("posts an act's message, rings with its own name alone, and takes its first answer once",
+     async () => {
+    const r = await rig();
+    const { listed, message } = await listing(r, "user_publisher");
+    expect(message).toMatchObject({ recipient: "user_publisher", door: "publishedPackages" });
+    expect(message.id).toMatch(/^[0-9a-f]{32}$/);
+    await until(async () => (await env.QUEUES_SENT.of(QUEUES.POSTMASTER, r.owner)).length > 0,
+                "the ring");
+    expect(await env.QUEUES_SENT.of(QUEUES.POSTMASTER, r.owner)).toEqual([{ owner: r.owner }]);
+    expect(await r.stub.outboxAnswer(postmaster(r), { id: message.id, answer: DIRECTORY }))
+      .toEqual({ taken: true });
+    expect(await listed).toEqual(DIRECTORY);
+    // Carried twice: the second answer finds no message waiting, and is dropped.
+    expect(await r.stub.outboxAnswer(postmaster(r), { id: message.id, answer: { other: 1 } }))
+      .toEqual({ taken: false });
+    expect(await waiting(r)).toEqual([]);
+  });
+
+  it("hands the act its recipient's refusal, unchanged", async () => {
+    const r = await rig();
+    const { settled, message } = await listing(r, "user_publisher");
+    expect(await r.stub.outboxAnswer(postmaster(r), {
+      id: message.id, refused: { code: "not_found", message: "no published package main" } }))
+      .toEqual({ taken: true });
+    expect(await settled).toMatchObject({ name: "Refusal", code: "not_found",
+                                          message: "no published package main" });
+    expect(await waiting(r)).toEqual([]);
+  });
+
+  it("takes an answer of its own shape alone", async () => {
+    const r = await rig();
+    const { settled, message } = await listing(r, "user_publisher");
+    for (const answer of [{ id: message.id }, { id: message.id, answer: 1, refused: {} },
+                          { id: message.id, refused: { code: "no_such_code", message: "m" } },
+                          { id: 7, answer: 1 }]) {
+      expect(await failure(() => r.stub.outboxAnswer(postmaster(r), answer)))
+        .toMatchObject({ code: "invalid" });
+    }
+    expect(await waiting(r)).toHaveLength(1);
+    await r.stub.outboxAnswer(postmaster(r), { id: message.id, answer: DIRECTORY });
+    expect(await settled).toBeNull();
+  });
+
+  it("fails its act loudly when no answer comes in time, and drops one that comes after",
+     async () => {
+    const r = await rig();
+    // The wait passes on the fake clock, advanced inside the object (workerd resolves a timer
+    // it set only in its own context).
+    vi.useFakeTimers({ toFake: ["setTimeout"] });
+    const { settled, message } = await listing(r, "user_publisher");
+    await until(async () => await runInDurableObject(r.stub, () => vi.getTimerCount()) > 0,
+                "the act's wait");
+    await runInDurableObject(r.stub, () => vi.advanceTimersByTimeAsync(POST_WAIT_MS));
+    expect(await settled).toMatchObject({
+      name: "Refusal", code: "unavailable",
+      message: "the postmaster did not carry this message in time" });
+    expect(await waiting(r)).toEqual([]);
+    expect(await r.stub.outboxAnswer(postmaster(r), { id: message.id, answer: DIRECTORY }))
+      .toEqual({ taken: false });
+  });
+
+  it("refuses a post past one page of messages waiting, having rung for them", async () => {
+    const r = await rig();
+    await r.sql("WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ?) " +
+                "INSERT INTO outbox (id, recipient, door) SELECT printf('%032x', i), " +
+                "'user_publisher', 'publishedPackages' FROM n", MAX_LIST);
+    expect(await failure(() => r.stub.packageList(r.bind(null), { owner: "user_publisher" })))
+      .toMatchObject({ code: "busy", message: `the outbox holds ${MAX_LIST} messages the ` +
+                       "postmaster has not carried yet" });
+    await until(async () => (await env.QUEUES_SENT.of(QUEUES.POSTMASTER, r.owner)).length > 0,
+                "the ring");
+    expect(await waiting(r)).toHaveLength(MAX_LIST);
+  });
+
+  it("is read and answered by the postmaster alone, which reaches no other door", async () => {
+    const r = await rig();
+    const reserved = { owner: r.owner, caller: PLATFORM_CALLER, origin: null } as Binding;
+    for (const binding of [r.bind(null), r.session(null), reserved,
+                           { owner: r.owner, caller: "user_visitor", origin: null } as Binding]) {
+      expect(await failure(() => r.stub.outboxRead(binding))).toMatchObject({
+        code: "refused", message: "only the postmaster reads and answers the outbox, and " +
+          "nothing else" });
+    }
+    expect(await failure(() => r.stub.fileText(postmaster(r), { path: "/workspace/USER.md" })))
+      .toMatchObject({ code: "refused" });
+    expect(await failure(() => r.stub.publishedPackages(postmaster(r))))
+      .toMatchObject({ code: "refused" });
+    expect(await failure(() => r.stub.admissionSet(postmaster(r), { admit: true })))
+      .toMatchObject({ code: "refused" });
+  });
+});

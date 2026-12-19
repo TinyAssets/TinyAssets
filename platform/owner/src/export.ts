@@ -231,6 +231,8 @@ export const NOT_EXPORTED: Readonly<Record<string, string>> = Object.freeze({
   connection_model_reads: "when each connection's models are read next, and since when its " +
     "reads have failed: the lane's, and a restored connection is connected again",
   connection_flows: "an OAuth connect in flight: its PKCE verifier and state",
+  outbox: "a message in flight to another owner, which lives while its act waits on its " +
+    "answer (`outbox.ts`)",
   device_pairings: "a device's pairing in flight: its device code's hash, gone at its " +
     "device's first attach or its end, and a restored owner pairs its devices again",
   device_helpers: "a device's helper's public key, which a restore's fence makes moot: every " +

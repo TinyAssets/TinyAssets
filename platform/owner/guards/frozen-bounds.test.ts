@@ -271,7 +271,7 @@ export const SPELLED: Readonly<Record<string, readonly Place[]>> = Object.freeze
  *   gave its agent, which migration 53's drops (an agent id's is `AGENT_ID`'s alone): frozen
  *   text.
  */
-const SHARED: Values = Object.freeze({ 16: 16, 35: 1, 36: 13, 64: 313, 256: 12, 1000: 8,
+const SHARED: Values = Object.freeze({ 16: 16, 35: 1, 36: 13, 64: 314, 256: 12, 1000: 8,
                                        1024: 9, 2048: 1, 4096: 356 });
 
 /**

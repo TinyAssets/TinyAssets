@@ -171,7 +171,7 @@ Each run once, its tests shown failing, restored with `sed` and checked against 
   caller takes `visitor`, and a decision on how a package's bytes cross owners.~~ Corrected
   by `untangle/package-directory` (`package-directory.md`): the binding cannot deploy, and the
   directory's doors and its bytes landed; the sender's half is owed anew below.
-- [ ] The sender's half of the postmaster (`postmaster.md` decision 1): the owner's object
+- [x] ~~The sender's half of the postmaster (`postmaster.md` decision 1): the owner's object
   rings the postmaster through a queue producer bound to its own name (from its `ctx.id`, as
   `boundSandbox` is built), never a caller's word, and never a `POSTMASTER` service binding:
   the postmaster binds the owner's objects, so the two Workers would bind each other, a cycle
@@ -182,7 +182,12 @@ Each run once, its tests shown failing, restored with `sed` and checked against 
   the `postmaster` row's proof to the Worker's tests: S6's visiting players
   (`untangle/s6-app-serving-2`, before the window), a package installed from another owner
   (`untangle/package-directory-2`) or S4's group rooms (`tasks.md` Step 20), whichever lands
-  first.
+  first.~~ Landed by `untangle/package-directory-2` (`package-directory-2.md`), the listing
+  of another owner's packages its first sender: the ring, the outbox, a `postmaster` binding
+  for its read, the answer back on its row, the first one winning; the `postmaster` row's
+  proof moved to the queue's tests. Decision 6's `UNREACHED` went with it: the ring reaches
+  the postmaster. The recipient's dedupe of a visitor's write is owed to its first sender, in
+  that write's unit (`package-directory-2.md`'s line).
 - [ ] The postmaster's two budgets measured in CI: the next whole re-measure (`node
   ci/budgets.mjs` over one merge-group run's full set of reports, the postmaster's leg among
   them) replaces this branch's local figures (live: the first merge-group run with the leg).

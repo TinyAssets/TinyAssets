@@ -1,0 +1,149 @@
+/**
+ * The outbox (ADR-032 decision 2; `postmaster.md` decision 1, `package-directory-2.md`): the
+ * messages this owner's acts send another owner, and the only way one leaves the object.
+ *
+ * An act posts its message (`post`): its row in the outbox, one unit, then the ring, `{owner}`
+ * on the postmaster's queue, the owner this object's own name (`boundRing`, from its `ctx.id`,
+ * never a caller's word), which the output gate sends only once the row is durable. The
+ * postmaster then reads this owner's outbox (`outboxRead`) as the sender of every message in
+ * it, carries each to its recipient's door as this owner visiting, and delivers each answer
+ * back (`outboxAnswer`). So a ring grants nothing: one naming this owner, from wherever it
+ * came, carries this owner's own messages and no one else's.
+ *
+ * The queue delivers at least once, so a message may be carried twice. Its answer lands once:
+ * the first takes the act's waiter in this instance, handing it the answer, and deletes its
+ * row; a second finds no waiter and is dropped (`taken: false`). The doors carried here
+ * are reads, so a second carry changes nothing at the recipient; the recipient's own dedupe
+ * of a visitor's write, on (sender, id) in that write's unit, is its first sender's
+ * (`package-directory-2.md`, Owed).
+ *
+ * The act waits on its answer at most `POST_WAIT_MS`, a liveness bound, then deletes its row
+ * whatever came of it: a message never answered fails its act loudly (`unavailable`), and an
+ * answer after that finds no waiter. A row whose instance ended with its act still waiting is
+ * carried at the next ring, its answer then dropped. The outbox holds at most `MAX_LIST`
+ * messages, one page of the postmaster's read; a post past them is refused `busy`, after a
+ * ring, so the postmaster empties it.
+ */
+import { randomHex } from "../../contract/src/ids";
+import { CLIENT_WAIT_MS, MAX_LIST } from "../../contract/src/limits";
+import { type Posted, postAnswer } from "../../contract/src/postmaster";
+import type { OwnerMessage } from "../../contract/src/queues";
+import { Refusal } from "../../contract/src/refusal";
+import { inTime } from "./clock";
+import { type Call, type DoorUnits, namedOwner, type ObjectReads } from "./door";
+
+/**
+ * The longest an act waits for its message's answer: half the shortest client wait
+ * (`CLIENT_WAIT_MS`), as a run door's is (`RUN_WAIT_MS`), so a call that waits its pool units
+ * and then its answer still answers inside its client's wait. A liveness bound only: a message
+ * the postmaster has not answered by then fails its act loudly (`unavailable`), its row
+ * deleted, and an answer that comes after finds no row and is dropped. The owner's alone, so
+ * it lives here: a change to `contract/src/limits.ts` moves the sandbox image's recipe.
+ */
+export const POST_WAIT_MS = CLIENT_WAIT_MS / 2;
+
+/** An answer as the act waiting on it takes it: the recipient's answer, or its refusal. */
+type Answered = { readonly answer: unknown } | { readonly refused: Refusal };
+
+/**
+ * The postmaster's queue bound to the owner the object `id` names: the one place the object
+ * rings it, so every ring names this owner (the owner-bound guard, `sandbox-bound.test.ts`).
+ */
+export function boundRing(queue: Queue<OwnerMessage>, id: DurableObjectId): () => Promise<void> {
+  return async () => {
+    await queue.send({ owner: namedOwner(id) });
+  };
+}
+
+export class Outbox {
+  readonly #sql: ObjectReads["storage"]["sql"];
+  readonly #door: DoorUnits["door"];
+  readonly #ring: () => Promise<void>;
+  /** The acts of this instance waiting on an answer, by their message's id. */
+  readonly #waiting = new Map<string, (answered: Answered) => void>();
+
+  constructor(storage: ObjectReads["storage"], door: DoorUnits["door"],
+              ring: () => Promise<void>) {
+    this.#sql = storage.sql;
+    this.#door = door;
+    this.#ring = ring;
+  }
+
+  /**
+   * `door` of `recipient`'s object, called by this owner visiting, through the postmaster:
+   * its answer, or its refusal, unchanged. Outside a unit: the post is one, the ring and the
+   * wait none, the row's delete another.
+   */
+  async post(recipient: string, door: string): Promise<unknown> {
+    const id = randomHex(16);
+    const posted = await this.#door(() => {
+      if (this.#sql.exec<{ n: number }>("SELECT COUNT(*) AS n FROM outbox").one().n >= MAX_LIST) {
+        return false;
+      }
+      this.#sql.exec("INSERT INTO outbox (id, recipient, door) VALUES (?, ?, ?)", id, recipient,
+                     door);
+      return true;
+    });
+    const answered = posted
+      ? new Promise<Answered>((resolve) => this.#waiting.set(id, resolve)) : null;
+    try {
+      await this.#ring();
+      if (answered === null) {
+        throw new Refusal("busy", `the outbox holds ${MAX_LIST} messages the postmaster has ` +
+          "not carried yet");
+      }
+      const answer = await inTime(answered, POST_WAIT_MS);
+      if (answer === "late") {
+        throw new Refusal("unavailable", "the postmaster did not carry this message in time");
+      }
+      if ("refused" in answer) {
+        throw answer.refused;
+      }
+      return answer.answer;
+    } finally {
+      if (posted) {
+        this.#waiting.delete(id);
+        await this.#door(() => this.#sql.exec("DELETE FROM outbox WHERE id = ?", id));
+      }
+    }
+  }
+
+  /** In a unit: the messages waiting, in the order they were posted. */
+  read(): Posted[] {
+    return this.#sql.exec<{ id: string; recipient: string; door: string }>(
+      "SELECT id, recipient, door FROM outbox ORDER BY rowid LIMIT ?", MAX_LIST).toArray()
+      .map(({ id, recipient, door }) => ({ id, recipient, door }));
+  }
+
+  /**
+   * In a unit: a message's answer, handed to the act waiting on it in this instance, whose
+   * waiter it takes, so a second answer finds none; whether one took it. Its row goes either
+   * way: one whose act's instance ended is carried no more.
+   */
+  answer(given: unknown): { taken: boolean } {
+    const answered = postAnswer(given);
+    this.#sql.exec("DELETE FROM outbox WHERE id = ?", answered.id);
+    const waiter = this.#waiting.get(answered.id);
+    this.#waiting.delete(answered.id);
+    waiter?.("refused" in answered ? { refused: answered.refused }
+      : { answer: answered.answer });
+    return { taken: waiter !== undefined };
+  }
+}
+
+/** What the outbox's doors reach. */
+export interface OutboxDoorNeeds {
+  readonly outbox: Outbox;
+}
+
+export const outboxDoors = Object.freeze({
+  /** The postmaster's read of the messages this owner's acts sent, each waiting to be carried. */
+  outboxRead(o: OutboxDoorNeeds, _call: Call<undefined, "postmaster">): { messages: Posted[] } {
+    return { messages: o.outbox.read() };
+  },
+  /** The postmaster's delivery of a message's answer, or its refusal: whether an act took it. */
+  outboxAnswer(o: OutboxDoorNeeds, { request }: Call<unknown, "postmaster">):
+      { taken: boolean } {
+    return o.outbox.answer(request);
+  },
+});

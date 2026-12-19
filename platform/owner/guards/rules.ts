@@ -101,7 +101,8 @@ export const CONFIG = Object.freeze({
   secrets: Object.freeze(["ROUTING_KEYRING"]),
   classes: Object.freeze(["OwnerDO"]),
   kv: Object.freeze(["CONTROL"]),
-  queues: Object.freeze({ producers: Object.freeze(["ERASURES"]), consumes: false }),
+  queues: Object.freeze({ producers: Object.freeze(["ERASURES", "POSTMASTER"]),
+                          consumes: false }),
   exact: Object.freeze({ limits: LIMITS,
                          version_metadata: { binding: "CF_VERSION_METADATA" } }),
 }) satisfies ConfigRules;

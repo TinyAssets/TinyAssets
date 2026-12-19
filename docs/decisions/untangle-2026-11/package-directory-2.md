@@ -1,0 +1,179 @@
+# package-directory-2 as built (2026-12-19)
+
+`untangle/package-directory-2`, owed by `package-directory.md`, `packages.md`,
+`postmaster-worker.md` and `tasks.md` Step 5 item 9's rest: the sender's half of the
+postmaster (a queue ring bound to the sender's `ctx.id`, an outbox where the act commits, the
+postmaster's read of it, the answer delivered back, the recipient's dedupe on (sender, id)),
+the installer's listing of another owner's packages, and `package_copy` from one. The first
+two landed; the copy is split to its own branch (Found, 4).
+
+## Research first (Fact 14)
+
+Each read 2026-12-19.
+- Queues deliver at least once; the fix Cloudflare names is a unique id used "as a primary key
+  on database inserts" or as an idempotency key, so the dedupe lives where the effect is
+  written (developers.cloudflare.com/queues/reference/delivery-guarantees/).
+- `max_batch_timeout` 0 to 60 s, default 5; `max_retries` default 3, then deleted or sent to
+  a dead-letter queue; each message acked or retried alone
+  (developers.cloudflare.com/queues/configuration/batching-retries/).
+- A message is at most 128 KB, a batch 100, a consumer's run 15 minutes
+  (developers.cloudflare.com/queues/platform/limits/).
+- The output gate holds a Durable Object's outgoing messages until its writes are flushed
+  (developers.cloudflare.com/durable-objects/api/storage-api/): a ring sent after a row's
+  write leaves only once the row is durable.
+- A row or BLOB is at most 8 MB; a wait on an outstanding call has no hard limit while the
+  caller stays connected (developers.cloudflare.com/durable-objects/platform/limits/).
+- Workers RPC carries 32 MiB a call, and an error keeps its name and message
+  (developers.cloudflare.com/workers/runtime-apis/rpc/).
+- The transactional outbox: the message commits with the change, a relay sends it, and the
+  consumer is idempotent (microservices.io/patterns/data/transactional-outbox.html). A Durable
+  Object outbox is a SQLite table and a relay; Cloudflare publishes no reference one
+  (maxcrofts.pages.dev/durable-outboxes/, a community write-up).
+- The repo: the owner Worker already produces to a queue with `{owner}` from its own name
+  (`ERASURES`), and the consumer reads the named owner's own state, so a stray message does
+  nothing; the postmaster's `call` entrypoint was reached by no Worker in production, since
+  an owner binding it is a deploy cycle (`package-directory.md`).
+
+## Found
+
+1. No binding kind was the postmaster's own: the platform's `reserved` kind reaches the
+   admission, tier and erasure doors, wider than reading an outbox.
+2. A second queue back to the sender cannot carry an answer: a package page is up to 8 MiB,
+   past the queue's 128 KB, and the owner Worker consumes no queue.
+3. The doors held that they consume every queue the platform produces onto, and the deploy
+   kit had one rule for a Worker nothing reaches (`UNREACHED`), which named the postmaster
+   alone. A queue consumer is a way in, so both were the postmaster's special cases.
+4. `package_copy` from another owner cannot land whole with the files plane as it is: a file
+   past one chunk crosses a piece a page, `Files.begin` takes its whole hash list first, and
+   a chunk is put only under an open intent, capped at `MAX_OPEN_INTENTS` (64). Holding every
+   chunked file open to the last page fails past 64; committing each as it completes breaks
+   "whole". It needs its own research on staging a page's bytes (Fact 14), so it splits.
+5. A change to `contract/src/limits.ts` moves the sandbox image's recipe: the engines'
+   install bundle takes the module in, and esbuild keeps each derived export (`CLIENT_WAIT_MS
+   / 2`). `POST_WAIT_MS` there failed the template test; #6122 met the same. Owed below.
+
+## Decisions
+
+1. **The ring.** A queue, `tinyassets-postmaster` (`QUEUES.POSTMASTER`), produced by the owner
+   Worker as `POSTMASTER` and consumed by the postmaster alone, at once (`max_batch_timeout`
+   0, since an act waits). Its message is the contract's `OwnerMessage`, `{owner}`, the
+   sender's object's own name from `ctx.id` (`outbox.ts` `boundRing`, built once in
+   `owner-do.ts` beside `boundSandbox`). A ring grants nothing: the postmaster reads the
+   outbox of the owner it names, so a ring naming another owner carries that owner's own
+   messages and no one else's.
+2. **The outbox** (owner migration 58): `outbox(id, recipient, door)`, never exported (a
+   message in flight is no part of the owner's data). `Outbox.post` writes its row in one unit
+   (refused `busy` past `MAX_LIST`, one page of the postmaster's read), rings, waits on its
+   answer at most `POST_WAIT_MS` (half `CLIENT_WAIT_MS`, as a run door's wait), and deletes its
+   row in a unit whatever came of it. A message never answered fails its act loudly,
+   `unavailable` (Fact 8). `POST_WAIT_MS` lives in `outbox.ts`, the owner's alone (Found 5).
+3. **A `postmaster` binding kind**, `{owner, caller: "platform", origin: null, postmaster:
+   true}`: built by the postmaster alone (`handed.json`), taken by the `postmaster` caller step
+   alone, which only `outboxRead` and `outboxAnswer` have; `notTaken` refuses it everywhere
+   else, and those two doors refuse every other binding, in one set of words.
+4. **The answer back** is `outboxAnswer`, called by the postmaster in the same run under the
+   same binding: RPC's 32 MiB carries a page. It is `{id, answer}` or `{id, refused}` with the
+   refusal's code, words, retry and facts, unchanged (`contract/src/postmaster.ts`
+   `postAnswer`), and is taken by the act's waiter alone, which the first answer takes out:
+   the first wins, a second finds no waiter and is dropped. That is the sender's dedupe. The
+   answer deletes its row either way, so one whose act's instance ended is carried no more.
+5. **The recipient's dedupe** on (sender, id): the doors carried here are reads, so a second
+   carry changes nothing at the recipient. A visitor's write must record (sender, id) in its
+   own unit, and an answer cannot be kept in general (a page passes 8 MB), so it is owed to
+   the first sender of a visitor write, in that write's unit, not built here as code only a
+   test reaches.
+6. **The postmaster** is a queue handler and nothing else: its `call` entrypoint, which no
+   Worker could reach, is gone with `PostmasterService`. Each ring: `outboxRead`, each message
+   carried as the sender visiting its recipient (the visitor binding and the door check
+   unchanged), each answer back. A ring out of shape is acked and logged; one it could not
+   carry is retried by the queue.
+7. **The listing**, `package_list` (`packageList`, step `account`, units): the publisher's
+   principal, posted to its `publishedPackages`; its answer or refusal, the caller's. One more
+   tool of the one door, on every profile `package_copy` is on (Direction 2).
+8. **The doors consume** every queue the platform produces onto but one another Worker
+   consumes; the postmaster's own guard holds that it consumes the owner's ring alone, at
+   once, and produces onto none. The config kit takes a rule with no producers.
+9. **The deploy kit's `UNREACHED` goes.** With its ring, the postmaster is reached, and no
+   other Worker was unreached: `REACHES`, `NO_REACH`, `unreachedOf`, `UNREACHED` and
+   `rollbackAt`'s branch for them are deleted, and the postmaster stops a rollback like any
+   Worker the run made forward-only. `platform.json` `forward` names the postmaster: its
+   version before has no queue handler, so a rollback past this change would fail each act
+   waiting on it. The owner's migration 58 makes the owner forward-only too.
+10. Checked against Directions 2, 3, 5 and 8, ADR-032 d2 (the postmaster stays the only code
+    naming two owners; the sender is whose outbox held the message), Fact 8 and Fact 15: the
+    only new limit is the outbox's `MAX_LIST`, a technical ceiling with its row in
+    `limits-audit.md`; the rest are vendors' (the queue's 128 KB, RPC's 32 MiB).
+
+Its live proof, once deployed (stated, not run): two stage owners; A names `main` in
+`published.json`; B calls `package_list` with A's principal and sees `main` with its
+description; A takes it out, and B's next listing is empty.
+
+## Mutations
+
+Each run once, its tests shown failing, restored with `sed` and checked against the index
+(`/home/user/ta-work/untangle/pd2-mutations.log` on the build host).
+
+1. `boundRing` names another owner: outbox "posts an act's message, rings with its own name
+   alone, ...", "refuses a post past one page of messages waiting, having rung for them".
+2. `notTaken` lets the postmaster's binding reach any door: outbox "is read and answered by the
+   postmaster alone, which reaches no other door".
+3. A post past `MAX_LIST` taken: outbox "refuses a post past one page of messages waiting ...".
+4. The act waits past `POST_WAIT_MS`: outbox "fails its act loudly when no answer comes in
+   time, and drops one that comes after".
+5. `postAnswer` takes an answer with no `answer` field: outbox "takes an answer of its own
+   shape alone".
+6. `postmasterBinding` takes a mark that is not `true`: the binding guard.
+7. `bindingKind` reads no `postmaster` kind: the binding guard.
+8. The postmaster's door check off: "carries an owner's bound doors alone: never its fetch,
+   alarm or unbound doors".
+9. The answer delivered to the recipient's object, not the sender's: "reads the outbox of the
+   owner its ring names alone, ..." and the end-to-end listing.
+10. A ring it could not carry acked, not retried: "drops a ring out of shape, and retries one
+    whose outbox it could not carry".
+11. `posted` takes a door of any type: it survived first (the test's message lacked `door`,
+    which `keyed` refuses before the type check); the test gained a message whose door is no
+    string, and it is killed there.
+12. `packageList` posts to another door: the end-to-end listing.
+13. The postmaster spells `"platform"` for `PLATFORM_CALLER`: the admission-caller guard.
+14. The doors consume the postmaster's ring too: the doors' config guard.
+15. The postmaster's consumer check off: its config guard's probes (a batched ring, a second
+    consumer, another queue's, none). Its first spelling, `false && a || b`, still ran the
+    check, so it was corrected and run again.
+
+On main's code (every changed source file put back, the new ones set aside): the postmaster's
+suite fails 8 (its queue handler absent, `default.queue is not a function`), the binding guard
+its `postmaster` shape, the doors' guard its new probe, and the outbox's test cannot start (no
+outbox, and main's harness names `fake-erasures.ts`).
+
+## Untangle
+
+- Removed, a special case: the deploy kit's `UNREACHED`, built for the postmaster alone
+  (`postmaster-worker.md` decision 6), dead once its ring reaches it (decision 9).
+- Removed, a special case: the doors' rule that they consume every produced queue, now every
+  one no other Worker consumes (decision 8).
+- Removed, unreachable code: the postmaster's `call` entrypoint and `PostmasterService`.
+- Moved, a copy: the erasure queue's test fake became the owner's one fake of its queues
+  (`fake-queues.ts`), recording each message by queue and owner.
+- Removed, an unused import: `cloudflare:workers` from the postmaster's layer entry.
+- One ring: `boundRing` is the one place the object rings the postmaster, from `ctx.id`,
+  as `boundSandbox` is the one place it reaches its sandbox.
+- One shape a side: the postmaster parses what it reads (`outboxRead`, `posted`) and the
+  owner what it is answered (`postAnswer`), each strictly.
+- Fixed, a stale proof: the `postmaster` commitment cited tests of the removed `call`; it now
+  cites the queue's.
+- Left, owed: Found 4 and 5 below.
+- The diff adds no shim, alias, copy of a value, one-caller parameter, test-only hook,
+  optional binding or special case.
+
+## Owed
+
+- [ ] `package_copy` from another owner: the installer pages through the publisher's
+  `publishedFiles` through the outbox and lands the copy whole, verbatim and its own; its
+  shape for staging a page's bytes researched first (Found 4); then the `packages` row moves
+  to its proven state; on branch `untangle/package-directory-3`.
+- [ ] The recipient's dedupe of a visitor's write on (sender, id), recorded in that write's own
+  unit (decision 5): with the first sender of a visitor write, S6's visiting players
+  (`untangle/s6-app-serving-2`).
+- [ ] The image's install takes in `contract/src/limits.ts` and keeps each derived export, so
+  a new derived limit moves the image's recipe and its pin (Found 5): the install reads only
+  what it needs, researched first; on branch `untangle/image-limits-link`.
