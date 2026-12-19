@@ -11,7 +11,7 @@
  * otherwise (`untangle-2026-11/pairing-claim-retry.md` decisions 3 and 4).
  */
 import { EventEmitter } from "node:events";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -40,9 +40,9 @@ vi.mock("electron", () => ({
 
 /**
  * The pairing's record (`pairing.txt`) as the app reads it to end its pairing, each read
- * counted, and its next removal failing where a test says so.
+ * counted, its next removal failing where a test says so, and its `writeFails`th write.
  */
-const record = { reads: 0, rmFails: false };
+const record = { reads: 0, rmFails: false, writes: 0, writeFails: 0 };
 vi.mock("node:fs/promises", async (importOriginal) => {
   const fs = await importOriginal<typeof import("node:fs/promises")>();
   return {
@@ -51,6 +51,13 @@ vi.mock("node:fs/promises", async (importOriginal) => {
       record.reads += 1;
       return fs.readFile(...args);
     }) as typeof fs.readFile,
+    writeFile: (async (...args: Parameters<typeof fs.writeFile>) => {
+      record.writes += 1;
+      if (record.writes === record.writeFails) {
+        throw new Error("the disk did not take it");
+      }
+      await fs.writeFile(...args);
+    }) as typeof fs.writeFile,
     rm: async (...args: Parameters<typeof fs.rm>) => {
       if (record.rmFails) {
         record.rmFails = false;
@@ -78,10 +85,13 @@ beforeEach(() => {
   doors.answer = () => ({});
   record.reads = 0;
   record.rmFails = false;
+  record.writes = 0;
+  record.writeFails = 0;
 });
 
 afterEach(() => {
   vi.useRealTimers();
+  vi.restoreAllMocks();
   rmSync(folder, { recursive: true, force: true });
 });
 
@@ -429,7 +439,41 @@ describe("a pairing that holds its device", () => {
     await vi.waitFor(() => expect(readFileSync(file, "utf8")).toContain(DEVICE.device_id));
     // The app quits here, its device held and kept by the helper, its record not forgotten.
     await Pairing.open({ ...helper.store, open: async () => DEVICE }, account(), file);
-    expect(() => readFileSync(file, "utf8")).toThrow("ENOENT");
+    await vi.waitFor(() => expect(() => readFileSync(file, "utf8")).toThrow("ENOENT"));
     expect(steps).toEqual(["owner devices/pair"]);
+  });
+
+  it("opens the device kept though its record's forget fails, and says so", async () => {
+    const file = join(folder, "pairing.txt");
+    writeFileSync(file, `${code(1)}\n${DEVICE.device_id}`);
+    record.rmFails = true;
+    const said = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const helper = helperStore();
+    const pairing = await Pairing.open({ ...helper.store, open: async () => DEVICE }, account(),
+                                       file);
+    expect(pairing.paired).toBe(true);
+    await vi.waitFor(() => expect(said).toHaveBeenCalledWith(
+      expect.stringContaining("the disk did not answer")));
+    expect(readFileSync(file, "utf8")).toBe(`${code(1)}\n${DEVICE.device_id}`);
+    expect(steps).toEqual([]);
+  });
+});
+
+describe("a pairing that fails before it holds its device", () => {
+  it("says what failed it first, then each step of its drop that failed too", async () => {
+    const helper = helperStore();
+    const pairing = await Pairing.open(helper.store, account("unreached"),
+                                       join(folder, "pairing.txt"));
+    record.writeFails = 2;
+    const paired = pairing.pair();
+    await helper.claimed;
+    helper.answer(DEVICE);
+    await expect(paired).rejects.toEqual(new PairingFailed(
+      "the disk did not take it, but the computer it had paired was not removed from your " +
+      "account (TinyAssets could not be reached): ending the pairing removes it unless its " +
+      "link attached, so remove it in Your computers if it is still there."));
+    await vi.waitFor(() => expect(steps).toContain(`doors ${DEVICE_CANCEL_PATH}`));
+    expect(steps).toEqual(["owner devices/pair", "helper forget", "owner devices/revoke",
+                           `doors ${DEVICE_CANCEL_PATH}`]);
   });
 });

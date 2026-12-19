@@ -27,9 +27,8 @@
  *   and at the next start, for one a quit or a crash left. A claim whose answer was lost is
  *   answered again at the next poll (`untangle-2026-11/pairing-claim-retry.md`), and a cancel of a
  *   claimed pairing revokes the device it made, so ending one is never a stray computer left
- *   behind; a held device's first attach ends its pairing at the doors. A key the keychain refused
- *   to seal then strays at a quit (`untangle/pairing-seal-refused`, owed in
- *   `pairing-claim-retry.md`).
+ *   behind; a held device's first attach ends its pairing at the doors. A device held but never
+ *   sealed strays at a quit (`untangle/pairing-seal-refused`, owed in `pairing-claim-retry.md`).
  * - **The key** is kept where its store keeps it (`store.ts`): by the protected install's
  *   helper, root's alone, where one runs; else only in the operating system's keychain
  *   (`keychain.ts`), as the sign-in is: a computer with neither cannot be paired, since a key
@@ -269,13 +268,7 @@ export class Pairing extends EventEmitter<{ changed: [] }> {
   static async open(store: DeviceStore, owner: Owner, asking: string,
                     replacing: Replacing | null = null): Promise<Pairing> {
     const pairing = await Pairing.#opened(store, owner, asking, replacing);
-    // A record naming the device kept is the pairing that made it, a quit or a crash between
-    // its keep and its forget: forgotten, since ending it would revoke that device. Any other
-    // is an unheld pairing's, and ended.
-    const kept = pairing.#paired?.device.device_id;
-    if (kept === undefined || !await pairing.#claimedHeld((record) => record.device === kept)) {
-      void pairing.#end();
-    }
+    pairing.#leftover(pairing.#paired?.device.device_id ?? null);
     return pairing;
   }
 
@@ -328,17 +321,33 @@ export class Pairing extends EventEmitter<{ changed: [] }> {
   /**
    * The record of a pairing whose device is held forgotten, never ended at the doors, which
    * would revoke that device: the device's first attach ends its pairing there. Forgotten only
-   * if it `names` its caller (a pairing its code, the start the device it opened kept), so a
-   * newer pairing's record stays: whether it was.
+   * if it names that pairing's `code`, so a newer pairing's record stays.
    */
-  #claimedHeld(names: (record: PairingRecord) => boolean): Promise<boolean> {
+  #claimedHeld(code: string): Promise<void> {
     return this.#touched(async () => {
-      const record = await recorded(this.#asking);
-      if (record === null || !names(record)) {
-        return false;
+      if ((await recorded(this.#asking))?.code === code) {
+        await rm(this.#asking, { force: true });
       }
-      await rm(this.#asking, { force: true });
-      return true;
+    });
+  }
+
+  /**
+   * At the start, the record a quit or a crash left: forgotten if it names the device `kept`
+   * (a quit between that device's keep and its record's forget), since ending it would revoke
+   * that device; else ended, as an unheld pairing's. As any end's, its failure is said in the
+   * app's output and tried again by the next ask or start: the start never waits on it.
+   */
+  #leftover(kept: string | null): void {
+    this.#touched(async () => {
+      const record = await recorded(this.#asking);
+      if (record === null) {
+        return;
+      }
+      await (kept !== null && record.device === kept ? rm(this.#asking, { force: true })
+        : ended(this.#asking));
+    }).catch((error: unknown) => {
+      console.error(`this computer's last pairing was not ended or forgotten at its start: ${
+        error instanceof Error ? error.message : String(error)}`);
     });
   }
 
@@ -479,7 +488,7 @@ export class Pairing extends EventEmitter<{ changed: [] }> {
       const paired = this.#attach(device, false, signIn);
       this.emit("changed");
       await this.#seal(paired);
-      await this.#claimedHeld((record) => record.code === asked.device_code);
+      await this.#claimedHeld(asked.device_code);
       if (replacing !== null) {
         // Its old key opens nothing now: the keychain's copy goes too.
         this.#replacing = null;
@@ -494,14 +503,19 @@ export class Pairing extends EventEmitter<{ changed: [] }> {
       // pairing is ended at the doors, which revokes any device its claimed row made.
       this.#asked = null;
       this.emit("changed");
+      let failed: string[] = [];
       try {
-        if (claim !== null) {
-          await this.#claimCancelled(claim);
-        }
+        failed = claim === null ? [] : await this.#claimCancelled(claim);
       } finally {
         this.#cancel = null;
         this.emit("changed");
         void this.#end().catch(() => undefined);
+      }
+      // What failed the pairing first, then each step of its drop that failed too.
+      const why = cancel.signal.aborted ? "The pairing was cancelled"
+        : error instanceof Error ? error.message.replace(/[.]$/, "") : String(error);
+      if (failed.length > 0) {
+        throw new PairingFailed(`${why}, but ${failed.join("; and ")}.`);
       }
       throw cancel.signal.aborted ? new PairingFailed("The pairing was cancelled.") : error;
     } finally {
@@ -510,21 +524,22 @@ export class Pairing extends EventEmitter<{ changed: [] }> {
   }
 
   /**
-   * A helper's claim the user cancelled before its device was held, settled before `pair` ends its
-   * pairing: the helper polls no more, but a poll it already sent is answered as it comes
-   * (`devicePoll`), so it may hold the device by then. One it holds is dropped in Unpair's order
-   * reversed: the helper forgets it, then the owner's object revokes it, so no link of its says the
-   * computer was removed after the user's own cancel. The revoke runs whether or not the helper
-   * forgot, and each step that fails is said apart, as Unpair's failure is: the window shows it. A
-   * revoke the doors answer 404 is of a device gone already (the object's `revoked: false`,
-   * `doors/src/device.ts` `revokeDevice`). Its pairing's record is ended as any unheld one's, so a
-   * failed revoke is tried again by the pairing's end, which revokes the device while its claimed
-   * row stands (not once its link attached), and the message says both. A claim not settled in
-   * `POLL_TIMEOUT_S` is left to the pairing's end, which revokes the device a claimed row made; a
-   * late paired answer then leaves the helper holding that revoked device, and its link says so
-   * (REMOVED) at its attach.
+   * A helper's claim its pairing dropped before its device was held, cancelled or failed, settled
+   * before `pair` ends its pairing, which words what failed: a cancelled claim's helper polls no
+   * more, but a poll it already sent is answered as it comes (`devicePoll`), so it may hold the
+   * device by then. One it holds is dropped in Unpair's order reversed: the helper forgets it, then
+   * the owner's object revokes it, so no link of its says the computer was removed after the user's
+   * own cancel. The revoke runs whether or not the helper forgot, and each step that fails is
+   * returned apart, as Unpair's failure is: the window shows it. A revoke the doors answer 404 is
+   * of a device gone already (the object's `revoked: false`, `doors/src/device.ts` `revokeDevice`).
+   * Its pairing's record is ended as any unheld one's, so a failed revoke is tried again by the
+   * pairing's end, which revokes the device while its claimed row stands (not once its link
+   * attached), and the message says both. A claim not settled in `POLL_TIMEOUT_S` is left to the
+   * pairing's end, which revokes the device a claimed row made; a late paired answer then leaves
+   * the helper holding that revoked device, and its link says so (REMOVED) at its attach.
    */
-  async #claimCancelled(claim: ReturnType<NonNullable<DeviceStore["claim"]>>): Promise<void> {
+  async #claimCancelled(claim: ReturnType<NonNullable<DeviceStore["claim"]>>):
+      Promise<string[]> {
     let timer: NodeJS.Timeout | undefined;
     const answer = await Promise.race([
       claim.catch(() => null),
@@ -533,7 +548,7 @@ export class Pairing extends EventEmitter<{ changed: [] }> {
       })]);
     clearTimeout(timer);
     if (answer === null || !("device_id" in answer)) {
-      return;
+      return [];
     }
     const why = (error: unknown) => error instanceof Error ? error.message : String(error);
     const failed: string[] = [];
@@ -552,9 +567,7 @@ export class Pairing extends EventEmitter<{ changed: [] }> {
           "in Your computers if it is still there");
       }
     }
-    if (failed.length > 0) {
-      throw new PairingFailed(`The pairing was cancelled, but ${failed.join("; and ")}.`);
-    }
+    return failed;
   }
 
   /**
