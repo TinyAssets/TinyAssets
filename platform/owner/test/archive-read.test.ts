@@ -24,7 +24,7 @@ import {
   batchOf, chained, EVE, exportArchived, hotSources, noRead, sealed, seeded, sentAndAcked,
   seqOf, settle, unballast,
 } from "./archive-support";
-import { digest, generate, replay } from "./generation-support";
+import { digest, generate } from "./generation-support";
 import { MUSE, rig, dm } from "./ledger-support";
 import { drainDue, failure, gateFor, spaceOf, storesOn } from "./support";
 
@@ -405,23 +405,20 @@ describe("an export across a move", () => {
           rooms: "0".repeat(128) } }], 1)));
     } });
     expect(moved).toBe(true);
-    const lines = generated.lines as unknown as Record<string, unknown>[];
-    expect(lines.filter((line) => line["t"] === "gone" && line["table"] === "ledger_messages")
-      .length).toBeGreaterThan(0);  // the move ran inside the window
-    // Base and log, last line per key: exactly the owner's rows at E (hot and fences).
-    const atE = replay(generated.lines);
-    expect(digest(atE)).toBe(generated.atE);
-    // Then each segment standing at E, its rows applied over that, after the log.
-    const tables = exported();
-    expect(Object.keys(atE["archive_segments"]!)).toHaveLength(1);
     // Retire the live segment after E. Its chunks still have their garbage grace, but only
     // the export can say which hashes to fetch and in what order.
     const [retired] = await sqlIn(r.stub, "DELETE FROM archive_segments RETURNING content_id");
     expect(await sqlIn(r.stub, "SELECT 1 FROM file_content_chunks WHERE content_id = ?",
                        retired!["content_id"] as string)).toEqual([]);
-    const readBack = await exportArchived(r);
-    expect(readBack.lines[0]!["gen"]).toBe(generated.gen);
-    for (const record of readBack.archived) {
+    const { lines, atE, archived } = await exportArchived(r);
+    expect(lines[0]!["gen"]).toBe(generated.gen);
+    expect(lines.some((line) => line.t === "gone" && line["table"] === "ledger_messages"))
+      .toBe(true);  // the move ran inside the window
+    // Compare the replayed export with the owner's rows at E before applying its segments.
+    expect(digest(atE)).toBe(generated.atE);
+    expect(Object.keys(atE["archive_segments"]!)).toHaveLength(1);
+    const tables = exported();
+    for (const record of archived) {
       for (const [table, row] of Object.entries(record)) {
         atE[table]![JSON.stringify(tables[table]!.key.map((column) => row[column]))] =
           JSON.stringify(row);
