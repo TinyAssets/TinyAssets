@@ -16,7 +16,11 @@ export interface EngineHome {
   readonly cli: Pick<CliSpec, "home_env" | "env" | "no_update">;
 }
 
-/** The engine's record variables, filled for a home (its status check's environment). */
+/**
+ * What an engine's own command starts on, at every place (its sign-in, sign-out and status
+ * check, and the install's check of its CLI): its record variables filled for `home`, `HOME`
+ * that home and `TMPDIR` the home's own (`homeTmp`), over the runner's own.
+ */
 export function engineEnv(rec: EngineHome, home: string): Record<string, string> {
   const cli = rec.cli;
   const env: Record<string, string> = {};
@@ -34,21 +38,21 @@ export function engineEnv(rec: EngineHome, home: string): Record<string, string>
     }
   }
   env["HOME"] = home;
+  env["TMPDIR"] = homeTmp(home);
   return env;
 }
 
 /**
  * A home's own temporary folder, `TMPDIR` for every command started in it: a run's
- * (`engine.ts` `invocation`) and each of its hook checks', and an engine's own command's.
- * `homeDirs` still spells it out: it is in the image's install bundle, so routing it here is a
- * new image (owed in `device-scratch.md` to `untangle/home-tmp-image`).
+ * (`engine.ts` `invocation`) and each of its hook checks', and an engine's own command's
+ * (`engineEnv`). `homeDirs` makes it.
  */
 export function homeTmp(home: string): string {
   return join(home, "tmp");
 }
 
 /**
- * Each directory `rec`'s home variables name under `home`, and its `tmp`, made the user's
+ * Each directory `rec`'s home variables name under `home`, and its `homeTmp`, made the user's
  * alone: a CLI may refuse a configured home that is not there yet (a first sign-in has nothing
  * in its store).
  */
@@ -56,5 +60,5 @@ export function homeDirs(home: string, rec: EngineHome): void {
   for (const value of Object.values(rec.cli.home_env)) {
     safeDirs(home, value.replaceAll("{home}", home), 0o700);
   }
-  safeDirs(home, join(home, "tmp"), 0o700);
+  safeDirs(home, homeTmp(home), 0o700);
 }

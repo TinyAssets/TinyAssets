@@ -38,6 +38,7 @@ import { DECLARED_PROVIDER } from "../../contract/src/egress-scope";
 import { AGENTS_DIR } from "../../contract/src/paths";
 
 import { DECIDE_ENV } from "./core/decide";
+import { engineEnv, homeDirs } from "./core/engine-env";
 import { TRUST_ENV } from "./send";
 import { DOORS } from "./forward";
 import {
@@ -448,6 +449,33 @@ describe("the invocation", () => {
       }
     }
     expect(SANDBOX.scratch).toBe("/scratch");
+  });
+
+  it("makes every engine's home with the temporary folder its own commands are told, the " +
+     "user's alone, over what the runner's own says", () => {
+    const homes = mkdtempSync(join(tmpdir(), "ta-homes-"));
+    const was = process.env["TMPDIR"];
+    try {
+      // The runner's own temporary folder, outside every home.
+      process.env["TMPDIR"] = "/the-runners-own-tmp";
+      for (const record of served().values()) {
+        const home = join(homes, record.id);
+        mkdirSync(home, { mode: 0o700 });
+        homeDirs(home, record);
+        const env = engineEnv(record, home);
+        expect(env["HOME"], record.id).toBe(home);
+        expect(env["TMPDIR"], record.id).toBe(join(home, "tmp"));
+        const made = lstatSync(env["TMPDIR"]!);
+        expect(made.isDirectory() && (made.mode & 0o777), record.id).toBe(0o700);
+      }
+    } finally {
+      if (was === undefined) {
+        delete process.env["TMPDIR"];
+      } else {
+        process.env["TMPDIR"] = was;
+      }
+      rmSync(homes, { recursive: true, force: true });
+    }
   });
 
   it("never hands Claude Code a prompt it would read as one of its own commands, a start's " +
