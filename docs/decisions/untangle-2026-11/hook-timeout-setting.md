@@ -120,8 +120,9 @@ dispatcher's own Node timer take, and the dispatcher answers before it.
    dispatcher in a process of its own and ends it as Gemini does (SIGTERM to it) and as Codex does
    (SIGKILL to its group); "holds on a watcher that fails" ends the watcher from a hook; "the
    hooks' watcher" holds its grace to the groups still there and leaves a group told closed;
-   "the run's end" stops a waiting hook at the FIFO's close and holds, and holds on a run that no
-   one holds or that has no FIFO; "starts nothing on a call none of its hooks match" counts the
+   "the run's end" (`dispatch`'s race on `ended`) stops a waiting hook at the FIFO's close and
+   holds, holds on a run that no one holds or that has no FIFO, and holds once a byte is
+   written to it; "starts nothing on a call none of its hooks match" counts the
    processes started. `device.test.ts` "stops at a run's end each hook its CLI's dispatcher runs,
    in a session of its own" runs a fake CLI that starts the dispatcher in a session of its own, as
    Codex does, and cancels the run. Each waits on a FIFO that the hook and its child hold open, so
@@ -134,35 +135,44 @@ dispatcher's own Node timer take, and the dispatcher answers before it.
    one just past that margin and one at `CUT_MOST_S`; `agent-definition.test.ts` refuses a
    `timeout_s` one past `CUT_MOST_S` and reads one at it. Each figure is read from its constant.
 
-Each change proven by a mutation, run once and restored:
+Each change proven by a mutation, run once and restored. Each line names the commit it was run
+at; its count is of that commit, and a test added later may add to it.
 
-- `runHooks`' `?? null` made `?? 60`: `runner.test.ts` "writes each run the dispatcher's own
-  file of the agent's hooks ..." fails (`timeout_s` 60, not null).
-- `watch.started(group)` dropped: both "stops each hook's process group once it is ended" cases
-  fail (they time out; the hook outlives its dispatcher).
-- A hook with no `timeout_s` given a 0 s timer: seven `hooks.test.ts` tests fail (each hook "ran
-  past") and the SIGTERM end case times out.
-- The device run's `release()` dropped (`run.ts` `#runCli`): the device test times out.
-- The sandbox run's `holdRun` dropped (`run-user.ts`): `runner.test.ts` "starts the dispatcher
-  from a file every run shares ..." fails (the dispatcher cannot tell its run's end).
-- The stop at the run's end dropped (`watchHooks`): both "the run's end" tests time out.
-- The watcher's old tail (a blind `sleep` of the grace, then SIGKILL to every group it knew):
-  "stops each group still open, and ends once each is gone, not at its grace" times out.
-- `if (hooks.length === 0)` dropped: "starts nothing on a call none of its hooks match" fails.
-- The watcher's exit code unread: "holds on a watcher that fails" fails (code 0).
-- The engine's cut never raced (`dispatch`): the three "holds a call whose hook runs on" cases
-  time out.
-- `runHeld`'s `data` listener dropped: "holds once its run's FIFO is written to" times out.
-- `check.ts`'s `cut_s` rule silenced: five `sources.test.ts` refusals fail (an entry cut by
-  no `cut_s`, a `cut_s` no entry sets, one past Node's timer, one of no whole seconds, one
-  within the dispatcher's margin; "a cut outside its entry" is refused by another rule).
-- `runHooks` writing `cut_s: null`: `runner.test.ts` "writes each run the dispatcher's own file
-  ..." fails.
-- `{cut_ms}` filled in seconds: `runner.test.ts` "puts the dispatcher in a run's own file ..."
-  fails (Gemini CLI's entry).
-- `check.ts`'s margin floor's `<=` made `<`: "refuses a cut_s within the dispatcher's margin"
+- `runHooks`' `?? null` made `?? 60`: run at dfa6d2735, `runner.test.ts` "writes each run the
+  dispatcher's own file of the agent's hooks ..." fails (`timeout_s` 60, not null).
+- `watch.started(group)` dropped: run at dfa6d2735, four `hooks.test.ts` tests fail, both "stops
+  each hook's process group once it is ended" cases (the hook outlives its dispatcher), "stops each
+  hook at its run's end, wherever it is, and holds" and "holds once its run's FIFO is written to".
+- A hook with no `timeout_s` given a 0 s timer: run at dfa6d2735, 14 of the 21 `hooks.test.ts` tests
+  fail, each whose hook has none ("ran past" at once).
+- The device run's `release()` dropped (`run.ts` `#runCli`): run at dfa6d2735, `device.test.ts`
+  "stops at a run's end each hook its CLI's dispatcher runs, in a session of its own" fails.
+- The sandbox run's `holdRun` dropped (`run-user.ts`): run at dfa6d2735, `runner.test.ts` "starts
+  the dispatcher from a file every run shares ..." fails (the dispatcher cannot tell its run's end).
+- `dispatch`'s race on `ended` dropped (the run's end): run at dfa6d2735, the three "the run's end"
+  tests fail, "stops each hook at its run's end, wherever it is, and holds", "holds at once on a run
+  no one holds, and on one it cannot tell the end of" and "holds once its run's FIFO is written to".
+- The watcher's old tail (a `sleep` of the whole grace whenever a group is left, then SIGKILL to
+  each): run at dfa6d2735, "stops each group still open, and ends once each is gone, not at its
+  grace" fails.
+- `if (hooks.length === 0)` dropped: run at dfa6d2735, "starts nothing on a call none of its hooks
+  match" fails.
+- The watcher's exit code unread: run at dfa6d2735, "holds on a watcher that fails" fails.
+- The engine's cut never raced (`dispatch`): run at dfa6d2735, the three "holds a call whose hook
+  runs on" cases fail.
+- `runHeld`'s `data` listener dropped: run at dfa6d2735, "holds once its run's FIFO is written to"
   fails.
-- `agentHooks`' bound made `CUT_MOST_S + 1`: "refuses a timeout past Node's timer" fails.
+- `check.ts`'s `cut_s` rule silenced: run at dfa6d2735, five `sources.test.ts` refusals fail (an
+  entry cut by no `cut_s`, a `cut_s` no entry sets, one past Node's timer, one of no whole seconds,
+  one within the dispatcher's margin; "a cut outside its entry" is refused by another rule).
+- `runHooks` writing `cut_s: null`: run at dfa6d2735, `runner.test.ts` "writes each run the
+  dispatcher's own file ..." fails.
+- `{cut_ms}` filled in seconds: run at dfa6d2735, `runner.test.ts` "puts the dispatcher in a run's
+  own file ..." fails (Gemini CLI's entry).
+- `check.ts`'s margin floor's `<=` made `<`: run at dfa6d2735, "refuses a cut_s within the
+  dispatcher's margin" fails.
+- `agentHooks`' bound made `CUT_MOST_S + 1`: run at dfa6d2735, "refuses a timeout past Node's timer"
+  fails.
 - Not proven by a test: the watcher's stdin `error` listener. Its EPIPE needs a `- <group>` write
   after the watcher died but before its exit is read, which no test can order; the listener
   stays, as Node ends a process at an `error` event no one hears.
