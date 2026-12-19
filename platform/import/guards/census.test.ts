@@ -276,6 +276,27 @@ describe("rule 0", () => {
     expect(bob.tree.carried.filter((item) => /-(wal|journal)$/.test(item.path))).toEqual([]);
   });
 
+  it("refuses a copy the old code made of a store under any suffix, never carrying it, and " +
+     "carries a name no platform name begins", () => {
+    const f = fresh();
+    const center = join(f.tree(BOB), "main");
+    // `storage/__init__.py` `_legacy_backup_path`, moved with its log; and
+    // `platform_state_move.py`'s superseded consents store.
+    const legacy = ".workflow.db.legacy-20261102T030405Z";
+    makeStore(join(center, legacy), "CREATE TABLE notes (x)", {});
+    writeFileSync(join(center, `${legacy}-wal`), "pages");
+    makeStore(join(center, ".effector_consents.db.premigration"), "CREATE TABLE c (x)", {});
+    writeFileSync(join(center, "notes.md"), "the owner's notes");
+    const { report, fleet } = census(f.copy, TIERS);
+    expect(report["problems"]).toEqual({ unknown_entry: 3 });
+    expect(report["unknown_entries"]).toEqual({ "center/#": 3 });
+    expect(report["files"]).toMatchObject({ owner_named: { root: 0, center: 1 } });
+    const bob = fleet.owners.find((owner) => owner.principal === BOB)!;
+    const paths = bob.tree.carried.map((item) => item.path);
+    expect(paths).toContain(`${IMPORTED}/main/notes.md`);
+    expect(paths.filter((path) => /legacy|premigration/.test(path))).toEqual([]);
+  });
+
   it("drops the packages' blobs, the box's HOME and the rollback log at the image root, and " +
      "carries what the box's tools made in a center", () => {
     const f = fresh();

@@ -137,7 +137,7 @@ describe("rule 0", () => {
   });
 
   /**
-   * Each shape the platform or SQLite derives from a name of its own (`DERIVED`): a name so
+   * Each shape the platform or SQLite derives from a name of its own (`fromPlatform`): a name so
    * made from a platform name is the platform's, at the level that rules the name, and never
    * the owner's at any level; one made from an owner's name stays theirs.
    */
@@ -162,6 +162,14 @@ describe("rule 0", () => {
     ["a lock beside a name", [".credentials.json.lock", ".subscriptions.json.lock",
                               "status.lock"],
      ["notes.lock", "AGENTS.md.lock"]],
+    ["a copy under any suffix the old code appends (a platform file's name, then `.` or `-`)",
+     [".workflow.db.legacy-20261102T030405Z", ".workflow.db.legacy-20261102T030405Z-wal",
+      ".effector_consents.db.premigration", "provider_definitions.json.cutover",
+      "status.json.sha256", ".credential-vault.json.draft"],
+     // No platform file's name begins these: a plain word (`state`, `runs`, `scratch`,
+     // `reviews`) or a bare stem (`status`) is no base.
+     ["notes.md", "state.md", "runs.txt", "scratch-notes.md", "reviews-q3.md", "status.md",
+      "status-report.md"]],
     ["shapes stacked", [".subscription_state.db.bak-1-wal", ".credentials.json.4821.tmp.lock"],
      ["AGENTS.md.bak-1-wal"]],
   ];

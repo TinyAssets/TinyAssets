@@ -541,37 +541,32 @@ export function ruleOf(at: Level, name: string): EntryRule | null {
 const platforms = (rule: EntryRule | null): boolean => rule !== null && rule.kind !== "user";
 
 /**
- * The shapes in which the platform, or SQLite, makes a name beside one of its own from that
- * name: never one an owner chose, so it is the platform's whenever its base is. Each captures
- * the base, by its whole name (`name`) or by its name less the last extension (`stem`,
- * Python's `with_suffix`); a base with a leading dot is tried without it too (`.<name>.lock`).
- * Swept from the old code (the decision log's "Derived names"):
+ * A name made from one of the platform's own is the platform's, whatever the old code or SQLite
+ * appended: a name that begins with a platform file's name (one holding a `.`: a store, a
+ * record, a dotted folder), then `.` or `-`, takes that name as its base. One rule covers
+ * every suffix the sweep found (the decision log's "Derived names"): SQLite's `-wal`, `-shm`,
+ * `-journal` and `-mj<hex>` (`SIDECAR`, claimed by its store only while the store is there,
+ * so an orphan reaches no rule), backup copies (`BACKUP_COPY`'s `.bak-*`, `.<tag>.bak`,
+ * `storage/__init__.py`'s `.legacy-<stamp>` and its siblings, `platform_state_move.py`'s
+ * `.premigration`), a move's `.cutover` (`box_layout_migration.py`), a digest's `.sha256`
+ * (`agent_file_migration.py`), an atomic write's `.tmp`, `.<tag>.tmp`, `.partial`, `.new`,
+ * and a lock's `.lock`, stacked or not; so the list cannot fall behind the code. A plain word
+ * (`runs`, `state`, `scratch`) is no base: an owner's `state.md` or `scratch-notes.md` is
+ * theirs, never a copy the platform made (it copies files, and its files are dotted).
  *
- * - SQLite's log, shared memory and rollback journal (`SIDECAR`), and its super-journal,
- *   `-mj` and hex, beside a store; claimed by the store only while it is there (`survey.ts`
- *   `visitLevel`), so an orphan is this shape alone;
- * - a store's backup copy (`BACKUP_COPY`, `classify`'s `.bak-*`), and a repair's
- *   `<store>.<tag>.bak` (`ROOT_ENTRIES`' `.tinyassets.db.prebudgetrepair.bak`);
- * - an atomic write's temporary: `<name>.<tag>.tmp` and `.<name>.<tag>.tmp` (`mkstemp` with
- *   the name as prefix, `subscription_lease.py`, `storage_layout.py`, `universe_files.py`,
- *   `activity_shape_migration.py`, `box_layout_migration.py`), `<name>.tmp`
- *   (`control_plane/tick.py`), `<name>.partial` (`boxes/session_key.py`), and with the
- *   extension replaced, `<stem>.tmp`, `<stem>.json.tmp`, `<stem>.new` (`published_apps.py`,
- *   `engine_mcp_http.py`, `scoped_reset.py`, `starter/muse/checkins.py`, `boxes/images.py`);
- * - a lock beside a name: `<name>.lock`, `.<name>.lock` (`.subscriptions.json.lock`) and
- *   `<stem>.lock` (`boxes/state.py`).
+ * The shapes the rule cannot see stay as rows (`DERIVED`):
  *
- * Shapes stack (`<store>.bak-1-wal`): every base is derived again.
+ * - a leading dot before the name (`.<name>.<tag>.tmp`, `.subscriptions.json.lock`:
+ *   `subscription_lease.py`, `universe_files.py`): the name is read without it too;
+ * - the extension replaced (Python's `with_suffix`: `published_apps.py`, `engine_mcp_http.py`,
+ *   `scoped_reset.py`, `starter/muse/checkins.py`, `boxes/images.py`, `boxes/state.py`):
+ *   `<stem>.tmp`, `<stem>.json.tmp`, `<stem>.new`, `<stem>.lock`, the stem matched only with
+ *   one of these four, since a bare stem would take ordinary names (`status.md`).
  */
-const DERIVED: readonly (readonly [RegExp, "name" | "stem"])[] = [
-  [SIDECAR, "name"],
-  [/^(.+)-mj[0-9A-Fa-f]+$/, "name"],
-  [BACKUP_COPY, "name"],
-  [/^(.+)\.[A-Za-z0-9_-]+\.bak$/, "name"],
-  [/^(.+)\.[^.]+\.tmp$/, "name"],
-  [/^(.+)\.(?:tmp|partial|new|lock)$/, "name"],
-  [/^(.+?)\.(?:json\.tmp|tmp|new|lock)$/, "stem"],
-];
+const DERIVED = Object.freeze({
+  dot: /^\.(.+)$/,
+  stem: /^(.+?)\.(?:json\.tmp|tmp|new|lock)$/,
+});
 
 /** A name less its last extension (`.db`, `.json`); a name with none, or a dotted one's own. */
 const stemOf = (name: string): string => {
@@ -580,27 +575,30 @@ const stemOf = (name: string): string => {
 };
 
 /**
- * Whether `name` is, or is made in a `DERIVED` shape from, a name `holds` takes, or from one
- * whose stem is in `stems`: the one derivation every test of a platform name goes through.
+ * Whether `name` is a name `holds` takes, or made from one: it begins with one holding a `.`,
+ * then `.` or `-`, read with and without a leading dot (`DERIVED.dot`); or it is a stem in
+ * `stems` with a `with_suffix` suffix (`DERIVED.stem`). The one derivation every test of a
+ * platform name goes through.
  */
 function fromPlatform(name: string, holds: (base: string) => boolean,
                       stems: ReadonlySet<string>): boolean {
-  const names = new Set([name]);
-  const found = new Set<string>();
-  // A set's iteration visits what is added while it runs: each base is derived again.
-  for (const each of names) {
-    if (holds(each)) {
-      return true;
-    }
-    for (const [shape, kind] of DERIVED) {
-      const base = shape.exec(each)?.[1];
-      for (const made of base === undefined ? [] : base.startsWith(".") ? [base, base.slice(1)]
-        : [base]) {
-        (kind === "name" ? names : found).add(made);
+  if (holds(name)) {
+    return true;
+  }
+  const undotted = DERIVED.dot.exec(name)?.[1];
+  for (const form of undotted === undefined ? [name] : [name, undotted]) {
+    for (let end = 1; end < form.length; end++) {
+      const base = form.slice(0, end);
+      if ((form[end] === "." || form[end] === "-") && base.includes(".") && holds(base)) {
+        return true;
       }
     }
+    const stem = DERIVED.stem.exec(form)?.[1];
+    if (stem !== undefined && stems.has(stem)) {
+      return true;
+    }
   }
-  return [...found].some((stem) => stems.has(stem));
+  return false;
 }
 
 /** The stems of the names a level's rules give the platform (`fromPlatform`), once each. */
@@ -617,11 +615,14 @@ function stemsAt(at: Level): ReadonlySet<string> {
 
 /**
  * Whether a rule of `at` gives `name` to the platform's own entries (`ruleOf`, so a store's
- * backup copy and a minted heartbeat too), or `name` is made from one (`DERIVED`): at a
- * center, its stores, credentials and runtime, and their logs, copies, temporaries and locks.
+ * backup copy and a minted heartbeat too), or, no rule of `at` giving it, it is made from one
+ * (`fromPlatform`): at a center, its stores, credentials and runtime, and their logs, copies,
+ * temporaries and locks.
  */
 export function platformNamed(at: Level, name: string): boolean {
-  return fromPlatform(name, (base) => platforms(ruleOf(at, base)), stemsAt(at));
+  const rule = ruleOf(at, name);
+  return rule !== null ? platforms(rule)
+    : fromPlatform(name, (base) => platforms(ruleOf(at, base)), stemsAt(at));
 }
 
 /** Every name the platform's own rules give, at every level and in every folder one walks. */
@@ -651,8 +652,8 @@ export function published(name: string): boolean {
  * the owner's files, as the old stack's own owner-box move carried every center entry it had
  * no rule for (`box_layout_migration.py`). A name a platform rule gives anywhere (`published`)
  * is the platform's out of place, never taken by it: refused, by its name; and so is a name
- * made from one in a `DERIVED` shape (an orphan store's log, a temporary, a lock), by its
- * digest, since the shape may carry a tag no rule publishes. At every other level a name no
+ * made from one (`fromPlatform`: an orphan store's log, a copy, a temporary, a lock), by its
+ * digest, since what was appended may carry a tag no rule publishes. At every other level a name no
  * rule gives is refused.
  */
 export const OWNER_NAMED: UserRule = user("what the owner or their agent named: owner-made " +
