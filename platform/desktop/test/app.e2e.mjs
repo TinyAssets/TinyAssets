@@ -822,7 +822,7 @@ process.parentPort.once("message", async ({ data }) => {
     await restart(port, locked);
     const { asked, code } = await askToPair();
     await answer(asked, code, "Pair it");
-    assert.match(await shown("This computer could not keep its key", page),
+    assert.match(await shown("This computer's keychain did not keep its key", page),
                  /Pair this computer/);
     assert.equal(existsSync(device), false);
     await devicesScreen();

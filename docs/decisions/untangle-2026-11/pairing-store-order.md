@@ -53,7 +53,9 @@ The research is `ta-work/untangle/pairing-store-order/research.md`.
    keep writes nothing. A seal asked for a device then unpaired, or paired again, is followed
    by the forget or the keep asked after it, so `#seal` only records whether the device it
    sealed, if still held, is sealed: the special case that forgot or kept again after its keep
-   is gone.
+   is gone. Corrected by `pairing-seal-refused.md`: `#seal` is gone too. The pairing keeps its
+   device before it holds it, so no seal runs for a held device, and a keep refused fails the
+   pairing.
 4. **An unpaired draw waits for the last forget asked** (reviews 6132 to 6132d). While
    unpaired, `view()` waits for `#forgetting`, the store's last forget asked (`#storeForget`),
    landed or failed. The page paints only its latest render, so until that forget settles the
@@ -69,7 +71,11 @@ The research is `ta-work/untangle/pairing-store-order/research.md`.
      the unpaired view throughout, while the helper may hold the claimed device. Main draws
      unpaired at once too. Waiting for the settle instead would hold the window for up to 30 s
      after Cancel and reverse `pairing-claim-retry.md` decision 3, which its test ("shows no
-     code while the helper's claim settles") holds, so the code is as it is.
+     code while the helper's claim settles") holds, so the code is as it is. Corrected by
+     `pairing-seal-refused.md`: `#claimCancelled` is now `#dropped`. For a device already
+     answered (the app's own poll's, its seal landed or refused, or a helper's), the drop
+     asks its forget in its own first turn, before the code goes, so the first unpaired draw
+     waits for it. Only a helper's claim still settling is as said here.
    - **The wait is new.** On main no draw waited for any forget, and the keychain's forget was
      a bare `rm`. The keychain's forget runs after any keep asked before it, and a keep can
      wait on a keychain prompt: the pairing's own, or one the link's re-seal of a key the
@@ -116,6 +122,9 @@ forget a step:
 - The e2e's race, deterministic: the app's own poll pairs, its seal held; Unpair's revoke runs,
   the pairing unpaired, a view asked; then the seal is let go. When Unpair resolves, and when
   the view says `unpaired`, the steps hold the keep and then the forget, and none follows.
+  Corrected by `pairing-seal-refused.md`: a device is no longer held while it seals, so this
+  test is replaced by its "is dropped by an Unpair while its key seals": the seal lands,
+  then the key's forget, then the revoke, and Unpair and the first unpaired draw come after.
 
 ## Mutation runs
 

@@ -103,7 +103,7 @@ vi.mock("node:fs/promises", async (importOriginal) => {
   };
 });
 
-const { NOT_KEPT, Pairing, PairingFailed } = await import("../app/pairing.ts");
+const { Pairing, PairingFailed } = await import("../app/pairing.ts");
 const { Kept } = await import("../app/keychain.ts");
 const { KeychainStore } = await import("../app/store.ts");
 type Store = Parameters<typeof Pairing.open>[0];
@@ -169,6 +169,7 @@ function keychainStore(): Store {
     forget: async () => {
       steps.push("keychain forget");
     },
+    notKept: "The keychain did not keep it.",
     link: connecting,
     install: () => "missing",
     runsHere: () => true,
@@ -205,6 +206,7 @@ function helperStore(forget: "forgets" | "fails" = "forgets") {
         throw new Error("the protected copy's helper did not answer");
       }
     },
+    notKept: "The protected copy did not keep it.",
     link: connecting,
     install: () => "proven",
     runsHere: () => true,
@@ -545,13 +547,27 @@ describe("a pairing whose device's key is not kept yet", () => {
     vi.spyOn(console, "error").mockImplementation(() => undefined);
     const file = join(folder, "device.bin");
     const { pairing, outcome } = await ownPoll(file);
-    expect(await outcome).toEqual(new PairingFailed(NOT_KEPT));
+    expect(await outcome).toEqual(new PairingFailed(new Unlinked(file).notKept));
     await vi.waitFor(() => expect(steps).toContain(`doors ${DEVICE_CANCEL_PATH}`));
     expect(steps).toEqual(["owner devices/pair", `doors ${DEVICE_TOKEN_PATH}`,
                            "forget device.bin", "owner devices/revoke",
                            `doors ${DEVICE_CANCEL_PATH}`]);
     expect(existsSync(file)).toBe(false);
     expect((await pairing.view()).state).toBe("unpaired");
+  });
+
+  it("fails in its store's own words when the protected copy does not keep its device",
+     async () => {
+    const helper = helperStore();
+    helper.store.keep = async () => false;
+    const pairing = await Pairing.open(helper.store, account(), join(folder, "pairing.txt"));
+    const paired = pairing.pair();
+    await helper.claimed;
+    helper.answer(DEVICE);
+    await expect(paired).rejects.toEqual(new PairingFailed("The protected copy did not keep it."));
+    await vi.waitFor(() => expect(steps).toContain(`doors ${DEVICE_CANCEL_PATH}`));
+    expect(steps).toEqual(["owner devices/pair", "helper forget", "owner devices/revoke",
+                           `doors ${DEVICE_CANCEL_PATH}`]);
   });
 
   it("opens its link only once its key is kept, so a quit while it seals leaves a pairing the " +

@@ -44,11 +44,16 @@ The research is `ta-work/untangle/pairing-seal-refused.research.md`.
    revoking the device (`pairing-claim-retry.md` decision 4, unchanged). The owner side and
    the record are unchanged: the claimed row is the hold, its first attach the seal's
    confirmation.
-2. **A keep that fails fails the pairing, loudly** (Fact 8). A store that does not keep the key
-   (the keychain locked, its prompt refused, a write failing) or a keep that throws is a
-   failure before the device is held: the pairing says `NOT_KEPT` ("This computer could not
-   keep its key, so it was not paired: its keychain may be locked, or its prompt refused. Pair
-   again once it can keep it.") and drops the device (decision 3). This is
+2. **A keep that fails fails the pairing, loudly** (Fact 8), before the device is held, and
+   the device is dropped (decision 3). A store that answers it did not keep the key fails the
+   pairing in that store's own words (`DeviceStore.notKept`, data, not a branch): the
+   keychain's "This computer's keychain did not keep its key, so it was not paired: it may be
+   locked, or its prompt refused. Pair again once it can keep it." (its seal refused or its
+   write failing: `Kept.keep` answers false and never throws), and the helper's "The protected
+   copy did not keep this computer's pairing, so it was not paired. Pair again." (the helper
+   says it is not paired), so no keychain is blamed where none was asked (review 6136). A keep
+   that throws (the helper's connection lost, `HelperGone`) fails it as any failure before the
+   held point does, said in its error's words, as every other ask of the helper is. This is
    `desktop-pairing.md`'s reason for "No keychain, no pairing", applied to a keychain that
    refuses now. Gone with it: the key held in memory for the run, the re-seal at each `online`,
    `Paired.sealed`, `#seal`, the view's `kept`, and the window's "Your keychain has not kept
@@ -88,8 +93,10 @@ if it quit before its keep), the owner's Remove its end, as any computer uninsta
 `desktop/runner/pairing-cancel.test.ts`, in Node, Electron's keychain stood in (now able to
 refuse a seal, as the e2e's `KEYCHAIN_LOCKED` does), each opened link a step:
 
-- A key the keychain refuses: the pairing fails `NOT_KEPT`, the key's file forgotten, the device
-  revoked, the pairing ended, no link opened, the view unpaired.
+- A key the keychain refuses: the pairing fails in the keychain store's words, the key's file
+  forgotten, the device revoked, the pairing ended, no link opened, the view unpaired.
+- A helper that does not keep its device: the pairing fails in the helper store's words, and
+  the device is dropped (review 6136; on beb99923b it said the keychain's words).
 - A seal held: no link opens and the view says `pairing`; a quit then, and the next start ends
   the pairing at the doors.
 - An Unpair while the key seals: once the seal lands, the key is forgotten, the device revoked
@@ -106,9 +113,9 @@ and "an Unpair while the key still seals" (its device was held while sealing: th
 
 `desktop/test/app.e2e.mjs` (Electron, CI only): "a key the keychain refuses to seal pairs
 nothing, and says so; signing out unpairs a computer paired": on the locked keychain the
-owner's approval ends in `NOT_KEPT`, nothing is written, and the owner's app lists no computer;
-then, on a keychain that seals, a pairing and a sign-out leave none, keeping the sign-out's
-unpair proved (its mutation in `desktop-pairing.md`).
+owner's approval ends in the keychain store's words, nothing is written, and the owner's app
+lists no computer; then, on a keychain that seals, a pairing and a sign-out leave none,
+keeping the sign-out's unpair proved (its mutation in `desktop-pairing.md`).
 
 ## Mutation runs
 
@@ -129,16 +136,35 @@ least; the whole file fails under each too.
 
 M7 also fails the six older drop tests (each names the revoke's step).
 
+M8 (review 6136), `pair`: one fixed message for any store's refused keep (beb99923b's): fails
+"fails in its store's own words when the protected copy does not keep its device".
+
 ## Corrections to the shared logs
 
-- `pairing-claim-retry.md`: its Owed line ticked; decision 3's `#claimCancelled` and decision 4's
-  "sealed or not" and its stray corrected to here.
-- `desktop-pairing.md`: "A key the keychain refuses to seal" and its Left line corrected to here.
-- `pairing-store-order.md`: the quit mid-seal, decision 4's re-seal prompt and `#claimCancelled`
-  corrected to here.
+Each line below carries a note "corrected by `pairing-seal-refused.md`" saying what changed.
+
+- `pairing-claim-retry.md`:
+  - Owed: `untangle/pairing-seal-refused` ticked and struck, with what was built.
+  - Decision 3: `#claimCancelled`, now `#dropped`.
+  - Decision 4: "once the keep is done, sealed or not" (`#claimedHeld`'s check gone); the
+    Unpair and Pair during a slow keep (review 6123g); its closing stray.
+- `desktop-pairing.md`:
+  - The design, "One keychain module" (review 6136): what a refused seal means is each caller's.
+  - The design, "A key the keychain refuses to seal": a refused seal fails the pairing.
+  - Left, "A claim answered once and lost": its one case left.
+- `pairing-store-order.md`:
+  - Research, "Where a kept key is written": `#claimCancelled`, now `#dropped`.
+  - Decision 3 (review 6136): `#seal` gone.
+  - Decision 4, "A cancel" (review 6136): the drop's forget asked before the code goes.
+  - Decision 4, "The wait is new": the re-seal's prompt gone.
+  - The cases, "A quit mid-seal": the claimed row the next start ends.
+  - Tests, "The e2e's race, deterministic" (review 6136): replaced by this log's third test.
+- `platform/desktop/app/keychain.ts` `Kept.keep` (review 6136): its doc no longer says every
+  caller holds a refused secret in memory.
 
 ## Owed
 
-- [ ] A pairing on a real macOS keychain whose prompt the owner refuses says `NOT_KEPT` and
-  leaves no computer in Your computers; one allowed is paired and kept (`live:` the founder's
-  first run on their own computer, with `desktop-pairing.md`'s Owed line).
+- [ ] A pairing on a real macOS keychain whose prompt the owner refuses says its keychain did not
+  keep its key and leaves no computer in Your computers; one allowed is paired and kept
+  (`live:` the founder's first run on their own computer, with `desktop-pairing.md`'s Owed
+  line).

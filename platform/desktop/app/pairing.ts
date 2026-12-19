@@ -33,7 +33,8 @@
  *   it, so its link, whose first attach ends its pairing at the doors, opens only then
  *   (`untangle-2026-11/pairing-seal-refused.md`): a quit before then leaves a pairing the next
  *   start ends, revoking its device. A key its store does not keep (the keychain locked, its
- *   prompt refused) fails the pairing, which drops its device, as a computer with no keychain
+ *   prompt refused) fails the pairing in the store's words (`notKept`), and a keep that throws
+ *   fails it as any failure does; either drops its device, as a computer with no keychain
  *   cannot be paired: a key it could not keep would leave a paired computer behind at a quit.
  *   The keychain's file runs its keeps and forgets one at a time in the order asked (`Kept`), so
  *   a forget asked while a keep still seals runs after it; the helper's keep writes nothing.
@@ -91,9 +92,6 @@ export const REMOVED = "This computer was removed from your account, so it is no
 export const NOT_THIS_ACCOUNT = "This computer's pairing is not one of this account's " +
   "computers, so it is unpaired here: it was removed, or it belongs to another TinyAssets " +
   "account, which should remove it under Your computers.";
-/** What the window says when this computer's store did not keep the key its pairing claimed. */
-export const NOT_KEPT = "This computer could not keep its key, so it was not paired: its " +
-  "keychain may be locked, or its prompt refused. Pair again once it can keep it.";
 
 /** A poll with no answer this long is RFC 8628 §3.5's connection timeout. */
 const POLL_TIMEOUT_S = 30;
@@ -428,9 +426,10 @@ export class Pairing extends EventEmitter<{ changed: [] }> {
    * code, and poll until the owner answers. Resolves once paired; a refusal, a pairing gone or
    * a cancel is a `PairingFailed`. A pairing already under way, or a computer already paired,
    * is left as it is. It holds its device at one point (`held`), once its store kept it: before
-   * it, a cancel or a failure (a keep refused among them, `NOT_KEPT`) drops the device it was
-   * answered and ends the pairing at the doors; from it on, nothing is a cancel, a failing step
-   * (its record's forget, a replaced pairing's) is that step's own, and the device stays.
+   * it, a cancel or a failure drops the device it was answered and ends the pairing at the
+   * doors, a keep refused said in its store's words (`notKept`) and a keep that throws in its
+   * error's, as any other failure; from it on, nothing is a cancel, a failing step (its
+   * record's forget, a replaced pairing's) is that step's own, and the device stays.
    */
   async pair(): Promise<void> {
     if (!this.keychain) {
@@ -501,7 +500,7 @@ export class Pairing extends EventEmitter<{ changed: [] }> {
       // Kept before it is held: its link's first attach ends its pairing at the doors, so a
       // device linked before its key is kept would be left behind at a quit, revoked by nothing.
       if (!await this.#store.keep(answered)) {
-        throw new PairingFailed(NOT_KEPT);
+        throw new PairingFailed(this.#store.notKept);
       }
       cancel.signal.throwIfAborted();
       // Held: the one point the pairing holds its device. From here nothing is a cancel (it
