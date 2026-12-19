@@ -234,9 +234,10 @@ refuses while one is owed. Research first (Fact 14), at `32c9b7f2e`.
      - a `<base>`, handler, `srcdoc`, `innerHTML`, `javascript:` or `data:` URL a script makes in
        the browser is not refused, as markup's are (React DOM's own code holds them): the check
        reads what the script's text spells (`spellings`, so a reference `ENTITY` reads that it
-       writes is read, nested up to the bound) and fails a literal it joins onto (`joinedAfter`),
-       but not what the made element then resolves or runs (a relative link under a `<base>` it
-       sets, a script in an `srcdoc`);
+       writes is read, in any order up to `ROUNDS` rounds per region, where different decodings'
+       depths add up) and fails a literal it joins onto (`joinedAfter`), but not what the made
+       element then resolves or runs (a relative link under a `<base>` it sets, a script in an
+       `srcdoc`);
      - a reference `ENTITY` does not read, written by a script into `innerHTML` or an `srcdoc`, is
        not decoded: a numeric one with no `;` (`github&#46com`, which HTML decodes) and any other
        named one (`&period;`, `&sol;`); markup itself may hold none (`UNREAD`);

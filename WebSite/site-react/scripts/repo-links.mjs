@@ -328,10 +328,11 @@ function decodings(region, where) {
 /**
  * `text` (named `where` in a failure) as the check reads a name, host or route in it: each of its
  * regions (`REGION`) and every text one of `DECODINGS` makes of one already read, until none
- * makes a new one (`ROUNDS` at most). So the three decodings are read in any order and nested to
- * any depth up to the bound, as a script, a stylesheet and a parser read one another's text (a
- * style a bundle sets, `\\72 aw`, is a script's string and then CSS; markup a script writes,
- * `&amp;#46;`, is parsed twice in an `srcdoc`), and parts of a file encoded apart do not multiply.
+ * makes a new one (`ROUNDS` at most). So the three decodings are read in any order, up to
+ * `ROUNDS` rounds per region (where different decodings' depths add up), as a script, a
+ * stylesheet and a parser read one another's text (a style a bundle sets, `\\72 aw`, is a
+ * script's string and then CSS; markup a script writes, `&amp;#46;`, is parsed twice in an
+ * `srcdoc`), and parts of a file encoded apart do not multiply.
  * Each then with tabs, CRs and LFs dropped (the URL standard drops them anywhere), `%xx` decoded,
  * NFKC-normalized, the default-ignorable characters UTS 46 maps to nothing dropped, the
  * ideographic full stops it maps to `.` made dots, and lowercased. References are only those

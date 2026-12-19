@@ -458,8 +458,8 @@ test("finds the repository, GitHub or a tree route in each spelling the check re
   for (const each of ["a&amp;\\u0042cd", "a&\\u0042cd", "a&bcd", "a&u0042cd"]) {
     assert.ok(spelled("A&amp;\\u0042%43\t\uff24").includes(each), each);
   }
-  // Each encoding is read after any other, at any depth: a reference makes an escape, an escape
-  // makes a reference, a script's escape makes CSS's.
+  // Each encoding is read after any other, up to the round bound: a reference makes an escape,
+  // an escape makes a reference, a script's escape makes CSS's.
   assert.ok(spelled("&#92;u0041").includes("a"));
   assert.ok(spelled("\\u0026#46;").includes("."));
   assert.ok(spelled("\\\\72 aw").includes("raw"));
