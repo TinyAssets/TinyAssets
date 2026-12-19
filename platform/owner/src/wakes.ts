@@ -23,7 +23,7 @@
 import { orRefused, Refusal, refusalOf } from "../../contract/src/refusal";
 import { parseBlob } from "../../contract/src/envelope";
 import { CONNECTION_BLOB_MAX } from "../../contract/src/limits";
-import { clock, inTime } from "./clock";
+import { clock, Deadline, inTime } from "./clock";
 import { OWNER } from "./authority";
 import type { Write } from "./gate";
 import {
@@ -72,8 +72,8 @@ export interface WakeSender {
  * First the recover pass: each claim past its lease, by its own index, whether or not
  * there is a sender, so open work ahead of it can never starve it. Then, with a sender and
  * due rows, the kill switch, asked once (`open()`, bounded at `sendMs`): closed, failed or
- * late claims nothing. Then the claim pass: each due open row once, taking none once the
- * wall clock reaches `until` (`schedule.ts`, `LANE_PASS_S`). One failing row (the
+ * late claims nothing. Then the claim pass: each due open row once, taking none once
+ * `until` has passed (`schedule.ts`, `LANE_PASS_S`). One failing row (the
  * sender's call, or the row's own step) is logged and backed off a lease in its row
  * (`WAKE_LEASE_S`, the lane's own smallest interval), so it never stops the others, never
  * makes the pass throw and never loops the alarm. Only a failure to write that backoff, a
@@ -86,9 +86,8 @@ export interface WakeSender {
  * the sends, never the whole pass.
  */
 export async function runWakes(ledger: Ledger, sender: WakeSender | null, write: Write,
-                               limit: number = WAKES_PER_ALARM,
-                               sendMs: number = LANE_CALL_MS,
-                               until: number = Infinity): Promise<number | typeof CLOSED> {
+                               until: Deadline, limit: number = WAKES_PER_ALARM,
+                               sendMs: number = LANE_CALL_MS): Promise<number | typeof CLOSED> {
   for (const lapsed of ledger.lapsedClaims(clock(), limit)) {
     try {
       await write(() => ledger.recover(lapsed.wake_id, clock()));
@@ -110,7 +109,7 @@ export async function runWakes(ledger: Ledger, sender: WakeSender | null, write:
   }
   let accepted = 0;
   for (const wake of due) {
-    if (clock() >= until) {
+    if (until.passed()) {
       break;  // the rest wait for the lane's next pass, which the job's set brings at once
     }
     try {
@@ -280,9 +279,8 @@ export class Doorbell implements WakeSender, Lane {
    * The `wakes` lane's pass, rung by this doorbell, handed the pass's end; the kill switch
    * closed claims nothing, and holds the job a retry out.
    */
-  async run(_now: number, until: number): Promise<unknown> {
-    const done = await runWakes(this.#deps.ledger, this, this.#deps.write, WAKES_PER_ALARM,
-                                LANE_CALL_MS, until);
+  async run(_now: number, until: Deadline): Promise<unknown> {
+    const done = await runWakes(this.#deps.ledger, this, this.#deps.write, until);
     return done === CLOSED ? { hold: clock() + WAKE_RETRY_S } : done;
   }
 

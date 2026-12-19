@@ -30,7 +30,7 @@ import {
   DOT, EVENT, ledgerSubscription, MUSE, registerOn, rig, type Rig, WHSEC, dm
 } from "./ledger-support";
 import { TIERS, writeControl } from "../../ci/fixtures";
-import { clockAt, drainDue, failure, gateFor, storesOn } from "./support";
+import { clockAt, drainDue, failure, gateFor, passEnd, storesOn } from "./support";
 import type { RingAnswer, RingRequest } from "../../contract/src/gateway";
 import { connectAt, doorbellOpensRetired } from "./gateway-support";
 
@@ -532,7 +532,7 @@ describe("a revoke is never outlived", () => {
           sent++;
           return { state: "answered", status: 202, retry_after: null };
         } });
-      const accepted = await runWakes(ledger, doorbell, write);
+      const accepted = await runWakes(ledger, doorbell, write, passEnd());
       return { accepted, sent,
                wake: state.storage.sql.exec("SELECT state, marked, receipt_json FROM " +
                                             "ledger_wakes").one() };
@@ -711,12 +711,12 @@ describe("a send's answer", () => {
         status: state.storage.sql.exec("SELECT subscription_id, status FROM wake_callbacks " +
                                        "ORDER BY subscription_id").toArray(),
       });
-      await runWakes(ledger, doorbell, write);
+      await runWakes(ledger, doorbell, write, passEnd());
       const first = { asked: [...asked].sort(), ...read() };
       asked.length = 0;
       answers[limited!] = 202;
       clockAt(t + 31);
-      await runWakes(ledger, doorbell, write);
+      await runWakes(ledger, doorbell, write, passEnd());
       return { first, second: { asked: [...asked], ...read() }, ids: [taken, limited, gone] };
     });
     const [taken, limited, gone] = out.ids;
@@ -773,10 +773,10 @@ describe("a send's answer", () => {
           sent++;
           return new Promise<RingAnswer>(() => undefined);
         } });
-      const first = await runWakes(ledger, doorbell, write, 16, 30);
+      const first = await runWakes(ledger, doorbell, write, passEnd(), 16, 30);
       const late = state.storage.sql.exec("SELECT state, marked FROM ledger_wakes").one();
       clockAt(clock() + WAKE_LEASE_S);
-      const again = await runWakes(ledger, doorbell, write, 16, 30);
+      const again = await runWakes(ledger, doorbell, write, passEnd(), 16, 30);
       const after = state.storage.sql.exec("SELECT state, marked FROM ledger_wakes").one();
       return { first, late, again, after, sent };
     });
@@ -999,9 +999,11 @@ it("answers closed from the pass itself when the switch is closed, fails or neve
       notice: async () => undefined, write, admitted: () => true,
       gate, reseal: unswept,
       ring: async () => ({ state: "answered", status: 202, retry_after: null }) });
-    return [await runWakes(ledger, doorbell(async () => false), write),
-            await runWakes(ledger, doorbell(async () => { throw new Error("KV down"); }), write),
-            await runWakes(ledger, doorbell(() => new Promise(() => {})), write, 16, 30)];
+    return [await runWakes(ledger, doorbell(async () => false), write, passEnd()),
+            await runWakes(ledger, doorbell(async () => { throw new Error("KV down"); }), write,
+                           passEnd()),
+            await runWakes(ledger, doorbell(() => new Promise(() => {})), write, passEnd(), 16,
+                           30)];
   });
   expect(out).toEqual([CLOSED, CLOSED, CLOSED]);
 });

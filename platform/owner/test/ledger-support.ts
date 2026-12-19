@@ -11,7 +11,7 @@ import type { OwnerDO, Stores } from "../src/owner-do";
 import { subscriptionId } from "../../contract/src/wake-kinds";
 import { CLOSED, runWakes, type WakeSender } from "../src/wakes";
 import {
-  admitted, alarmOf, atClock, EVERY_SIGNIN_RECORD, laneAt, seeded, storesOn,
+  admitted, alarmOf, atClock, EVERY_SIGNIN_RECORD, laneAt, passEnd, seeded, storesOn,
   type TestStores,
 } from "./support";
 
@@ -240,7 +240,7 @@ export async function unseededRig() {
     tick: (now: number = clock()): Promise<number | typeof CLOSED> =>
       atClock(now, () => runInDurableObject(stub, (_i: OwnerDO, state) => {
         const { ledger, gate } = storesOn(state);
-        return runWakes(ledger, sender, gate.write);
+        return runWakes(ledger, sender, gate.write, passEnd());
       })),
     /** The object's physical alarm in seconds, as Lifecycle armed it, or null. */
     alarmAt: (): Promise<number | null> => alarmOf(stub),
