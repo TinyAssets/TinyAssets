@@ -28,9 +28,9 @@ import {
   type ErasureFacts, erasureFacts, imageTombstones, names, withImageFacts,
 } from "./erasure";
 import {
-  ACCOUNT, ACCOUNT_NAME, CENTER, CENTER_NAME, type EntryRule, type Level, ownerNamed, PUBLISHED,
-  PUBLISHED_APPS, published, ROOT, ruleOf, SESSIONS, SHARED, SIDECAR, type StoreRule, tableUse,
-  type Use,
+  ACCOUNT, ACCOUNT_NAME, CENTER, CENTER_NAME, type EntryRule, type Level, ownerNamed,
+  platformNamed, PUBLISHED, PUBLISHED_APPS, published, ROOT, ruleOf, SESSIONS, SHARED, SIDECAR,
+  type StoreRule, tableUse, type Use,
 } from "./rules";
 
 /** Where the archived stores go, in that tree and in each center's. */
@@ -453,7 +453,7 @@ export function walkUser(source: Buffer, path: string, member: Buffer, tree: Tre
   } catch (error) {
     // A node the file system will not hand over (a path past the host's own `PATH_MAX`
     // from where the image is mounted, or an unreadable folder) stops the owner, loudly.
-    if (typeof (error as { code?: unknown }).code !== "string") {
+    if (!systemError(error)) {
       throw error;
     }
     tree.problems.push({ code: "unreadable", at: `imported/${hidden(member)}` });
@@ -550,17 +550,26 @@ function carryOwned(dir: Buffer, owned: readonly string[], path: string, member:
   }
 }
 
+/** Whether `error` is the file system's (it carries a string `code`), not a bug's. */
+function systemError(error: unknown): boolean {
+  return typeof (error as { code?: unknown }).code === "string";
+}
+
 /**
- * Whether the folder at the root `path` holds, at its top, a store a center's rule names: a
- * center's by what it holds, which the old daemon takes for one (`erasure.ts` reads it so).
+ * Whether the folder at the root `path` holds, at its top, a name a center's rule gives the
+ * platform (`platformNamed`: a store, a credential, a runtime record): a center's by what it
+ * holds, which the old daemon takes for one (`erasure.ts` reads it so), never the owner's.
  */
-function holdsCenterStore(path: Buffer): boolean {
+function holdsCenterEntry(path: Buffer): boolean {
   try {
     return lstatSync(path).isDirectory() && entriesOf(path).some((name) => {
       const text = nameText(name);
-      return text !== null && ruleOf(CENTER, text)?.kind === "store";
+      return text !== null && platformNamed(CENTER, text);
     });
-  } catch {
+  } catch (error) {
+    if (!systemError(error)) {
+      throw error;
+    }
     // One the file system will not list is carried, and its walk stops the owner, loudly.
     return false;
   }
@@ -996,7 +1005,7 @@ function surveyVolume(owner: Owner, copy: Copy, pin: { snapshot_id: string; sha2
     } else if (names.has(name) || ownerNamed(ROOT, name) === null) {
       // A listed center that is no folder, or a name a platform rule gives elsewhere.
       tree.problems.push({ code: "unknown_entry", at: unknownAt("root", name) });
-    } else if (holdsCenterStore(path)) {
+    } else if (holdsCenterEntry(path)) {
       // A center's by what it holds, its list not naming it: never carried as plain files.
       tree.problems.push({ code: "unknown_center", at: `root/${hidden(name)}` });
     } else {

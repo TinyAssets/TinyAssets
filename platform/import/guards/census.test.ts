@@ -225,13 +225,36 @@ describe("rule 0", () => {
     expect(size(`${I}/renamed.txt`)).toBeGreaterThan(0);
   });
 
-  it("refuses a center's folder its centers list does not name, never carrying its stores", () => {
+  it("refuses a center's folder its centers list does not name, never carrying its stores, " +
+     "credentials or runtime", () => {
+    // Each holds, at its top, a name a center's rule gives the platform: a store, a credential
+    // with no store beside it, a runtime record. Beside each, a name of the owner's.
+    const cases: [string, (dir: string) => void][] = [
+      ["a store", (dir) => makeStore(join(dir, ".tinyassets.db"), "CREATE TABLE notes (x)", {})],
+      ["a credential", (dir) => writeFileSync(join(dir, ".credential-vault.json"), "{}")],
+      ["a runtime record", (dir) => writeFileSync(join(dir, "status.json"), "{}")],
+    ];
+    for (const [what, make] of cases) {
+      const f = fresh();
+      const dir = join(f.tree(BOB), "old");
+      mkdirSync(dir);
+      writeFileSync(join(dir, "AGENTS.md"), "an agent");
+      make(dir);
+      const { report, table, fleet } = census(f.copy, TIERS);
+      expect(report["problems"], what).toEqual({ unknown_center: 1 });
+      expect(table, what)
+        .toContain(`${keyOf(BOB)}\tproblem unknown_center\troot/#${sha("old").slice(0, 12)}`);
+      const bob = fleet.owners.find((owner) => owner.principal === BOB)!;
+      expect(bob.tree.carried.filter((item) => item.path.startsWith(`${IMPORTED}/old`)), what)
+        .toEqual([]);
+    }
+    // A folder of the owner's names alone is theirs.
     const f = fresh();
-    makeStore(join(f.tree(BOB), "drafts", ".tinyassets.db"), "CREATE TABLE notes (x)", {});
-    const { report, table } = census(f.copy, TIERS);
-    expect(report["problems"]).toEqual({ unknown_center: 1 });
-    expect(table)
-      .toContain(`${keyOf(BOB)}\tproblem unknown_center\troot/#${sha("drafts").slice(0, 12)}`);
+    mkdirSync(join(f.tree(BOB), "old"));
+    writeFileSync(join(f.tree(BOB), "old", "AGENTS.md"), "an agent");
+    const { report } = census(f.copy, TIERS);
+    expect(report["problems"]).toEqual({});
+    expect(report["files"]).toMatchObject({ owner_named: { root: 1, center: 0 } });
   });
 
   it("drops the packages' blobs, the box's HOME and the rollback log at the image root, and " +

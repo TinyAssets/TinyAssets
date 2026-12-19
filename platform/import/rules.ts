@@ -528,10 +528,24 @@ export function ruleOf(at: Level, name: string): EntryRule | null {
   return (MINTED_IN.get(at) ?? []).find(([pattern]) => pattern.test(name))?.[1] ?? null;
 }
 
+/**
+ * Whether `rule` is one for the platform's own entries: any kind but `user`, whose names are
+ * the ones an owner or their agent writes under.
+ */
+const platforms = (rule: EntryRule | null): boolean => rule !== null && rule.kind !== "user";
+
+/**
+ * Whether a rule of `at` gives `name` to the platform's own entries (`ruleOf`, so a store's
+ * backup copy and a minted heartbeat too): at a center, its stores, credentials and runtime.
+ */
+export function platformNamed(at: Level, name: string): boolean {
+  return platforms(ruleOf(at, name));
+}
+
 /** Every name the platform's own rules give, at every level and in every folder one walks. */
 function namesOf(at: Level): string[] {
   return Object.entries(at).flatMap(([name, rule]) => [
-    ...rule.kind === "user" ? [] : [name],
+    ...platforms(rule) ? [name] : [],
     ...rule.kind === "dir" ? namesOf(rule.entries) : [],
   ]);
 }

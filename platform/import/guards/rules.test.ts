@@ -13,8 +13,8 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
 import {
-  ACCOUNT, CENTER, type EntryRule, type Level, OWNER_NAMED, ownerNamed, published, ROOT, ruleOf,
-  SESSIONS, SHARED, tableUse,
+  ACCOUNT, CENTER, type EntryRule, type Level, OWNER_NAMED, ownerNamed, platformNamed, published,
+  ROOT, ruleOf, SESSIONS, SHARED, tableUse,
 } from "../rules";
 
 function rules(level: Level, at = ""): [string, EntryRule][] {
@@ -121,6 +121,18 @@ describe("rule 0", () => {
       .toEqual([OWNER_NAMED, OWNER_NAMED]);
     for (const level of [SHARED, ACCOUNT, SESSIONS]) {
       expect(ownerNamed(level, "chapter-1.md")).toBeNull();
+    }
+  });
+
+  it("tells a name a level's rule gives the platform's own entries from an owner's", () => {
+    // A center's store, its credentials and runtime, a store's backup copy, a heartbeat.
+    for (const name of [".tinyassets.db", ".credential-vault.json", ".credentials",
+                        ".oauth-refresh", ".provider-authority", "subscriptions.json", "status.json",
+                        ".conversation_memory.db.bak-1", ".worker_supervisor.queue-7.json"]) {
+      expect(platformNamed(CENTER, name), name).toBe(true);
+    }
+    for (const name of ["AGENTS.md", "workspace", "node_modules", "chapter-1.md", ".npm"]) {
+      expect(platformNamed(CENTER, name), name).toBe(false);
     }
   });
 });

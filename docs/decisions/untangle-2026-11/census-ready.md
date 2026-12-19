@@ -60,9 +60,12 @@ the engines' and tools' documented files, read here.
   `refused.tar`, `ignored.tar`, `policy.json`, written last, so an owner's `README.md` would
   have been replaced silently in the tree) and `.records` at both; a center's name cannot
   take any of them (`CENTER_NAME` has no dot), an owner's entry can. And a folder at the root
-  that holds a center's stores is what the old daemon takes for a center whatever the list
-  says (`erasure.ts` reads it so): carried as plain files it would carry the platform's own
-  stores and credentials (`.subscription_state.db`) silently.
+  that holds a center's own entries is what the old daemon takes for a center whatever the
+  list says (`erasure.ts` reads it so): carried as plain files it would carry the platform's
+  stores, credentials and runtime silently. A center's credentials are not all stores: the
+  review of `c70ea1017` found `.credentials`, `.credentials.json`, `.credential-vault.json`,
+  `.oauth-refresh`, `.provider-authority` and `subscriptions.json` are `drop` rules, so a test
+  of stores alone carried a folder holding only a credential (on main, an `unknown_entry`).
 - **The erasure read refused every folder at the root whose name no center has**
   (`erasure.ts`, `erasure_unread`, which stops the whole run), so an owner's carried folder
   named `my drafts` would have stopped every owner. The read is the safe superset of what a row
@@ -142,9 +145,14 @@ the engines' and tools' documented files, read here.
 10. **What still refuses**: a name that is not UTF-8 (`unknown_entry`, by its digest); a name
     a platform rule gives, out of place (`unknown_entry`, by its name); a listed center that is
     no folder (`unknown_entry`); a `dir` rule's entry that is no folder (`unknown_entry`); and
-    a folder at the root holding, at its top, a store a center's rule names, which the centers
-    list does not name (`unknown_center`, by its digest): a center's by what it holds,
-    never carried as plain files, so its stores and credentials are not carried silently.
+    a folder at the root holding, at its top, any name a center's rule gives the platform
+    (`rules.ts` `platformNamed(CENTER, name)`: every rule but `user`, by `ruleOf`, so a store,
+    its backup copy, a credential, a runtime record, a heartbeat), which the centers list does
+    not name (`unknown_center`, by its digest): a center's by what it holds, never carried as
+    plain files. The test is the same predicate `published` is built from (`platforms`), so
+    no second list. An owner's folder that holds a common platform word at its top (`runs`,
+    `status.json`) is refused too: a refusal is settled on the host and undone, a credential
+    carried into the owner's files is not.
 11. **The erasure read takes every folder at the root that is not dotted, whatever its name**
     (`erasure.ts` `imageTombstones`): a carried owner's folder is read for tombstones, never a
     stop. A link or a special entry there is still unreadable (its target cannot be told), and
@@ -164,7 +172,13 @@ Each run against `guards/census.test.ts` and `guards/rules.test.ts`, then restor
   owner names refused as before: 2 fail; not counted: 1 fails; the table's row dropped: 1
   fails.
 - No import-made names held at the root: 1 fails; a held name not renamed: 1 fails.
-- No center-by-content check: 3 fail.
+- No center-by-content check: 3 fail. The check by a center's stores alone (as at
+  `c70ea1017`): 1 fails, the credential and runtime cases. `platforms` counting `user` rules:
+  4 fail.
+- `holdsCenterEntry`'s bare catch back (every error read as the file system's): no test fails.
+  A file system error cannot be made here cheaply (the tests run as root, so no folder is
+  unreadable), and an error of the code's own would need a hook only a test uses; the rethrow
+  is the one `walkUser` has, through the same `systemError`.
 - The erasure read refusing a folder no center's name has, as before: 3 fail.
 
 ## Untangle
@@ -185,6 +199,10 @@ Each run against `guards/census.test.ts` and `guards/rules.test.ts`, then restor
   exactly as a name one folder down is.
 - A special case removed: the erasure read's two branches for a folder at the root (a root
   rule's, or one with a center's name) were one once the name test went.
+- One test of a file system error: `systemError`, which `walkUser` and `holdsCenterEntry`
+  both use, so neither reads a bug's error as an unreadable folder.
+- One predicate for the platform's own rules: `platforms` in `rules.ts`, which `published`'s
+  names and `platformNamed` both use.
 - No special case, shim or test-only hook added.
 
 ## Checked and left
@@ -202,6 +220,15 @@ Each run against `guards/census.test.ts` and `guards/rules.test.ts`, then restor
   read (`erasure_unread`), as any link there does: its target cannot be read from the copy,
   so whether a universe's tombstones lie behind it cannot be told. The old stack makes none;
   an agent's `ln -s` at HOME would, and the operator then reads it by hand.
+- Every other path where the owner-named carry could take a platform name, re-checked after
+  the review: at a level's top, a name a platform rule gives anywhere is refused by its name
+  (`ownerNamed` requires `!published`), so `.credential-vault.json` at the root or a center's
+  top is an `unknown_entry`; a root folder holding one is an `unknown_center`. Below an
+  owner-named folder at a center's top, as below a ruled `user` folder there (`workspace`),
+  every name is carried: the daemon writes its own entries only at a center's top, so what
+  lies below is the agent's own act, carried on main for the ruled folders alike. A name made
+  portable (`status.json.` to `status.json`) is carried under `imported/`, never read as the
+  platform's.
 - The README lists each center and archived store; an owner's own entries need no line, being
   their files where they were.
 - Open PR #6138 (`untangle/s6-app-serving-2`) edits `census.ts`'s `published_app` words,
