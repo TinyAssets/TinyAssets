@@ -20,6 +20,10 @@ from pathlib import Path
 import pytest
 import yaml
 
+# No row names the resize workflow; its power-on is the production host's bounded recovery
+# from off the box.
+pytestmark = pytest.mark.verifies("uptime-and-alarms:Layered Bounded Host Recovery")
+
 ROOT = Path(__file__).resolve().parents[1]
 WORKFLOW = ROOT / ".github/workflows/droplet-resize.yml"
 SCRIPT = ROOT / "scripts/droplet_power_on.sh"
