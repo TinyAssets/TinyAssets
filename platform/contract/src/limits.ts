@@ -180,8 +180,8 @@ export const PROBE_KEY_S = 3600;
  */
 export const MAX_DEVICES = 100;
 /**
- * The pairings in flight at once, each gone at its `PAIR_S`: a technical ceiling of the same
- * object's rows. Past it a new pairing is refused until one ends.
+ * The pairings in flight at once: a technical ceiling of the same object's rows. Past it a new
+ * pairing takes the oldest one's slot, that pairing gone (`owner/src/devices.ts` `pair`).
  */
 export const MAX_PAIRINGS = 16;
 

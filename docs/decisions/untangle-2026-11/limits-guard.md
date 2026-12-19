@@ -199,7 +199,8 @@ no founder choice is left on them:
   client cached is stored nowhere, only kept in the subscription's id, and `MCP_BODY_MAX` holds
   the request, so the bound and its row are gone; a center of any length is taken
   (`doors/test/events.test.ts` takes 513 units).
-- `contract/src/device.ts` `PAIR_S`, 900 s: removed, owed to `untangle/pairing-life`. Research
+- `contract/src/device.ts` `PAIR_S`, 900 s: removed by `untangle/pairing-life`
+  (`pairing-life.md`). Research
   (`ta-work/untangle/limits-guard.research.md` section 11): RFC 8628 keeps a fixed life
   against guessing a user code and a phish, both of a flow anyone may start and anyone may
   answer; here only the owner's own token asks a pairing and only the owner's own session
@@ -677,7 +678,7 @@ method and a private method a row names.
   engine.ts` `runHooks`, `core/hooks.ts`), the dispatcher stopping its hooks when its engine
   ends it, after research on how each engine ends a hook past its own timeout;
   `HOOK_TIMEOUT_S` and its row gone.
-- [ ] `untangle/pairing-life`: a pairing's life its row's, no fixed one (the founder's answer of
+- [x] ~~`untangle/pairing-life`: a pairing's life its row's, no fixed one (the founder's answer of
   2026-12-19; research section 11 and its review-6069m addendum): the `pair` token minted with
   no expiry of its own and refused once its row is gone (`contract/src/routing-mac.ts`,
   `doors/src/binder.ts` `pairCode`); `device_pairings` rebuilt without `expires_at`
@@ -699,7 +700,13 @@ method and a private method a row names.
   `desktop-pairing.md:72` saying the poll ends only by an answer or the owner's cancel; the
   lines resting on `PAIR_S` rewritten: the `MAX_PAIRINGS` audit row ("a pairing refused past
   either"), `contract/src/limits.ts:174-175` ("each gone at its `PAIR_S`", "refused until one
-  ends") and `owner/src/schema.ts:2986` ("gone in `PAIR_S`"); `PAIR_S` and its row gone.
+  ends") and `owner/src/schema.ts:2986` ("gone in `PAIR_S`"); `PAIR_S` and its row gone.~~
+  Built by `untangle/pairing-life` (`pairing-life.md`): all of it, `LEASE_LIVED` renamed
+  `ROW_LIVED` for the code it now also covers; the keychain's app makes its pairing's key in
+  `desktop/app/pairing.ts`, held in memory only, since the key serves the one claim and a
+  pairing a quit cuts short is cancelled, not resumed; the withdrawal is the owner's
+  `devices/answer` refusing an approved pairing; the cancel door is `DEVICE_CANCEL_PATH`;
+  `LINK_PING_S` moved from the no-cap table to a technical-ceiling row.
 - [x] The commitments table's `limits` row (#6065, merged during this PR's CI) cites
   `platform/ci/guards/limits.test.ts` "ties every number in Worker and runner source to
   limits-audit.md, as a cap or no cap" for what it holds, and stays `owed` on the five lines
