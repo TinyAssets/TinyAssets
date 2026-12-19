@@ -23,7 +23,7 @@
  *   is `invalid_grant` (RFC 6749 §5.2). A device that gives its pairing up POSTs
  *   `{ device_code }` to `DEVICE_CANCEL_PATH`, and the object's `devicePairCancel` ends it:
  *   answered `200` whether or not it stood, as RFC 7009 §2.2 answers a revocation; a device a
- *   claimed one made, which its device never kept, is revoked with it, and its key's directory
+ *   claimed one made, which its device never held, is revoked with it, and its key's directory
  *   entry deleted here.
  * - **The link.** `GET DEVICE_PATH`, a WebSocket upgrade whose bearer is the device's key,
  *   checked as an API key is (`verifiedKey`), forwarded by the binder to the object's

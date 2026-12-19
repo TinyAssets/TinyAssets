@@ -66,17 +66,20 @@ The research is `ta-work/untangle/pairing-claim-retry.research.md`.
      goes.
    - The device's cancel (`devicePairCancel`), which now revokes the device a claimed pairing
      made (`revoked` in its answer, whose directory entry the doors delete): a device that
-     cancels a claim never kept its key.
-4. **The app forgets its record once the device is kept.** `pair()` deletes `pairing.txt`
-   after the keep, so its `finally` cancels only a pairing that made no kept device; at the
+     cancels a claim never held its device.
+4. **The app forgets its record once it holds the device, sealed or not.** `pair()` deletes
+   `pairing.txt` after the keep, whatever the keep answers, so its `finally` cancels only a
+   pairing that made no held device; at the
    app's start, a record beside a kept device (a quit between the keep and the forget) is
    forgotten, never cancelled. A lost answer, then a quit or a cancel before the retry, now
    revokes the device at the app's next cancel: no stray computer. One case still strays, as
    before: a key the keychain refuses to seal is held for its run and its record forgotten, so
-   a quit before a seal holds leaves its row for the owner to remove (`desktop-pairing.md`).
+   a quit before a seal holds leaves its row for the owner to remove (`desktop-pairing.md`),
+   owed below as `untangle/pairing-seal-refused`.
 5. **`MAX_PAIRINGS` counts only pairings not claimed**, and only those give way. A claimed row
-   names a standing device and goes with it, so there are at most `MAX_DEVICES` of them
-   (`owner/guards/owner-bound.test.ts` counts both).
+   names a device row, one a device row at most, so there are at most `MAX_DEVICES` of them:
+   a restore's fence keeps the device row (revoked) and its claimed row, and `#count` counts
+   that fenced row toward `MAX_DEVICES` too (`owner/guards/owner-bound.test.ts` counts both).
 6. **Migration 55** makes `device_pairings` again, empty, as 54 did: `state` takes `claimed`,
    and `device` is set exactly while it is. The table is never exported (`FORWARD` null).
 7. **One revoke.** `deviceRevoke`, a replacing claim and a cancel's claimed device each ran
@@ -103,9 +106,9 @@ claimed in that window, and nothing strays. The cost is the pairing: a poll answ
 refusal is no pending answer, so `devicePoll` returns it, the app's `#poll` (or the helper's
 claim, whose error the app words) ends in "TinyAssets refused the pairing", `pair()`'s
 `finally` ends the pairing at the doors, and the owner pairs again once the doors are
-deployed: only a pairing approved in the deploy's minutes. Old doors ignore the cancel's `revoked`, leaving that
-device's directory entry, a routing hint the object refuses. The new answer field is optional,
-so `contract/doors.json` needs no deploy-order entry.
+deployed: only a pairing approved in the deploy's minutes. Old doors ignore the cancel's
+`revoked`, leaving that device's directory entry, a routing hint the object refuses. The new
+answer field is optional, so `contract/doors.json` needs no deploy-order entry.
 
 A client from before this change claims with `{ device_code, proof }`, which the new doors
 refuse `invalid_request`. The desktop app has no published build, but the protected install's
@@ -148,4 +151,16 @@ leading words.
 
 ## Owed
 
-Nothing owed.
+- [ ] `untangle/pairing-seal-refused`: a key the keychain refuses to seal (locked, its prompt
+  refused) strays at a quit. The app holds it for its run and forgets the pairing's record
+  once it holds the device, and the link attaches at once, which ends the claimed row; so a
+  quit before a seal holds leaves the device's row in "Your computers" (seen in that run, or
+  never seen if the quit came before the attach), with nothing on the computer that names it.
+  Keeping `pairing.txt` would not help: the attach deletes the claimed row, and `pair()`'s
+  `finally` would revoke the held device. Pre-existing: the decided design at
+  `desktop-pairing.md` (A key the keychain refuses to seal). Two candidate fixes, to choose
+  between by research first (Fact 14: how Electron's `safeStorage` and the OS keychains fail
+  and recover, and what other device-pairing clients do with a credential they cannot store):
+  refuse a pairing whose seal is refused and revoke it at once, the reason the same log gives
+  for a computer with no keychain; or record the device's id (no secret) so the next
+  signed-in start revokes it, as Unpair does.

@@ -16,12 +16,14 @@
  * - **The pairing asked** has no life of its own at the doors, so the app ends it there
  *   (`DEVICE_CANCEL_PATH`) once it is done with it, by its device code, which it keeps in its
  *   own data from the ask on (the code claims nothing without the key): as its pairing ends
- *   without a device kept; at the app's next start, for one a quit or a crash left; and before
+ *   without a device held; at the app's next start, for one a quit or a crash left; and before
  *   it asks another, which waits until the doors take the cancel. A claim whose answer was
  *   lost is answered again at the next poll (`untangle-2026-11/pairing-claim-retry.md`), and a
  *   cancel of a claimed pairing revokes the device it made, so ending one is never a stray
- *   computer left behind. Once the device is kept, the record is forgotten, never ended: its
- *   device's first attach ends it at the doors (as one beside a kept device at the start).
+ *   computer left behind. Once the app holds the device, sealed or not, the record is
+ *   forgotten, never ended: its device's first attach ends it at the doors (as one beside a
+ *   kept device at the start). A key the keychain refused to seal then strays at a quit
+ *   (`untangle/pairing-seal-refused`, owed in `pairing-claim-retry.md`).
  * - **The key** is kept where its store keeps it (`store.ts`): by the protected install's
  *   helper, root's alone, where one runs; else only in the operating system's keychain
  *   (`keychain.ts`), as the sign-in is: a computer with neither cannot be paired, since a key
@@ -240,7 +242,7 @@ export class Pairing extends EventEmitter<{ changed: [] }> {
     // A record beside a kept device is the pairing that made it, a quit or a crash between
     // its keep and its forget: forgotten, since ending it would revoke that device.
     if (pairing.paired) {
-      await pairing.#claimedKept();
+      await pairing.#claimedHeld();
     } else {
       void pairing.#end();
     }
@@ -278,10 +280,10 @@ export class Pairing extends EventEmitter<{ changed: [] }> {
   }
 
   /**
-   * The record of the pairing whose device is kept forgotten, never ended at the doors, which
+   * The record of the pairing whose device is held forgotten, never ended at the doors, which
    * would revoke that device: the device's first attach ends its pairing there.
    */
-  async #claimedKept(): Promise<void> {
+  async #claimedHeld(): Promise<void> {
     await rm(this.#asking, { force: true });
   }
 
@@ -338,7 +340,8 @@ export class Pairing extends EventEmitter<{ changed: [] }> {
    * Pair this computer: end the pairing it asked last, ask, open the owner's browser on the
    * code, and poll until the owner answers. Resolves once paired; a refusal, a pairing gone or
    * a cancel is a `PairingFailed`. A pairing already under way, or a computer already paired,
-   * is left as it is. Unless its device is kept, its pairing is ended at the doors.
+   * is left as it is. Unless it holds its device, sealed or not, its pairing is ended at the
+   * doors.
    */
   async pair(): Promise<void> {
     if (!this.keychain) {
@@ -388,7 +391,7 @@ export class Pairing extends EventEmitter<{ changed: [] }> {
       const device = own !== null ? await this.#poll(asked, own.privateKey, cancel.signal)
         : await claimed(this.#store.claim!(asked), cancel.signal);
       this.#attach(device, await this.#store.keep(device), signIn);
-      await this.#claimedKept();
+      await this.#claimedHeld();
       if (replacing !== null) {
         // Its old key opens nothing now: the keychain's copy goes too.
         this.#replacing = null;

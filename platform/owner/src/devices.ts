@@ -12,18 +12,20 @@
  *   and its key's proof over both (`devicePairClaim`, through the doors' token door), so a
  *   copy of the code claims nothing: pending, too soon (its interval grows by `SLOW_DOWN_S`,
  *   to `LINK_PING_S` at most), denied, gone, or approved, when the key id the doors offer
- *   becomes the device's in the claim's unit and the pairing is claimed. Every pairing not claimed ends by an event the owner sees or
- *   the device takes: the owner's withdrawal of it, pending or approved (each shown in the
- *   owner's list); its device's cancel (`devicePairCancel`, through the doors' cancel door); a
- *   new pairing past `MAX_PAIRINGS`, which takes the oldest one's slot; an erasure. The key's
- *   secret is the device's alone: it sends only its hash, which the doors write as the key's
- *   directory entry (as an API key's: ADR-028).
+ *   becomes the device's in the claim's unit and the pairing is claimed. Every pairing not
+ *   claimed ends by an event the owner sees or the device takes: the owner's withdrawal of
+ *   it, pending or approved (each shown in the owner's list); its device's cancel
+ *   (`devicePairCancel`, through the doors' cancel door); a new pairing past `MAX_PAIRINGS`,
+ *   which takes the oldest one's slot; an erasure. The key's secret is the device's alone: it
+ *   sends only its hash, which the doors write as the key's directory entry (as an API key's:
+ *   ADR-028).
  * - **A claimed pairing** stays, naming its device, until the device's key is in its hands, so
  *   a claim whose answer was lost is answered again: a retry with the key's proof is the same
  *   device, answered as it was, and the doors write the same hash again, so it is answered the
- *   same key (`docs/decisions/untangle-2026-11/pairing-claim-retry.md`). It ends at the device's first
- *   attach, at the device's removal, or at the device's cancel, which then revokes the device
- *   its claim made: the device gives up a pairing whose key it never kept.
+ *   same key (`docs/decisions/untangle-2026-11/pairing-claim-retry.md`). It ends at the
+ *   device's first attach, at the device's removal, at a retry that finds its device fenced by
+ *   a restore (revoked, its row kept), or at the device's cancel, which then revokes the device
+ *   its claim made: the device gives up a pairing whose device it never held.
  * - **A device's row** is its key: a call bound by the key (`device` binding) acts only while
  *   the row stands. A revoke (`deviceRevoke`) deletes the row, settles every live run at the
  *   device `unknown` (ADR-040 decision 7) and closes its socket `device_revoked`; the doors
@@ -220,8 +222,9 @@ export class Devices {
    * In a unit: a pairing in flight for the device code whose secret's hash is `code`, naming
    * the key its device holds, with a fresh user code unused by any other. Past `MAX_PAIRINGS`
    * the oldest pairing not claimed gives way (its device then hears `expired_token`), never
-   * this one refused. A claimed one is no pairing in flight: it names a standing device and
-   * ends with it. Its user code.
+   * this one refused. A claimed one is no pairing in flight: it names a device's row, one a
+   * device row at most, and ends with it (or at its retry, once a fence revoked it). Its user
+   * code.
    */
   pair(code: string, name: string, os: string, now: number, held: PairingKey): string {
     const sql = this.#storage.sql;
