@@ -1499,11 +1499,13 @@ describe("a run on the owner's own endpoint", () => {
     const preview = async () => {
       const answer = await appPost("agent/model", app.access_token, null, { agent_id: "main" });
       expect(answer.status, await answer.clone().text()).toBe(200);
-      return await answer.json<Record<string, { waits?: string; code?: string }>>();
+      return await answer.json<Record<string, { waits?: string; refused?: string;
+                                                code?: string }>>();
     };
-    // Its key the one a run would be placed on: each mode's answer is the refusal.
+    // Its key the one a run would be placed on: each mode's answer is the refusal its run
+    // meets, never a wait, as the app's agent page draws it (`modelLine`).
     for (const mode of Object.values(await preview())) {
-      expect(mode).toEqual({ waits: expect.stringContaining(misfit), code: "invalid" });
+      expect(mode).toEqual({ refused: expect.stringContaining(misfit), code: "invalid" });
     }
     // No key let run: its key is not offered, and the wait says why.
     await fallback(owner, app, false);

@@ -61,7 +61,9 @@ end to end, on an engine the owner's own record names. The research, in short, i
    never quietly passing the run to a weaker source (Fact 8). `#pick` itself throws nothing:
    it answers that refusal (`Misfit`), which a run's turn throws (`choose`), a preview gives
    as that mode's answer and the owner's choices take as that kind's absence, so one mode or
-   kind no longer fails the whole read (review 6120a). Where no key may be used, the wait
+   kind no longer fails the whole read (review 6120a). A preview's refused mode is its own
+   shape, `{ refused, code }`, never a wait, so the app's agent page draws it as refused
+   (`modelLine`), as the run it previews is (review 6120b). Where no key may be used, the wait
    names the refusal in place of the key's offer, and `ids()` lists only the ids `get`
    answers.
 4. **An owner's record carries none of the fields read from the platform's records alone**

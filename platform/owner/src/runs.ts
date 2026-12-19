@@ -671,7 +671,9 @@ export type ModelPreview = { readonly engine: string; readonly model: string;
                              readonly source: string; readonly place: string;
                              readonly app: string | null;
                              readonly app_verified: boolean | null }
-  | { readonly waits: string; readonly code: Unplaced["code"] | Refusal["code"] };
+  | { readonly waits: string; readonly code: Unplaced["code"] }
+  // A run it would refuse (its key's owner's record no longer fits, `Misfit`): never a wait.
+  | { readonly refused: string; readonly code: Refusal["code"] };
 
 /** The source a run was given, its id and secret: what its environment is made from. */
 interface Chosen {
@@ -2032,8 +2034,9 @@ export class Runs {
 
   /**
    * What the owner's own run of `file` on `prompt` would be given now (`agentModel`),
-   * attended and unattended: `choose`'s pick, each its engine, model, source and place, or why
-   * it would wait and its code. A read: it tells nothing.
+   * attended and unattended: `choose`'s pick, each its engine, model, source and place, why
+   * it would wait, or the refusal its run would meet (`Misfit`), each with its code. A read:
+   * it tells nothing.
    */
   preview(agent: string, file: AgentFile, ranking: Ranking, sources: Sources, hooked: boolean,
           prompt: string, now: number): { attended: ModelPreview; unattended: ModelPreview } {
@@ -2042,7 +2045,7 @@ export class Runs {
                                   conversation: null, hooked, due: null, prompt },
                                 this.#host.tiers(), now, null);
       return "refused" in picked
-        ? { waits: picked.refused.message, code: picked.refused.code }
+        ? { refused: picked.refused.message, code: picked.refused.code }
         : "code" in picked ? { waits: picked.why, code: picked.code }
         : { engine: picked.engine, model: picked.model,
             source: this.#sourceLabel(picked.engine, picked.connection), place: picked.place,
