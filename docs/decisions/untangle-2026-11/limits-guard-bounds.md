@@ -6,7 +6,8 @@ decided with its reason, and one shape #6140's final review found that no line n
 called by a key of no string-literal type (`check[kind](v, 8)` with
 `kind: "strings" | "lines"`, or a string-typed key), which the calls table followed only for a
 key of a string-literal type. Owed by the commitments table's `limits` row. Read at main
-1b148735d (#6140); review 6151's two findings (a call's returns, a clamp) since, below.
+1b148735d (#6140); reviews 6151 and 6151a (a call's returns, a clamp, `file-search.ts`'
+weights) since, below.
 
 ## Research (Fact 14)
 
@@ -35,8 +36,11 @@ the compiler probed on TypeScript 6.0.3, the ci workspace's:
   added together (review 6151): so each counts unless another is a measure (`measure`), and a
   returned condition's branches are returns of their own, so `if (w) { return MOST; } return
   8;` and `return w ? MOST : 8;` give 8 one verdict, a cap, and `v.length` in place of `MOST`
-  gives both none. A getter (`this.most`, resolved to a `GetAccessorDeclaration`) is read the
-  same way.
+  gives both none. A returned local `const` is its initializer, as `measure` follows a
+  `const` (review 6151a): `const x = w ? v.length : 8; return x;` gives 8 the same verdict as
+  `return w ? v.length : 8;`. A module's constant is not followed: the audit reads it, and the
+  net's read ends there (`audits`). A getter (`this.most`, resolved to a
+  `GetAccessorDeclaration`) is read the same way.
 - **A type's field is given by each object the checker types by it.** A read through a type
   (`o.max` with `o: { max: number }`, `l.name` with `l: L`) resolves to a
   `PropertySignature`, which holds no value. `checker.getContextualType` of an object literal
@@ -52,19 +56,25 @@ the compiler probed on TypeScript 6.0.3, the ci workspace's:
   measure. With `typed`, the reads found four numbers in `owner/src/file-search.ts` (lines 292,
   295 and 296: the `weight`s 2, 3, 4 and 3 its object literals give a `Field`, read by
   `wordWeights`' `Math.max(found.get(word) ?? 0, field.weight)`), search weights, no limit
-  (review 6151). The measure test alone keeps them: `found.get(word)` is a call, and a call's
-  result is a measure (`attempts.get(ip) > 5` is a cap). What they are is a running extreme:
-  the clamp's result is stored back where its other argument was read
-  (`found.set(word, ...)`), a value changed from its own value, the accumulator decision 4
-  reads as no bound. `best = Math.max(best, w)` with `let best` was already no cap (a `let` is
-  no measure); `o.size = Math.max(o.size, n)` and the map's `set` of its own `get` were.
-- **The tree.** On 1b148735d the net finds 287 literal caps in 77 files. With these reads it
-  finds the same 287 in 77, each at the same line and figure (both runs listed and compared,
-  after main's merge at 39382b672). Without the running-extreme rule it found the four
-  weights above, and nothing else; the measure test on clamps changes no finding in the tree
-  (both clamps it counts, `file-search.ts:313` and `sync.ts:734`, clamp a measure), and the
-  returns as alternatives none either. No read by a key of no literal type, no call by a key,
-  no function's result and no destructured parameter's caller holds a cap anywhere.
+  (review 6151). The measure test keeps them: `found.get(word)` is a call, and a call's result
+  is a measure (`attempts.get(ip) > 5` is a cap). Nothing the net reads tells "the best weight
+  so far" from "a count saturating at 5" (review 6151a): `found.set(word, Math.max(...))` is
+  the shape of `tries.set(ip, Math.min((tries.get(ip) ?? 0) + 1, 5))`, a cap, and
+  `this.bytes = Math.min(this.bytes + chunk.byteLength, 65_536)` is one too; a clamp is the
+  comparison that bounds a running value (decision 4). So the weights are no caps by what they
+  mean, which the audit records, not by their shape: named once (`FIELD_WEIGHTS`, each
+  `Field.weight` read from it) and listed in `limits-audit.md`'s "Not caps" as tuning, the
+  route its list gives a literal that bounds nothing ("fails until it is a constant, tied here
+  or listed as no cap"). The net's read ends at a constant the audit reads (`audits`), and the
+  audit's own test holds the constant to that entry.
+- **The tree.** On 1b148735d the net finds 287 literal caps in 77 files. With these reads and
+  the weights named it finds the same 287 in 77, each at the same figure (both nets run on
+  this tree and their lists compared, main at 39382b672; `file-search.ts`' own clamp moves
+  from line 313 to 324). With the weights written as literals it finds those four besides, and
+  nothing else; the measure test on clamps changes no finding in the tree (both clamps it
+  counts, `file-search.ts`' and `sync.ts:734`, clamp a measure), and the returns as
+  alternatives none either. No read by a key of no literal type, no call by a key, no
+  function's result and no destructured parameter's caller holds a cap anywhere.
 - **What it costs.** Counted per run of `literalCaps` on the tree: the checker resolves 2,221
   calls' signatures, against 1,744 on main (the calls a value reads, through `declared`'s
   cache), and the contextual type of 1,535 object literals' fields (each once, cached; only
@@ -111,12 +121,16 @@ two lines owed below):
   resolution before, a second resolution beside `passed`'s, which for a union key names the
   first member and for a wider key none.
 - **`returns`**: a call `value` reads (`declared`), or a getter `declaration` reaches, is read
-  as its declaration's returns, a returned condition's branches each one, each counted unless
-  another is a measure. A literal so found is described `is returned by limit, a bound`.
-- **A clamp** counts an argument only where another is a measure, as an order counts a side,
-  and none where its result is stored where an argument reads (`running`: `x = Math.max(x,
-  n)`, `m.set(k, Math.max(m.get(k) ?? 0, n))`). A parameter a clamp reads stays a bound, as
-  one an order reads does (`Clamp`'s `Math.min(at, high)`, `new Clamp(1, 16)`).
+  as its declaration's returns, a returned condition's branches each one and a returned local
+  `const` its initializer, each counted unless another is a measure. A literal so found is
+  described `is returned by limit, a bound` (or `is held by x`, where a `const` holds it).
+- **A clamp** counts an argument only where another is a measure, as an order counts a side.
+  A parameter a clamp reads stays a bound, as one an order reads does (`Clamp`'s
+  `Math.min(at, high)`, `new Clamp(1, 16)`).
+- **`owner/src/file-search.ts`' `FIELD_WEIGHTS`**: the fields' ranking weights, named once,
+  each `Field.weight` read from it, listed in `limits-audit.md`'s "Not caps" as tuning, whose
+  kind now names a search's ranking weights beside an algorithm's thresholds. The values and
+  the search's order are unchanged.
 - **`typed`**: a type's field, a class's field or a parameter property that a read reaches
   is given each object literal's field whose contextual type's field is it, each literal's
   contextual field resolved once (`contextual`) and each declaration read once a way
@@ -161,12 +175,16 @@ two lines owed below):
    compared with (`EVENTS_BODY_MAX` in `frames.ts`). A plain later `=` (`max = 128`) is owed
    on values with the constructor's assignment: each is a value the name holds, which reading
    needs the accumulator told apart.
-5. **A clamp counts as an order does** (review 6151): an argument is a bound only where
-   another is a measure (`Math.min(v.length, 1_024)`; `Math.max(at, 262)` none), and no
-   argument is one where the clamp's result is stored where an argument reads, a running
-   extreme (decision 4's accumulator, by `=` or by a map's `set` of its own `get`, matched as
-   written). That leaves `file-search.ts`' weights no caps: their clamp is the best weight a
-   word has so far. A parameter a clamp reads stays a bound, as an order's does.
+5. **A clamp counts as an order does** (reviews 6151 and 6151a): an argument is a bound only
+   where another is a measure (`Math.min(v.length, 1_024)`; `Math.max(at, 262)` none), and a
+   parameter a clamp reads stays a bound, as an order's does. That is the whole rule. A clamp
+   whose result is stored back where it was read is the comparison decision 4 says bounds a
+   running value, a saturating cap (`Math.min(this.bytes + chunk.byteLength, 65_536)`, a
+   counter's 5), never an accumulator's start. A first fix (`running`) read every such clamp
+   as no bound to clear `file-search.ts`' weights; it hid those caps and is gone. The weights
+   are no caps by what they mean, a ranking, which no shape tells: they are named and listed as
+   no cap in the audit (`FIELD_WEIGHTS`, tuning), the audit's own route for a number that
+   bounds nothing.
 
 ## Untangle check
 
@@ -185,14 +203,21 @@ two lines owed below):
   the one a condition's branches have, so two spellings of one choice disagreed. Fixed: read
   as alternatives, with `measure`'s test, a returned condition's branches each a return.
 - Found (review 6151): a clamp counted every argument, where an order, the comparison it
-  spells, counts a side only beside a measure; and a running extreme counted where a `let`
-  one did not. Fixed: the measure test, and `running` for a result stored where it was read.
+  spells, counts a side only beside a measure. Fixed: the measure test.
+- Found (review 6151a): `running`, a second rule beside `measure` matched by text for one
+  file's shape, hid saturating clamps, real caps. Removed: the weights it cleared are named and
+  listed as no cap in the audit, where a number's meaning is recorded.
+- Found (review 6151a): a returned local `const` was read whole, so `const x = w ? v.length :
+  8; return x;` counted 8 where `return w ? v.length : 8;` did not. Fixed: `returns` follows a
+  local `const` to its initializer, as `measure` does.
 - Left, each owed below with its reason: the shapes on the two new lines.
-- Retro-check (Fact 17): the 14 open PRs changing Worker or runner source at 39382b672
-  (#6150, #6149, #6148, #6145, #6143, #6117, #6112, #6110, #6109, #6108, #6107, #6106,
-  #6105, #6034), main's net and this one each run on the PR's tree: every one finds the same
-  caps both ways (287; #6150 278, #6145 286, #6034, on an older base, 331), so no open PR adds
-  or loses a cap these reads change. Built work the reads change: none in the tree above.
+- Retro-check (Fact 17): the 15 open PRs changing Worker or runner source at 39382b672
+  (#6153, #6150, #6149, #6148, #6145, #6143, #6117, #6112, #6110, #6109, #6108, #6107, #6106,
+  #6105, #6034), main's net and this one each run on the PR's tree with this
+  `file-search.ts` in it (no open PR edits that file): every one finds the same caps both
+  ways, and main's net the same count on the PR's own tree (287; #6153 220, #6150 278, #6145
+  286, #6034, on an older base, 331), so no open PR gains or loses a cap. Built work the reads
+  change: none in the tree above.
 - The diff adds no shim, alias, copy of a value, one-caller parameter, test-only hook or
   optional binding.
 
@@ -204,8 +229,10 @@ The tests failed first: the fixture's five lines by a key (`d.ts` lines 24, 31 t
 an element's function (`d.ts` 38, unfound on main, whose calls index keyed no call by a key of
 no literal type) and for objects typed as a class (`d.ts` 39) came with their reads, which the
 mutations below prove. Review 6151's fixture lines (`d.ts` 40 to 43) failed first too: `ifs`'
-246 unfound, `eitherSize`'s 258 and `Math.max(at, 262)`'s 262 found, then `best`'s 270 and 274
-found. Each mutation was run once on the built tree, and restored after:
+246 unfound, `eitherSize`'s 258 and `Math.max(at, 262)`'s 262 found. Review 6151a's lines
+(`d.ts` 43 to 45) failed first with `running` in place: `best`'s 270 and 274 and
+`Saturating`'s 65_536 and 5 unfound, and `localSize`'s 282 found. Each mutation was run once on
+the built tree, and restored after:
 
 | Mutation | Result |
 |---|---|
@@ -213,13 +240,14 @@ found. Each mutation was run once on the built tree, and restored after:
 | a wider key admits nothing | fails: the fixture, `caps[i]`'s 170, `wideKey`'s 16 and `wideRead`'s 198 unfound |
 | a union of literals read as a wider key | fails: the fixture, `unionRead`'s `other: 222`, a field its key does not admit, found |
 | no call's returns read | fails: the fixture, `limit`'s 202 and 206 unfound |
-| every return counted, beside a measure or not | fails: the tree, `contract/src/encoded.ts:92: 4 is returned by valueBytes, a bound` and three more; the fixture, `measured`'s 210, `ifSize`'s 254 and `eitherSize`'s 258 found |
-| (review 6151) a return counted only where every other is spelled in figures, as before | fails: the fixture, `ifs`' 246 and `either`'s 250 beside `SOME` unfound |
-| (review 6151) a returned condition read whole, not as its branches | fails: the fixture, `eitherSize`'s 258 beside `v.length` found |
+| every return counted, beside a measure or not | fails: the tree test, `contract/src/encoded.ts:92: 4 is returned by valueBytes, a bound` and three more; the fixture, `measured`'s 210, `ifSize`'s 254, `eitherSize`'s 258 and `localSize`'s 282 found |
+| (review 6151) a return counted only where every other is spelled in figures, as before | fails: the fixture, `ifs`' 246, `either`'s 250 and `localNamed`'s 286 beside `SOME` unfound |
+| (review 6151) a returned condition read whole, not as its branches | fails: the fixture, `eitherSize`'s 258 and `localSize`'s 282 beside `v.length` found |
 | (review 6151) a clamp counting every argument, as before | fails: the fixture, `Math.max(at, 262)`'s 262 found |
-| (review 6151) no running extreme | fails: the tree, `owner/src/file-search.ts:292: 2 is held by weight, a bound` and three more; the fixture, `best`'s 270 and 274 found |
-| (review 6151) a running extreme by `=` only | fails: the fixture, `seen.set(v, Math.max(seen.get(v) ?? 0, 270))`'s 270 found |
-| (review 6151) a running extreme by a map's `set` only | fails: the fixture, `o.size = Math.max(o.size, 274)`'s 274 found |
+| (review 6151a) a returned local `const` read whole, not as its initializer | fails: the fixture, `localSize`'s 282 found |
+| (review 6151a) a returned `const` followed wherever it is declared, a module's too | fails: the fixture, `SOME`'s 242, a module's constant the audit reads, found |
+| (review 6151a) `FIELD_WEIGHTS` not in the audit's "Not caps" | fails: the audit's tie test, `platform/owner/src/file-search.ts:174: FIELD_WEIGHTS.path is 2, in no row of the limits audit and not listed as no cap` and each other field |
+| (review 6151a) the weights written as literals again (`weight: 2`, `weight: 4`) | the tree finds `owner/src/file-search.ts:300 2 is held by weight, a bound` and its 4; the tree test passes them only because `untangle/limits-literals-rest` owes the file |
 | no getter read | fails: the fixture, `Got`'s 180 unfound |
 | no `typed` | fails: the fixture, `typed`'s 777 and `typedL`'s 190 unfound |
 | `typed` for a type's field only, no class's field or parameter property | fails: the fixture, `const b: Base = { most: 234 }` and `const r: Room = { most: 238, least: 7 }` unfound |
@@ -260,4 +288,8 @@ found. Each mutation was run once on the built tree, and restored after:
 - `limits-literals-guard.md` (its research, decisions 1 and 4, the reads, calls and binding
   tables) and `limits-literals.md` (decision 7), read at 1b148735d.
 - Review 6151's threads 4990399383 (`returns`) and 4990399390 (`file-search.ts`' weights),
-  and `owner/src/file-search.ts`' `wordWeights` and `Field`, read at 39382b672.
+  review 6151a's (4990472410, `running`; 4990472417, a returned `const`; its body on decision
+  5), and `owner/src/file-search.ts`' `wordWeights` and `Field`, read at 39382b672.
+- `limits-audit.md`'s list (a literal that bounds nothing "fails until it is a constant, tied
+  here or listed as no cap"), its "Not caps" table and its "Not listed" kinds, read at
+  39382b672.

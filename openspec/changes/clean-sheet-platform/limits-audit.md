@@ -80,8 +80,8 @@ Not listed, since none refuses or truncates what a user does:
   bound (`TEMPLATE_MAX`) refuses nothing an owner's record could hold, and nor does a bound on
   a field only the platform's records carry (`catalog.ts` `PLATFORM_ONLY`, `VENDOR_KEYS`: a
   credit's statuses, the routers, a limit class's values, the fallbacks' `said`);
-- **tuning**: an algorithm's own thresholds (a filter's false-positive rate, when a count
-  changes method).
+- **tuning**: an algorithm's own thresholds and weights (a filter's false-positive rate, when a
+  count changes method, a search's ranking weights).
 
 **Left to the engines** (vendor limits, the engines' own, so no number of ours): how long a
 model answer may be silent. Each engine's client ends a stream that sends nothing for 300 s
@@ -729,6 +729,7 @@ added later too, so a record is listed by name only where every field it may hol
 | `owner/src/export.ts` | `EXPORT_READ_BATCH`, `READ_BATCH` | page |
 | `owner/src/export.ts` | `START` | protocol |
 | `owner/src/file-search.ts` | `READ_DEFAULT_BYTES` | page |
+| `owner/src/file-search.ts` | `FIELD_WEIGHTS` | tuning |
 | `owner/src/files.ts` | `NO_SHARE` | layout |
 | `owner/src/files.ts` | `HOUSEKEEPING_BATCH`, `BATCH_CHUNKS` | page |
 | `owner/src/files.ts` | `CURRENT` | protocol |

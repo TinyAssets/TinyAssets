@@ -285,7 +285,7 @@ every call). Every way a function can be named at a call:
    | a template span, a text's `+` | handed to `quantified` | text: the value bounds where the text spells a range around it |
    | `%` | no | a remainder: a phase under its divisor (`v.length % 10`), no bound |
    | `& \| ^ ~ >> >>>` | no | bits and masks, as a hex spelling is |
-   | `Math.min`, `Math.max` | no | a clamp: its argument is a bound already (`CLAMPS`); since `limits-guard-bounds.md`, beside a measure and in no running extreme (`running`) |
+   | `Math.min`, `Math.max` | no | a clamp: its argument is a bound already (`CLAMPS`); since `limits-guard-bounds.md`, beside a measure, as an order's side |
    | any other call | no | the callee's parameter, whose callers' arguments `passed` reads |
    | a name that holds the value | the binding-kind check below | |
    | the right side of `,` or `=` | yes (review 6140g) | the expression's value: `(v.trim(), 54)`, `(x = 58)` |
