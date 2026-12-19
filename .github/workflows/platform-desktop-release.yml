@@ -25,13 +25,19 @@ name: Platform desktop release (manual, founder-approved)
 #                 false`), as desktop-chat-release.yml; then the app staged, packaged and its
 #                 fuses set (`desktop/build/package.mjs`), unsigned, uploaded as this run's
 #                 artifact.
-#   sign-app    - for each system, on its Mac: it installs nothing, and its signer
-#                 (`desktop/build/sign-app.mjs`) loads only `node:` modules and the
-#                 repository's own code, so once a certificate is in its keychain no
-#                 dependency's code runs beside it. It signs the app as `SIGNATURE` says,
-#                 verifies it, and zips it under the name the release gives it. Ad hoc, it
-#                 holds nothing; Developer ID, it gains the `production` environment
-#                 (`untangle/desktop-release-signed`).
+#   sign-app    - for each system, on its Mac, in the main-only `app-store` environment, the
+#                 one of Apple's signing, whose every use waits for its review: it installs
+#                 nothing, and its signer (`desktop/build/sign-app.mjs`) loads only `node:`
+#                 modules and the repository's own code, so once the Developer ID certificate
+#                 is in its keychain no dependency's code runs beside it. It signs the app as
+#                 `SIGNATURE` says, with the secrets that kind names (`mac.mjs` `SIGNING`, the
+#                 only secrets it is given), has Apple notarize it, staples the ticket, reads
+#                 Gatekeeper's assessment, and zips it under the name the release gives it. A
+#                 missing secret fails it before any tool runs, naming each (Fact 8).
+#   check-app   - for each system, on its Mac, no token beyond reading, no environment: the
+#                 pinned tools installed with no scripts, then the signed app checked as the
+#                 package check checks it (`desktop/test/packaged.mjs`): its signature seals its
+#                 runner, a rewrite refused; it opens its page; its Node is the pinned one.
 #   build       - no token beyond reading, no environment: the pinned tools installed with no
 #                 scripts, then the release's files (bundles by esbuild, manifest,
 #                 installer, `build-release.mjs`), the signed apps beside them, uploaded as this
@@ -59,8 +65,8 @@ name: Platform desktop release (manual, founder-approved)
 #
 # The root trials run the same builder, checker and verifier on every pull request, attested by
 # a stand-in Sigstore, and upload nothing (platform/desktop/test/root-trials.ts); the package
-# check packages and signs the app as this file does, and launches it
-# (platform-desktop-package.yml).
+# check packages the app as this file does, signs it ad hoc, as a pull request holds no secret,
+# and checks it as `check-app` does and more (platform-desktop-package.yml).
 
 on:
   workflow_dispatch:
@@ -73,9 +79,9 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  # The app's signature (`desktop/build/mac.mjs` `SIGNING`): ad hoc until the founder's
-  # Developer ID certificate, said in the release's notes.
-  SIGNATURE: ad-hoc
+  # The app's signature (`desktop/build/mac.mjs` `SIGNING`): the founder's Developer ID
+  # certificate, notarized by Apple (desktop-release-signed.md). Pull requests sign ad hoc.
+  SIGNATURE: developer-id
 
 jobs:
   version:
@@ -149,6 +155,7 @@ jobs:
 
   sign-app:
     needs: package-app
+    environment: app-store
     if: github.ref == 'refs/heads/main'
     strategy:
       matrix:
@@ -158,7 +165,8 @@ jobs:
           - system: darwin-x64
             runner: macos-15-intel
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 15
+    # A watchdog: Apple's notary answers 98% of submissions within 15 minutes, not all.
+    timeout-minutes: 60
     permissions:
       contents: read
     steps:
@@ -176,10 +184,16 @@ jobs:
           name: desktop-app-unsigned-${{ matrix.system }}
           path: ${{ runner.temp }}/unsigned
 
-      - name: Sign the app and zip it
+      # Exactly the secrets the kind names (`mac.mjs` `SIGNING`); the guard holds them so.
+      - name: Sign the app, have it notarized, and zip it
         working-directory: platform
         env:
           SYSTEM: ${{ matrix.system }}
+          APPLE_DEVELOPER_ID_CERT_P12_B64: ${{ secrets.APPLE_DEVELOPER_ID_CERT_P12_B64 }}
+          APPLE_DEVELOPER_ID_CERT_PASSWORD: ${{ secrets.APPLE_DEVELOPER_ID_CERT_PASSWORD }}
+          APP_STORE_CONNECT_API_KEY_B64: ${{ secrets.APP_STORE_CONNECT_API_KEY_B64 }}
+          APP_STORE_CONNECT_API_KEY_ID: ${{ secrets.APP_STORE_CONNECT_API_KEY_ID }}
+          APP_STORE_CONNECT_API_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_API_ISSUER_ID }}
         run: |
           set -euo pipefail
           ditto -x -k "$RUNNER_TEMP/unsigned/app.zip" "$RUNNER_TEMP/app"
@@ -193,8 +207,56 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
+  check-app:
+    needs: sign-app
+    if: github.ref == 'refs/heads/main'
+    strategy:
+      matrix:
+        include:
+          - system: darwin-arm64
+            runner: macos-15
+          - system: darwin-x64
+            runner: macos-15-intel
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    defaults:
+      run:
+        working-directory: platform
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version: '22'
+
+      - name: Install the platform's pinned tools (no scripts, no secrets)
+        run: npm ci --ignore-scripts --no-audit --no-fund
+
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: desktop-app-${{ matrix.system }}
+          path: ${{ runner.temp }}/signed
+
+      - name: Open the signed app as the release ships it
+        env:
+          SYSTEM: ${{ matrix.system }}
+        run: ditto -x -k "$RUNNER_TEMP/signed/TinyAssets-$SYSTEM.zip" "$RUNNER_TEMP/app"
+
+      - name: Its signature seals its runner, and refuses it rewritten
+        run: node desktop/test/packaged.mjs sealed --kind "$SIGNATURE" --packaged "$RUNNER_TEMP/app"
+
+      - name: It opens its own page, signed out, with no error
+        run: node desktop/test/packaged.mjs launch --packaged "$RUNNER_TEMP/app"
+
+      - name: It carries the pinned Node, hardened, with the runtime's entitlements alone
+        run: node desktop/test/packaged.mjs runtime --packaged "$RUNNER_TEMP/app"
+
   build:
-    needs: [version, sign-app]
+    needs: [version, check-app]
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -340,9 +402,9 @@ jobs:
             exit 1
           fi
 
-      # The app's install line picks its zip as the installer does, by `uname -m`; a file
-      # `curl` fetches carries no quarantine flag, so an app signed ad hoc opens with no
-      # Gatekeeper step (desktop-release.md).
+      # Signed Developer ID and notarized, the app opens from a browser's download after
+      # macOS's one question; the Terminal line picks its zip as the installer does, by
+      # `uname -m`, and replaces an app already installed (desktop-release-signed.md).
       - name: Publish desktop-v${{ needs.version.outputs.version }}
         env:
           GH_TOKEN: ${{ github.token }}
@@ -355,7 +417,9 @@ jobs:
           {
             echo "TinyAssets desktop, release $VERSION: the Mac app, and the protected install."
             echo
-            echo "The Mac app, signed $SIGNATURE. To install it, run in Terminal:"
+            echo "The Mac app, signed $SIGNATURE and notarized by Apple. To install it, download"
+            echo "\`TinyAssets-darwin-arm64.zip\` (Apple silicon) or \`TinyAssets-darwin-x64.zip\`"
+            echo "(Intel) below, open it, and move TinyAssets to Applications. Or run in Terminal:"
             echo
             echo '```sh'
             echo 'cd ~/Downloads'

@@ -903,12 +903,19 @@ platform's tests, and `platform/deploy/` is release-critical (d3 §B2–§B4, §
     time (done in `untangle/desktop-folders`, `desktop-folders.md`, and the agent's being told
     which it has in `untangle/desktop-folders-told`, `desktop-folders-told.md`); a run's scratch
     on the computer (done in `untangle/device-scratch`, `device-scratch.md`); and the signed
-    release, owed in `desktop-release.md` to `untangle/desktop-release-signed`.
+    release (built in `untangle/desktop-release-signed`, `desktop-release-signed.md`: its first
+    release waits on the founder's Developer ID certificate, `live:`; the helper installing the
+    app is `untangle/device-install-macos-signed`).
     - [ ] A device's scratch cleared when its disk is low, by the sandbox's rule, the owner and
       agent told, the pruning taking the place's `Layout` and naming each agent's folder by
       `scratchOf` (`untangle/device-scratch-clear`, owed in `device-scratch.md`).
     - [ ] The core's `homeDirs` makes a home's `tmp` by `homeTmp`, landing with the image build it
       needs (`untangle/home-tmp-image`, owed in `device-scratch.md`).
+    - [ ] The first Developer ID release and the founder's signed install, a write into the app
+      refused by macOS (`live:` the first Developer ID release, owed in
+      `desktop-release-signed.md`, once the founder stores the certificate).
+    - [ ] The helper installing and updating the app, `release.json` gaining `app`
+      (`untangle/device-install-macos-signed`, owed in `desktop-release-signed.md`).
   - [x] PL7, the vendors' own agents take runs: a run handed to a main agent (attended to a
     push one, schedules and mail to the owner's own agents by the unattended orders) as mail
     held until it acks, its reply the run's result, each wake record's `can`, `due`, an unread
@@ -1028,8 +1035,11 @@ platform's tests, and `platform/deploy/` is release-critical (d3 §B2–§B4, §
     (`untangle/fact15-defaults`); the 10 GB guard's shares recorded as technical ceilings and
     the held requests' lives gone (`untangle/fact15-caps`); `openPerRun`, code mode's limits
     taken from pi's defaults and the 300 s idle cut (each engine's own) put in one of Fact 15's
-    kinds (`untangle/fact15-caps-2`, done: `fact15-caps-2.md`); a guard holding every
-    cap in Worker and runner source to `limits-audit.md` (`untangle/limits-guard`).
+    kinds (`untangle/fact15-caps-2`, done: `fact15-caps-2.md`); a guard holding every named
+    number in Worker and runner source and every number in the JSON they import, the records'
+    and the contract's, to `limits-audit.md`, each named at its figure, each row's class to
+    Fact 15's kinds, or to a branch an unticked owed line owes its fix (`untangle/limits-guard`,
+    done: `limits-guard.md`); the rest owed in that log's Owed.
   - [x] 12. A run past the tier's sandboxes or E2B's ceiling waits with a clear message. Merged
     into PL1 (`untangle/place-shapes`, done: `place-shapes.md`).
   - [x] 13. An unreadable control record served from the last good copy, only the writes that
