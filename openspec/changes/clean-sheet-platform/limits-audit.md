@@ -126,7 +126,7 @@ value a connection, 33.1 MB; `untangle-2026-11/models-json-max.md`) take 46.1 MB
 `maxModelsKept`, and when each connection's are read next (`connection_model_reads`) 0.1 MB.
 A lease's re-apply columns and the narrowing it owes (`sandbox_leases`, migrations 5 and 21,
 `untangle-2026-11/network-narrow-bound.md`) take 2.6 MB of it.
-The messages in flight to other owners (`outbox`, owner migration 58,
+The messages in flight to other owners (`outbox`, owner migration 59,
 `untangle-2026-11/package-directory-2.md`) take 4.4 MB of it at `MAX_LIST`.
 Untangle 3b deleted the ledger's receipts (`ledger_receipts`, 309.6 MB), each fact on the row
 it describes; a recipient row's read time and failure reason take 6.4 MB more, and the room

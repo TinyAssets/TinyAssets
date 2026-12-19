@@ -1,10 +1,13 @@
 /**
  * What the owner's recorders share (`*.record.ts`, run by `ci/record.ts`).
  */
+import { env } from "cloudflare:test";
+
 import { until } from "../../../ci/workerd";
 import { PLATFORM_CALLER } from "../../../contract/src/binding";
 import { takesStop } from "../../../contract/src/doors";
 import { outboxRead } from "../../../contract/src/postmaster";
+import { QUEUES } from "../../../contract/src/queue-names";
 import { ownerRows } from "../../src/door-steps";
 import type { OwnerDO } from "../../src/owner-do";
 
@@ -24,32 +27,43 @@ const STOPS = new Set(ownerRows().filter(takesStop).map((row) => row.door));
 /** The words the recorders answer a posted message in: the postmaster's suite carries one. */
 const NOT_CARRIED = "the owner's recorders carry no message: the postmaster's suite does";
 
-/** How long a call runs before the recorders read its object's outbox (`answered`). */
-const LOOK_MS = 50;
+/**
+ * The rings the recorders have seen recorded, by owner: each recorded owner rings only by the
+ * recorders' own calls, so the count read last stands until a call rings again.
+ */
+const RUNG = new Map<string, number>();
 
 /**
  * `call` on `stub`'s object, the recorders playing the postmaster, as `outbox.test.ts` does:
- * while it runs past `LOOK_MS`, each message its object's outbox holds is answered
- * `unavailable` in the recorders' own words (`NOT_CARRIED`), so a door that posts
- * (`packageList`) records its post and its taking the answer, and never waits out
- * `POST_WAIT_MS`. Carrying it to another owner is the postmaster's suite's.
+ * once the call rings the postmaster's queue for its object's owner (the ring the suite's
+ * queue fake records, `test/fake-queues.ts`), the event a post causes, each message the
+ * outbox hands out is answered `unavailable` in the recorders' own words (`NOT_CARRIED`), so a
+ * door that posts (`packageList`) records its post and its taking the answer, and never waits
+ * out `POST_WAIT_MS`. A call that settles first is left alone. Carrying a message to another
+ * owner is the postmaster's suite's.
  */
-async function answered(stub: DurableObjectStub<OwnerDO>, call: Promise<unknown>):
+async function answered(stub: DurableObjectStub<OwnerDO>, call: () => Promise<unknown>):
     Promise<unknown> {
+  const owner = stub.id.name;
+  if (owner === undefined) {
+    throw new Error("the recorders answer the outbox of an object named by its owner alone");
+  }
+  const before = RUNG.get(owner) ?? 0;
+  const rings = async () => {
+    const count = (await env.QUEUES_SENT.of(QUEUES.POSTMASTER, owner)).length;
+    RUNG.set(owner, count);
+    return count;
+  };
   let settled = false;
-  const done = call.finally(() => {
+  const done = call();
+  // Handled at once, either way, so a refusal is not unhandled while the ring is waited on.
+  void done.then(() => {
+    settled = true;
+  }, () => {
     settled = true;
   });
-  const quiet = done.then(() => undefined, () => undefined);
-  while (!settled) {
-    await Promise.race([quiet, new Promise((resolve) => setTimeout(resolve, LOOK_MS))]);
-    if (settled) {
-      break;
-    }
-    const owner = stub.id.name;
-    if (owner === undefined) {
-      throw new Error("the recorders answer the outbox of an object named by its owner alone");
-    }
+  await until(async () => settled || await rings() > before, "the call, or its ring");
+  if (!settled) {
     const binding = { owner, caller: PLATFORM_CALLER, origin: null, postmaster: true } as never;
     for (const { id } of outboxRead(await stub.outboxRead(binding))) {
       await stub.outboxAnswer(binding, { id, refused: { code: "unavailable",
@@ -74,7 +88,7 @@ export async function asked(stub: DurableObjectStub<OwnerDO>, door: string, bind
   const call = (body: unknown) =>
     (stub as unknown as Record<string, (...args: unknown[]) => Promise<unknown>>)[door]!(
       binding, body, ...stop);
-  let value = await answered(stub, call(request));
+  let value = await answered(stub, () => call(request));
   if (pending(value)) {
     const again = { cursor: value.next, export_id: value.export_id };
     await until(async () => !pending(value = await call(again)), `${door}'s object`);
