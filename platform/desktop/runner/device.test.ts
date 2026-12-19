@@ -607,7 +607,7 @@ console.log(JSON.stringify({ type: "view", text }));`);
      async () => {
     // The fake CLI starts its hooks' dispatcher on `pre_tool` in a session of its own, as Codex
     // does, which no signal to the CLI's group reaches, and waits.
-    installPi(`const { spawn } = require("node:child_process");
+    installFake(layout, "pi", `const { spawn } = require("node:child_process");
 const file = process.argv.find((arg) => arg.endsWith("/hooks.mjs"));
 const text = require("node:fs").readFileSync(file, "utf8");
 const [command, ...args] = JSON.parse(JSON.parse(
