@@ -404,7 +404,10 @@ Each run against `guards/census.test.ts` and `guards/rules.test.ts`, then restor
 
 ## Owed
 
-- [ ] Re-run `census` on `reh2` once this merges (live: the operator's dispatch), and read its
+- [ ] Re-run `census` on `reh2` once this merges (live: the operator's dispatch). Its first
+  run, 50543007894 on `db37ff6`, was refused at `build.ts` `tablesCopy` ("no such table:
+  main.universes", a kept table's foreign key to a dropped one); it waits on
+  `untangle/census-archive-links`, which copies with enforcement off. Then read its
   `unknown_entries` and `owner_named`: each `<level>/<name>` is a platform name out of place,
   ruled with its reason (`untangle/census-ready-2`); each `<level>/#` is either a name not
   UTF-8 or a name made from a platform file's name (decision 12), refused by its digest, and

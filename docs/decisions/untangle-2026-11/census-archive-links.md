@@ -115,6 +115,6 @@ copies are kept as they came, not written to.
 
 ## Owed
 
-- [ ] Re-run `census` on `reh2` once this merges (live: the operator's dispatch): the
-  census step passes `tablesCopy` on the real copy, and its report is read as
-  `census-ready.md`'s owed line says.
+- None of its own. The census re-run on `reh2` is `census-ready.md`'s one open owed line,
+  which now says its first run (50543007894) was refused at `tablesCopy` and waits on this
+  PR.
