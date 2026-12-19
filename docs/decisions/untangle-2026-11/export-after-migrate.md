@@ -76,6 +76,12 @@ which no restore loads, and the backup lane sets no job. Research first (Fact 14
    unmarked, so `#prunable` kept it as the newest past 30 days while no replacement finished.
    Verified as failing tests (idle, and read by an export, `putManifestPart` failing), then
    fixed.
+   The quiet branch is dormant on this head (review 6127a): the newest migration, 55, is one a
+   restore refuses, so the branch runs only with none pending, where `migrate` changes no row
+   and a quiet unit and a marking one do the same. No test reaches it without a test-only
+   hook or a made-up migration list, so M9 (the unit always marking) survives here. It is
+   live once a null migration is newest: with #6123's `e9923ad1` (null 56) merged into a
+   scratch copy, M9 fails "of the schema before" (owed below).
 4. **An open cursor keeps its generation**, unchanged: its pages go through
    `openExports.named`, never `forExport`.
 5. **The fallback's test reads its premise from a record.** `restore.test.ts`'s "lets the
@@ -107,11 +113,14 @@ which no restore loads, and the backup lane sets no job. Research first (Fact 14
   `6cd03ea9` into the head before, then on main with it. M8 (`migrate`'s unit always quiet)
   fails two restart cases without #6096 and three with it (the PR body's mutation table). This
   PR ticks #6096's owed line for it (`vendor-limit-move-2.md`, Owed).
-- #6123 (`FORWARD` null, a table not exported): its generation from before stays current and
-  is reused. It needs to renumber its migration to 56, as 55 is now #6096's.
+- #6123 (`FORWARD` null, a table not exported), now at 56 (`e9923ad1`): its generation from
+  before stays current and is reused, and it makes this PR's quiet `migrate` branch live
+  (Decided 3): merged into a scratch copy, all 13 restart cases pass and M9 fails one.
 - #6124, #6034: hunks in `owner-do.ts`, `backup.ts` and `export.test.ts` that do not meet
   these.
 
 ## Owed
 
-None: the fix is whole here.
+- [ ] Whichever of #6127 and #6123 lands second re-runs M9 (`owner-do.ts`'s `migrate` unit
+  always marking, `const unit = false`) on the restart cases and sees "of the schema before"
+  fail: the quiet branch is dormant until a null migration is newest (Decided 3).
