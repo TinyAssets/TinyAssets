@@ -411,7 +411,7 @@ export interface EngineRun {
 /**
  * Where a run on a declared endpoint finds its model's record, with the API it speaks
  * (`{...record, api}`, the model as the gateway serves the endpoint by it), for its engine's
- * own file (`{declared_model}`): the JSON's UTF-8 in base64, since the runner fills every
+ * own file (`{model_record}`): the JSON's UTF-8 in base64, since the runner fills every
  * variable's value as a template, and the owner's own text in it must reach the engine as
  * written.
  */

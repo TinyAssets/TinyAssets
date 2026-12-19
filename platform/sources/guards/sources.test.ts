@@ -1001,26 +1001,26 @@ describe("an engine record that does not fit", () => {
     expect(refused(cli((s) => { s["env"] = { PI_X: "{fallbacks}" }; }, pi))).toMatch(JSON_ONLY);
   });
 
-  it("takes a provider's own files beside its variables, and {declared_model} only there, for " +
+  it("takes a provider's own files beside its variables, and {model_record} only there, for " +
      "the declared provider, as a whole string value of a .json file", () => {
-    const DECLARED_ONLY = /uses \{declared_model\}, which only cli\.api_key_env\.custom\.files/;
+    const DECLARED_ONLY = /uses \{model_record\}, which only cli\.api_key_env\.custom\.files/;
     const models = "{home}/.pi/agent/models.json";
     const part = (provider: string, text: string, path = models) => cli((s) => {
       at(s, `api_key_env.${provider}`)["files"] = { [path]: text }; }, pi);
-    const own = '{"providers": {"{provider}": {"models": ["{declared_model}"]}}}';
+    const own = '{"providers": {"{provider}": {"models": ["{model_record}"]}}}';
     expect(sourceRecord(part("custom", own)).cli!.api_key_env!["custom"]!.files)
       .toEqual({ [models]: own });
     expect(refused(part("openai", own))).toMatch(DECLARED_ONLY);
     expect(refused(cli((s) => { at(s, "files")["{home}/.pi/agent/own.json"] = own; }, pi)))
       .toMatch(DECLARED_ONLY);
-    for (const [path, text] of [[models, '{"a": "x{declared_model}"}'],
-                                ["{home}/.pi/agent/x.toml", 'a = "{declared_model}"']]) {
+    for (const [path, text] of [[models, '{"a": "x{model_record}"}'],
+                                ["{home}/.pi/agent/x.toml", 'a = "{model_record}"']]) {
       expect(refused(part("custom", text!, path)), text).toMatch(DECLARED_ONLY);
     }
     expect(refused(part("custom", own, "/etc/models.json"))).toMatch(/path under \{home\}/);
     // Its key is the run's placeholder, by its own variable's name, and no other value.
     const keyed = (key: string) =>
-      `{"providers": {"{provider}": {"apiKey": "${key}", "models": ["{declared_model}"]}}}`;
+      `{"providers": {"{provider}": {"apiKey": "${key}", "models": ["{model_record}"]}}}`;
     expect(sourceRecord(part("custom", keyed("$CUSTOM_API_KEY"))).id).toBe("pi");
     for (const key of ["$OPENAI_API_KEY", "sk-own", "$CUSTOM_API_KEY_2"]) {
       expect(refused(part("custom", keyed(key))), key)

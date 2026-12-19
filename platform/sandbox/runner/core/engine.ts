@@ -28,7 +28,7 @@
  * - Files: the record's own templates, the credential's, the MCP servers and their file's
  *   template, each filled (a `.json`, `.toml` or `.mjs` file's values escaped as a quoted
  *   string's; a `.json` file's `"{fallbacks}"` the run's fallbacks as a JSON value, the body
- *   its key's vendor reads them in, and `"{declared_model}"` a declared endpoint's model
+ *   its key's vendor reads them in, and `"{model_record}"` a declared endpoint's model
  *   record, as `sandboxEnv` carries it), its key provider's own files after the record's and
  *   the credential's, several parts of one file joined (`joined`: a JSON
  *   file's merged, its lists one after the other; any other's texts one after the other).
@@ -439,7 +439,7 @@ export function invocation(record: Served, start: StartDoc,
   const declared = start.config.env[DECLARED_MODEL_ENV];
   const json = { fallbacks: fallbackBody(start, key?.provider ?? null),
                  ...(declared === undefined ? {}
-                   : { declared_model: Buffer.from(declared, "base64").toString("utf8") }) };
+                   : { model_record: Buffer.from(declared, "base64").toString("utf8") }) };
   // The environment: the allow-list, filled, and the basics kept; nothing else.
   const forbidden = cli.per_credential?.[start.credential]?.forbid_env ?? [];
   const env: Record<string, string> = {};

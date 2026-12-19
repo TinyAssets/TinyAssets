@@ -37,9 +37,9 @@ end to end, on an engine the owner's own record names. The research, in short, i
 1. **pi maps `custom`, as data.** `pi.json` `cli.api_key_env.custom`: its key variable, no
    base-URL variable, and a file part of its own (`files`, new on a provider's entry, written
    only on that provider's runs, `sources/src/run-files.ts`): `models.json`'s
-   `providers.{provider}` with `apiKey: "$CUSTOM_API_KEY"` and `models: ["{declared_model}"]`,
+   `providers.{provider}` with `apiKey: "$CUSTOM_API_KEY"` and `models: ["{model_record}"]`,
    joined with the record's own part, which gives `baseUrl`. The check takes
-   `{declared_model}` only there, as a whole JSON string value, and a credential-shaped key in
+   `{model_record}` only there, as a whole JSON string value, and a credential-shaped key in
    a provider's own file only when its value is that provider's own `$<key variable>`.
 2. **The run carries its model's record.** `sandboxEnv` sets `TA_DECLARED_MODEL` for the
    declared provider (`DECLARED_PROVIDER`, now one constant in `contract/src/egress-scope.ts`):
@@ -50,7 +50,15 @@ end to end, on an engine the owner's own record names. The research, in short, i
    of each declared endpoint an active key connects (`#ownRecords`, the key door's check), and the
    pick reads one catalog (`Ask.sources`, `withOwnerRecords`). No file: no record, so the key runs
    on no engine and the run waits. A file that no longer fits refuses only a run the pick would
-   place on that key, in the check's words.
+   place on that key, in the check's words. As first built, `withOwnerRecords` threw that
+   refusal from `get`, and the pick's `keysAt` asks `get` of every key it ranks, so one misfit
+   record refused every key run, a key the ranking puts above it too (review of #6120). Now
+   `Sources.refused` holds it apart and `get` reads it as no record, so no reader can throw it
+   by asking: a reader that ignores `refused` only skips that one key. The pick offers that
+   key on each engine that runs a key of its provider (a record that fits may name no other),
+   and `first` throws its refusal only where that offer is the one placed. A plan, or a key
+   ranked above it, runs as it would beside no declared key; ranked first, it still refuses,
+   never quietly passing the run to a weaker source (Fact 8).
 4. **An owner's record carries none of the fields read from the platform's records alone**
    (`catalog.ts` `OWNER_UNREAD`: `credit`, `listing`, `routers` and `VENDOR_KEYS`): one is
    refused at the check, saying so, never kept unread (Fact 8). A declared key's run gets no
@@ -74,16 +82,21 @@ end to end, on an engine the owner's own record names. The research, in short, i
    owner declares, which pi now takes a key of, not a vendor's.
 
 Rejected: deriving a declared key's engines from every engine mapping `custom` (the owner's
-`engines` read by nothing); keeping engines on the connection at connect (a migration, and the
-file stops being the owner's word); a protocol field for the model record (a two-deploy change
-for what the environment carries); a `<PROVIDER>_MODEL` variable.
+`engines` read by nothing; only a misfit record, which has no `engines` to read, is offered so,
+to refuse where it would be placed); `get` throwing a misfit record's refusal (one reader's
+missing catch refuses every key); a misfit key left out of the pick (the run quietly goes to a
+weaker source, or waits with no word of why); keeping engines on the connection at connect (a
+migration, and the file stops being the owner's word); a protocol field for the model record (a
+two-deploy change for what the environment carries); a `<PROVIDER>_MODEL` variable.
 
 ## Untangle
 
 Fixed in scope: the three copies of `"custom"` are one constant; an owner's record's fields
 that nothing read are refused; the pick's records are the admission's one read, as the ranking
 is. The diff adds no shim, alias or special case: the declared provider's difference is
-`pi.json` data and one environment variable.
+`pi.json` data and one environment variable. The provider's own `models.json` part names its
+provider by `{provider}`, as the record's own part does, and its model by `{model_record}`, the
+run's own name for that value (`EngineRun.model_record`), first spelled `{declared_model}`.
 
 ## Owed
 

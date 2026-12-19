@@ -188,7 +188,7 @@ const PLACEHOLDERS: readonly string[] = Object.freeze([
   "{matcher}", "{decide}", "{decide_argv}", "{decide_url}", "{decide_header}", "{decide_env}",
   "{skill}", "{dispatcher}", "{dispatcher_argv}", "{hook_events}", "{event}", "{native}",
   "{on_failure}", "{inline}", "{instructions}", "{fallbacks}", "{session_file}", "{folder}",
-  "{declared_model}",
+  "{model_record}",
 ]);
 /** The placeholders only the hook's template takes (`cli.decide.template`). */
 const HOOK_PLACEHOLDERS: readonly string[] = Object.freeze([
@@ -837,12 +837,12 @@ function cliSpec(check: ReturnType<typeof checker>, value: unknown): CliSpec {
       }
       // The run's declared model (`engine.ts`), a JSON value too, which only a declared
       // endpoint's run carries: so only that provider's own file names it.
-      if (found === "{declared_model}"
+      if (found === "{model_record}"
           && (!what.startsWith(`cli.api_key_env.${DECLARED_PROVIDER}.files.`)
               || !wholeJsonValue(settingsPath(what, mcp), text, found))) {
-        check.fail(`${what} uses {declared_model}, which only ` +
+        check.fail(`${what} uses {model_record}, which only ` +
                    `cli.api_key_env.${DECLARED_PROVIDER}.files carries, as a whole string value ` +
-                   "of a .json file (\"{declared_model}\")");
+                   "of a .json file (\"{model_record}\")");
       }
       if (found === "{mcp_config}" && mcp.file === undefined) {
         check.fail(`${what} uses {mcp_config}, which names cli.mcp.file, and there is none`);

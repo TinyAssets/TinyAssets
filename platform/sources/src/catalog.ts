@@ -39,6 +39,7 @@ export function catalogOf(records: readonly unknown[]): Sources {
       }
       return record;
     },
+    refused: () => undefined,
     ids: () => records.map((record) => object(record) ? String(record["id"]) : "?"),
   };
 }
@@ -155,18 +156,19 @@ export function ownerRecordBytes(id: string, bytes: Uint8Array): SourceRecord {
 /**
  * The platform's catalog with the owner's own records beside it (`own`, by source id), as a
  * run's admission read each from its file (`owner/src/launch.ts`): a platform record first,
- * then the owner's. One whose file did not fit is its error, thrown when a reader asks for that
- * source alone, so a broken record refuses only what would run on it.
+ * then the owner's. One whose file did not fit is held apart as its error (`refused`), read by
+ * `get` as no record, so it refuses only the run its key would take, never one another reads.
  */
 export function withOwnerRecords(own: ReadonlyMap<string, SourceRecord | Error>): Sources {
   const platform = bundledSources();
   return {
     get: (id) => {
       const found = platform.get(id) ?? own.get(id);
-      if (found instanceof Error) {
-        throw found;
-      }
-      return found;
+      return found instanceof Error ? undefined : found;
+    },
+    refused: (id) => {
+      const found = platform.get(id) === undefined ? own.get(id) : undefined;
+      return found instanceof Error ? found : undefined;
     },
     ids: () => [...platform.ids(), ...own.keys()],
   };

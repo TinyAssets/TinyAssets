@@ -83,7 +83,7 @@
         "base": "sealed",
         "files": {
           "{home}/.pi/agent/models.json":
-  "{\"providers\":{\"custom\":{\"apiKey\":\"$CUSTOM_API_KEY\",\"models\":[\"{declared_model}\"]}}}"
+"{\"providers\":{\"{provider}\":{\"apiKey\":\"$CUSTOM_API_KEY\",\"models\":[\"{model_record}\"]}}}"
         }
       }
     },

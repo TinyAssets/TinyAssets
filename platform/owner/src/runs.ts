@@ -98,9 +98,9 @@ import { CONVERSATION_ID, randomHex, RUN_ID, SCHEDULE_ID } from "../../contract/
 import { sha256Hex } from "../../contract/src/digest";
 import { whole } from "../../contract/src/checks";
 
-import { bundledSources, fallbacksMost } from "../../sources/src/catalog";
+import { fallbacksMost } from "../../sources/src/catalog";
 import {
-  placesAt, planProvider, servedRecord, signsIn, tierCovers,
+  placesAt, planProvider, served, servedRecord, signsIn, tierCovers,
 } from "../../sources/src/served";
 import {
   definitionDirs, EVENTS_RACED, type Frame, FRAME_VERSION, QUIT_FRAME, readEvent, RUN_REFUSALS,
@@ -576,7 +576,9 @@ interface Source {
 }
 
 /** A source a place could give a run, before its fallbacks are read (`#pick`). */
-type Offered = Omit<Source, "fallbacks"> & { readonly unranked: Candidate | null };
+/** A source the pick may place a run on; `refused`: one it refuses where placed (`#pick`). */
+type Offered = Omit<Source, "fallbacks"> & { readonly unranked: Candidate | null;
+                                             readonly refused?: Error };
 
 /**
  * The owner's "Move to…" of one waiting run (ADR-040 decision 2: "that run, once"), taken at
@@ -2195,11 +2197,18 @@ export class Runs {
     // served only its source's free models, so neither is taken unless the agent names it.
     const pays = new Map(keys.map((key) => [key.connection, key.pays]));
     // On the key the owner pinned, the engine the agent names, whose run's environment then
-    // refuses it if it runs no key of that provider; else one its source record lists.
+    // refuses it if it runs no key of that provider; else one its source record lists. A key
+    // whose owner's record no longer fits (`sources.refused`) is offered on each engine that
+    // runs a key of its provider, as a record that fits might list, and refuses the run, in
+    // the check's words, only where it is the one placed (`first`), never one another takes.
     const keysAt = (spot: Spot) => ranked(keys.filter((key) =>
       keyPin === null || key.connection === keyPin), [], ask.ranking).flatMap((candidate) => {
+      const refused = sources.refused(candidate.source);
+      const listed = refused === undefined ? sources.get(candidate.source)?.engines ?? []
+        : [...served().values()].filter((record) =>
+          record.cli.api_key_env?.[candidate.provider] !== undefined).map((record) => record.id);
       const engines = [...(keyPin === null || file.engine === AUTO ? [] : [file.engine]),
-                       ...sources.get(candidate.source)?.engines ?? []]
+                       ...listed]
         .filter((engine) => allows(engine, "api_key", spot));
       const engine = engines.includes(file.engine) ? file.engine : engines[0];
       return engine === undefined || (candidate.model !== file.model
@@ -2207,7 +2216,7 @@ export class Runs {
                      pays.get(candidate.connection!) ?? null)) ? []
         : [{ engine, credential: "api_key" as const, connection: candidate.connection,
              source: candidate.source, place: spot.place, model: candidate.model,
-             unranked: unranked(candidate) }];
+             unranked: unranked(candidate), ...refused === undefined ? {} : { refused } }];
     });
     // The models a key's model `auto` chose may be served on instead when its own is refused
     // (`model-fallbacks.md`): the rest of that connection's that it may pick there (`offered`,
@@ -2254,6 +2263,9 @@ export class Runs {
       for (const spot of places) {
         const offered = at(spot);
         const [best] = [...offered].sort((a, b) => unmet(a) - unmet(b));
+        if (best?.refused !== undefined && spot.room) {
+          throw best.refused;
+        }
         if (best !== undefined && spot.room) {
           return { ...best, fallbacks: fallbacksOf(best, offered) };
         }
@@ -2318,7 +2330,8 @@ export class Runs {
           : !handable ? "takes an input this long"
           : `can do all its work needs (${needs}) at the door`}`);
     // The key offered is for a name with no pin: a pin to a plan is the owner's one source.
-    const offer = metered || pin !== null ? undefined : places.flatMap(keysAt)[0];
+    const offer = metered || pin !== null ? undefined
+      : places.flatMap(keysAt).find((one) => one.refused === undefined);
     return { code: offer === undefined ? PLACE_WAITING : KEY_OFFERED,
              why: `${agent} waits for a place that can run it: ${
       why.length === 0 ? "none of its places is in your order for this work" : why.join("; ")

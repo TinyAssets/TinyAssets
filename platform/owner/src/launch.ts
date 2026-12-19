@@ -558,7 +558,7 @@ export class Launcher implements RunHost {
    * connects, by source: the engines its key runs on are the file's as it now stands
    * (Direction 3). A file not there is no record, so its key runs on no engine; one that does
    * not fit is its refusal (`invalid`, the check's words), which refuses only a run its pick
-   * would place on that key (`withOwnerRecords`), never one a plan or another key takes.
+   * would place on that key (`Sources.refused`), never one a plan or another key takes.
    */
   async #ownRecords(hold: PoolHold): Promise<Map<string, SourceRecord | Error>> {
     const own = new Map<string, SourceRecord | Error>();

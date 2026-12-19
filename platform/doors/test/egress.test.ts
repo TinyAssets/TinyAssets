@@ -15,6 +15,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { type Binding, PLATFORM_CALLER } from "../../contract/src/binding";
 import { MAINTENANCE } from "../../contract/src/control";
+import { RANKING } from "../../contract/src/paths";
 import { EGRESS_BODY_MAX } from "../../contract/src/limits";
 import {
   EGRESS_ORIGIN, egressTokenOf, GENERATION_HEADER, generationOf, RUNNER_HEADER,
@@ -1337,13 +1338,13 @@ describe("a run on the owner's own endpoint", () => {
     engines: ["pi"], models: [MODEL] });
   const FILE = "/workspace/sources/my-llm.json";
 
-  /** The owner's record file, written in its app's session over what is there. */
+  /** The owner's record file (or `path`), written in its app's session over what is there. */
   async function own(app: { access_token: string; session: string },
-                     record: unknown): Promise<void> {
-    const read = await appPost("files/read", app.access_token, app.session, { path: FILE });
+                     record: unknown, path = FILE): Promise<void> {
+    const read = await appPost("files/read", app.access_token, app.session, { path });
     const { entry } = await read.json<{ entry: { etag: string } | null }>();
     const written = await appPost("files/write", app.access_token, app.session, {
-      path: FILE, expected_etag: entry?.etag ?? null, text: JSON.stringify(record) });
+      path, expected_etag: entry?.etag ?? null, text: JSON.stringify(record) });
     expect(written.status, await written.clone().text()).toBe(200);
   }
 
@@ -1451,5 +1452,32 @@ describe("a run on the owner's own endpoint", () => {
     expect(JSON.stringify(refused.body)).toContain("engine \\\"codex\\\" is a CLI record that " +
                                                    "runs on an API key of provider \\\"custom\\\"");
     expect((await recorded(owner)).starts).toEqual([]);
+  });
+
+  it("refuses, for a record that no longer fits, only the run its key is the best offer for: " +
+     "a key the owner's ranking puts above it runs", async () => {
+    const { owner, app } = await declared();
+    const groq = `${KEY_PREFIXES.groq}${crypto.randomUUID()}`;
+    const beside = await appPost("connections/key", app.access_token, app.session,
+                                 { source: "groq", key: groq });
+    expect(beside.status, await beside.clone().text()).toBe(200);
+    const { connection } = await beside.json<{ connection: string }>();
+    await own(app, { ...OWN, engines: ["codex"] });
+    const ranks = (first: string, then: string) => ({ version: 2, tiers: [
+      [{ provider: first, model: "*" }], [{ provider: then, model: "*" }]] });
+    // Its key the best offer: refused, in the check's words, and nothing started.
+    await own(app, ranks("custom", "groq"), RANKING);
+    const refused = await submitted(app, "own-5");
+    expect(refused.status, JSON.stringify(refused.body)).toBe(400);
+    expect(JSON.stringify(refused.body)).toContain("engine \\\"codex\\\" is a CLI record");
+    expect((await recorded(owner)).starts).toEqual([]);
+    // Groq's key above it: that key runs the run, as it would beside no declared key at all.
+    await own(app, ranks("groq", "custom"), RANKING);
+    const runs = await submitted(app, "own-6");
+    expect(runs, JSON.stringify(runs.body)).toMatchObject({
+      status: 200, body: { state: "running", place: "sandbox" } });
+    const start = (await recorded(owner)).starts.find((each) => each.run === runs.body["run_id"])!;
+    expect(start).toMatchObject({ engine: "pi", credential: "api_key" });
+    expect(JSON.stringify(start.config.env)).toContain(`ta_ph_${connection}_`);
   });
 });
