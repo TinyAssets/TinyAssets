@@ -20,7 +20,8 @@
  * so where it delimits nothing, the value starts with it and does not reach GitHub. Whatever is
  * left must not name the repository, a GitHub host or a route that names a path in any of the
  * spellings the check reads (`spellings`: script escapes, CSS escapes and the references `ENTITY`
- * reads, decoded in any order in each region no decoding reads across, up to `ROUNDS` deep, past
+ * reads, decoded in any order in each region no decoding reads across, for up to `ROUNDS`
+ * rounds per region, in which the depths of parts read by different decodings add up, past
  * which the text fails as too deeply encoded; `&#46` with no `;` and `&period;` are not read): it
  * fails as a string the builder did not make. So the check reads no URL: it knows the builder's
  * strings and refuses any other. A script's literal naming one that the script joins more onto

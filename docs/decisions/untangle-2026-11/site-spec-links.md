@@ -123,9 +123,11 @@ refuses while one is owed. Research first (Fact 14), at `32c9b7f2e`.
      `ENTITY` reads (`&amp;`, `&lt;`, `&gt;`, `&quot;`, `&apos;` and every `;`-closed numeric
      one, past the last code point as U+FFFD). So the order they nest in does not matter: a style
      a bundle sets is a script's string and then CSS (`\\72 aw` is `raw`), and markup a script
-     writes into an `srcdoc` is parsed twice (`&amp;#46;` is `.`). The bound is on depth, not on
-     how many texts a file makes: a region still decoding to new text after 8 rounds fails as too
-     deeply encoded rather than being read in part. Parts of a file encoded apart do not
+     writes into an `srcdoc` is parsed twice (`&amp;#46;` is `.`). The bound is on rounds of
+     decoding per region, not on how many texts a file makes: a region still decoding to new
+     text after 8 rounds fails as too deeply encoded rather than being read in part. One round
+     applies one decoding to the whole region, so within a region the depths of parts read by
+     different decodings add up (review 6078zi). Parts of a file encoded apart do not
      multiply. Counting whole-file texts did: a page showing a Windows path in prose and as JSON
      in a code block holds one, two, four and eight backslashes in its markup and payload, and
      read whole it made 62 texts (review 6078zh). Read by region, its deepest region takes 4
