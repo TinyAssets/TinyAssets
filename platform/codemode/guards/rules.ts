@@ -29,11 +29,11 @@ export const CONFIG: ConfigRules = Object.freeze({
 });
 
 /**
- * Where its source names its own class's objects (the doors' binder guard,
- * `doors/guards/binder.test.ts`): its entry, `this.env.CODEMODE`, a code mode execution's
- * sandbox, which binds nothing of an owner.
+ * Where its source names objects (the doors' binder guard, `doors/guards/binder.test.ts`):
+ * its entry, `this.env.CODEMODE`, its own class's, a code mode execution's sandbox, which
+ * binds nothing of an owner.
  */
-export const OWN_OBJECTS = Object.freeze({
+export const NAMED_OBJECTS = Object.freeze({
   "codemode/src/index.ts": Object.freeze(["this.env.CODEMODE"]),
 });
 

@@ -74,9 +74,8 @@ export const DEVICE_TOKENS = Object.freeze(["device", "device_sync"] as const);
 /**
  * Whose object this is, who is asking and through what: set by the binder from a
  * verified credential, the one binding every door takes. `caller` is the owner's own
- * account, or, at the collection doors alone, another owner visiting (origin null), which only
- * the postmaster names (ADR-032 d2): the binder derives every caller, its owner's, or the
- * platform's at its two kinds.
+ * account, the platform's at the binder's two kinds, or another owner visiting, a visitor
+ * binding, which only the postmaster builds (ADR-032 d2): the binder derives every caller.
  * `origin` is the verified outside client the owner's account acts through (an outside
  * agent), or null. The object takes every sender and reader from here, never from a
  * request field.
@@ -164,9 +163,8 @@ export interface Binding {
 
 /**
  * The owner's own account, acting itself or through a verified outside client (an MCP
- * client or an API key), or another owner visiting, whom only the postmaster may name;
- * its first-party token's grant, a fresh sign-in's time, the browser's session cookie where
- * one rode the request, and the control record as the binder read it.
+ * client or an API key); its first-party token's grant, a fresh sign-in's time, the browser's
+ * session cookie where one rode the request, and the control record as the binder read it.
  */
 export type AccountBinding = Pick<Binding, "owner" | "caller" | "origin" | "source"
   | "authenticated_at" | "session" | "grant" | "expires_at" | "vendor" | "control">;
@@ -195,6 +193,12 @@ export type InboundBinding = Pick<Binding, "owner" | "caller" | "control"> & {
  */
 export type ReservedBinding = Pick<Binding, "owner"> & {
   readonly caller: typeof PLATFORM_CALLER; readonly origin: null };
+/**
+ * Another owner, the caller, visiting this one, as the postmaster delivers its call
+ * (`postmaster/src/index.ts`; ADR-032 d2): the only kind that names a second owner, with no
+ * outside client and nothing else.
+ */
+export type VisitorBinding = Pick<Binding, "owner" | "caller"> & { readonly origin: null };
 /** The cutover's import: the reserved caller with the verified bundle and the control record. */
 export type ImportBinding = ReservedBinding & Pick<Binding, "control"> & {
   readonly import: NonNullable<Binding["import"]> };
@@ -268,13 +272,17 @@ function platform(given: Record<string, unknown>, kind: string): string {
     ? principal(given["owner"]) : invalid(kind);
 }
 
-/** An account binding (`AccountBinding`), or `invalid`. */
+/** An account binding (`AccountBinding`), its caller its owner, or `invalid`. */
 export function accountBinding(value: unknown): AccountBinding {
   const kind = "account";
   const given = fields(value, kind, "account");
   const has = (key: string) => key in given;
+  const owner = principal(given["owner"]);
+  if (principal(given["caller"]) !== owner) {
+    return invalid(kind);
+  }
   return Object.freeze({
-    owner: principal(given["owner"]), caller: principal(given["caller"]),
+    owner, caller: owner,
     origin: given["origin"] === null ? null : origin(given["origin"], kind),
     ...(has("source") ? { source: source(given["source"], kind) } : {}),
     ...(has("authenticated_at")
@@ -400,6 +408,19 @@ export function reservedBinding(value: unknown): ReservedBinding {
   return Object.freeze({ owner, caller: PLATFORM_CALLER, origin: null });
 }
 
+/**
+ * A visitor binding (`VisitorBinding`): a caller neither the owner nor the platform, with no
+ * outside client; or `invalid`.
+ */
+export function visitorBinding(value: unknown): VisitorBinding {
+  const kind = "visitor";
+  const given = fields(value, kind, "visitor");
+  const owner = principal(given["owner"]);
+  const caller = principal(given["caller"]);
+  return caller !== owner && caller !== PLATFORM_CALLER && given["origin"] === null
+    ? Object.freeze({ owner, caller, origin: null }) : invalid(kind);
+}
+
 /** An import binding (`ImportBinding`), or `invalid`. */
 export function importBinding(value: unknown): ImportBinding {
   const kind = "import";
@@ -426,6 +447,7 @@ export const BINDING_PARSERS = Object.freeze({
   device: deviceBinding,
   inbound: inboundBinding,
   reserved: reservedBinding,
+  visitor: visitorBinding,
   import: importBinding,
 });
 export type BindingKind = keyof typeof BINDING_PARSERS;
@@ -473,6 +495,7 @@ export function handBinding<K extends BindingKind>(kind: K, binding: BindingOf<K
     case "device": return hand("device", binding);
     case "inbound": return hand("inbound", binding);
     case "reserved": return hand("reserved", binding);
+    case "visitor": return hand("visitor", binding);
     case "import": return hand("import", binding);
     case "none": return binding;
   }
@@ -482,8 +505,9 @@ export function handBinding<K extends BindingKind>(kind: K, binding: BindingOf<K
  * The kind `value` presents, by the field that kind alone carries: the one parser it must
  * pass. Nothing (or no object) is `none`; an import's bundle is `import`; the platform's
  * reserved caller otherwise `reserved`; then an inbound route, a run, a device's key, a
- * sandbox's token by its own kind, a session; anything else is an account. Whether its
- * fields are that kind's is its parser's to say.
+ * sandbox's token by its own kind, a session; then a caller other than its owner is a
+ * `visitor`; anything else is an account. Whether its fields are that kind's is its parser's
+ * to say.
  */
 export function bindingKind(value: unknown): BindingKind {
   if (!object(value)) {
@@ -497,7 +521,8 @@ export function bindingKind(value: unknown): BindingKind {
           : "device" in value ? "device"
           : "sandbox" in value ? object(sandbox) && (sandbox["kind"] === "sync"
             || sandbox["kind"] === "device_sync") ? "sync" : "egress"
-            : "session" in value ? "session" : "account";
+            : "session" in value ? "session"
+              : value["caller"] !== value["owner"] ? "visitor" : "account";
 }
 
 /**

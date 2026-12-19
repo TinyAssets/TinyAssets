@@ -267,6 +267,8 @@ jobs:
             command: npm run test:workerd -w gateway -- --shard=1/1
           - leg: codemode
             command: npm run test -w codemode -- --shard=1/1
+          - leg: postmaster
+            command: npm run test -w postmaster -- --shard=1/1
           - leg: desktop
             command: npm run test:guards -w desktop -- --shard=1/1
           - leg: sandbox
