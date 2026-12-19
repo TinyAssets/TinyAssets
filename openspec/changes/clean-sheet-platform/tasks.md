@@ -1057,7 +1057,7 @@ platform's tests, and `platform/deploy/` is release-critical (d3 §B2–§B4, §
     and the contract's, to `limits-audit.md`, each named at its figure, each row's class to
     Fact 15's kinds, or to a branch an unticked owed line owes its fix (`untangle/limits-guard`,
     done: `limits-guard.md`); the literal caps of an owner's source record, the validators'
-    defaults and the inbound door named or removed (`untangle/limits-literals`, done:
+    defaults and the inbound door named or removed (`untangle/limits-literals`, done in part:
     `limits-literals.md`); the rest owed in those logs' Owed.
   - [x] 12. A run past the tier's sandboxes or E2B's ceiling waits with a clear message. Merged
     into PL1 (`untangle/place-shapes`, done: `place-shapes.md`).

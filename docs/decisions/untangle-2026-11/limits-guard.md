@@ -630,7 +630,7 @@ method and a private method a row names.
 
 ## Owed
 
-- [x] `untangle/limits-literals`: name each caller-facing literal cap, in a call, a comparison,
+- [x] ~~`untangle/limits-literals`: name each caller-facing literal cap, in a call, a comparison,
   a parameter's default or a regular expression's quantifier (which the guard reads none of),
   as a module constant, so this guard ties it: an owner's own source record's field bounds in
   `sources/src/check.ts`, which `ownerRecord` (`sources/src/catalog.ts`) runs an owner-written
@@ -649,7 +649,7 @@ method and a private method a row names.
   `sources/src/ranking.ts` (256), the validators' widths (`text`, `printable`, `plain`,
   `.strings`), and the truncations `owner/src/ledger.ts` (a display name's 80),
   `owner/src/runs.ts` (an error's 256), `owner/src/notices.ts` (64),
-  `sandbox/runner/core/frames.ts` (128). Until then a new literal cap is the reviewer's to find.
+  `sandbox/runner/core/frames.ts` (128). Until then a new literal cap is the reviewer's to find.~~
   Done in part (`limits-literals.md`): the owner's source record's widths (`fallbacks.path`'s
   among them), the validators' defaults and the inbound door's, named or removed; the rest
   owed anew there, to `untangle/limits-literals-frozen`, `untangle/limits-literals-rest`,
