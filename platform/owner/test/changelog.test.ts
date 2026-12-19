@@ -263,11 +263,15 @@ describe("the change log", () => {
   });
 
   it("past LOG_BYTES lands the write and fails the generation with one notice", async () => {
-    for (const how of ["full"] as const) {
+    for (const previous of [false, true]) {
       const o = await owner();
       await sqlIn(o.stub, "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n " +
         "WHERE i < 200) INSERT INTO owner_notices (at, type, detail) SELECT 0, 'x', " +
         "printf('%.1000c', 'a') FROM n");
+      if (previous) {
+        await generate(o.stub);
+      }
+      const started = await generate(o.stub, { onePass: true });
       const made = await generate(o.stub, {
         duringCall: async ({ gate, n }) => {
           if (n !== 1) {
@@ -281,7 +285,10 @@ describe("the change log", () => {
           });
         },
       });
-      expect([how, made.notices]).toEqual([how, [MANIFEST_LOG_OVERFLOW]]);
+      expect(made.notices).toEqual([MANIFEST_LOG_OVERFLOW]);
+      expect(made.gen).toBe(started.gen);
+      expect(made.lines).toEqual([]);
+      expect(made.e).toBe(-1);
       // The write that passed it landed.
       expect(await sqlIn(o.stub, "SELECT COUNT(*) AS n FROM owner_notices WHERE type = " +
                                  "'agent'")).toEqual([{ n: 1 }]);
