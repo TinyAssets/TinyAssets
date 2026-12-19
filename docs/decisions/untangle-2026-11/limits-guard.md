@@ -650,12 +650,21 @@ method and a private method a row names.
   `.strings`), and the truncations `owner/src/ledger.ts` (a display name's 80),
   `owner/src/runs.ts` (an error's 256), `owner/src/notices.ts` (64),
   `sandbox/runner/core/frames.ts` (128). Until then a new literal cap is the reviewer's to find.~~
-  Done in part (`limits-literals.md`): the source record's widths, an owner's and the
-  platform's (`fallbacks.path`'s, a platform record's, among them; which an owner's record may
-  hold is `ownerRecord`'s, `limits-audit.md` `operator`), the validators' defaults and the
-  inbound door's, named or removed; the rest owed anew there, to
-  `untangle/limits-literals-frozen`, `untangle/limits-literals-rest`,
-  `untangle/model-pattern-match` and `untangle/limits-literals-guard`.
+  Done in part (`limits-literals.md`), this line the one place that says how far:
+  - every cap `sources/src/check.ts` spells on a field `ownerRecord` admits is named
+    (`TEXT_MAX`, `MODEL_PATTERNS_MAX`) or removed (`engines`' and `connect`'s counts); an id's
+    and a model pattern's widths are contract's patterns (`SOURCE_ID`, `MODEL_ID`), owed;
+  - of a platform record's caps in it, these are named: `REASON_MAX`, `CITATION_MAX`,
+    `PATTERN_MAX`, `STATUSES_MAX`, `ROUTERS_MAX`, `LIMIT_VALUE_MAX`, `LIMIT_VALUES_MAX`,
+    `CLI_FILES_MAX`, `INERT_SCRIPTS_MAX`, `MATCHERS_MAX` and `MATCH_PATHS_MAX`; and
+    `fallbacks.path`'s 4 and `BODY_KEY`'s 64 are removed; its others are owed;
+  - the validators' `text(max = 1024)` defaults are removed;
+  - the inbound door's widths are named (`PROOF_HEADER_MAX`, `PREFIX_MAX`, `VERSION_MAX`,
+    `INBOUND_SECRET_LEAST`) or removed (an event's id, identity, challenge and time).
+
+  The rest is owed anew there, to `untangle/limits-literals-frozen`,
+  `untangle/limits-literals-rest`, `untangle/model-pattern-match` and
+  `untangle/limits-literals-guard`.
 - [x] `untangle/inbound-agent-width`: an inbound binding's agent held to an agent id's one
   definition (`contract/src/text.ts` `AGENT_ID`) alone, by a rebuild of the exported
   `inbound_bindings` table whose column CHECK names no width of its own

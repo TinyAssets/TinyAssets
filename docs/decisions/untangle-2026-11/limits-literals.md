@@ -215,8 +215,13 @@ from a constant. Then each mutation, run once on the built tree, restored by `se
   `owner/src/grants.ts`, `owner/src/collections.ts`, `owner/src/policy.ts`,
   `owner/src/sessions.ts`, `doors/src/session.ts`, `contract/src/wake-kinds.ts`),
   `contract/src/model-record.ts` (`MODEL_ID`'s and `NAME`'s 200, copies of `NAME_UNITS`, and
-  the attacks test's `PATTERN = 200` with them), and the names row of `limits-audit.md`
-  tying each.
+  the attacks test's `PATTERN = 200` with them), the platform records' caps
+  `sources/src/check.ts` still spells (the CLI path lists' counts, `secret_paths`,
+  `session_paths`, `resume_paths` and their kin; the argv lists' counts, `argv(..., max)`; the
+  string maps' counts, `oauth.authorize_params`, `home_env` and an MCP entry's; the patterns'
+  widths, `CLIENT_ID`'s 512, `HOST`, `PARAM`, `ENV_NAME`, `ARG` and their kin; the login and
+  page lists, `login.url.hosts`, `url.free` and their kin), and the names row of
+  `limits-audit.md` tying each.
 - [ ] `untangle/model-pattern-match`: a model pattern matched in linear time, no backtracking
   `RegExp` of `.*`s (`sources/src/ranking.ts`), then its 256 removed or given its reason.
 - [ ] `untangle/limits-literals-guard`: research first (Fact 14) on the limits guard reading
