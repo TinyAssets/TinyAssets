@@ -589,7 +589,7 @@ The differences are all expressible as data. Today's `invoke` is a single *infer
 | `session_paths` | persist on the sandbox volume for resume | `.claude/projects/`, `.codex/sessions/`, `.gemini/tmp/*/chats/`, `.grok/sessions/`, `.kimi-code/sessions/` + `session_index.jsonl`, `.copilot/session-state/`, `.qwen/projects/` |
 | `credential` | `vendor_login` vs. `api_key` (a place is the run's, ADR-040) | Qwen, Z.ai, Vibe, cursor and Copilot PAT are keys (gateway or broker); the rest are vendor OAuth inside the sandbox |
 | `trigger` | `human` vs. `unattended_allowed` | ADR-031 already names `trigger: human` |
-| `no_update` | pin the binary | `DISABLE_AUTOUPDATER`, `COPILOT_AUTO_UPDATE=false`, `--no-auto-update`, gemini `disableAutoUpdate` |
+| `no_update` | pin the binary | `DISABLE_AUTOUPDATER`, `COPILOT_AUTO_UPDATE=false`, `--no-auto-update`, gemini `general.enableAutoUpdate: false` |
 | `install.manager` | non-npm installs | Vibe (Python), Grok Build and cursor (curl binaries) |
 | `hosts.provider` corrections | egress | add platform.claude.com for Claude refresh; `cli-chat-proxy.grok.com` for Grok |
 

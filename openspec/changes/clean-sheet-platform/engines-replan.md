@@ -589,7 +589,7 @@ This is a regression against the pi-in-object plan, where a chat turn spent noth
 **Facts** [R]:
 - Records pin npm version, integrity and lock digest.
 - Today's pins lag npm: Claude Code 2.1.308 against 2.1.316, Codex 0.163.0 against 0.166.0.
-- Auto-update is switched off by `DISABLE_AUTOUPDATER`, `COPILOT_AUTO_UPDATE=false`, `--no-auto-update` and Gemini's `disableAutoUpdate`.
+- Auto-update is switched off by `DISABLE_AUTOUPDATER`, `COPILOT_AUTO_UPDATE=false`, `--no-auto-update` and Gemini's `general.enableAutoUpdate: false`.
 
 **Risks:**
 - **Bare-mode default.** Claude says "`--bare` is the recommended mode for scripted and SDK calls, and will become the default for `-p` in a future release" [E: headless docs]. Bare mode "never reads OAuth credentials", so a future pin would silently break every subscription run unless the record passes the opt-out. The template build must test for it.
