@@ -16,7 +16,7 @@ import type { ViteUserConfig } from "vitest/config";
 import { classProblem } from "../class-rule";
 import { BUDGETS, budget, calibrate, CLASS_CHECK, derived, LARGE, limit, medium, type ProjectName,
          PROJECTS, reading, RUNNER, SMALL_MS, speedOf } from "../classes";
-import { configProblems, type Extra, project } from "../project";
+import { configProblems, type Extra, project, RESOLVE_ONCE } from "../project";
 import { largeTests, timeoutLiterals, timerWaits } from "../timeouts";
 import { PLATFORM, REPO } from "../paths";
 import { json } from "../workflows";
@@ -204,7 +204,12 @@ describe("size classes", () => {
     const own = project("owner", "workerd", { pool: async () => ({}),
                                                 test: { setupFiles: ["./x.ts"] } }) as Project;
     expect(own.test["environment"]).toBeUndefined();
-    expect(own.test["setupFiles"]).toEqual([CLASS_CHECK, "./x.ts"]);
+    // The Workers pool's own setup file follows the class check, before the project's.
+    expect(own.test["setupFiles"]).toEqual([CLASS_CHECK, RESOLVE_ONCE, "./x.ts"]);
+    expect(configProblems("owner", of(own))).toEqual([]);
+    const bare = { ...own, test: { ...own.test, setupFiles: [CLASS_CHECK, "./x.ts"] } };
+    expect(configProblems("owner", of(bare)))
+      .toEqual(["owner/workerd: test.setupFiles is not project()'s"]);
     expect(() => project("nowhere", "guards")).toThrow(/no measured budget/);
   });
 
