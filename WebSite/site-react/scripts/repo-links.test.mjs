@@ -18,7 +18,7 @@ const UNWRITTEN = "it writes a character reference React does not (only &amp; &l
   "and &#x27; may stand in markup)";
 const BUILT = "it goes on with a part built in the browser";
 const UNSCRIPTED = "it writes a script the site's build does not (only <script>, with Next's " +
-  "attributes, in a page and outside <svg>, its body holding no & and no script tag)";
+  "attributes, in a page, its body holding no & and no < before !, /, ? or a letter)";
 /** A builder's strings for the tests, with made-up paths, and the paths main holds of them. */
 const STRINGS = [URL, `github.com/${REPO}`, `git clone ${URL}.git`, `${URL}/tree/main/docs`,
                  `${URL}/blob/main/docs/x`, `${URL}/tree/main/openspec`, `${URL}/pull/1`,
@@ -257,16 +257,29 @@ test("reads markup's scripts only as the site's build writes them, and refuses a
     [`<script type='module'>${join}</script>`, "index.html"],
     [`<script defer>${join}</script>`, "index.html"], [`<script async>${join}</script>`, "x.html"],
     [`<script data-x="1">${join}</script>`, "index.html"],
-    [`<svg><g><script>${join}</script></g></svg>`, "index.html"],
-    [`<svg><svg/><script>${join}</script></svg>`, "index.html"],
     [`<script>x=1</script>`, "a.svg"], ["<url><script>x=1</script></url>", "sitemap.xml"],
     ["<script>x=1&&y</script>", "index.html"], ["<script>x=&quot;1&quot;</script>", "index.html"],
     ["<script><!--<script>x=1</script>-->y</script>", "index.html"],
     ['<script>x="<SCRIPT>"</script>', "index.html"],
     ['<p title="&lt;script">x</p>', "index.html"], ["<x:script>x</x:script>", "index.html"],
+    // Review 6078ze: a body the browser tokenizes inside an <svg> the check took for closed, a
+    // comment or a child element dropping the `;0` the raw text holds.
+    [`<svg><!--</svg>--><script>location="${SAMPLE}"/*<!--*/;0/*-->*/+"/gone.md"</script></svg>`,
+     "gone.html"],
+    [`<svg><g aria-label="</svg>"></g><script>location="${SAMPLE}"/*<!--*/;0/*-->*/+"/gone.md"` +
+     "</script></svg>", "gone.html"],
+    [`<svg><!--</svg>--><script>location="${SAMPLE}"/*<g>*/;0/*</g>*/+"/gone.md"</script></svg>`,
+     "gone.html"],
+    // Each opener the tokenizer reads in a body, outside an <svg> too.
+    ["<script>x=1/*<g>*/</script>", "index.html"], ["<script>x=1/*<?x?>*/</script>", "index.html"],
+    ["<script>x=1/*</g>*/</script>", "index.html"], ["<script>x=1/*<!x>*/</script>", "index.html"],
+    ["<script>x=1/*<Z>*/</script>", "index.html"],
   ]) {
     assert.ok(fails(code, file).includes("unscripted"), `${file}: ${code}`);
   }
+  // A script inside an <svg> in a page is read as any other: it runs its raw text there too.
+  assert.deepEqual(fails(`<svg><g><script>${join}</script></g></svg>`), ["built"]);
+  assert.deepEqual(fails(`<svg><!--</svg>--><script>location="${SAMPLE}"</script></svg>`), []);
   // The forms the build writes, and markup outside an SVG.
   for (const code of [
     '<script src="/_next/static/chunks/a.js" async=""></script>',
@@ -275,6 +288,7 @@ test("reads markup's scripts only as the site's build writes them, and refuses a
     '<script type="application/ld+json">{"a":"b"}</script>',
     '<script>self.__next_f.push([1,"x"])</script>',
     '<svg><path d="M0"/></svg><script>x=1</script>', '<svg/><script>x=1</script>',
+    "<svg><g><script>x=1</script></g></svg>", "<script>x=a< b||a<1||a<=b||a<_</script>",
     "<p>the scripts and <b>prescript</b> words</p>",
   ]) {
     assert.deepEqual(fails(code), [], code);

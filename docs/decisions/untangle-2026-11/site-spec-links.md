@@ -141,16 +141,20 @@ refuses while one is owed. Research first (Fact 14), at `32c9b7f2e`.
      `&amp;` (2). Its cost: hand-written markup can use no other reference, numeric ones
      included; none does today.
    - **Scripts only as the build writes them (`SCRIPT`):** the browser finds a script with its
-     parser, so markup may hold a script only in the form the site's build writes, which the
-     check then reads as the browser runs it: in a page, `<script` with Next's attributes (`src`,
-     `async`, `id`, `noModule`) or the JSON-LD's `type`, each double-quoted, then `>`, a body
-     holding no `&` and no script tag, and the first `</script>`, outside any `<svg>`. Any other
-     script tag fails, in the text or any spelling: one with a prefix (`<s:script>`), another
-     case or attribute, a closing `</script >`, a script inside `<svg>` in a page (whose
-     references its parser decodes before it runs: `&quot;` can reshape it) and any script in
-     an SVG or XML file. Today's export writes 319 bare scripts (Next's payload), 233 loaders
-     with `src` and 27 JSON-LD ones, all in pages, none inside `<svg>`, none with an `&`. Its
-     cost: a page can hand-write no other script form, and an SVG no script; none does.
+     parser, so markup may hold a script only in the form the site's build writes: in a page,
+     `<script` with Next's attributes (`src`, `async`, `id`, `noModule`) or the JSON-LD's
+     `type`, each double-quoted, then `>`, a body, and the first `</script>`. The body may open
+     nothing the tokenizer reads (`OPENER`): no `&`, and no `<` before `!`, `/`, `?` or an
+     ASCII letter. Such a body reads the same as HTML's script data and as an SVG script's text
+     (in which a comment or a child element would otherwise drop part of the raw text), so the
+     check reads each such script as the browser runs it wherever it stands, inside `<svg>` or
+     out, and tracks no context. Any other script tag fails, in the text or any spelling: one with a
+     prefix (`<s:script>`), another case or attribute, a closing `</script >`, a body opening a
+     reference, tag or comment (`&quot;`, `<!--`, `<g>`), and any script in an SVG or XML file,
+     which an XML parser reads. Today's export writes 319 bare scripts (Next's payload), 233
+     loaders with `src` and 27 JSON-LD ones, all in pages, none with an `&` or any `<` in its
+     body. Its cost: a page can hand-write no other script form, nor a body with such a `<`
+     (`a<b` is written `a < b`), and an SVG no script; none does.
    - **Markup that runs, rebases or embeds its links (`MOVES`):** in a page, an SVG or XML, a
      `<base>` element, `xml:base`, an event handler's attribute (`on` and letters, then `=`), a
      `javascript:` URL or a `data:` URL fails outright, in the text or any of its spellings,
@@ -181,15 +185,15 @@ refuses while one is owed. Research first (Fact 14), at `32c9b7f2e`.
        `joinedAfter` fails.
    - **Tests:** a model of the pairs written by hand. Every opener and closer of up to two
      characters, over the characters `PAIRS` holds and ten others, around an allowed string in a
-     page, a payload and a plain file, must count as the model says (58,081 pairs of sides,
-     and every run of up to four backslashes before a quote on each side); so must every ASCII
-     character and five others as either side. Reviews 6322497658's and 6322825977's cases,
-     every earlier round's refused link, every spelling, every join, each of `MOVES` and of
-     `UNREAD` in each markup kind and spelling (and none in a bundle, payload or prose), each
-     script form the build writes and each it does not (review 6078zd's three among them),
-     core-js and the builder's grammar each have a case. Each change to `PAIRS` (each character
-     added to a side, each removed, the quote replaced) fails a test (662 of 662), as does each
-     of the check's mutations (116 of 116).
+     page, a payload and a plain file, must count as the model says (58,081 pairs of sides, and
+     every run of up to four backslashes before a quote on each side); so must every ASCII character
+     and five others as either side. Reviews 6322497658's and 6322825977's cases, every earlier
+     round's refused link, every spelling, every join, each of `MOVES` and of `UNREAD` in each
+     markup kind and spelling (and none in a bundle, payload or prose), each script form the build
+     writes and each it does not (reviews 6078zd's and 6078ze's three among them), core-js and the
+     builder's grammar each have a case. Each change to `PAIRS` (each character added to a side,
+     each removed, the quote replaced) fails a test (662 of 662), as does each of the check's
+     mutations (118 of 118).
    - **Where it runs:**
      - in the `site` job on every PR (decision 4), on today's tree, after the site's tests;
      - in the dry run's checks job after the manifest is applied (`git rm`/`git mv`, so the

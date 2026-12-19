@@ -22,10 +22,10 @@
  * naming one that the script joins more onto (`joinedAfter`) fails as built in the browser, and a
  * script that does not parse fails. In markup, a character reference other than the five React
  * writes (`UNREAD`) fails, as does a script in any form but those the site's build writes
- * (`SCRIPT`: in a page, outside `<svg>`, with Next's attributes and a body holding no `&`), and
- * markup that runs, rebases or embeds a link (`MOVES`: a `<base>`, `xml:base`, an `on…` handler,
- * a `javascript:` or a `data:` URL), as the export has none. What stays outside the rule:
- * `site-spec-links.md` decision 3's "Where the rule ends".
+ * (`SCRIPT`: in a page, with Next's attributes, its body opening no reference, tag or comment:
+ * `OPENER`), and markup that runs, rebases or embeds a link (`MOVES`: a `<base>`, `xml:base`, an
+ * `on…` handler, a `javascript:` or a `data:` URL), as the export has none. What stays outside
+ * the rule: `site-spec-links.md` decision 3's "Where the rule ends".
  *
  *   npm run check:links    (after `npm run build`)
  */
@@ -193,7 +193,7 @@ const WRITTEN = ["amp", "lt", "gt", "quot", "#x27"];
  * In markup, an `&` that starts no reference of `WRITTEN`: any other named one (`&period;`,
  * `&colon;`, `&Tab;`, `&apos;`), any other numeric one (`&#92;`, `&#46;`, `&#x2e;`), one with no
  * `;`, any other case, or a bare `&`, which React escapes. So no reference in markup spells a
- * character `spellings` does not decode. A script's body may hold no `&` at all (`SCRIPT`), so no
+ * character `spellings` does not decode. A script's body may hold no `&` at all (`OPENER`), so no
  * reference reaches a script either. Its cost: hand-written markup cannot use another reference;
  * the export has none.
  */
@@ -212,11 +212,15 @@ const SCRIPT = new RegExp(String.raw`<script((?:\s(?:${SCRIPT_ATTRIBUTES.join("|
   + String.raw`([\s\S]*?)<\/script>`, "g");
 /** A script's tag in markup, open or close, with any prefix and in any case. */
 const SCRIPT_TAG = /<\/?[\w.-]*:?script(?![\w-])/gi;
-/** An SVG element's start or end tag in a page, and whether it closes itself. */
-const SVG_TAG = /<(\/?)svg(?![\w-])[^>]*?(\/?)>/gi;
+/**
+ * What starts a reference, a tag or a comment in a page's data: `&`, or `<` before `!`, `/`, `?`
+ * or an ASCII letter. A script's body holding none reads the same as HTML's script data and as an
+ * SVG script's text, so it needs no context: inside `<svg>` or out, the browser runs it raw.
+ */
+const OPENER = /&|<[!/?A-Za-z]/;
 /** What the check makes of a script in markup that the site's build does not write. */
 const UNSCRIPTED = "it writes a script the site's build does not (only <script>, with Next's " +
-  "attributes, in a page and outside <svg>, its body holding no & and no script tag)";
+  "attributes, in a page, its body holding no & and no < before !, /, ? or a letter)";
 /** What the check makes of a reference React does not write. */
 const UNWRITTEN = "it writes a character reference React does not (only &amp; &lt; &gt; &quot; " +
   "and &#x27; may stand in markup)";
@@ -364,12 +368,11 @@ function literalsOf(code, file) {
 }
 
 /**
- * Markup's scripts, as the browser reads them only where the site's build writes them: in a page,
- * each `SCRIPT` outside an `<svg>` (whose script the parser decodes before it runs) whose body
- * holds no `&` and no script tag, so the browser runs its raw text. Every other script tag fails
- * (`unread`, a snippet of each): one in an SVG or XML file, one inside `<svg>`, a `SCRIPT` whose
- * body holds an `&` or a script tag, and any script tag `SCRIPT` does not read (a prefix, another
- * case or attribute, `</script >`), in the text or any spelling. Today's export writes none.
+ * Markup's scripts, only in the form the site's build writes them: in a page, each `SCRIPT` whose
+ * body holds no `OPENER`, which the browser runs as its raw text wherever it stands. Every other
+ * script tag fails (`unread`, a snippet of each): one in an SVG or XML file, a `SCRIPT` whose
+ * body holds an `OPENER`, and any script tag `SCRIPT` does not read (a prefix, another case or
+ * attribute, `</script >`), in the text or any spelling. Today's export writes none.
  */
 function markupScripts(file, code) {
   const scripts = [];
@@ -377,14 +380,8 @@ function markupScripts(file, code) {
   const page = extname(file) === ".html";
   let rest = code;
   if (page) {
-    let depth = 0;
-    let from = 0;
-    const tags = [...code.matchAll(SVG_TAG)];
     rest = code.replace(SCRIPT, (whole, attributes, body, at) => {
-      for (; from < tags.length && tags[from].index < at; from += 1) {
-        depth = Math.max(0, depth + (tags[from][1] ? -1 : tags[from][2] ? 0 : 1));
-      }
-      if (depth > 0 || body.includes("&") || body.search(SCRIPT_TAG) >= 0) {
+      if (OPENER.test(body)) {
         unread.push(code.slice(at, at + 40));
       } else {
         scripts.push([attributes, body]);
