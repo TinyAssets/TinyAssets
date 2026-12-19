@@ -40,8 +40,10 @@ ADR-039 2.19: "published apps never go dark at `routes`").
     (`bundle.ts` `HELD`).
   - `close` refuses before any job while that file stands, in a rehearsal and in the window
     alike, and no rerun lifts it (`window.sh`).
-  - So the window stops short of `routes`, and the handback restarts the old stack, which
-    serves the app again.
+  - The checklist runs `close` before `routes` ("After the admit, before `routes`"), so the
+    window stops short of `routes` by that step, run by hand: no code makes `routes` wait for
+    `close` (Checked and left). The handback then restarts the old stack, which serves the app
+    again.
   - Proven by `census.test.ts` "holds every owner with a published app from the import until a
     door serves it," and "keeps the close shut on an excluded owner's published app, still
     backing them up", and by `runner.test.ts` "refuses the run's close while its bundle held an
@@ -69,8 +71,8 @@ ADR-039 2.19: "published apps never go dark at `routes`").
 
 1. **The `app-serving` row moves to the table's "Not rows" as the window's own check**
    (`s6-app-serving.md` decision 5's second branch). The header now says what holds it: the
-   census's `published_app` and the `close` refusal. `commitments-table.md` decision 3 is
-   corrected to 45 rows, 4 of them owed.
+   census's `published_app` and the `close` refusal, which the checklist runs before `routes`.
+   `commitments-table.md` decision 3 is corrected to 45 rows, 4 of them owed.
    - The row moves now because the window's check holds the promise at any count. It does not
      move because something counted none: no census of the real backup has run, and none could
      while the row was owed.
@@ -89,12 +91,16 @@ ADR-039 2.19: "published apps never go dark at `routes`").
      already weighed that cost under Direction 5.
 3. **Every other line that named this branch is settled.**
    - `s6-app-serving.md`'s owed line is ticked as done in part, and what is left is owed below.
-     Its decision 1 words and decision 5 are corrected.
+     Its decision 1 words are corrected, and decisions 4 and 5 and its Found and Retro-check
+     lines that pointed at the `-2` owed line each carry a "Corrected by" note naming
+     `untangle/s6-app-serving-3` (decision 4 and those two lines: review of 585adbdec).
    - `postmaster-worker.md`'s line on the sender's half is struck and owed anew. S6's visitors
      are now `untangle/s6-app-serving-3`'s, and that branch comes before the window only for a
      counted app.
    - `postmaster.md` decision 3 and its Found line, and `tasks.md` item 16, now say the
-     window's `close` holds that sender, not a row.
+     window's `close`, which the checklist runs before `routes`, holds that sender, not a row.
+   - The header's "Not rows" line first said the `close` refusal alone stopped the window
+     short of `routes`; it names the checklist's step by hand now (review of 585adbdec).
    - The `tasks.md` S6 line points at the Owed line below.
 
 ## Checked and left

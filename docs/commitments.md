@@ -22,9 +22,10 @@ ADR-040; ADR-040's placement commitments are the `place-` rows.
   Direction 5's cutover itself: its checks are the window's own (the manifest's dry run, a
   required check on every PR; the import's rehearsal, `tasks.md` §9 item 7) and leave with it.
   Among them is founder call 7's, that a published user app never goes dark at `routes`
-  (ADR-039 2.19): the window's census holds every owner with one (`published_app`), and its
-  `close` refuses while its bundle met one, excluded owners too, so the window stops short of
-  `routes` while an app has no door (`s6-app-serving-2.md`).
+  (ADR-039 2.19): the window's census holds every owner with one (`published_app`), and the
+  checklist runs `close`, which refuses while its bundle met one, excluded owners too, before
+  `routes`, a step by hand that no code makes `routes` wait for (`checklist.md`,
+  `s6-app-serving-2.md`).
 
 | Id | Commitment (source) | Proof | State |
 |---|---|---|---|

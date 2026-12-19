@@ -132,8 +132,9 @@ summarised here.
    The Worker landed ahead of its senders (`untangle/postmaster-worker`); the sender's half
    rides its first sender's own line (Owed below), whose branch moves the row's proof to the
    Worker's tests. If S6's visiting players come before the cutover (only for an app a census
-   counts, `untangle/s6-app-serving-3`), the window waits for that half through the window's
-   `close`, which refuses while an app has no door (`s6-app-serving-2.md`).
+   counts, `untangle/s6-app-serving-3`), the window waits for that half through the `close`
+   the checklist runs before `routes`, which refuses while an app has no door
+   (`s6-app-serving-2.md`).
 4. **Checked against the intent:** ADR-032 d2 (only the edge binds a credential, and only to its
    own owner), d1 (unchanged: no object reaches another), founder call 16 (decision 3: the row
    owed until no path between owners is left but the postmaster's, the unbound doors too), Direction 5 (the direct path closes now,

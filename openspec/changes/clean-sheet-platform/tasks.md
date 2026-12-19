@@ -1092,10 +1092,10 @@ platform's tests, and `platform/deploy/` is release-critical (d3 §B2–§B4, §
     their senders (`untangle/postmaster-worker`, `postmaster-worker.md`); the sender's half, with
     its outbox, is owed by that log's Owed line, with its first sender, whenever that lands;
     S6's visitors, the one sender that may come before the window, hold it through the
-    window's `close`, which refuses while an app has no door (`s6-app-serving-2.md`). The
-    doors that take no binding are each reached only through what names their owner for it
-    (`untangle/unbound-doors`, `unbound-doors.md`), so the `postmaster` row is
-    `proven-by-test-only` (`postmaster.md` decision 3).
+    `close` the checklist runs before `routes`, which refuses while an app has no door
+    (`s6-app-serving-2.md`). The doors that take no binding are each reached only through what
+    names their owner for it (`untangle/unbound-doors`, `unbound-doors.md`), so the
+    `postmaster` row is `proven-by-test-only` (`postmaster.md` decision 3).
   - [x] 17. Kimi's record, lock, template install, probes and plan lines dropped, with the
     sign-in regions and the resume in a working directory only it used
     (`untangle/drop-kimi`; `untangle-2026-11/drop-kimi.md` says what brings it back).

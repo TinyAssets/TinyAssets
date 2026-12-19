@@ -83,7 +83,10 @@ The research, with every cite, is the PR body's.
    the real backup's census count: each app it counts is served before the window on an origin
    of its own, the doors' `/app/<slug>` a redirect there; counting none, nothing can go dark.
    Building a user-content origin for apps nothing shows exist is the work Direction 5 says to
-   weigh first; the gate holds the promise either way.
+   weigh first; the gate holds the promise either way. (Corrected by
+   `untangle/s6-app-serving-2`, `s6-app-serving-2.md`: the real backup's census runs inside
+   the window, after the gate, so that branch moved the row instead; the serving, for each
+   app a census counts, is `untangle/s6-app-serving-3`'s.)
 5. **The `app-serving` row stays owed**, its proof cell saying what holds the promise now. The
    gate cannot be its proof: the importer and its tests leave at the cutover, and the table
    cites only what outlasts it (`commitments-table.md`, the cutover's own checks are not rows).
@@ -102,7 +105,9 @@ The research, with every cite, is the PR body's.
   bindings as well as the commons. Fixed here (decision 2).
 - The renames left old names behind: `shapes-census.md` named `limitWords`, corrected in
   place; Step 20's S6 line in `tasks.md` pointed at Step 5's item 7, now ticked, and names
-  the `untangle/s6-app-serving-2` owed line below instead.
+  the `untangle/s6-app-serving-2` owed line below instead. (Corrected by
+  `untangle/s6-app-serving-2`, `s6-app-serving-2.md`: that line is ticked, and the S6 line
+  names `s6-app-serving-2.md`'s `untangle/s6-app-serving-3` owed line.)
 - The commons' listings go dark at `routes` too: owed below, with their own count and hold.
 
 ## Retro-check (Fact 17)
@@ -111,7 +116,9 @@ The research, with every cite, is the PR body's.
   dropped the bindings.
 - Planned work: `tasks.md` Step 5's item 7 is split, its rest owed on this log's lines below
   (a PR adds no `tasks.md` lines); Step 20's S6 line already says its serving comes before
-  the cutover, which the `untangle/s6-app-serving-2` owed line keeps.
+  the cutover, which the `untangle/s6-app-serving-2` owed line keeps. (Corrected by
+  `untangle/s6-app-serving-2`, `s6-app-serving-2.md`: `s6-app-serving-2.md`'s
+  `untangle/s6-app-serving-3` owed line keeps it now.)
 - Open PRs at main `1eb34e9d2`: #6071, #6070, #6069, #6068 and #6067 edit
   `docs/commitments.md` and `tasks.md` (other rows and lines; #6071 and #6068 also
   `commitments-table.md`'s counts, which this PR leaves as they are: the row stays owed).
