@@ -86,7 +86,7 @@
  * key gone) tells its notice again from the rows (`#end`), so no prune of the runs ends a
  * limit and no notice outlives its row.
  * There is no platform deadline: a run's lease's tokens live while its heartbeat renews it
- * (`LEASE_LIVED`), so its only time bound is the sandbox's own, the vendor's.
+ * (`ROW_LIVED`), so its only time bound is the sandbox's own, the vendor's.
  *
  * **Mail** (slice ID): mail to one of the owner's own agents starts that agent's run, through
  * the same admission, its input the mail, its conversation the mail thread's (one a thread,

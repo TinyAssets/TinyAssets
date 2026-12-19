@@ -92,10 +92,11 @@ export function rpcReserved(): readonly string[] {
 }
 
 /**
- * The doors that take no binding: a device's pairing poll (its code checked by the object),
- * the sandbox line's ring and E2B's billed events.
+ * The doors that take no binding: a device's pairing poll and cancel (its code checked by the
+ * object), the sandbox line's ring and E2B's billed events.
  */
-const UNBOUND = Object.freeze(["devicePairClaim", "sandboxBilled", "sandboxRung"] as const);
+const UNBOUND = Object.freeze(["devicePairClaim", "devicePairCancel", "sandboxBilled",
+                               "sandboxRung"] as const);
 /** A door that takes no binding. */
 export type UnboundDoor = (typeof UNBOUND)[number];
 export const UNBOUND_DOORS: readonly string[] = UNBOUND;

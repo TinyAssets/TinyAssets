@@ -743,13 +743,16 @@ export function termsFor(bounds: Bounds = {}): Readonly<Record<string, Term>> {
     // only while its device's stands (`Devices.syncReported`, `remove`).
     device_syncs: { rows: MAX_DEVICES, bytes: ROW + 16 + NUMBER,
                     by: "MAX_DEVICES, each its key id and its sync's start" },
-    // The pairings in flight: each its code's hash, user code, name, system, answer and times,
-    // the helper's key that asked, and the device it replaces.
+    // The pairings not claimed (a rowid table, keyed by its code's hash too): each its code's
+    // hash, user code, name, system, answer, two times, interval and whether a helper asked,
+    // the key its device holds, and the device it replaces.
     device_pairings: { rows: MAX_PAIRINGS,
                        bytes: ROW + 64 + 8 + 4 * KEY_NAME_MAX + 7 + 8 + 4 * 9 + 43 + 16,
                        by: "MAX_PAIRINGS, each its code's hash, user code, name, system, " +
-                         "answer and times, its helper's key and the device it replaces",
-                       indexes: { sqlite_autoindex_device_pairings_2: key(8) } },
+                         "answer, times, interval and helper, its device's key and the device " +
+                         "it replaces",
+                       indexes: { sqlite_autoindex_device_pairings_1: key(64),
+                                  sqlite_autoindex_device_pairings_2: key(8) } },
     // The inbound bindings: each its route, agent (an agent id at its widest, `AGENT_ID`'s
     // 128), owner-held proof and secret.
     inbound_bindings: { rows: MAX_BINDINGS,

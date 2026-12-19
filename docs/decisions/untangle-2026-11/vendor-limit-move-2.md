@@ -58,7 +58,7 @@ subscription at its own time, and is held only where nothing else can take it.
   decision 3 keeps one agent's untrusted sandbox from holding another's schedules. The key's
   product is no bound the owner's database holds (a thousand agents at 101 places is 101,000
   rows a source, each outside client's authority as many again, against the owner-bound
-  guard's 415.9 MB of headroom on this branch), nor is sparing refused runs in `#prune`, which
+  guard's 415.8 MB of headroom on this branch), nor is sparing refused runs in `#prune`, which
   is the same product of whole run rows; so the table's bound is a recorded ceiling (Fact 15).
 - **Connectors' refusals (review 6096f, Fact 17).** The fold of whose a key's limit was read
   every refused receipt of the run, its MCP connectors' calls among them: a connector's 404
@@ -135,7 +135,7 @@ subscription at its own time, and is held only where nothing else can take it.
    only where they named one of the key's own, not an upstream provider's and not none.
    `#atLimit` holds by it, and `#limited`'s `holds` and `vendorNotice`'s words tell by it, so
    no notice says a fire is held that is not (review 6096d). A limit that stands is a row of
-   its own (`vendor_limits`, migration 54; review 6096f), one an agent, authority, source,
+   its own (`vendor_limits`, migration 55; review 6096f), one an agent, authority, source,
    credential and place, holding whose limit it is and its reset. The batch that reports the
    limit writes it (`#limited`, `#keep`), as does a refused model call's settle on a live run
    that reported it, never the run's settle, so a run cancelled, lost or revoked after its report
@@ -279,7 +279,7 @@ subscription at its own time, and is held only where nothing else can take it.
    `place-rule.test.ts` holds gains the waiting run: "A run started before then, or a
    waiting one no other can take, may be refused again." Each stays under the notice's
    1,024 characters (`NOTICE_DETAIL`).
-4. **Migration 54**: every cron whose last error is the old hold's text is due since it was
+4. **Migration 55**: every cron whose last error is the old hold's text is due since it was
    made (`next_at = created_at`, a constant: no seed reads a clock), so its next fire decides
    it. A one-off the old hold moved keeps its time, as the new hold would move it. It adds
    `runs.vendor_limit` (decision 2), each run's from its refused model calls' receipts (`charge`
@@ -294,9 +294,9 @@ subscription at its own time, and is held only where nothing else can take it.
    `run_schedules` and `runs` are exported, so a generation from before it is not brought forward
    (`SCHEDULES_HELD`). This is declared before the cutover, when no owner keeps a generation,
    as migrations 48, 49 and 52 were. It was 53 until #6115 (`inbound-agent-width.md`) took 53
-   first; it touches none of that migration's tables, so it follows it unchanged. Its digest
-   is pinned in the owner's lock, again from main's copy after reviews 6096e, 6096f and
-   6096g and after #6115, as only this branch pins it.
+   first, then 54 until #6121 (`pairing-life.md`) took 54; it touches neither one's tables, so
+   it follows them unchanged. Its digest is pinned in the owner's lock, again from main's copy
+   after reviews 6096e to 6096h and after #6115 and #6121, as only this branch pins it.
 5. **ADR-034 decision 7** now says a vendor's limit stops the agent's scheduled runs "where
    nothing else acceptable can take them: another subscription, or a key only by the owner's
    policy", citing this log, as the `place-limit` row does. ADR-040 decision 2 is what this
@@ -315,7 +315,7 @@ subscription at its own time, and is held only where nothing else can take it.
 
 ## What the recorders show
 
-`rpc` and `rv` differ by migration 54 alone: their `ownerExport` header says schema 54. None
+`rpc` and `rv` differ by migration 55 alone: their `ownerExport` header says schema 55. None
 drives a vendor's limit or a schedule's fire.
 
 ## Untangle

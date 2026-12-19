@@ -1,30 +1,145 @@
 /**
- * The owner's paired devices in its object (`devices.ts`): a revoke settles the device's live
- * runs `unknown` (ADR-040 decision 7) and fences its key at once.
+ * The owner's paired devices in its object (`devices.ts`): a pairing lives as its row, claimed
+ * only by its key's proof and ended by an event the owner sees or its device takes
+ * (`untangle-2026-11/pairing-life.md`); a revoke settles the device's live runs `unknown`
+ * (ADR-040 decision 7) and fences its key at once.
  */
 import { env } from "cloudflare:workers";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { DEVICE_REVOKED, DEVICE_SOCKET_URL, PAIR_STATES } from "../../contract/src/device";
+import {
+  claimMessage, DEVICE_REVOKED, DEVICE_SOCKET_URL, LINK_PING_S, PAIR_INTERVAL_S, PAIR_STATES,
+} from "../../contract/src/device";
 import { BINDING_HEADER } from "../../contract/src/socket-shape";
 import { randomHex } from "../../contract/src/ids";
-import { verifyToken } from "../../contract/src/routing-mac";
-import { NOT_DEVICE } from "../src/devices";
+import { MAX_PAIRINGS } from "../../contract/src/limits";
+import { ROW_LIVED, verifyToken } from "../../contract/src/routing-mac";
+import { NOT_DEVICE, NOT_DEVICES_CLAIM, NOT_PAIRING } from "../src/devices";
+import { helper, type Helper } from "./device-support";
 import { rig, type Rig } from "./ledger-support";
-import { failure, inFiles } from "./support";
+import { clockAt, failure, inFiles } from "./support";
+
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+/** A pairing asked by the app on the owner's token, naming `held`'s key; its code's hash. */
+async function asked(r: Rig, held: Helper, name = "Desk") {
+  const answer = await r.stub.devicePair(r.bind(null), { name, os: "linux", key: held.key });
+  return { ...answer, code: verifyToken(env.ROUTING_KEYRING, "pair", answer.device_code)!.hash };
+}
+
+/** The pairing of `code` polled with `held`'s proof, claiming `key` once approved. */
+async function poll(r: Rig, held: Helper, code: string, key = randomHex(8)) {
+  return r.stub.devicePairClaim({ code, key_id: key, proof: await held.sign(claimMessage(code)) });
+}
 
 /** A device paired in the object: asked, approved in the owner's session, claimed. */
 async function paired(r: Rig): Promise<string> {
-  const asked = await r.stub.devicePair(r.bind(null), { name: "Desk", os: "linux" });
-  const code = verifyToken(env.ROUTING_KEYRING, "pair", asked.device_code)!.hash;
+  const held = await helper();
+  const { user_code: user, code } = await asked(r, held);
   const key = randomHex(8);
-  expect(await r.stub.devicePairClaim({ code, key_id: key }))
-    .toEqual({ state: PAIR_STATES.pending });
-  await r.stub.devicePairAnswer(r.session(null), { user_code: asked.user_code, approve: true });
-  expect(await r.stub.devicePairClaim({ code, key_id: key }))
+  expect(await poll(r, held, code, key)).toEqual({ state: PAIR_STATES.pending });
+  await r.stub.devicePairAnswer(r.session(null), { user_code: user, approve: true });
+  expect(await poll(r, held, code, key))
     .toEqual({ state: "paired", device_id: key, name: "Desk" });
   return key;
 }
+
+describe("a device's pairing", () => {
+  it("names a key its device holds, and is claimed only by that key's proof, whatever its " +
+     "state, so a copy of its code claims nothing", async () => {
+    const r = await rig();
+    expect((await failure(() => r.stub.devicePair(r.bind(null), { name: "Desk", os: "linux" })))
+      .message).toMatch(/^a pairing's key is/);
+    expect((await failure(() => r.stub.devicePair(r.bind(null), { name: "Desk", os: "linux",
+                                                                  key: "not-a-key" }))).message)
+      .toMatch(/^a pairing's key is/);
+    const held = await helper();
+    const { user_code: user, code } = await asked(r, held);
+    const other = await helper();
+    const copies = async () => {
+      for (const proof of [undefined, await other.sign(claimMessage(code))]) {
+        expect((await failure(() => r.stub.devicePairClaim({
+          code, key_id: randomHex(8), ...proof === undefined ? {} : { proof } }))).message)
+          .toBe(NOT_DEVICES_CLAIM);
+      }
+    };
+    await copies();
+    await r.stub.devicePairAnswer(r.session(null), { user_code: user, approve: true });
+    await copies();
+    const key = randomHex(8);
+    expect(await poll(r, held, code, key)).toEqual({ state: "paired", device_id: key,
+                                                     name: "Desk" });
+  });
+
+  it("lives as its row: its code minted with no expiry, answered a year on, and gone with " +
+     "its row", async () => {
+    const r = await rig();
+    const held = await helper();
+    const { device_code: deviceCode, code } = await asked(r, held);
+    expect(verifyToken(env.ROUTING_KEYRING, "pair", deviceCode)!.expires).toBe(ROW_LIVED);
+    clockAt(Date.now() / 1000 + 365 * 86_400);
+    expect(await poll(r, held, code)).toEqual({ state: PAIR_STATES.pending });
+    expect(await r.stub.devicePairCancel({ code })).toEqual({ cancelled: true });
+    expect(await poll(r, held, code)).toEqual({ state: PAIR_STATES.expired });
+    expect(await r.stub.devicePairCancel({ code })).toEqual({ cancelled: false });
+  });
+
+  it("is shown to the owner until it is claimed, pending or approved, and the owner " +
+     "withdraws either", async () => {
+    const r = await rig();
+    const [first, second] = [await helper(), await helper()];
+    const one = await asked(r, first, "One");
+    const two = await asked(r, second, "Two");
+    await r.stub.devicePairAnswer(r.session(null), { user_code: two.user_code, approve: true });
+    expect((await r.stub.deviceList(r.bind(null))).pairings.map((p) => [p.name, p.state]))
+      .toEqual([["One", "pending"], ["Two", "approved"]]);
+    // An approved pairing is answered once: only its withdrawal reaches it again.
+    expect((await failure(() => r.stub.devicePairAnswer(r.session(null), {
+      user_code: two.user_code, approve: true }))).message).toBe(NOT_PAIRING);
+    for (const { user_code: user } of [one, two]) {
+      await r.stub.devicePairAnswer(r.session(null), { user_code: user, approve: false });
+    }
+    expect((await r.stub.deviceList(r.bind(null))).pairings).toEqual([]);
+    expect(await poll(r, second, two.code)).toEqual({ state: PAIR_STATES.denied });
+    expect(await poll(r, second, two.code)).toEqual({ state: PAIR_STATES.expired });
+  });
+
+  it(`past MAX_PAIRINGS (${MAX_PAIRINGS}) gives the oldest one's slot to the new one, never ` +
+     "refusing it", async () => {
+    const r = await rig();
+    const start = Math.floor(Date.now() / 1000);
+    const held = await helper();
+    const codes: string[] = [];
+    for (let n = 0; n <= MAX_PAIRINGS; n++) {
+      clockAt(start + n);
+      codes.push((await asked(r, held, `Desk ${n}`)).code);
+    }
+    const names = (await r.stub.deviceList(r.bind(null))).pairings.map((p) => p.name);
+    expect(names).toEqual(Array.from({ length: MAX_PAIRINGS }, (_, n) => `Desk ${n + 1}`));
+    expect(await poll(r, held, codes[0]!)).toEqual({ state: PAIR_STATES.expired });
+    expect(await poll(r, held, codes[1]!)).toEqual({ state: PAIR_STATES.pending });
+  });
+
+  it("slows a poll sooner than its interval, which grows by 5 s to LINK_PING_S at most, " +
+     "so a device polling at that cadence is never slowed", async () => {
+    const r = await rig();
+    const held = await helper();
+    const { code } = await asked(r, held);
+    const at = Math.floor(Date.now() / 1000);
+    clockAt(at);
+    expect(await poll(r, held, code)).toEqual({ state: PAIR_STATES.pending });
+    const slowed = (LINK_PING_S - PAIR_INTERVAL_S) / 5 + 2;
+    for (let n = 0; n < slowed; n++) {
+      expect(await poll(r, held, code)).toEqual({ state: PAIR_STATES.slow });
+    }
+    expect(await r.sql("SELECT interval FROM device_pairings")).toEqual([
+      { interval: LINK_PING_S }]);
+    clockAt(at + LINK_PING_S);
+    expect(await poll(r, held, code)).toEqual({ state: PAIR_STATES.pending });
+  });
+});
 
 /**
  * A run live at the device `device`, as its runner would hold it: under a lease of its own (a

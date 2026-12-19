@@ -223,7 +223,7 @@ export const SPELLED: Readonly<Record<string, readonly Place[]>> = Object.freeze
   EGRESS_PATH_MAX: TABLE("egress_reservations", (n) => `length(path) BETWEEN 1 AND ${n} AND`),
   KEY_NAME_MAX: [...TABLE("owner_keys", (n) => `length(name) BETWEEN 1 AND ${n})`),
                  ...TABLE("devices", (n) => `length(name) BETWEEN 1 AND ${n})`),
-                 ...TABLE("device_pairings", (n) => `length(name) BETWEEN 1 AND ${n})`)],
+                 ...MADE("device_pairings", 2, (n) => `length(name) BETWEEN 1 AND ${n})`)],
   INBOUND_SECRET_MAX: MADE("inbound_bindings", 2, (n) => `length(secret) <= ${n})`),
   INBOUND_ROUTE_MAX: MADE("inbound_bindings", 2, (n) => `length(route) <= ${n})`),
   NOTICE_DETAIL: [...TABLE("owner_notices", (n) => `length(detail) <= ${n})`),
@@ -270,7 +270,7 @@ export const SPELLED: Readonly<Record<string, readonly Place[]>> = Object.freeze
  *   gave its agent, which migration 53's drops (an agent id's is `AGENT_ID`'s alone): frozen
  *   text.
  */
-const SHARED: Values = Object.freeze({ 16: 13, 35: 1, 36: 13, 64: 311, 256: 12, 1000: 8,
+const SHARED: Values = Object.freeze({ 16: 14, 35: 1, 36: 13, 64: 312, 256: 12, 1000: 8,
                                        1024: 9, 2048: 1, 4096: 356 });
 
 /**
@@ -505,7 +505,7 @@ describe("the owner's frozen bounds", () => {
       }
     }
     // Every place of every bound, the products of two counted with each.
-    expect(places).toBe(873);
+    expect(places).toBe(874);
   });
 
   it("see a bound changed without its SQL, a place more or less, or a number left over", () => {

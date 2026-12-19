@@ -2983,7 +2983,8 @@ export const MIGRATIONS: readonly Migration[] = Object.freeze([
   // exported, so it is logged as the rest are. `device_pairings` holds each pairing in flight until its
   // device claims it or it lapses: the SHA-256 of its device code's secret, its user code,
   // what the device names itself, the owner's answer, and its poll's last time and interval.
-  // A pairing is never exported: it is a code in flight, gone in `PAIR_S`.
+  // A pairing is never exported: it is a code in flight, which a restored owner asks again
+  // (its life since migration 54 its row's, no fixed one).
   Object.freeze([
     "CREATE TABLE devices (key_id TEXT PRIMARY KEY CHECK (length(key_id) = 16 AND key_id " +
       "NOT GLOB '*[^0-9a-f]*'), name TEXT NOT NULL CHECK (length(name) BETWEEN 1 AND 80), " +
@@ -4018,7 +4019,26 @@ export const MIGRATIONS: readonly Migration[] = Object.freeze([
       "overflow = 1 WHERE capturing = 1 AND (bytes >= 71303168 OR (SELECT line FROM change_log " +
       "WHERE seq = log_capture.last) = '{\"t\":\"wide\"}'); END",
   ]),
-  // 54 (`runs.ts`; `untangle-2026-11/vendor-limit-move-2.md`): a schedule the vendor's limit
+  // 54 (`devices.ts`; `untangle-2026-11/pairing-life.md`): a pairing's life is its row's, no
+  // fixed one, and every pairing names the key its device holds, whose proof claims it, the
+  // helper's (`helper` 1) or the app's own for that pairing. Its rowid is the order pairings
+  // were asked in, which a second's `created_at` cannot tell apart, so the oldest gives way past
+  // `MAX_PAIRINGS`. The table is never exported, so it is made again empty: a pairing in flight
+  // at the migration is gone, its device hearing `expired_token`, and its owner pairs it again.
+  Object.freeze([
+    "DROP TABLE device_pairings",
+    "CREATE TABLE device_pairings (code TEXT PRIMARY KEY CHECK (length(code) = 64 AND code " +
+      "NOT GLOB '*[^0-9a-f]*'), user_code TEXT NOT NULL UNIQUE CHECK (length(user_code) = 8 " +
+      "AND user_code NOT GLOB '*[^BCDFGHJKLMNPQRSTVWXZ]*'), name TEXT NOT NULL CHECK " +
+      "(length(name) BETWEEN 1 AND 80), os TEXT NOT NULL CHECK (os IN ('macos', " +
+      "'windows', 'linux')), state TEXT NOT NULL CHECK (state IN ('pending', 'approved', " +
+      "'denied')), created_at INTEGER NOT NULL, polled_at REAL, interval INTEGER NOT NULL " +
+      "CHECK (interval >= 1), key TEXT NOT NULL CHECK (length(key) = 43 AND key NOT GLOB " +
+      "'*[^A-Za-z0-9_-]*'), helper INTEGER NOT NULL CHECK (helper IN (0, 1)), replaces TEXT " +
+      "CHECK (replaces IS NULL OR (length(replaces) = 16 AND replaces NOT GLOB " +
+      "'*[^0-9a-f]*')))",
+  ]),
+  // 55 (`runs.ts`; `untangle-2026-11/vendor-limit-move-2.md`): a schedule the vendor's limit
   // holds is decided at each fire (`Runs.held`), no longer at the settle that brought the
   // limit, so every cron that settle's hold stopped or moved (its last error the hold's fixed
   // text, `VENDOR_HELD` as it was written) is due since it was made, and its next fire decides
@@ -4383,7 +4403,8 @@ export const FORWARD: readonly (string | null)[] = Object.freeze([
   METHODS_ADMITTED,  // 51
   RUNS_MOVED,  // 52
   AGENTS_WIDENED,  // 53
-  SCHEDULES_HELD,  // 54
+  null,  // 54
+  SCHEDULES_HELD,  // 55
 ]);
 
 /**

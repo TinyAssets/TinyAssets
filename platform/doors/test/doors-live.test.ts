@@ -34,7 +34,7 @@ import {
  failNextForget, forgotten, held, hookEvent,
  OPEN,
  grantsOf, ownDoor, refresh, refuseOnce, registerClient, serveFirstPartyDocument, setControl,
- signInApp,
+ pairedDevice, signInApp,
  url,
 } from "./support";
 import { NAVIGATE } from "../../contract/src/navigation";
@@ -181,13 +181,7 @@ describe("the erasure", () => {
     const client = await registerClient();
     const tokens = await connect(client, { owner: who });
     // A paired device, whose key is one of the owner's keys too.
-    const pairing = await json<{ device_code: string; user_code: string }>(
-      await appPost("devices/pair", app.access_token, null, { name: "Desk", os: "linux" }));
-    await appPost("devices/answer", app.access_token, app.session,
-                  { user_code: pairing.user_code, approve: true });
-    const device = await json<{ device_id: string }>(await call(new Request(
-      url("/device/token"), { method: "POST", headers: { "Content-Type": "application/json" },
-                              body: JSON.stringify({ device_code: pairing.device_code }) })));
+    const device = await pairedDevice(app);
     expect(await env.DIRECTORY.get(`k:${device.device_id}`)).not.toBeNull();
     await holdOutside(who);
     await begin(who, app);

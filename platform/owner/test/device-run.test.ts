@@ -22,7 +22,7 @@ import { sha256Hex } from "../../contract/src/digest";
 import { randomHex } from "../../contract/src/ids";
 import { verifyToken } from "../../contract/src/routing-mac";
 import {
-  NOT_DEVICE, NOT_HELPERS_CLAIM, NOT_HELPERS_REPORT, NOT_PROTECTED, notHelpedOn,
+  NOT_DEVICE, NOT_DEVICES_CLAIM, NOT_HELPERS_REPORT, NOT_PROTECTED, notHelpedOn,
   REPORT_STALE,
 } from "../src/devices";
 import { DEVICE_BUSY, MODEL_CHOSEN, SOURCE_MOVED, VENDOR_HELD } from "../src/runs";
@@ -779,7 +779,7 @@ describe("the protected install's helper, the one word for a device's install (Â
   /** A pairing asked by `held`'s helper, `replaces` named, approved; its code and device code. */
   async function helperPairing(r: Gated, held: { key: string }, replaces?: string) {
     const asked = await r.stub.devicePair(r.bind(), {
-      name: "Desk", os: "linux", helper_key: held.key,
+      name: "Desk", os: "linux", key: held.key, helper: true,
       ...replaces === undefined ? {} : { replaces } });
     const { pairings } = await r.stub.deviceList(r.bind());
     await r.stub.devicePairAnswer(r.bind({ session: (await r.stub.sessionOpen(
@@ -807,7 +807,7 @@ describe("the protected install's helper, the one word for a device's install (Â
       { proof: await held.sign(claimMessage(sha256Hex("another code"))) },
     ]) {
       expect((await failure(() => r.stub.devicePairClaim({ code, key_id: key, ...claim })))
-        .message).toBe(NOT_HELPERS_CLAIM);
+        .message).toBe(NOT_DEVICES_CLAIM);
     }
     expect(await r.stub.devicePairClaim({ code, key_id: key,
                                           proof: await held.sign(claimMessage(code)) }))
@@ -822,13 +822,17 @@ describe("the protected install's helper, the one word for a device's install (Â
     // A system with no protected copy: refused, with a replacement or without.
     for (const replaces of [{}, { replaces: old }]) {
       expect((await failure(() => r.stub.devicePair(r.bind(), {
-        name: "windows", os: "windows", helper_key: held.key, ...replaces }))).message)
+        name: "windows", os: "windows", key: held.key, helper: true, ...replaces })))
+        .message)
         .toBe(notHelpedOn("windows"));
     }
     const mac = await helper();
-    await r.stub.devicePair(r.bind(), { name: "linux", os: "linux", helper_key: held.key });
-    await r.stub.devicePair(r.bind(), { name: "macos", os: "macos", helper_key: mac.key });
-    await r.stub.devicePair(r.bind(), { name: "app", os: "macos" });
+    await r.stub.devicePair(r.bind(), { name: "linux", os: "linux", key: held.key,
+                                        helper: true });
+    await r.stub.devicePair(r.bind(), { name: "macos", os: "macos", key: mac.key,
+                                        helper: true });
+    // The app's own key for its pairing: no helper's, so no fingerprint to match.
+    await r.stub.devicePair(r.bind(), { name: "app", os: "macos", key: (await helper()).key });
     const { pairings } = await r.stub.deviceList(r.bind());
     expect(Object.fromEntries(pairings.map((p) => [p.name, [p.fingerprint, p.fingerprint_file]])))
       .toEqual({ linux: [helperFingerprint(held.key), "/var/lib/tinyassets/helper.fingerprint"],
@@ -844,12 +848,12 @@ describe("the protected install's helper, the one word for a device's install (Â
     const closed = new Promise<number>((resolve) =>
       link.ws.addEventListener("close", (event) => resolve(event.code)));
     // Only a helper's pairing replaces, and only a device of the owner's.
-    expect((await failure(() => r.stub.devicePair(r.bind(), {
-      name: "Desk", os: "linux", replaces: old }))).message)
-      .toBe("only a helper's pairing replaces a device");
     const held = await helper();
     expect((await failure(() => r.stub.devicePair(r.bind(), {
-      name: "Desk", os: "linux", helper_key: held.key, replaces: randomHex(8) })))
+      name: "Desk", os: "linux", key: held.key, replaces: old }))).message)
+      .toBe("only a helper's pairing replaces a device");
+    expect((await failure(() => r.stub.devicePair(r.bind(), {
+      name: "Desk", os: "linux", key: held.key, helper: true, replaces: randomHex(8) })))
       .message).toBe(NOT_DEVICE);
     const { asked, pairings, code } = await helperPairing(r, held, old);
     expect(pairings).toMatchObject([{ fingerprint: helperFingerprint(held.key),

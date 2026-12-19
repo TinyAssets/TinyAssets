@@ -2,17 +2,22 @@
  * A paired device's doors (ADR-040 decision 8; `docs/decisions/untangle-2026-11/device-door.md`),
  * on the doors' public host, and the owner app's routes that pair and revoke one.
  *
- * - **Pairing** (RFC 8628's shape). The desktop app, signed in as the first-party `desktop`
- *   client, asks for a pairing (`devices/pair`, the owner's `devicePair`): it is answered a
- *   device code, a user code, where the owner answers it (`verification_uri`, and the same
- *   with the code, `verification_uri_complete`), `expires_in` and `interval`. The owner
- *   approves or denies it in the app, in their own session (`devices/answer`). The device
- *   polls `DEVICE_TOKEN_PATH` with `{ device_code }`: the code's MAC is verified here before
- *   any object is reached (a `pair` routing-MAC token), a fresh key is made, and the object's
+ * - **Pairing** (RFC 8628's shape, but for its `expires_in`: a pairing lives as its row).
+ *   The desktop app, signed in as the first-party `desktop` client, asks for a pairing
+ *   (`devices/pair`, the owner's `devicePair`), naming the key its device holds: it is answered
+ *   a device code, a user code, where the owner answers it (`verification_uri`, and the same
+ *   with the code, `verification_uri_complete`) and `interval`. The owner approves or denies it
+ *   in the app, in their own session (`devices/answer`), and may withdraw it until it is
+ *   claimed. The device polls `DEVICE_TOKEN_PATH` with `{ device_code, proof }`, its key's
+ *   signature over the code's hash: the code's MAC is verified here before any object is
+ *   reached (a `pair` routing-MAC token), a fresh key is made, and the object's
  *   `devicePairClaim` answers RFC 8628's `authorization_pending`, `slow_down`, `access_denied`
- *   or `expired_token` (each a `400`, as RFC 8628 §3.5 answers them), or the device it now
- *   is: then the key's directory entry is written, and the key is answered once, as an API
- *   key's is (`api-keys.ts`). A code that does not verify is `invalid_grant` (RFC 6749 §5.2).
+ *   or `expired_token` (the pairing gone; each a `400`, as RFC 8628 §3.5 answers them), or the
+ *   device it now is: then the key's directory entry is written, and the key is answered
+ *   once, as an API key's is (`api-keys.ts`). A code that does not verify is `invalid_grant`
+ *   (RFC 6749 §5.2). A device that gives its pairing up POSTs `{ device_code }` to
+ *   `DEVICE_CANCEL_PATH`, and the object's `devicePairCancel` ends it: answered `200` whether
+ *   or not it stood, as RFC 7009 §2.2 answers a revocation.
  * - **The link.** `GET DEVICE_PATH`, a WebSocket upgrade whose bearer is the device's key,
  *   checked as an API key is (`verifiedKey`), forwarded by the binder to the object's
  *   `fetch` (`deviceSocketRequest`). A WebSocket client reads no refused handshake's status
@@ -28,20 +33,20 @@
  *   A protected install's helper signs it (`REPORT_SIGNATURE_HEADER`): its signature and the
  *   body's SHA-256, taken here over the text as sent, go to the object as `signed`, which
  *   checks it against the helper's key (`device-root-install.md` §12).
- * - **A helper's pairing** names the helper's public key, and the device it replaces, if any;
- *   its poll carries the helper's proof over the pairing's code hash, which the object checks
- *   before it hands out a key. A claim that replaces a device has its key's directory entry
- *   deleted here, as a revoke's.
+ * - **A helper's pairing** names the helper's public key as its key, and the device it
+ *   replaces, if any. A claim that replaces a device has its key's directory entry deleted
+ *   here, as a revoke's.
  * - **Revoke** (`devices/revoke`): the object first (`deviceRevoke`: the row gone, its runs
  *   settled `unknown`, its socket closed), then the key's directory entry.
  *
  * The device's doors read the maintenance gate as the owner app's socket does.
  */
 import {
-  DEVICE_CLOSE, DEVICE_REPORT_MAX, DEVICE_REPORT_PATH, DEVICE_TOKEN_PATH,
+  DEVICE_CANCEL_PATH, DEVICE_CLOSE, DEVICE_REPORT_MAX, DEVICE_REPORT_PATH, DEVICE_TOKEN_PATH,
   REPORT_SIGNATURE_HEADER,
 } from "../../contract/src/device";
 import { newKey } from "../../contract/src/api-key";
+import { keyed } from "../../contract/src/checks";
 import { HEX16 } from "../../contract/src/ids";
 import { sha256Hex } from "../../contract/src/digest";
 import { ORIGIN } from "../../contract/src/identity";
@@ -60,18 +65,22 @@ import { boundedText, jsonObject, parsedObject } from "./kit";
 /** Where the owner answers a pairing: the owner app's devices screen. */
 export const DEVICES_PAGE = `${ORIGIN}${APP_PATH}#devices`;
 
-/** The longest poll body: a device code and its JSON. */
+/** The longest poll or cancel body: a device code, its key's proof, and their JSON. */
 const POLL_MAX = 4096;
 
 function oauthError(error: string, status = 400): Response {
   return Response.json({ error }, { status, headers: { "Cache-Control": "no-store" } });
 }
 
-/** The device's doors on the public host: its socket, its report, and its pairing's poll. */
+/**
+ * The device's doors on the public host: its socket, its report, and its pairing's poll and
+ * cancel.
+ */
 export function serveDevice(request: Request, env: DoorsEnv): Promise<Response> {
   const path = new URL(request.url).pathname;
   return path === DEVICE_TOKEN_PATH ? poll(request, env)
-    : path === DEVICE_REPORT_PATH ? report(request, env) : socket(request, env);
+    : path === DEVICE_CANCEL_PATH ? cancel(request, env)
+      : path === DEVICE_REPORT_PATH ? report(request, env) : socket(request, env);
 }
 
 /**
@@ -120,13 +129,17 @@ async function report(request: Request, env: DoorsEnv): Promise<Response> {
   }
 }
 
-/** A device's poll of its pairing, with its device code. */
-async function poll(request: Request, env: DoorsEnv): Promise<Response> {
+/**
+ * A device's own body at its pairing's door, never a page's: a `POST` of no `Origin`, its JSON
+ * object at most `POLL_MAX` bytes of exactly `fields`; else its refusal.
+ */
+async function deviceBody(request: Request, fields: readonly string[]):
+    Promise<JsonBody | Response> {
   if (request.method !== "POST") {
     return oauthError("invalid_request", 405);
   }
   if (request.headers.get("Origin") !== null) {
-    return oauthError("invalid_request", 403);  // a device's own poll, never a page's
+    return oauthError("invalid_request", 403);
   }
   let body: JsonBody | Response;
   try {
@@ -134,23 +147,23 @@ async function poll(request: Request, env: DoorsEnv): Promise<Response> {
   } catch {
     return oauthError("invalid_request");
   }
-  // A helper's poll adds its proof over the pairing's code hash (`claimMessage`).
-  const keys = body instanceof Response ? "" : Object.keys(body).sort().join();
-  if (body instanceof Response || (keys !== "device_code" && keys !== "device_code,proof")) {
-    return oauthError("invalid_request");
+  return body instanceof Response || !keyed(body, fields) ? oauthError("invalid_request") : body;
+}
+
+/** A device's poll of its pairing, with its device code and its key's proof (`claimMessage`). */
+async function poll(request: Request, env: DoorsEnv): Promise<Response> {
+  const body = await deviceBody(request, ["device_code", "proof"]);
+  if (body instanceof Response) {
+    return body;
   }
   const code = pairCode(env, body["device_code"]);
   if (code === null) {
     return oauthError("invalid_grant");
   }
-  if (code === "expired") {
-    return oauthError("expired_token");
-  }
   try {
     await ownerRead(env, code.owner);
     const key = newKey();
-    const proof = body["proof"];
-    const claimed = await code.claim({ key_id: key.keyId, proof });
+    const claimed = await code.claim({ key_id: key.keyId, proof: body["proof"] });
     if (claimed.state !== "paired") {
       return oauthError(claimed.state);
     }
@@ -168,6 +181,34 @@ async function poll(request: Request, env: DoorsEnv): Promise<Response> {
       return Response.json({ error: refusal.message }, { status: refusal.status });
     }
     console.error("a device's poll failed past the doors");  // no ids, no text
+    return oauthError("server_error", 500);
+  }
+}
+
+/**
+ * A device's cancel of its pairing, with its device code (RFC 7009's shape): `200` whether or
+ * not a pairing stood, so the device forgets the code either way; a code that does not verify
+ * is `invalid_grant`, which names no pairing either.
+ */
+async function cancel(request: Request, env: DoorsEnv): Promise<Response> {
+  const body = await deviceBody(request, ["device_code"]);
+  if (body instanceof Response) {
+    return body;
+  }
+  const code = pairCode(env, body["device_code"]);
+  if (code === null) {
+    return oauthError("invalid_grant");
+  }
+  try {
+    await ownerRead(env, code.owner);
+    await code.cancel();
+    return Response.json({}, { headers: { "Cache-Control": "no-store" } });
+  } catch (error) {
+    const refusal = refusalOf(error);
+    if (refusal !== null) {
+      return Response.json({ error: refusal.message }, { status: refusal.status });
+    }
+    console.error("a device's cancel failed past the doors");  // no ids, no text
     return oauthError("server_error", 500);
   }
 }
@@ -223,16 +264,15 @@ function closedSocket([code, reason]: readonly [number, string]): Response {
 
 /** A pairing asked for by the desktop app, with where the owner answers it. */
 export async function pairDevice({ binding, stub }: Bound, request: unknown) {
-  const { name, os, helper_key: helperKey, replaces } = (request ?? {}) as {
-    name?: unknown; os?: unknown; helper_key?: unknown; replaces?: unknown };
+  const { name, os, key, helper, replaces } = (request ?? {}) as {
+    name?: unknown; os?: unknown; key?: unknown; helper?: unknown; replaces?: unknown };
   const asked = await stub.devicePair(binding, {
-    name: name as string, os: os as string,
-    ...helperKey === undefined ? {} : { helper_key: helperKey as string },
+    name: name as string, os: os as string, key: key as string,
+    ...helper === undefined ? {} : { helper: helper as boolean },
     ...replaces === undefined ? {} : { replaces: replaces as string } });
   return { device_code: asked.device_code, user_code: asked.user_code,
            verification_uri: DEVICES_PAGE,
            verification_uri_complete: `${DEVICES_PAGE}/${encodeURIComponent(asked.user_code)}`,
-           expires_in: asked.expires_at - Math.floor(Date.now() / 1000),
            interval: asked.interval };
 }
 

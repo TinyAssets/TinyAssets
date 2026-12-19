@@ -485,13 +485,13 @@ describe("the vendor's limit (ADR-034 decision 7)", () => {
   });
 });
 
-describe("the schedules the settle's hold left (migration 54)", () => {
+describe("the schedules the settle's hold left (migration 55)", () => {
   it("are due at once, every cron it stopped or moved, so the rule decides each at its next " +
      "fire; a one-off one, and any other schedule, keeps its time", async () => {
     const { stub } = await ownerObject();
     const rows = await runInDurableObject(stub, (_instance: OwnerDO, state) => {
       const sql = state.storage.sql;
-      olderObject(state, 53);
+      olderObject(state, 54);
       const row = (n: number, trigger: string, next: number | null, error: string | null) =>
         sql.exec("INSERT INTO run_schedules (id, agent, input, trigger, cron, next_at, " +
                  "last_error, created_at) VALUES (?, 'main', 'brief', ?, ?, ?, ?, 0)",
@@ -520,7 +520,7 @@ describe("the schedules the settle's hold left (migration 54)", () => {
     const later = Math.floor(Date.now() / 1000) + 86_400;
     const { limits, kinds } = await runInDurableObject(stub, (_instance: OwnerDO, state) => {
       const sql = state.storage.sql;
-      olderObject(state, 53);
+      olderObject(state, 54);
       const run = (n: number, source: string, credential: string, state: string,
                    settled: number, reset: number | null) =>
         sql.exec("INSERT INTO runs (id, agent, conversation, source, credential, place, state, " +
@@ -570,7 +570,7 @@ describe("the schedules the settle's hold left (migration 54)", () => {
     const now = Math.floor(Date.now() / 1000);
     const limits = await runInDurableObject(stub, (_instance: OwnerDO, state) => {
       const sql = state.storage.sql;
-      olderObject(state, 53);
+      olderObject(state, 54);
       // A key's account refused at 100 to three hours off, then an upstream provider at 200
       // to three days off: each run's refused model call on record.
       for (const [n, settled, reset, limit] of [[1, 100, now + 3 * 3_600, "account"],
@@ -600,7 +600,7 @@ describe("the schedules the settle's hold left (migration 54)", () => {
     const now = Math.floor(Date.now() / 1000);
     const limits = await runInDurableObject(stub, (_instance: OwnerDO, state) => {
       const sql = state.storage.sql;
-      olderObject(state, 53);
+      olderObject(state, 54);
       // A plan's run whose batch at 300 reported the limit to an hour off, not yet settled.
       sql.exec("INSERT INTO runs (id, agent, conversation, source, credential, place, state, " +
                "initiator, unattended, created_at, started_at, lease_id, epoch, beat_at, code, " +
