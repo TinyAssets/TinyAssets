@@ -4257,9 +4257,11 @@ export const MIGRATIONS: readonly Migration[] = Object.freeze([
   ]),
   // 58 (`runs.ts`; `untangle-2026-11/run-answer-length.md`): whether a run's answer read last
   // has no word from its engine that it finished (`unfinished`, the record's `finished`), as
-  // its `result` is kept, so a model's output cap or a CLI that exits before its output drains
-  // fails the run `unfinished` across its batches. A live run's is 0, its answer standing by
-  // the rule it began under. Its table is exported, so its capture triggers image the column.
+  // its `result` is kept, so an output cap its engine tells (pi's `length`) or a CLI that
+  // exits before its output drains fails the run `unfinished` across its batches. A live
+  // run's is 0: an answer it read before the deploy stands by the old rule, and one in a
+  // batch after it is read by the new one. Its table is exported, so its capture triggers
+  // image the column.
   Object.freeze([
     "ALTER TABLE runs ADD COLUMN unfinished INTEGER NOT NULL DEFAULT 0 CHECK (unfinished IN (0, " +
       "1))",

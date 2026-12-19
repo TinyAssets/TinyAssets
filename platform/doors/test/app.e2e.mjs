@@ -715,6 +715,22 @@ test("the owner makes an agent, starts a run and sees its live frames and its re
   await page.locator(".said.agent", { hasText: unanswered }).waitFor();
   assert.ok((await page.locator("main").innerText())
     .includes(`Failed in your TinyAssets sandbox, with pi (${silent.model}): ${unanswered}`));
+  // A run whose answer its model's output limit stopped (pi's `length`) failed: what it gave
+  // is said, and after it that it is only the start of its answer.
+  await page.getByPlaceholder(talkTo("helper")).fill("and once more");
+  await page.getByRole("button", { name: "Send" }).click();
+  const capped = await startBeyond([start.run, again.run, third.run, silent.run]);
+  await report(capped, { frames: [{ seq: 1, at: 1, event: { type: "message_end",
+    message: { role: "assistant", stopReason: "length", content: "The first half" } } }],
+                         end: { exit_code: 0 } });
+  const unfinished = "its engine never said its answer finished: the model's output limit " +
+    "stopped it, or its output was cut before its end, so what it gave is only the start of " +
+    "its answer";
+  await page.locator(".said.agent", { hasText: "The first half" }).waitFor();
+  const cut = await page.locator(".said.agent").last().textContent();
+  assert.equal(cut, `The first half (${unfinished})`);
+  assert.ok((await page.locator("main").innerText())
+    .includes(`Failed in your TinyAssets sandbox, with pi (${capped.model}): ${unfinished}`));
 });
 
 /** pi's final message, as its `--mode json` prints it: the answer a run that is done gives. */

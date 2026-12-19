@@ -125,8 +125,9 @@ three. A final message stopped by the output cap is built in `run-answer-length.
   as each record's `finished` word, not an error matcher: a run whose answer its engine never
   said finished fails `unfinished` (`run-answer-length.md`); pi's `deferred` stop does not
   belong; Gemini drops its tail at exit. Owed anew there: Claude Code's continued answer
-  (`untangle/claude-cap-continuation`) and Gemini's dropped tail
-  (`untangle/cli-stdout-file`).
+  (`untangle/claude-cap-continuation`), Gemini's dropped tail (`untangle/cli-stdout-file`)
+  and Gemini's cap stop after text, which its stdout does not tell
+  (`untangle/gemini-cap-signal`).
 - [x] #6096 (`untangle/vendor-limit-move-2`, c475aa79c) merged first; this branch merged it
   and keeps `ending` as the settle's one rule, with #6096's held schedules (`Runs.held`)
   and its notices let go by `#letGo` at a `succeeded` run's settle; its three tests whose

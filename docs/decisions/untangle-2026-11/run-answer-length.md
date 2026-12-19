@@ -2,7 +2,11 @@
 
 #6129 failed a run that answered nothing (`no_answer`); an answer the model's output cap
 stopped, or a stream cut before its end, still settled `succeeded` with the head of it. This
-branch fails such a run `unfinished`, from a word each engine's record names as data.
+branch fails such a run `unfinished`, from a word each engine's record names as data. Which
+engines' cap stops now fail: pi's (`length`, newly) and Claude Code's and Codex's (by their
+error matchers, as before), and Gemini's when it gave no text (its error, as before). A
+cut stream fails for every engine. Gemini's cap stop after text still settles `succeeded`
+with its head: its CLI prints no sign of it but in its telemetry file (owed below).
 
 ## Found
 
@@ -36,6 +40,17 @@ branch fails such a run `unfinished`, from a word each engine's record names as 
   441-473): already failed by the error matcher. A `MAX_TOKENS` stop with text prints no
   sign of it: its deltas, then `result` `status: "success"` (the `Finished` event is not
   handled, `nonInteractiveCli.ts` 334-480). No word exists to match, so none is invented.
+  Read again for the review: `--output-format json`'s answer and `stats` carry no finish
+  reason, and nor does the agent-session path (`nonInteractiveCliAgentSession.ts` 641-672:
+  its `agent_end` `max_budget`, mapped from `MAX_TOKENS` in `core/src/agent/
+  event-translator.ts` 335-363, ends in `result` `status: "success"`; its stop message goes
+  to stderr in text mode alone). Its telemetry carries it: with `GEMINI_TELEMETRY_ENABLED`,
+  `GEMINI_TELEMETRY_TARGET=local` and `GEMINI_TELEMETRY_OUTFILE`, each `gemini_cli.api_response`
+  log record holds `finish_reasons`, and a capped run against the local stand-in wrote
+  `["stop", "stop", "stop", "stop", "length"]` while stdout said `success` (bundle
+  `ApiResponseEvent`, `telemetry/file-exporters.ts`). That file is not the record's data
+  today: a second file, pretty-printed JSON objects (indent 2) and not lines, written by a
+  batch processor, holding the prompt and the response text whole.
 - **Stdout drained.** Node's stdout to a pipe is asynchronous on POSIX
   (https://nodejs.org/api/process.html#a-note-on-process-io, v26.15.1), so `process.exit()`
   drops what is queued: 65536 of 1048577 bytes arrived on local Node 22, all of them with
@@ -57,10 +72,11 @@ branch fails such a run `unfinished`, from a word each engine's record names as 
    run's settle (`owner/src/runs.ts` `batch`, `ending`) and the route probe
    (`sandbox/runner/probes.ts`) read an answer by it alike. Matching the error words instead
    was rejected: pi's `length` and Gemini's cut stream carry none, and the finished word
-   covers every cut, the cap's and the drain's.
+   covers every cut stream and every cap stop an engine's stdout tells.
 3. **`unfinished` is kept on the run** (migration 58, its capture triggers and the export's
    column), since batches settle one at a time; `ending` fails such a run `unfinished`
-   after `no_answer`, and a deferred stop still stands. The app tells it in `RUN_ENDED`.
+   after `no_answer`, and a deferred stop still stands. The app says a failed run's answer
+   with why it failed after it (`RUN_ENDED`), never as if it were whole.
 4. **The checker's kinds are `EngineEvents`' keys.** `check.ts` listed them apart from the
    type it casts the record to, so a kind the type gained could go unchecked; the list is
    now held to the type (`satisfies`), and the typecheck refuses one missing or extra.
@@ -88,5 +104,11 @@ Each was applied alone against the owner runs tests and the sources guards
 - [ ] Gemini's dropped tail now fails `unfinished` instead of succeeding with its head; keep
   the whole answer by giving each CLI's stdout a file the runner follows, which Node writes
   synchronously (the Node note above), researched first (`untangle/cli-stdout-file`).
+- [ ] Gemini's cap stop after text still settles `succeeded` with its head (Fact 8): read
+  its finish reason from its telemetry's `api_response` `finish_reasons` (the Found line
+  above), the runner following that file as a second event source the record names, with
+  its prompt and response text kept out of the owner's files, or a matcher once its stdout
+  prints the reason; researched first, with `untangle/cli-stdout-file`'s file following
+  (`untangle/gemini-cap-signal`).
 - [ ] live: the route probe's next template run reads each record's `finished` word from
   its real CLI.
