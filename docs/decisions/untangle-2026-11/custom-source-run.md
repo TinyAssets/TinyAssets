@@ -28,9 +28,9 @@ end to end, on an engine the owner's own record names. The research, in short, i
   `fallbacks`, `routers` and `credit.free` from the key's own record, so it would have used
   them (re-checked after #6116, decision 4). The gateway knows a sealed key by its upstream's
   provider, and a declared one's is `custom`, never its source, so reading the owner's would
-  mean sealing them into the key's blob. Nothing a declared endpoint serves needs them: a fallback list, a limit's
-  reset and class, a free tier and a router are each one vendor's wire facts, cited from its
-  pages.
+  mean sealing them into the key's blob. Nothing a declared endpoint serves needs them: a
+  fallback list, a limit's reset and class, a free tier and a router are each one vendor's wire
+  facts, cited from its pages.
 
 ## Decisions
 
@@ -104,9 +104,10 @@ two-deploy change for what the environment carries); a `<PROVIDER>_MODEL` variab
 Fixed in scope: the three copies of `"custom"` are one constant; the fields only the
 platform's records carry are refused in an owner's (`PLATFORM_ONLY`, `VENDOR_KEYS`); the pick's
 records are the admission's one read, as the ranking is. The diff adds no shim, alias or
-special case: the declared provider's difference is `pi.json` data and one environment variable. The provider's own `models.json` part names its
-provider by `{provider}`, as the record's own part does, and its model by `{model_record}`, the
-run's own name for that value (`EngineRun.model_record`), first spelled `{declared_model}`.
+special case: the declared provider's difference is `pi.json` data and one environment
+variable. The provider's own `models.json` part names its provider by `{provider}`, as the
+record's own part does, and its model by `{model_record}`, the run's own name for that value
+(`EngineRun.model_record`), first spelled `{declared_model}`.
 
 ## Owed
 
