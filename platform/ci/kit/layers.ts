@@ -188,8 +188,10 @@ export const LAYERS: readonly Layer[] = Object.freeze([
     // §13), and which system's install this is (where its helper's socket and key's file are):
     // it never installs from its own files. Of the runner's layout, only its data folder, which
     // holds the app's own data too (`userData`), so one name decides both
-    // (`desktop-release.md`); of the runner itself, only the owner's asks it takes (`Ask`), and
-    // how long its stop may take before it is killed (`END_MS`, `desktop-quit-settles.md`).
+    // (`desktop-release.md`); of the runner itself, only the owner's asks it takes (`Ask`),
+    // how long its stop may take before it is killed (`END_MS`, `desktop-quit-settles.md`), and
+    // its one-at-a-time order (`Serial`), which orders a kept file's writes and the pairing's
+    // record (`pairing-store-order.md`).
     // Of the install's environments, only the PATH its runner runs on,
     // which the helper sets alike (`device-node.md`). Of the source records, only an engine's
     // sign-in page as its record pins it, which it checks again before the owner's browser
@@ -201,7 +203,7 @@ export const LAYERS: readonly Layer[] = Object.freeze([
     may: ["platform/desktop/app/**", "platform/desktop/runner/link.ts",
           "platform/desktop/runner/layout.ts", "platform/desktop/runner/device.ts",
           "platform/desktop/runner/stop.ts", "platform/desktop/runner/folders.ts",
-          "platform/desktop/helper/paths.ts",
+          "platform/desktop/runner/serial.ts", "platform/desktop/helper/paths.ts",
           "platform/desktop/install/release.ts", "platform/desktop/install/system.ts",
           "platform/desktop/install/env.ts", "platform/sources/src/signin.ts",
           "platform/sources/src/served.ts", ...CONTRACT, ...NOT_TESTS],
@@ -209,6 +211,7 @@ export const LAYERS: readonly Layer[] = Object.freeze([
                                                    "DeviceLayout", "deviceSystem"],
              "platform/desktop/runner/device.ts": ["Ask"],
              "platform/desktop/runner/stop.ts": ["END_MS"],
+             "platform/desktop/runner/serial.ts": ["Serial"],
              "platform/desktop/runner/folders.ts": ["grantRefused", "OwnPaths", "ownPaths",
                                                     "runnerOwn"],
              "platform/desktop/install/release.ts": ["RELEASES_PAGE"],

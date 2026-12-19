@@ -57,8 +57,9 @@ import { runnerPath } from "../install/env.ts";
 import type { Confinement } from "./confine.ts";
 import { type DeviceLayout, deviceSystem } from "./layout.ts";
 import {
-  DeviceRun, type HookProgram, reclaimHomes, runSecret, Serial, Writing,
+  DeviceRun, type HookProgram, reclaimHomes, runSecret, Writing,
 } from "./run.ts";
+import { Serial } from "./serial.ts";
 import { launchStart } from "./start.ts";
 import { type Signing, signIn, type SigninReport, signOut, signsInHere } from "./signin.ts";
 import {
