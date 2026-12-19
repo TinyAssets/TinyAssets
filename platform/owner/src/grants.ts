@@ -176,6 +176,11 @@ export interface GrantChange {
   readonly profile?: unknown;
   /** The owner's agent the client is; omitted, the grant keeps its own (a new one, `main`). */
   readonly agent?: unknown;
+  /**
+   * The `apps.json` app the client is, as the owner names it (a key's mint: the app the key is
+   * for), unverified: written with the grant's first row and kept, as a sign-in's is.
+   */
+  readonly vendor?: unknown;
 }
 
 /**
@@ -208,6 +213,14 @@ export function scopes(value: unknown): Scope[] {
                       `a grant's scopes are at most ${GRANT_LIMITS.maxScopesBytes} bytes of JSON`);
   }
   return value as Scope[];
+}
+
+/** `id`, when it is one of `apps.json`'s apps: the only vendor a grant records. */
+function appId(id: unknown): string {
+  if (typeof id !== "string" || !appList().some((app) => app.id === id)) {
+    throw new Refusal("invalid", "a client's vendor is one of apps.json's");
+  }
+  return id;
 }
 
 /** `_outside_client`: a verified client is 64 hex, from an MCP client or an API key. */
@@ -271,8 +284,8 @@ export class Grants {
   admit(client: string, source: string, authenticatedAt: number | null, now: number,
         vendor: Vendor | null = null): Grant {
     outsideClient(client, source);
-    if (vendor !== null && !appList().some((app) => app.id === vendor.id)) {
-      throw new Refusal("invalid", "a client's vendor is one of apps.json's");
+    if (vendor !== null) {
+      appId(vendor.id);
     }
     const sql = this.#sql;
     return this.#storage.transactionSync(() => {
@@ -303,7 +316,7 @@ export class Grants {
         sql.exec("UPDATE outside_clients SET last_seen = ? WHERE client = ?", now, client);
       }
       if (row !== undefined && row.vendor === null && vendor !== null) {
-        // A row recorded before its sign-in named its vendor (an API key's never does).
+        // A row recorded before its sign-in named its vendor.
         sql.exec("UPDATE outside_clients SET vendor = ?, vendor_verified = ? WHERE client = ?",
                  vendor.id, vendor.verified ? 1 : 0, client);
       }
@@ -376,15 +389,17 @@ export class Grants {
 
   /**
    * The owner's connected AI apps, by vendor (`agents_list`'s `apps`): each of `apps.json`'s
-   * apps, connected when a live MCP grant names it, with how many and when last seen; and,
-   * when there are any, the live MCP grants no app matched, as one line. Bounded by the
+   * apps, connected when a live grant names it (a sign-in's, or a key the owner made for it),
+   * with how many and when last seen; and, when there are any, the live MCP grants no app
+   * matched, as one line (a key for no app is the owner's own, no app's). Bounded by the
    * apps, not the grants. A read.
    */
   apps(): ConnectedApp[] {
     const rows = this.#sql.exec<{ vendor: string | null; n: number; verified: number;
                                   seen: number }>(
       "SELECT vendor, count(*) AS n, max(vendor_verified) AS verified, max(last_seen) AS seen " +
-      "FROM outside_clients WHERE source = 'mcp' AND mode != 'revoked' GROUP BY vendor")
+      "FROM outside_clients WHERE mode != 'revoked' AND (source = 'mcp' OR vendor IS NOT NULL) " +
+      "GROUP BY vendor")
       .toArray();
     const by = new Map(rows.map((row) => [row.vendor, row]));
     const listed: ConnectedApp[] = appList().map((app) => {
@@ -460,6 +475,7 @@ export class Grants {
       throw new Refusal("invalid", `a grant's profile is one of ${CLIENT_PROFILES.join(", ")}`);
     }
     const asked = change.agent === undefined ? undefined : agentId(change.agent);
+    const vendor = change.vendor === undefined ? null : appId(change.vendor);
     const sql = this.#sql;
     return this.#storage.transactionSync(() => {
       const row = this.#row(client);
@@ -487,15 +503,15 @@ export class Grants {
       const named = name === "" ? row?.name ?? "" : name;
       sql.exec(
         "INSERT INTO outside_clients (client, source, mode, scopes, generation, revision, " +
-          "revoked_at, name, first_seen, last_seen, owner_set, profile, agent) " +
-          "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?) " +
+          "revoked_at, name, first_seen, last_seen, owner_set, profile, agent, vendor) " +
+          "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?) " +
           "ON CONFLICT (client) DO UPDATE SET mode = excluded.mode, scopes = excluded.scopes, " +
           "profile = excluded.profile, agent = excluded.agent, " +
           "generation = excluded.generation, revision = excluded.revision, " +
           "revoked_at = excluded.revoked_at, owner_set = 1, " +
           "name = CASE WHEN excluded.name = '' THEN name ELSE excluded.name END",
         client, source, mode, canonical(held), generation, revision, revokedAt, name, now, now,
-        profile, agent,
+        profile, agent, vendor,
       );
       // The receipt's digest names the set whole, so a rename's differs from a set that
       // changes nothing; its generation is the authority's.

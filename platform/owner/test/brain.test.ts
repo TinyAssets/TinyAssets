@@ -13,7 +13,7 @@ import type { Entry } from "../src/files";
 import {
   APPEND_UNITS, OWNER_POOL_UNITS, OWNER_RESERVE_UNITS, OWNER_WAITERS,
 } from "../src/holds";
-import type { Origin } from "../../contract/src/binding";
+import { apiKeyOrigin, type Origin } from "../../contract/src/binding";
 import type { OwnerDO } from "../src/owner-do";
 import { AGENTS_OWNER_ONLY } from "../src/paths";
 import { MUSE, rig, type Rig, unseededRig } from "./ledger-support";
@@ -291,6 +291,33 @@ describe("the owner's connected apps (agents_list's apps)", () => {
     await r.stub.grantRevoke(r.bind(null), { client: MUSE.client });
     const after = (await r.stub.outsideAgents(r.bind(OTHER))).apps;
     expect(after.find((app) => app.id === "muse")).toMatchObject({ connected: false });
+  });
+
+  it("files a key under the app the owner made it for, which then reads connected, and a key " +
+     "for no app under none", async () => {
+    const r = await rig();
+    const mint = (id: string, app?: unknown) => r.stub.keyMint(r.session(null), {
+      key_id: id.repeat(16), name: `key ${id}`, scopes: [],
+      ...app === undefined ? {} : { app: app as string } });
+    await mint("1", "copilot");
+    await mint("2");
+    for (const app of ["nobody", 7]) {
+      expect((await failure(() => mint("3", app))).code, String(app)).toBe("invalid");
+    }
+    const connected = async () => (await r.stub.outsideAgents(r.bind(MUSE, {
+      vendor: { id: "muse", verified: false } }))).apps.filter((app) => app.connected);
+    const apps = await connected();
+    // The key for no app is the owner's own: no app's, and not "Other apps" either.
+    expect(apps.map((app) => app.id)).toEqual(["copilot", "muse"]);
+    expect(apps[0]).toMatchObject({ name: "GitHub Copilot", connections: 1, verified: false,
+                                    last_used: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T/) });
+    const rows = (await r.stub.grantList(r.bind(null))).clients;
+    expect(rows.find((c) => c.client === apiKeyOrigin("1".repeat(16)).client))
+      .toMatchObject({ source: "api_key", vendor: "copilot", vendor_verified: 0 });
+    expect(rows.find((c) => c.client === apiKeyOrigin("2".repeat(16)).client))
+      .toMatchObject({ vendor: null });
+    await r.stub.grantRevoke(r.bind(null), { client: apiKeyOrigin("1".repeat(16)).client });
+    expect((await connected()).map((app) => app.id)).toEqual(["muse"]);
   });
 
   it("names the connect page on every answer, one that lists no app too, for an app with no " +
