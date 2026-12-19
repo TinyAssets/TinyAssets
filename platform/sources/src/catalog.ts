@@ -57,7 +57,7 @@ export function bundledSources(): Sources {
  * owner's record carrying one is refused: whatever reads one from a key's record (the pick
  * reads `fallbacks`, `routers` and `credit.free` from the key's own) finds none in an owner's.
  */
-const OWNER_UNREAD = Object.freeze(["credit", "listing", "routers"] as const);
+const PLATFORM_ONLY = Object.freeze(["credit", "listing", "routers"] as const);
 
 /**
  * The owner's own record of source `id` (founder call 5), as its file (`contract/src/paths.ts`
@@ -67,8 +67,9 @@ const OWNER_UNREAD = Object.freeze(["credit", "listing", "routers"] as const);
  * connected by a pasted key alone (`doors/src/connect.ts`): no OAuth flow serves one, so its
  * `connect` is fixed, and it has no `oauth` block, which no other limit bounds. Refused before
  * the catalog's rules, whose mix-up rule refuses an uncurated client only beside a key
- * exchange; and so is a field only the platform's records are read for (`OWNER_UNREAD`), never
- * kept unread. A `SourceRecordError` saying why otherwise, never a record half-read.
+ * exchange; and so is a field only the platform's records carry (`PLATFORM_ONLY`,
+ * `VENDOR_KEYS`), never kept. A `SourceRecordError` saying why otherwise, never a record
+ * half-read.
  */
 export function ownerRecord(id: string, value: unknown): SourceRecord {
   if (!SOURCE_ID.test(id) || !object(value) || value["id"] !== id) {
@@ -80,7 +81,7 @@ export function ownerRecord(id: string, value: unknown): SourceRecord {
     throw new SourceRecordError(`source record ${JSON.stringify(id)}: an owner's record ` +
                                 "connects by a pasted key alone, with no oauth");
   }
-  const unread = [...OWNER_UNREAD, ...VENDOR_KEYS].find((key) => value[key] !== undefined);
+  const unread = [...PLATFORM_ONLY, ...VENDOR_KEYS].find((key) => value[key] !== undefined);
   if (unread !== undefined) {
     throw new SourceRecordError(`source record ${JSON.stringify(id)}: an owner's record ` +
                                 `carries no ${unread}, which only the platform's ` +
@@ -110,11 +111,12 @@ export function ownerRecord(id: string, value: unknown): SourceRecord {
  * and `curated` (a pasted key, uncurated: `ownerRecord`), `suggested`, `help_url` at most
  * `URL_MAX` (2,048, the gateway's), `not_interactive` (16 patterns of 200), and `engines` at
  * most `["pi"]`, the one CLI record that runs a declared key (the catalog's rule); the rest are
- * carried by the platform's records alone, so an owner's carries none (`OWNER_UNREAD`). At their
- * widest, every pattern of `"` and a backslash (two characters each in JSON) and the name of
- * lone surrogates (six each, `\ud800`), they are 9,423 bytes compact, and the whole record
- * beside models filling the blob 57,471 (`sources/guards/sources-attacks.test.ts` takes it,
- * and refuses one more of each). The unsealed part is exact; the blob's fill is measured, its
+ * carried by the platform's records alone, so an owner's carries none (`PLATFORM_ONLY`,
+ * `VENDOR_KEYS`). At their widest, every pattern of `"` and a backslash (two characters each in
+ * JSON) and the name of lone surrogates (six each, `\ud800`), they are 9,423 bytes compact, and
+ * the whole record beside models filling the blob 57,471
+ * (`sources/guards/sources-attacks.test.ts` takes it, and refuses one more of each). The
+ * unsealed part is exact; the blob's fill is measured, its
  * slack under one `MODEL_RECORD_MAX` (`doors/test/connect.test.ts`), so a record that connects
  * is at most about 60 KB compact, and the ceiling leaves room for one written indented (the
  * blob's models are 121 KB at indent 4). A file past it (escaped

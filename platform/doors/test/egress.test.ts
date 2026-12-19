@@ -1428,8 +1428,8 @@ describe("a run on the owner's own endpoint", () => {
     expect(charged!.cost).toBeGreaterThan(0);
   });
 
-  it("is given no fallbacks, and its record carries none: a field read from the platform's " +
-     "records alone is refused at connect", async () => {
+  it("is given no fallbacks, and its record carries none: a field only the platform's " +
+     "records carry is refused at connect", async () => {
     const app = await signInApp({ owner: `user_${crypto.randomUUID().replace(/-/g, "")}` });
     await own(app, { ...OWN, fallbacks: { path: ["models"], most: 2, said: "it takes two",
                                           cite: `${ORIGIN_OWN}/v1/models`, read: "2026-12-19" } });
