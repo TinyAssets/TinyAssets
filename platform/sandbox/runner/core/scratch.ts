@@ -90,12 +90,20 @@ function forget(index: ScratchIndex, agent: string): void {
   rmSync(join(index.dir, agent), { force: true });
 }
 
-/** When scratch went: at which place, whose, and the disk after, which the app says in words. */
+/**
+ * When scratch was let go to free the disk: at which place, whose went, whose could not, and
+ * the disk after, which the app says in words.
+ */
 export interface ScratchCleared {
   readonly type: "ta.scratch_cleared";
   readonly place: EnginePlace;
   /** Agents whose scratch went, least recently used first, to free the disk. */
   readonly evicted: readonly string[];
+  /**
+   * Agents whose scratch could not go: it holds what its user may not remove (a folder another
+   * user owns), so the disk stays low until its owner removes that.
+   */
+  readonly uncleared: readonly string[];
   readonly freed_bytes: number;
   readonly free_bytes: number;
   readonly total_bytes: number;
@@ -106,7 +114,8 @@ export interface ScratchCleared {
  * least recently used first, never an agent in `live`. A live agent's scratch is in use, so it
  * is marked used `now`, as is one the index has never seen (its scratch came before the index
  * did). What the agent and the owner are told (the app's words, `doors/app/view.js`, say their
- * storage is unaffected and never offer an upgrade), or null when none went.
+ * storage is unaffected and never offer an upgrade), or null when no agent's scratch went or
+ * failed to.
  */
 export function pruneScratch(layout: Layout, index: ScratchIndex, now: number,
                              live: ReadonlySet<string>): ScratchCleared | null {
@@ -128,6 +137,7 @@ export function pruneScratch(layout: Layout, index: ScratchIndex, now: number,
   }
   const before = diskOf(layout.scratch);
   const evicted: string[] = [];
+  const uncleared: string[] = [];
   for (const agent of oldest) {
     if (!low(diskOf(layout.scratch))) {
       break;
@@ -135,20 +145,22 @@ export function pruneScratch(layout: Layout, index: ScratchIndex, now: number,
     try {
       remove(scratchOf(layout, agent));
     } catch (error) {
-      // Its folder holds what its user may not remove (another's files): said loudly, and the
-      // agent marked used, so the next agent's goes and the next run is not stopped at it.
+      // Its folder holds what its user may not remove (another's files): told, its error in
+      // the log, and the agent marked used, so the next agent's goes and the next run is not
+      // stopped at it.
       console.error(`${agent}'s scratch could not be cleared: ${String(error)}`);
       markUsed(index, agent, now);
+      uncleared.push(agent);
       continue;
     }
     forget(index, agent);
     evicted.push(agent);
   }
-  if (evicted.length === 0) {
+  if (evicted.length === 0 && uncleared.length === 0) {
     return null;
   }
   const after = diskOf(layout.scratch);
-  return { type: "ta.scratch_cleared", place: layout.place, evicted,
+  return { type: "ta.scratch_cleared", place: layout.place, evicted, uncleared,
            freed_bytes: Math.max(0, after.free_bytes - before.free_bytes),
            free_bytes: after.free_bytes, total_bytes: after.total_bytes };
 }

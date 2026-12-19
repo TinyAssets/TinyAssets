@@ -5,7 +5,7 @@
  * alone and never a live run's agent, each agent's folder its layout's (`scratchOf`), and what
  * went is told with the place it went at.
  */
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, statSync,
          writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -76,7 +76,7 @@ describe("old scratch let go", () => {
     const cleared = pruneScratch(layout, index, NOW, new Set(["b"]));
     // b is the oldest but live: c goes, then d.
     expect(cleared).toEqual({ type: "ta.scratch_cleared", place: "device", evicted: ["c", "d"],
-                              freed_bytes: 2 * 77 * PAGE, free_bytes: 244 * PAGE,
+                              uncleared: [], freed_bytes: 2 * 77 * PAGE, free_bytes: 244 * PAGE,
                               total_bytes: 2048 * PAGE });
     expect(readdirSync(layout.scratch).sort()).toEqual(["a", "b"]);
     expect(readdirSync(index.dir).sort()).toEqual(["a", "b"]);  // their stamps gone with them
@@ -143,7 +143,8 @@ console.log(JSON.stringify({ cleared, used: index.used }));`, resolveDir: import
                                                        place: layout.place }),
                                       JSON.stringify(live)], { cwd: out, encoding: "utf8" });
     expect(ran.status, ran.stderr).toBe(0);
-    return { ...JSON.parse(ran.stdout) as { cleared: { evicted: string[] } | null;
+    return { ...JSON.parse(ran.stdout) as { cleared: { evicted: string[];
+                                                       uncleared: string[] } | null;
                                             used: Record<string, number> },
              logged: ran.stderr };
   } finally {
@@ -166,7 +167,8 @@ describe("old scratch let go by its own user, not root", () => {
     expect(readdirSync(layout.scratch)).toEqual(["b"]);
   });
 
-  it("says loudly what it could not free and lets the next go, the agent marked used", () => {
+  it("tells what it could not free, left where it was, and lets the next go, the agent " +
+     "marked used", () => {
     const { layout, index } = place({ b: 77 }, 1750, "device");
     const locked = join(layout.scratch, "theirs", "locked");
     mkdirSync(locked, { recursive: true });
@@ -176,10 +178,64 @@ describe("old scratch let go by its own user, not root", () => {
     expect(spawnSync("chown", ["0:0", locked]).status).toBe(0);
     writeFileSync(join(locked, "file"), Buffer.alloc(77 * PAGE, 3));
     const ran = prunedAsUser(layout, []);
-    expect(ran.cleared?.evicted).toEqual(["b"]);
+    expect([ran.cleared?.evicted, ran.cleared?.uncleared]).toEqual([["b"], ["theirs"]]);
     expect(ran.used["theirs"]).toBe(NOW);
     expect(ran.logged).toContain("theirs's scratch could not be cleared");
     expect(existsSync(join(locked, "file"))).toBe(true);
+    expect(readdirSync(layout.scratch)).toEqual(["theirs"]);  // none held aside left
+  });
+
+  it("tells a scratch it could not free when none went", () => {
+    const { layout, index } = place({}, 1800, "device");
+    const locked = join(layout.scratch, "theirs", "locked");
+    mkdirSync(locked, { recursive: true });
+    used(index, { theirs: NOW - 2 });
+    owned(layout);
+    expect(spawnSync("chown", ["0:0", locked]).status).toBe(0);
+    writeFileSync(join(locked, "file"), Buffer.alloc(77 * PAGE, 3));
+    expect(prunedAsUser(layout, []).cleared).toMatchObject({ evicted: [],
+                                                              uncleared: ["theirs"],
+                                                              freed_bytes: 0 });
+  });
+
+  // A process still writing in the scratch (a CLI a stopped runner left, kept to its agent's
+  // folder) swaps a folder for a link to the user's own folders the moment the folder's mode
+  // changes, while its many entries are walked.
+  it("changes no mode outside the tree, a folder of it swapped for a link mid-walk", async () => {
+    const { layout, index } = place({ go: 77, b: 77 }, 1750, "device");
+    used(index, { go: NOW - 2, b: NOW - 1 });
+    const a = join(layout.scratch, "go", "a");
+    const outside = join(layout.scratch, "..", "documents");
+    const names = Array.from({ length: 4000 }, (_, i) => `d${i}`);
+    for (const name of names) {
+      mkdirSync(join(a, name), { recursive: true });
+      mkdirSync(join(outside, name), { recursive: true });
+    }
+    owned(layout);
+    expect(spawnSync("chown", ["-R", `${USER}:${USER}`, outside]).status).toBe(0);
+    for (const name of names) {
+      chmodSync(join(outside, name), 0o555);  // the user's, read-only by their choice
+    }
+    chmodSync(a, 0o555);
+    const swapper = spawn("setpriv", [`--reuid=${USER}`, `--regid=${USER}`, "--clear-groups",
+                                      process.execPath, "-e", `const fs = require("node:fs");
+const [a, outside] = process.argv.slice(1);
+const watcher = fs.watch(a, () => {
+  watcher.close();
+  try { fs.renameSync(a, a + "-was"); fs.symlinkSync(outside, a); } catch {}
+});
+console.log("watching");`, a, outside], { cwd: "/", stdio: ["ignore", "pipe", "inherit"] });
+    try {
+      await new Promise((resolve) => swapper.stdout.once("data", resolve));
+      const ran = prunedAsUser(layout, []);
+      const changed = names.filter((name) =>
+        (statSync(join(outside, name)).mode & 0o777) !== 0o555);
+      expect(changed).toEqual([]);
+      expect(ran.cleared?.evicted).toEqual(["go"]);
+      expect(readdirSync(layout.scratch)).toEqual(["b"]);
+    } finally {
+      swapper.kill("SIGKILL");
+    }
   });
 });
 

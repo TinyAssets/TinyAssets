@@ -383,46 +383,90 @@ function escapedName(raw: Buffer): string {
 /**
  * A tree removed, links removed as links (Node's `rm` never follows one). A remover that is not
  * root is refused an entry of a directory it may not write (`EACCES`; Go's module cache makes
- * its folders 0555, and `go clean -modcache` makes each writable before removing it): then
- * each directory of the tree it owns is given its owner's read, write and search (`writable`)
- * and the tree removed again. Root's removal needs neither.
+ * its folders 0555, and `go clean -modcache` makes each writable before removing it): then the
+ * tree is first moved into a folder made beside it (`.going-…`, 0700), and only there is each
+ * directory of it that its user owns given its owner's read, write and search (`writable`)
+ * and the tree removed again. Root's removal needs none of it.
+ *
+ * The move is what keeps the walk to the tree. The walk names each directory by its path, as
+ * Node has no `openat`, and `O_NOFOLLOW` refuses a link only as a path's last part: a process
+ * still writing in the tree could swap a folder on that path for a link, and the walk would
+ * change the modes of what the link leads to. A tree's parent is its remover's, in no run's
+ * reach (a run reaches its home and its agent's scratch, never the folders that hold them;
+ * `desktop/runner/confine.ts`, whose Seatbelt matches each access's resolved path), so once
+ * moved no run's process can change anything in it, an open folder of it included. The move
+ * stays in that parent, so on its filesystem. A tree that still cannot be removed is moved
+ * back, where its owner finds it, and its error thrown.
  */
 export function remove(path: string | Buffer): void {
   try {
     rmSync(path, { recursive: true, force: true });
+    return;
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== "EACCES") {
       throw error;
     }
-    writable(path.toString());
-    rmSync(path, { recursive: true, force: true });
+  }
+  const tree = path.toString();
+  const holding = join(tree, "..", `.going-${randomBytes(8).toString("hex")}`);
+  const held = join(holding, "tree");
+  mkdirSync(holding, { mode: 0o700 });
+  try {
+    ownerAll(tree); // a folder moved to another parent has its `..` rewritten: its own write
+    renameSync(tree, held);
+  } catch (error) {
+    rmdirSync(holding);
+    throw error;
+  }
+  try {
+    writable(held);
+    rmSync(holding, { recursive: true, force: true });
+  } catch (error) {
+    try {
+      renameSync(held, tree);
+      rmdirSync(holding);
+    } catch {
+      throw new Error(`${tree} could not be removed (${String(error)}), and what is left of ` +
+                      `it stays at ${held}`);
+    }
+    throw error;
   }
 }
 
 /**
- * Each directory under `root` that this user owns given its owner's read, write and search,
- * a parent before its entries are listed, its mode set on a descriptor opened `O_DIRECTORY |
- * O_NOFOLLOW`, so a link swapped in for one is refused, never followed. Only the owner's bits
- * are added, which give no one more than its owner already may.
+ * `dir` given its owner's read, write and search if it is a directory this user owns, its mode
+ * set on a descriptor opened `O_DIRECTORY | O_NOFOLLOW` (a link there refused): whether it was.
+ */
+function ownerAll(dir: string): boolean {
+  let fd: number;
+  try {
+    fd = openSync(dir, constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW);
+  } catch {
+    return false; // gone, a link, or not readable even to its owner: the removal says so
+  }
+  try {
+    const stat = fstatSync(fd);
+    if (stat.uid !== process.getuid!()) {
+      return false;
+    }
+    fchmodSync(fd, (stat.mode & 0o7777) | 0o700);
+    return true;
+  } finally {
+    closeSync(fd);
+  }
+}
+
+/**
+ * Each directory of the tree at `root` that this user owns given its owner's read, write and
+ * search (`ownerAll`), a parent before its entries are listed. It names each by its path, so
+ * it runs only on a tree no other process can change (`remove` moves the tree out of reach
+ * first).
  */
 function writable(root: string): void {
-  const uid = process.getuid!();
   for (const dirs = [root]; dirs.length > 0;) {
     const dir = dirs.pop()!;
-    let fd: number;
-    try {
-      fd = openSync(dir, constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW);
-    } catch {
-      continue; // gone, a link, or not readable even to its owner: the removal says so
-    }
-    try {
-      const stat = fstatSync(fd);
-      if (stat.uid !== uid) {
-        continue;
-      }
-      fchmodSync(fd, (stat.mode & 0o7777) | 0o700);
-    } finally {
-      closeSync(fd);
+    if (!ownerAll(dir)) {
+      continue;
     }
     const listing = opendirSync(dir);
     try {

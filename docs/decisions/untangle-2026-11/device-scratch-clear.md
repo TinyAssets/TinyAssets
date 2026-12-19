@@ -49,8 +49,10 @@ home has no cleaner.
 6. **The threshold is the sandbox's**, a tenth of the disk, by the one `low`: no new limit
    (Fact 15). `limits-audit.md` keeps it under "Not listed" (it refuses nothing), naming the
    core and both places.
-7. **The agent's words**: the `scratch` skill (`scratch@3`) says it is told when its scratch
-   was cleared to free the disk, in a sandbox or on the owner's computer; starter 20.
+7. **The agent's words**: the `scratch` skill (`scratch@3`) says its scratch goes only when its
+   disk is short of room, the least recently used first, and that it is told when it was
+   cleared, or could not be, in a sandbox or on the owner's computer; starter 20. Its old "unused
+   for a while" went (review 6102a): no place lets scratch go by age (`limits-audit.md`).
 8. **The review 6099a nit**: `core/sync.ts`'s doc cites `Layout.scratch` and `scratchOf`, true at
    both places since the sync walks the place's `workspace` alone.
 9. **One remover, which frees what its user owns** (review 6102, Important): on the device the
@@ -58,15 +60,38 @@ home has no cleaner.
    entry (`EACCES`), the run failed, and the agent, forgotten only after the removal, stayed
    first in line. The pruning now removes by `fsafe.ts` `remove`, the core's one way to remove
    a tree, and `remove`, refused so, gives each directory its user owns its owner's read,
-   write and search, as `go clean -modcache` does, then removes again (`writable`: each mode
-   set on a descriptor opened `O_DIRECTORY | O_NOFOLLOW`, no link followed). Root, the
-   sandbox's runner, is never refused, so nothing changes there; every other removal by
-   `remove` on the device (its homes) gains it.
-10. **A removal that still fails is said, and moves the agent back** (Fact 8): what its user
-    may not remove (another's files in it) is written to the runner's log
-    (`<agent>'s scratch could not be cleared: <error>`), the agent marked used now, and the
-    next agent's scratch goes. The run is not failed for it, and the agent is not first in line
-    at the next run; the told event names only what went.
+   write and search, as `go clean -modcache` does, then removes again. Root, the sandbox's
+   runner, is never refused, so nothing changes there; every other removal by `remove` on the
+   device (its homes) gains it.
+
+   **The tree is moved out of reach before any mode changes** (review 6102a, Important). The
+   walk (`writable`) names each directory by its path: Node has no `openat`, and `O_NOFOLLOW`
+   refuses a link only as a path's last part. So a process still writing in the tree (a CLI a
+   stopped runner left, escaped from its group) could swap a folder on the walk's path for a
+   link to the user's own folders, and the runner, unconfined, would make them writable. Now
+   `remove`, refused, first moves the tree into a folder it makes beside it (`.going-<random>`,
+   0700) and walks it only there; one it still cannot remove is moved back, where its owner
+   finds it, and its error thrown. A tree's parent (`layout.scratch`, `layout.homes`) is in no
+   run's reach, which holds its home and its agent's scratch, never the folders above them, and
+   the device's Seatbelt matches each access's resolved path (`confine.ts` `Reach`), so once
+   moved nothing a run started can change the tree, through a folder it holds open included.
+   Linux takes no runs until its launcher (Landlock) lands, whose rules hold a hierarchy as it
+   is at each access. The move stays in the tree's parent, so on its filesystem: a holding
+   folder in the place's state would not be (the sandbox's `/scratch` and `/var/lib/ta`, or
+   XDG's cache and data homes, may be different disks). An agent's name never starts with a dot
+   (`AGENT_ID`), so a holding folder is never an agent's. Weighed and not taken: a walk by
+   descriptors alone, which Node cannot do without `openat` or `fdopendir` (and its `Dirent`
+   carries no inode to check against), and `chmod -R -P`, whose last step follows a link
+   swapped in where glibc cannot chmod without following (`AT_SYMLINK_NOFOLLOW` on Linux before
+   6.6 without `/proc`; GNU bug 11108's race, still being patched in November 2026) [GNU1].
+10. **A removal that still fails is told, and moves the agent back** (Fact 8): the agents
+    whose scratch holds what its user may not remove (another's files in it) are named in the
+    told event (`uncleared`, review 6102a), which is told whenever one went or one could not;
+    the app says the disk stays low until those files are removed (`view.js` `scratchWords`),
+    and an event without `uncleared` gets no words, its facts shown. The error goes to the
+    runner's log (`<agent>'s scratch could not be cleared: <error>`), the agent is marked used
+    now, and the next agent's scratch goes. The run is not failed for it, and the agent is not
+    first in line at the next run.
 11. **A stopped runner's CLI keeps its agent's scratch** (review 6102, nit): `reclaimHomes`
     keeps the home of a run whose CLI, left by a runner that stopped, may still be going, but
     the pruning knew only this runner's runs. A CLI's record (`<state>/clis/<run>`) now names
@@ -107,13 +132,18 @@ home has no cleaner.
   of its own it may read, so a checkout under a home only its owner may enter, as a CI
   runner's, is never read): a scratch whose folders are 0555 let go; one holding root's folder
   kept, said on stderr, its agent marked used now, and the next agent's let go.
+  The one it could not free is told (`uncleared`), left where it was, no holding folder left;
+  told when none went. A folder of a 0555 tree swapped for a link to 4000 of the user's
+  read-only folders the moment its mode changes (a second uid-65534 process watching it) leaves
+  every one of their modes as it was.
 - `desktop/runner/device.test.ts`: the device runs the rule before each run at its layout: a
   run live at another's start has its agent marked in use, the starting run's agent marked,
   scratch it never saw marked, a stamp of scratch gone forgotten, the index in its state; a
   run's CLI record names its agent; an agent whose CLI, left by a stopped runner, is alive (a
   real detached process, its record's start unread) marked in use at the next run.
 - `doors/guards/app-words.test.ts`: the words name the sandbox's disk or this computer's, and an
-  unknown place gets none.
+  unknown place gets none; what could not be cleared is said, alone or after what went; an
+  event without `uncleared`, or with neither list naming an agent, gets none.
 - Once, by hand, on a 256 MiB tmpfs (this host is root; not in CI): a device run with an idle
   agent's 40 MiB scratch and the disk at 5% free let it go and posted
   `ta.scratch_cleared` with `place: "device"` and `evicted: ["idle"]`.
@@ -138,6 +168,11 @@ Each mutation was applied with `sed`, run against its tests, and restored with `
 | a removal that fails is thrown (`core/scratch.ts`) | the core's said-loudly test |
 | a removal that fails leaves the agent's stamp old (`core/scratch.ts`) | the core's said-loudly test |
 | the busy agents ignore the CLI records (`run.ts`) | the device's stopped-runner test |
+| the tree walked where it is, not moved aside (`fsafe.ts`) | the core's swapped-link test: all 4000 outside folders made writable |
+| a tree that cannot be removed is not moved back (`fsafe.ts`) | the core's could-not-free test |
+| the agents not cleared never named (`core/scratch.ts`) | the core's could-not-free and none-went tests |
+| nothing told unless something went (`core/scratch.ts`) | the core's none-went test |
+| the words never say what could not be cleared (`view.js`) | the words' scratch test |
 
 ## Untangle check
 
@@ -161,6 +196,11 @@ Each mutation was applied with `sed`, run against its tests, and restored with `
 - Found (review 6102): the agents in use were this runner's runs alone, while `reclaimHomes`
   also keeps a stopped runner's CLIs' homes. Fixed: the CLI record names its agent, and both
   read the same records by `groupLeft`.
+- Found (review 6102a): `remove`'s walk resolved paths a process in the tree could change.
+  Fixed: the tree moved out of every run's reach first, in `remove`, so its every caller (the
+  device's homes too) is held.
+- Found (review 6102a): a scratch that could not be cleared reached only the runner's log.
+  Fixed: the told event names it, and the app says so.
 - Found: `fsafe.ts`'s import list reaches the image's recipe through the engines' bundle, a
   hidden link a new `node:fs` name trips. Left as it is: the recipe guard says so at once
   (`template.test.ts`), and this change keeps to the names already there.
@@ -176,7 +216,7 @@ Each mutation was applied with `sed`, run against its tests, and restored with `
   a macOS `hdiutil` image, as `runner/fold.test.ts` makes one, in a job of
   `platform-desktop-macos.yml` (`untangle/device-scratch-disk`).
 
-## Sources (read 2026-12-13)
+## Sources (read 2026-12-13; [GNU1] 2026-12-19)
 
 - [N1] https://raw.githubusercontent.com/nodejs/node/v22.23.0/doc/api/fs.md (`fs.statfsSync`,
   `fs.StatFs`)
@@ -185,3 +225,5 @@ Each mutation was applied with `sed`, run against its tests, and restored with `
 - [B1] https://bazel.build/remote/caching (Disk cache, Garbage collection)
 - [GH2] https://docs.github.com/en/actions/how-tos/manage-runners/self-hosted-runners/run-scripts
 - [X1] https://developer.apple.com/forums/thread/812408
+- [GNU1] https://debbugs.gnu.org/db/11/11108.html (chmod -R's symlink race), and
+  https://sources.debian.org/src/coreutils/9.7-3/lib/fchmodat.c (gnulib's fallback)

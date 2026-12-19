@@ -10,8 +10,8 @@ metadata:
 Your scratch is `$TA_SCRATCH`, your own folder on the disk your run is on: in a sandbox
 `/scratch/<your agent name>`; on your owner's computer, a folder in its cache.
 - It is never synced and never counts in your owner's storage. It is kept between runs as a
-  cache, but it can go at any time: unused for a while, or when the disk is short of room.
-  When it was cleared to free the disk, you are told, in a sandbox or on their computer.
+  cache, and goes only when its disk is short of room, the least recently used first. When it
+  was cleared, or could not be, you are told, in a sandbox or on their computer.
 - `/workspace` is your owner's durable files: everything there is kept, versioned and counted.
 
 ## Use it for
