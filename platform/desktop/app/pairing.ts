@@ -214,6 +214,8 @@ export class Pairing extends EventEmitter<{ changed: [] }> {
   #paired: Paired | null = null;
   #asked: Asked | null = null;
   #cancel: AbortController | null = null;
+  /** The pairing under way settled, its `finally` run: what a Pair during its cancel waits on. */
+  #settled: Promise<void> = Promise.resolve();
   /** Why the app is unpaired though nobody acted: an unreadable seal, or a removal. */
   #said: string | null;
   /** The pairing from before the protected install this computer's next pairing replaces. */
@@ -350,12 +352,21 @@ export class Pairing extends EventEmitter<{ changed: [] }> {
       throw new PairingFailed("This computer has no keychain TinyAssets can keep its key in, " +
                               "so it cannot be paired.");
     }
+    if (this.#cancel?.signal.aborted === true) {
+      // A cancelled pairing still settling its helper's claim (`#claimCancelled`): this one is
+      // asked once it has.
+      await this.#settled;
+    }
     if (this.#paired !== null || this.#cancel !== null) {
       return;
     }
     this.#said = null;
     const cancel = new AbortController();
     this.#cancel = cancel;
+    let settle: () => void = () => undefined;
+    this.#settled = new Promise((resolve) => {
+      settle = resolve;
+    });
     const signIn = this.#owner.signIns;
     let claim: ReturnType<NonNullable<DeviceStore["claim"]>> | null = null;
     try {
@@ -405,6 +416,9 @@ export class Pairing extends EventEmitter<{ changed: [] }> {
       if (!cancel.signal.aborted) {
         throw error;
       }
+      // The code is shown no more while the helper's claim settles.
+      this.#asked = null;
+      this.emit("changed");
       if (claim !== null) {
         await this.#claimCancelled(claim);
       }
@@ -414,16 +428,22 @@ export class Pairing extends EventEmitter<{ changed: [] }> {
       this.#cancel = null;
       this.emit("changed");
       void this.#end().catch(() => undefined);
+      settle();
     }
   }
 
   /**
    * A helper's claim the user cancelled, settled before `pair`'s `finally` ends its pairing:
    * the helper polls no more, but a poll it already sent is answered as it comes
-   * (`devicePoll`), so it may hold the device by then. One it holds is dropped as Unpair drops
-   * one, the helper forgetting it before the owner's object revokes it, so no link of its says
-   * the computer was removed after the user's own cancel. A claim not settled in
-   * `POLL_TIMEOUT_S` is left to the pairing's end.
+   * (`devicePoll`), so it may hold the device by then. One it holds is dropped in Unpair's
+   * order reversed: the helper forgets it, then the owner's object revokes it, so no link of
+   * its says the computer was removed after the user's own cancel. A drop that fails is said
+   * as Unpair's failure is, its revoke's 404 (gone already) aside: the window shows it, and
+   * the owner removes the computer in "Your computers", since its link may have attached (its
+   * claimed row gone, so the pairing's end revokes nothing). A claim not settled in
+   * `POLL_TIMEOUT_S` is left to the pairing's end, which revokes the device a claimed row
+   * made; a late paired answer then leaves the helper holding that revoked device, and its
+   * link says so (REMOVED) at its attach.
    */
   async #claimCancelled(claim: ReturnType<NonNullable<DeviceStore["claim"]>>): Promise<void> {
     let timer: NodeJS.Timeout | undefined;
@@ -441,8 +461,10 @@ export class Pairing extends EventEmitter<{ changed: [] }> {
       await this.#owner.read("devices/revoke", { device_id: answer.device_id });
     } catch (error) {
       if (!(error instanceof Refused && error.status === 404)) {
-        console.error(`the device a cancelled pairing claimed was not removed: ${
-          error instanceof Error ? error.message : String(error)}`);
+        throw new PairingFailed("The pairing was cancelled, but the computer it had paired " +
+                                `was not removed from your account (${
+                                  error instanceof Error ? error.message : String(error)}). ` +
+                                "Remove it in Your computers.");
       }
     }
   }

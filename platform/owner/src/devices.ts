@@ -26,7 +26,8 @@
  *   device's first attach, at the device's removal, at a retry that finds its device fenced by
  *   a restore (revoked, its row kept), or at the device's cancel, which then revokes the device
  *   its claim made: the device gives up a pairing whose device it never held (the app waits
- *   for a cancelled helper's claim first, and drops a device it answered as Unpair does).
+ *   for a cancelled helper's claim first, and drops a device it answered: the helper forgets
+ *   it, then it is revoked, Unpair's order reversed, so no link says it was removed).
  * - **A device's row** is its key: a call bound by the key (`device` binding) acts only while
  *   the row stands. A revoke (`deviceRevoke`) deletes the row, settles every live run at the
  *   device `unknown` (ADR-040 decision 7) and closes its socket `device_revoked`; the doors

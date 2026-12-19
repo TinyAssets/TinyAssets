@@ -2,9 +2,10 @@
  * The app's cancel of a pairing the protected install's helper claims (`app/pairing.ts`
  * `pair`, `#claimCancelled`), in Node with Electron's network and shell stood in: the helper
  * claims on its own connection, so the user's cancel can cross a poll it already sent. The app
- * waits for the helper's answer before it ends the pairing at the doors; a device the helper
- * got that way is dropped as Unpair drops one, the helper forgetting it before the owner's
- * object revokes it (`untangle-2026-11/pairing-claim-retry.md` decision 3).
+ * waits for the helper's answer before it ends the pairing at the doors, the code shown no
+ * more; a device the helper got that way is dropped in Unpair's order reversed, the helper
+ * forgetting it before the owner's object revokes it, and a drop that fails is said
+ * (`untangle-2026-11/pairing-claim-retry.md` decision 3).
  */
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -79,19 +80,28 @@ function helperStore() {
   return { store, claimed, answer: (value: Answer) => answer(value) };
 }
 
-/** The owner's account as the app reads it: a pairing asked, a device revoked. */
-const owner = {
-  signedIn: true,
-  signIns: 1,
-  read: async (path: string) => {
-    steps.push(`owner ${path}`);
-    return path === "devices/pair"
-      ? { device_code: "code", user_code: "BBBB-BBBB", interval: 5,
-          verification_uri: `${ORIGIN}/app#devices`,
-          verification_uri_complete: `${ORIGIN}/app#devices/BBBB-BBBB` }
-      : {};
-  },
-} as unknown as Owner;
+/**
+ * The owner's account as the app reads it: a pairing asked, a device revoked, or its revoke
+ * failing as an unreachable account's does.
+ */
+function account(revoke: "taken" | "unreached" = "taken"): Owner {
+  return {
+    signedIn: true,
+    signIns: 1,
+    read: async (path: string) => {
+      steps.push(`owner ${path}`);
+      if (path === "devices/revoke" && revoke === "unreached") {
+        throw new Error("TinyAssets could not be reached");
+      }
+      return path === "devices/pair"
+        ? { device_code: "code", user_code: "BBBB-BBBB", interval: 5,
+            verification_uri: `${ORIGIN}/app#devices`,
+            verification_uri_complete: `${ORIGIN}/app#devices/BBBB-BBBB` }
+        : {};
+    },
+  } as unknown as Owner;
+}
+const owner = account();
 
 describe("a pairing the helper claims, cancelled", () => {
   it("drops a device the helper's poll already sent was answered, before the pairing ends",
@@ -106,6 +116,47 @@ describe("a pairing the helper claims, cancelled", () => {
     await vi.waitFor(() => expect(steps).toContain(`doors ${DEVICE_CANCEL_PATH}`));
     expect(steps).toEqual(["owner devices/pair", "helper cancel", "helper forget",
                            "owner devices/revoke", `doors ${DEVICE_CANCEL_PATH}`]);
+  });
+
+  it("says a drop whose revoke fails, for the owner to remove the computer", async () => {
+    const helper = helperStore();
+    const pairing = await Pairing.open(helper.store, account("unreached"),
+                                       join(folder, "pairing.txt"));
+    const paired = pairing.pair();
+    await helper.claimed;
+    pairing.cancel();
+    helper.answer(DEVICE);
+    await expect(paired).rejects.toEqual(new PairingFailed(
+      "The pairing was cancelled, but the computer it had paired was not removed from your " +
+      "account (TinyAssets could not be reached). Remove it in Your computers."));
+    await vi.waitFor(() => expect(steps).toContain(`doors ${DEVICE_CANCEL_PATH}`));
+    expect(steps).toEqual(["owner devices/pair", "helper cancel", "helper forget",
+                           "owner devices/revoke", `doors ${DEVICE_CANCEL_PATH}`]);
+  });
+
+  it("shows no code while the helper's claim settles, and a Pair meanwhile asks after it",
+     async () => {
+    const helper = helperStore();
+    const pairing = await Pairing.open(helper.store, owner, join(folder, "pairing.txt"));
+    const paired = pairing.pair();
+    await helper.claimed;
+    expect((await pairing.view()).state).toBe("pairing");
+    pairing.cancel();
+    await vi.waitFor(async () => expect((await pairing.view()).state).toBe("unpaired"));
+    const again = pairing.pair();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(steps).toEqual(["owner devices/pair", "helper cancel"]);
+    helper.answer({ said: "the claim was cancelled, or another took its place" });
+    await expect(paired).rejects.toEqual(new PairingFailed("The pairing was cancelled."));
+    await vi.waitFor(() => expect(steps.filter((step) => step === "owner devices/pair"))
+      .toHaveLength(2));
+    expect(steps).toEqual(["owner devices/pair", "helper cancel",
+                           `doors ${DEVICE_CANCEL_PATH}`, "owner devices/pair"]);
+    pairing.cancel();
+    helper.answer({ said: "the claim was cancelled, or another took its place" });
+    await expect(again).rejects.toEqual(new PairingFailed("The pairing was cancelled."));
+    await vi.waitFor(() => expect(steps.filter((step) => step === `doors ${DEVICE_CANCEL_PATH}`))
+      .toHaveLength(2));
   });
 
   it("only ends the pairing when the helper's claim was cancelled before any answer",

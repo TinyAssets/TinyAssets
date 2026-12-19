@@ -467,7 +467,9 @@ export class Helper {
    * the pairing it was polling is polled no more, and an approval of it that comes later
    * claims nothing (only this helper's proof claims it). A poll already sent is answered as it
    * comes: a pairing claimed by then is kept here, and the app, which waits for this answer
-   * after its cancel, drops it as Unpair does (`pairing.ts` `#claimCancelled`).
+   * after its cancel, drops it in Unpair's order reversed, this helper forgetting it before
+   * the owner revokes it, so its link never says it was removed (`pairing.ts`
+   * `#claimCancelled`).
    */
   async #claim(user: User, ask: Ask): Promise<Record<string, unknown>> {
     const made = deviceClaim(typeof ask.device_code === "string" ? ask.device_code : "",
