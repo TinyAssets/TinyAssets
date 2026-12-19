@@ -922,10 +922,13 @@ platform's tests, and `platform/deploy/` is release-critical (d3 §B2–§B4, §
       - [x] A sync removal in the workspace its user is refused (a run's read-only folder) told
         and left, the run going on (`untangle/sync-unremovable`, owed in
         `device-scratch-clear.md`). Done: `sync-unremovable.md`.
-        - [ ] A sync write a run's read-only folder refuses told and left, the owner's file
+        - [x] A sync write a run's read-only folder refuses told and left, the owner's file
           taken once it can be: the workspace's, which throws, and a resume's `placeIn` into a
           session home, which fails the resume, named (`untangle/sync-unwritable`, owed in
-          `sync-unremovable.md`).
+          `sync-unremovable.md`). Done: `sync-unwritable.md`; the resume stays failed, named,
+          by its research.
+          - [ ] `fsafe.ts` `commit` lets its temp file go where its rename is refused, with the
+            next image build (`untangle/fsafe-commit-temp`, owed in `sync-unwritable.md`).
     - [ ] The core's `homeDirs` makes a home's `tmp` by `homeTmp`, landing with the image build it
       needs (`untangle/home-tmp-image`, owed in `device-scratch.md`).
     - [ ] The first Developer ID release and the founder's signed install, a write into the app
