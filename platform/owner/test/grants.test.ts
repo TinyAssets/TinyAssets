@@ -600,8 +600,6 @@ describe("only the owner's own act lifts a revoke", () => {
     inStores(r.stub, ({ grants }) => {
       grants.revoke(origin.client, at);
     });
-  const forgetRevoked = (r: Rig, clients: string[], binding = r.session(null)) =>
-    r.stub.grantForgetRevoked(binding, { clients });
   const fence = async (r: Rig) =>
     (await r.sql("SELECT mcp_through FROM grant_fences"))[0]!["mcp_through"];
 
@@ -634,62 +632,28 @@ describe("only the owner's own act lifts a revoke", () => {
     await r.stub.outsideAgents(r.bind(CHATGPT, { authenticated_at: signedBefore }));
     await revokedAt(r, CHATGPT, t - MONTH - 60);
     expect((await failure(() => r.stub.grantForget(r.bind(null), { client: CHATGPT.client })))
-      .message).toBe("only the owner, in its session, forgets an MCP client's revoke");
+      .message).toBe("only the owner lifts an MCP client's revoke, by setting its grant again");
     expect((await clients(r)).map((c) => [c.client, c.mode])).toEqual([[CHATGPT.client, "revoked"]]);
     expect((await failure(() => r.stub.outsideAgents(
       r.bind(CHATGPT, { authenticated_at: signedBefore })))).message).toBe("outside client revoked");
-  });
-
-  it("lifts an MCP revoke only in the owner's session, and the fence still stands",
-     async () => {
-    const r = await rig();
-    const t = clock();
-    const signedBefore = Math.floor(t - 3 * DAY);
-    await r.stub.outsideAgents(r.bind(CHATGPT, { authenticated_at: signedBefore }));
-    await r.stub.outsideAgents(r.bind(CLAUDE, { authenticated_at: signedBefore }));
-    await revokedAt(r, CHATGPT, t - 2 * DAY);
-    await revokedAt(r, CLAUDE, t - DAY);
-    const refused = await failure(() => forgetRevoked(r, [CHATGPT.client], r.bind(null)));
-    expect(refused.message).toBe("interactive owner session required");
-    expect((await kindsOf(r, "refusal")).at(-1)).toMatchObject({ decision: "deny" });
-    expect(await forgetRevoked(r, [CHATGPT.client, CLAUDE.client, DOT.client]))
-      .toEqual({ forgotten: [CHATGPT.client, CLAUDE.client], mcp_fence: t - DAY });
-    expect(await clients(r)).toEqual([]);
-    const [receipt] = (await kindsOf(r, "outside_grant")).slice(-1);
-    expect([receipt!["decision"], receipt!["session_id"] !== null]).toEqual(["forgotten", true]);
-    // The pre-revoke credential, and any client whose sign-in is unknown or older than the
-    // latest forgotten revoke, is never recorded; a sign-in after it is, as `full`.
-    for (const binding of [r.bind(CHATGPT, { authenticated_at: signedBefore }), r.bind(CHATGPT),
-                           r.bind(DOT, { authenticated_at: Math.floor(t - 2 * DAY) }),
-                           // within the revoke's clock margin: counted as before it
-                           r.bind(DOT, { authenticated_at: Math.ceil(t - DAY) + 2 })]) {
-      expect((await failure(() => r.stub.outsideAgents(binding))).message)
-        .toBe("a fresh sign-in is required after a revoke");
-    }
-    expect(await clients(r)).toEqual([]);
-    await r.stub.outsideAgents(r.bind(CHATGPT, { authenticated_at: Math.floor(t) }));
-    expect((await clients(r)).map((c) => [c.client, c.mode, c.generation, c.owner_set]))
-      .toEqual([[CHATGPT.client, "full", 1, 0]]);
-    expect((await failure(() => forgetRevoked(r, [CHATGPT.client]))).message)
-      .toBe("only a revoked grant is forgotten; revoke it first");
-    expect((await failure(() => forgetRevoked(r, []))).message)
-      .toBe("forget names 1 to 100 distinct outside clients");
   });
 
   it("never forgets a revoked row an agent or stamped work holds", async () => {
     const r = await rig();
     const muse = await r.register(MUSE);
     await revokedAt(r, MUSE, clock() - DAY);
-    expect((await failure(() => forgetRevoked(r, [MUSE.client]))).message)
-      .toBe("an agent or a held registration still holds this client's grant");
     await expect(r.sql("DELETE FROM outside_clients WHERE client = ?", MUSE.client))
       .rejects.toThrow(/never deleted/);
     await r.stub.deleteAgent(r.session(null), { agent_id: muse });
-    await r.sql("UPDATE outside_clients SET held = 1 WHERE client = ?", MUSE.client);
-    expect((await failure(() => forgetRevoked(r, [MUSE.client]))).message)
+    // The binder's forget of a deleted key is the one door that names the row it forgets.
+    const { origin } = await r.keyed("0123456789abcdef");
+    await r.stub.grantRevoke(r.bind(null), { client: origin.client });
+    await r.sql("UPDATE outside_clients SET held = 1 WHERE client = ?", origin.client);
+    const forget = () => r.stub.grantForget(r.bind(null), { client: origin.client });
+    expect((await failure(forget)).message)
       .toBe("an agent or a held registration still holds this client's grant");
-    await r.sql("UPDATE outside_clients SET held = 0 WHERE client = ?", MUSE.client);
-    expect((await forgetRevoked(r, [MUSE.client])).forgotten).toEqual([MUSE.client]);
+    await r.sql("UPDATE outside_clients SET held = 0 WHERE client = ?", origin.client);
+    expect(await forget()).toEqual({ client: origin.client, forgotten: true });
   });
 
   it("counts no revoked row toward the live bound, and never forgets a revoke within the " +
@@ -717,8 +681,9 @@ describe("only the owner's own act lifts a revoke", () => {
   it("forgets the oldest revoked row past the revoked bound, moving the fence",
      async () => {
     const r = await rig();
-    const t = clock();
-    await r.stub.outsideAgents(r.bind(CHATGPT, { authenticated_at: Math.floor(t - 40 * DAY) }));
+    const t = Math.floor(clock());
+    const signedBefore = t - 40 * DAY;  // a sign-in from before the revoke
+    await r.stub.outsideAgents(r.bind(CHATGPT, { authenticated_at: signedBefore }));
     await r.stub.outsideAgents(r.bind(CLAUDE));
     await revokedAt(r, CHATGPT, t - 31 * DAY);
     await revokedAt(r, CLAUDE, t - 30 * DAY);
@@ -733,7 +698,16 @@ describe("only the owner's own act lifts a revoke", () => {
     const fillers = Array.from({ length: GRANT_LIMITS.maxOwnerClients - 1 }, (_, n) => filler(n));
     expect((await clients(r)).map((c) => c.client).sort())
       .toEqual([CLAUDE.client, ...fillers].sort());
-    expect(await fence(r)).toBeGreaterThan(0);
+    expect(await fence(r)).toBe(t - 31 * DAY);
+    // The fence stands: the pre-revoke credential, and a sign-in of unknown time, are never
+    // recorded; a sign-in after it is, as a fresh `full` row.
+    for (const binding of [r.bind(CHATGPT, { authenticated_at: signedBefore }), r.bind(CHATGPT)]) {
+      expect((await failure(() => r.stub.outsideAgents(binding))).message)
+        .toBe("a fresh sign-in is required after a revoke");
+    }
+    await r.stub.outsideAgents(r.bind(CHATGPT, { authenticated_at: t }));
+    expect((await clients(r)).filter((c) => c.client === CHATGPT.client)
+      .map((c) => [c.mode, c.generation, c.owner_set])).toEqual([["full", 1, 0]]);
   });
 
   it("keeps the fence at the newest revoke forgotten, and never lowers it",
@@ -746,8 +720,10 @@ describe("only the owner's own act lifts a revoke", () => {
     await revokedAt(r, CHATGPT, t - 2 * DAY);
     await revokedAt(r, CLAUDE, t - DAY);
     // Newer first: forgetting the older revoke leaves the fence where the newer put it.
-    expect((await forgetRevoked(r, [CLAUDE.client])).mcp_fence).toBe(t - DAY);
-    expect((await forgetRevoked(r, [CHATGPT.client])).mcp_fence).toBe(t - DAY);
+    for (const origin of [CLAUDE, CHATGPT]) {
+      await r.sql("DELETE FROM outside_clients WHERE client = ?", origin.client);
+      expect(await fence(r)).toBe(t - DAY);
+    }
     await expect(r.sql("UPDATE grant_fences SET mcp_through = ?", t - 2 * DAY))
       .rejects.toThrow(/only ever rises/);
     await expect(r.sql("DELETE FROM grant_fences")).rejects.toThrow(/only ever rises/);
@@ -758,16 +734,6 @@ describe("only the owner's own act lifts a revoke", () => {
       .message).toBe("a fresh sign-in is required after a revoke");
     await r.stub.outsideAgents(r.bind(DOT, { authenticated_at: edge + 1 }));
     expect((await clients(r)).map((c) => c.client)).toEqual([DOT.client]);
-  });
-
-  it("forgets at most 100 distinct clients at once", async () => {
-    const r = await rig();
-    const many = Array.from({ length: 101 }, (_, i) => i.toString(16).padStart(64, "0"));
-    const refusal = "forget names 1 to 100 distinct outside clients";
-    expect((await failure(() => forgetRevoked(r, many))).message).toBe(refusal);
-    expect(await forgetRevoked(r, many.slice(0, 100))).toEqual({ forgotten: [], mcp_fence: 0 });
-    expect((await failure(() => forgetRevoked(r, [DOT.client, DOT.client]))).message)
-      .toBe(refusal);
   });
 
   it("moves the fence on any delete of a revoked MCP row, even around the module",

@@ -452,7 +452,7 @@ type Loose =
       | "connectionRevoke" | "flowFinish" | "admissionSet" | "wakeEvents" | "signinEvents"
       | "tierSet" | "egressOpen" | "egressReserve" | "egressBeat" | "egressSettle";
 /** The doors the doors call no more, which the object still takes, its types with it. */
-type Dropped = "grantForgetRevoked";
+type Dropped = never;
 /** What `DoorTypes` may say of a door, by its row. */
 type Parts<D> = (D extends keyof DoorAnswers ? "answer" : never)
   | (D extends keyof DoorRequests ? "values" | "handed"
