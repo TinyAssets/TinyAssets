@@ -360,7 +360,12 @@ export function deviceSocketRequest({ binding }: Bound): Request {
 /** What a device's poll claims its pairing with, beside the code (`pairCode`). */
 export interface PairClaim {
   readonly key_id: string;
-  /** Its key's proof over the pairing's code hash (`claimMessage`), as its poll sent it. */
+  /** The hash of the key secret the device made, as its poll sent it. */
+  readonly secret_hash: unknown;
+  /**
+   * Its key's proof over the pairing's code hash and `secret_hash` (`claimMessage`), as its
+   * poll sent it.
+   */
   readonly proof: unknown;
 }
 
@@ -384,7 +389,8 @@ export function pairCode(env: DoorsEnv, code: unknown):
   const stub = () => env.OWNER.getByName(parsed.owner);
   return {
     owner: parsed.owner,
-    claim: ({ key_id, proof }) => stub().devicePairClaim({ code: parsed.hash, key_id, proof }),
+    claim: ({ key_id, secret_hash, proof }) => stub().devicePairClaim({
+      code: parsed.hash, key_id, secret_hash, proof }),
     cancel: () => stub().devicePairCancel({ code: parsed.hash }),
   };
 }

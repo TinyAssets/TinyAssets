@@ -6,6 +6,7 @@ import { env } from "cloudflare:workers";
 import { vi } from "vitest";
 
 import { type Binding, PLATFORM_CALLER } from "../../contract/src/binding";
+import { newSecret, presentedKey } from "../../contract/src/api-key";
 import { claimMessage } from "../../contract/src/device";
 import { base64url } from "../../contract/src/envelope";
 import { acceptanceKey, answerKey } from "../../contract/src/operator-message";
@@ -541,9 +542,13 @@ export async function unseen(owner: string): Promise<void> {
   await env.OWNER_GATE.seen(owner);
 }
 
-/** A key a device holds for its pairing: its public half, and its signature over a text. */
+/**
+ * A key a device holds for its pairing: its public half, its signature over a text, and the
+ * key secret its claim makes (`contract/src/device.ts` `deviceClaim`), with its hash.
+ */
 export interface DeviceKey {
   readonly key: string;
+  readonly secret: { readonly secret: string; readonly hash: string };
   sign(message: string): Promise<string>;
 }
 
@@ -557,21 +562,39 @@ export async function deviceKey(): Promise<DeviceKey> {
   return {
     key: base64url(new Uint8Array(await crypto.subtle.exportKey("raw", pair.publicKey) as
       ArrayBuffer)),
+    secret: newSecret(),
     sign: async (message) => base64url(new Uint8Array(await crypto.subtle.sign(
       { name: "Ed25519" }, pair.privateKey, new TextEncoder().encode(message)))),
   };
 }
 
 /**
- * A device's poll of its pairing (`/device/token`) by `code`, with `held`'s proof over its
- * code's hash, or none.
+ * A device's poll of its pairing (`/device/token`) by `code`, as `held`'s claim makes it: its
+ * secret's hash and its proof over that and its code's hash; with no `held`, a hash and no
+ * proof. Its body, sent as `body` when given (a poll copied and sent again).
  */
-export async function pairPoll(code: string, held: DeviceKey | null): Promise<Response> {
-  const hash = heldTokenHash(code);
-  const proof = held === null || hash === null ? undefined : await held.sign(claimMessage(hash));
+export async function pairPoll(code: string, held: DeviceKey | null, body?: string):
+    Promise<Response> {
   return call(new Request(url("/device/token"), {
     method: "POST", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ device_code: code, ...proof === undefined ? {} : { proof } }) }));
+    body: body ?? await pollBody(code, held) }));
+}
+
+/** The body of `held`'s poll of the pairing of `code` (`pairPoll`). */
+export async function pollBody(code: string, held: DeviceKey | null): Promise<string> {
+  const hash = heldTokenHash(code);
+  const secretHash = held?.secret.hash ?? "0".repeat(64);
+  const proof = held === null || hash === null ? undefined
+    : await held.sign(claimMessage(hash, secretHash));
+  return JSON.stringify({ device_code: code, secret_hash: secretHash,
+                          ...proof === undefined ? {} : { proof } });
+}
+
+/** The device a poll by `held` was answered: its key, that id's with `held`'s secret. */
+export async function claimedDevice(answer: Response, held: DeviceKey):
+    Promise<{ device_key: string; device_id: string; name: string }> {
+  const { device_id: id, name } = await answer.json<{ device_id: string; name: string }>();
+  return { device_key: presentedKey(id, held.secret.secret), device_id: id, name };
 }
 
 /**
@@ -590,8 +613,7 @@ export async function pairedDevice(app: { access_token: string; session: string 
   if (answered.status !== 200) {
     throw new Error(`the pairing's approval: ${answered.status} ${await answered.text()}`);
   }
-  return (await pairPoll(asked.device_code, held))
-    .json<{ device_key: string; device_id: string; name: string }>();
+  return claimedDevice(await pairPoll(asked.device_code, held), held);
 }
 
 /** Whether the doors called `owner`'s object since the last look: what crossed its gate. */

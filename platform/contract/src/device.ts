@@ -11,10 +11,11 @@
  *   code (`USER_CODE_LENGTH` letters of RFC 8628 §6.1's base-20 alphabet), which the device
  *   shows and the owner's app shows beside the device's name and system. The owner approves or
  *   denies it in the app, in their own session (`devicePairAnswer`), and may withdraw it until
- *   it is claimed. The device polls `DEVICE_TOKEN_PATH` with its device code and its key's
- *   proof (`claimMessage`) at `PAIR_INTERVAL_S`, and once approved is handed its device key
- *   once: an ADR-028 key (`ta_key_<id>_<secret>`), whose object row is the device's. A device
- *   that gives its pairing up says so at `DEVICE_CANCEL_PATH`, with its device code.
+ *   it is claimed. The device polls `DEVICE_TOKEN_PATH` with its device code, the hash of a
+ *   key secret it made, and its key's proof over both (`deviceClaim`) at `PAIR_INTERVAL_S`,
+ *   and once approved is answered its device's id: its key is an ADR-028 key
+ *   (`ta_key_<id>_<secret>`) of that id and its own secret, whose object row is the device's.
+ *   A device that gives its pairing up says so at `DEVICE_CANCEL_PATH`, with its device code.
  * - **The link.** `GET DEVICE_PATH` upgraded, the device key its bearer. The object keeps one
  *   socket a device (a newer one replaces it), answers `LINK_PING` with `LINK_PONG` without
  *   waking (the runtime's auto-response), and counts the device present while its socket is
@@ -24,10 +25,12 @@
  */
 import { randomBytes } from "node:crypto";
 
+import { newSecret, presentedKey } from "./api-key.ts";
 import { whole } from "./checks.ts";
 import { RUNS_CEILING } from "./control.ts";
 import { sha256 } from "./digest.ts";
 import { ENGINE_SIGNINS, RUN_ID_CHARS } from "./limits.ts";
+import { heldTokenHash } from "./routing-mac.ts";
 import { BINDING_HEADER } from "./socket-shape.ts";
 import { SOURCE_ID_CHARS } from "./text.ts";
 
@@ -291,10 +294,45 @@ export const REPORT_SIGNATURE_HEADER = "X-TA-Report-Signature";
 /**
  * What a device signs to claim a pairing: the hash the owner's object keeps of its device
  * code (`routing-mac.ts` `heldTokenHash`), so only the holder of the pairing's key claims it,
- * and the proof names the pairing the object checks it against, whatever hands it on.
+ * and the proof names the pairing the object checks it against, whatever hands it on; and the
+ * hash of the key secret the device made for its claim (`api-key.ts` `secretHash`), which the
+ * doors write as its key's, so a proof copied from a poll claims only a key whose secret that
+ * device alone holds (`untangle-2026-11/pairing-claim-retry.md`).
  */
-export function claimMessage(codeHash: string): string {
-  return `ta-device-claim\n${codeHash}`;
+export function claimMessage(codeHash: string, secretHash: string): string {
+  return `ta-device-claim\n${codeHash}\n${secretHash}`;
+}
+
+/** A pairing's device as its claim was answered: its key, its id and the name it paired as. */
+export interface ClaimedDevice {
+  readonly device_key: string;
+  readonly device_id: string;
+  readonly name: string;
+}
+
+/**
+ * A device's claim of the pairing of `deviceCode`, as both of the desktop's claimers make it
+ * (`desktop/app/pairing.ts`, `desktop/helper/helper.ts`): a key secret made here for it alone
+ * and held in memory, and the poll's body, the same at every poll of it: the code, that
+ * secret's hash, and the pairing key's proof over both (`claimMessage`, by `sign`). A retry
+ * whose answer was lost is answered the same key, and a body copied from any poll claims a key
+ * whose secret only this claim holds. `paired` reads the doors' answer: the device, its key
+ * that id's with this secret, or null for no device. Null for a code of no token's shape.
+ */
+export function deviceClaim(deviceCode: string, sign: (message: string) => string):
+    { readonly body: string; paired(answer: Record<string, unknown>): ClaimedDevice | null }
+    | null {
+  const code = heldTokenHash(deviceCode);
+  if (code === null) {
+    return null;
+  }
+  const { secret, hash } = newSecret();
+  return {
+    body: JSON.stringify({ device_code: deviceCode, secret_hash: hash,
+                           proof: sign(claimMessage(code, hash)) }),
+    paired: ({ device_id: id, name }) => typeof id === "string" && typeof name === "string"
+      ? { device_key: presentedKey(id, secret), device_id: id, name } : null,
+  };
 }
 
 /**
