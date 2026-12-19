@@ -109,14 +109,17 @@ refuses while one is owed. Research first (Fact 14), at `32c9b7f2e`.
      repository (`owner/name`), a GitHub host (`github.com`, `www.github.com`,
      `raw.githubusercontent.com`, standing as a host) or a route that names a path (one of those
      six words, with a `/` or `\` after it and no letter, digit, `_` or `-` before it). Each is
-     looked for in each spelling the check reads (`spellings`): at each depth of script and JSON
-     escapes (none, one, and on while any is left), with the references React writes decoded,
-     tabs, CRs and LFs dropped, `%xx` decoded, NFKC, default-ignorable characters dropped,
-     ideographic full stops made dots, and lowercased. These are not every spelling a browser
-     reads: markup may hold no other encoding (below). What is found fails as named "outside
-     lib/site.ts's strings". So the check reads no URL: a dot segment, whitespace, an entity,
-     `%xx`, a backslash, a port or a user, a quote of another kind, an owner split across texts
-     or a route standing apart is no allowed string between a pair, and fails.
+     looked for in each spelling the check reads (`spellings`): from the text and from the text
+     with its references decoded (an SVG script's parser decodes them before the script reads
+     its escapes), at each depth of script and JSON escapes (none, one, and on while any is
+     left), with the references decoded again (`&amp;`, `&lt;`, `&gt;`, `&quot;`, `&apos;` and
+     every `;`-closed numeric one), tabs, CRs and LFs dropped, `%xx` decoded, NFKC,
+     default-ignorable characters dropped, ideographic full stops made dots, and lowercased.
+     These are not every spelling a browser reads: markup may hold no other encoding (below).
+     What is found fails as named "outside lib/site.ts's strings". So the check reads no URL: a
+     dot segment, whitespace, an entity, `%xx`, a backslash, a port or a user, a quote of another
+     kind, an owner split across texts or a route standing apart is no allowed string between a
+     pair, and fails.
    - **Built in the browser (`joinedAfter`):** a script's literal (a bundle's, or one of markup's
      inline scripts but JSON) that names one of those, and that the script joins more onto,
      fails, whichever repository it names. A template's head or middle is followed by its `${`.
@@ -129,12 +132,16 @@ refuses while one is owed. Research first (Fact 14), at `32c9b7f2e`.
      substitution, the join's own value is followed in turn. Any other parent takes the value as
      it is. A script that does not parse fails, as does an export holding no allowed string.
    - **References React does not write (`UNREAD`):** in a page, an SVG or XML, every `&` that
-     does not start `&amp;`, `&lt;`, `&gt;`, `&quot;`, `&apos;` or a `;`-closed numeric
-     reference, as React writes them (lower case, `x` before hex), fails: HTML's other named
-     references (`&period;`, `&sol;`, `&colon;`, `&Tab;`, `&NewLine;`), a numeric one with no
-     `;`, an upper-case form and a bare `&`. The whole text is held, inline scripts too: Next
-     escapes their `&` as `\u0026`, and an SVG script's references are decoded. Today's markup
-     holds only `&quot;` (20), `&#x27;` (29) and `&amp;` (2).
+     does not start one of the five references React writes, in text and attributes alike
+     (`&amp;`, `&lt;`, `&gt;`, `&quot;`, `&#x27;`), fails: every other named reference
+     (`&period;`, `&sol;`, `&Tab;`, `&apos;`), every other numeric one (`&#92;`, `&#46;`,
+     `&#x2e;`), one with no `;`, another case and a bare `&`. The whole text is held, inline
+     scripts too: Next escapes their `&` as `\u0026`, so none holds one. So no reference can
+     spell a character the check does not see, nor a backslash that an SVG script, whose
+     references its parser decodes first, reads as an escape
+     (`location="https://github&#92;u002ecom/…"`). Today's markup holds only `&quot;` (20),
+     `&#x27;` (29) and `&amp;` (2). Its cost: hand-written markup can use no other reference,
+     numeric ones included; none does today.
    - **Markup that runs, rebases or embeds its links (`MOVES`):** in a page, an SVG or XML, a
      `<base>` element, `xml:base`, an event handler's attribute (`on` and letters, then `=`), a
      `javascript:` URL or a `data:` URL fails outright, in the text or any of its spellings,
@@ -172,7 +179,7 @@ refuses while one is owed. Research first (Fact 14), at `32c9b7f2e`.
      `UNREAD` in each markup kind and spelling (and none in a bundle, payload or prose),
      core-js and the builder's grammar each have a case. Each change to `PAIRS` (each character
      added to a side, each removed, the quote replaced) fails a test (662 of 662), as does each
-     of the check's mutations (97 of 97).
+     of the check's mutations (101 of 101).
    - **Where it runs:**
      - in the `site` job on every PR (decision 4), on today's tree, after the site's tests;
      - in the dry run's checks job after the manifest is applied (`git rm`/`git mv`, so the

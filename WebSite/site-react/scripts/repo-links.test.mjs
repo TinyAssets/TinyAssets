@@ -15,7 +15,7 @@ const UNMADE = "it names the repository, GitHub or a tree route outside lib/site
 const MOVED = "it runs, rebases or embeds a link in markup (a <base>, xml:base, an on… " +
   "handler, javascript: or data:), which the check does not read";
 const UNWRITTEN = "it writes a character reference React does not (only &amp; &lt; &gt; &quot; " +
-  "&apos; and ;-closed numeric ones are read)";
+  "and &#x27; may stand in markup)";
 const BUILT = "it goes on with a part built in the browser";
 /** A builder's strings for the tests, with made-up paths, and the paths main holds of them. */
 const STRINGS = [URL, `github.com/${REPO}`, `git clone ${URL}.git`, `${URL}/tree/main/docs`,
@@ -183,7 +183,7 @@ test("refuses markup that runs or rebases a link, in any spelling, and only mark
     ['<a href="java\nscript:go()">x</a>', "index.html"], ["<p>&lt;base href=x&gt;</p>", "a.html"],
     ['<script>x="\\u003cbase href=/>"</script>', "index.html"],
   ]) {
-    assert.deepEqual(fails(code, file), ["moved"], `${file}: ${code}`);
+    assert.ok(fails(code, file).includes("moved"), `${file}: ${code}`);
   }
   // Not markup: bundles hold all four in React DOM itself, and prose may name them.
   for (const [code, file] of [
@@ -212,15 +212,30 @@ test("refuses every character reference React does not write, in markup only", (
     ["<p>&AMP;</p>", "index.html"], ["<p>&Lt;</p>", "index.html"],
     ['<script>x="&period;"</script>', "index.html"],
     ['<svg><script>x="&sol;"</script></svg>', "a.svg"],
+    // Review 6421277189: no reference but React's five, so none numeric, `&#x27;` aside.
+    ["<p>&apos;</p>", "index.html"], ["<p>&#46;</p>", "index.html"], ["<p>&#x2E;</p>", "a.xml"],
+    ["<p>&#39;</p>", "index.html"], ["<p>&#x27</p>", "index.html"], ["<p>&#X27;</p>", "a.svg"],
+    ['<svg><script>x="&#92;"</script></svg>', "index.html"],
   ]) {
     assert.ok(fails(code, file).includes("unwritten"), `${file}: ${code}`);
   }
-  // React's own: the four it escapes with, `&#x27;`, XML's `&apos;` and `;`-closed numeric ones.
-  assert.deepEqual(fails("<p>&amp;&lt;&gt;&quot;&#x27;&apos;&#46;&#x2E;</p>"), []);
+  // React's own five, in text and in an attribute.
+  assert.deepEqual(fails('<p title="&amp;&lt;&gt;&quot;&#x27;">&amp;&lt;&gt;&quot;&#x27;</p>'), []);
   // Not markup: a bundle, a payload or prose may hold any `&`.
   for (const [code, file] of [['x="&period;"&&y', BUNDLE], ["0:\"R&D &sol;\"" + "\n", PAYLOAD],
                               ["- R&D &period;\n", "llms.txt"]]) {
     assert.deepEqual(fails(code, file), [], `${file}: ${code}`);
+  }
+});
+
+test("refuses a reference an SVG script's parser makes an escape, in a page or an SVG", () => {
+  // Review 6421277189: the parser decodes `&#92;` to `\` before the script reads `\u002e`, so
+  // the reference is read first too, and markup may not hold it.
+  const script = "<svg><script>location=\"https://github&#92;u002ecom/TinyAssets&#92;u002f" +
+    "TinyAssets/tre&#92;u0065/main/openspec/specs\"</script></svg>";
+  for (const file of ["gone.html", "icon.svg"]) {
+    const found = fails(script, file);
+    assert.ok(found.includes("unmade") && found.includes("unwritten"), `${file}: ${found}`);
   }
 });
 
@@ -333,6 +348,9 @@ test("finds the repository, GitHub or a tree route however the browser may spell
     assert.deepEqual(fails(`<p>${text}</p>`), [], text);
   }
   assert.deepEqual(spellings("A&amp;\\u0042%43\t\uff24"), ["a&\\u0042cd", "a&bcd"]);
+  // Both orders: references then escapes (an SVG script's parser), and escapes then references.
+  assert.deepEqual(spellings("&#92;u0041"), ["\\u0041", "a"]);
+  assert.deepEqual(spellings("\\u0026quot;"), ["\\u0026quot;", '"']);
 });
 
 test("fails a script's literal naming the repository when the script joins more after it", () => {

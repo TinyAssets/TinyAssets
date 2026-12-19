@@ -1,6 +1,8 @@
 /**
- * The site links into this repository only with the strings `lib/site.ts` makes, and each of
- * those names a path of main the tree holds (`git ls-files --cached`).
+ * The check holds the site's own builders' output to the tree, and refuses every encoding React
+ * does not write rather than decoding it. The site links into this repository only with the
+ * strings `lib/site.ts` makes, and each of those names a path of main the tree holds
+ * (`git ls-files --cached`).
  *
  * The builder: every string of `SITE` that names the repository is allowed, and only those. Each
  * is the repository's URL (or that URL without its scheme), after nothing or `git clone `,
@@ -18,11 +20,10 @@
  * spellings the check reads (`spellings`): it fails as a string the builder did not make. So the
  * check reads no URL: it knows the builder's strings and refuses any other. A script's literal
  * naming one that the script joins more onto (`joinedAfter`) fails as built in the browser, and a
- * script that does not parse fails. The check holds the site's own builders' output, and refuses
- * every encoding React does not write rather than decoding it: in markup, a character reference
- * other than the ones React writes (`UNREAD`) fails, and so does markup that runs, rebases or
- * embeds a link (`MOVES`: a `<base>`, `xml:base`, an `on…` handler, a `javascript:` or a `data:`
- * URL), as the export has none. What stays outside the rule: `site-spec-links.md` decision 3's
+ * script that does not parse fails. In markup, a character reference other than the five React
+ * writes (`UNREAD`) fails, and so does markup that runs, rebases or embeds a link (`MOVES`: a
+ * `<base>`, `xml:base`, an `on…` handler, a `javascript:` or a `data:` URL), as the export has
+ * none. What stays outside the rule: `site-spec-links.md` decision 3's
  * "Where the rule ends".
  *
  *   npm run check:links    (after `npm run build`)
@@ -182,23 +183,29 @@ function paired(text, at, end, plain) {
 }
 
 /**
- * The character references React writes in markup (`&amp;`, `&lt;`, `&gt;`, `&quot;`, `&#x27;`),
- * the one more XML names (`&apos;`) and `;`-closed numeric ones, written as React writes them
- * (lower case, `x` before hex): the only ones `spellings` decodes.
+ * The character references markup may hold: exactly the five React writes, in text and in
+ * attributes alike (`&amp;`, `&lt;`, `&gt;`, `&quot;`, `&#x27;`). Today's export holds `&amp;`,
+ * `&quot;` and `&#x27;`, and nothing else writes any other.
  */
-const WRITTEN = String.raw`#(\d+)|#x([\da-fA-F]+)|(amp|lt|gt|quot|apos)`;
-const ENTITY = new RegExp(`&(?:${WRITTEN});`, "g");
+const WRITTEN = ["amp", "lt", "gt", "quot", "#x27"];
 /**
- * In markup, an `&` that starts no reference `WRITTEN` holds: a reference React does not write
- * (HTML's other named ones, such as `&period;`, `&colon;` or `&Tab;`, or one with no `;`), or a
- * bare `&`, which React escapes. The whole text is held to it, inline scripts too: Next escapes
- * their `&` as `\u0026`, and an SVG script's references are decoded. The export has none, so each
- * fails rather than being decoded.
+ * In markup, an `&` that starts no reference of `WRITTEN`: any other named one (`&period;`,
+ * `&colon;`, `&Tab;`, `&apos;`), any other numeric one (`&#92;`, `&#46;`, `&#x2e;`), one with no
+ * `;`, any other case, or a bare `&`, which React escapes. The whole text is held to it, inline
+ * scripts too: Next escapes their `&` as `\u0026`, so none holds one. So no reference in markup
+ * can spell a character the check does not see, or an escape a script reads after the parser
+ * decodes it (an SVG script's, whose references the parser decodes before the script runs). Its
+ * cost: hand-written markup cannot use another reference; the export has none.
  */
-const UNREAD = new RegExp(`&(?!(?:${WRITTEN});)`, "g");
+const UNREAD = new RegExp(`&(?!(?:${WRITTEN.join("|")});)`, "g");
 /** What the check makes of a reference React does not write. */
 const UNWRITTEN = "it writes a character reference React does not (only &amp; &lt; &gt; &quot; " +
-  "&apos; and ;-closed numeric ones are read)";
+  "and &#x27; may stand in markup)";
+/**
+ * The references `spellings` decodes: `WRITTEN`'s, `&apos;` and every `;`-closed numeric one,
+ * more than markup may hold, since decoding more only finds more.
+ */
+const ENTITY = /&(?:#(\d+)|#x([\da-fA-F]+)|(amp|lt|gt|quot|apos));/g;
 const NAMED = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'" };
 const entity = (_, decimal, hex, name) => (name ? NAMED[name]
   : String.fromCodePoint(decimal ? Number(decimal) : Number.parseInt(hex, 16)));
@@ -217,25 +224,27 @@ function decoded(text) {
   }
 }
 /**
- * `text` as the browser and GitHub may read a name, host or route in it, once for each depth of
- * script and JSON escapes it holds (none decoded, one level, an escape escaped decoded twice, and
- * on while any is left), since a text may be read at any of them: each with the references
- * `WRITTEN` holds decoded (markup may hold no other: `UNREAD`), tabs, CRs and LFs dropped (the
- * URL standard drops them anywhere), `%xx` decoded, NFKC-normalized, the default-ignorable
- * characters UTS 46 maps to nothing dropped, the ideographic full stops it maps to `.` made dots,
- * and lowercased. These are the spellings the check reads, not every one a browser may: what
- * markup could encode otherwise fails (`UNREAD`, `MOVES`).
+ * `text` as the check reads a name, host or route in it. It starts from the text and from the
+ * text with `ENTITY`'s references decoded, as an SVG script's parser decodes them before the
+ * script reads its escapes. From each, once for each depth of script and JSON escapes it holds
+ * (none decoded, one level, an escape escaped decoded twice, and on while any is left), since a
+ * text may be read at any of them: each with `ENTITY`'s references decoded, tabs, CRs and LFs
+ * dropped (the URL standard drops them anywhere), `%xx` decoded, NFKC-normalized, the
+ * default-ignorable characters UTS 46 maps to nothing dropped, the ideographic full stops it maps
+ * to `.` made dots, and lowercased. These are the spellings the check reads, not every one a
+ * browser may: what markup could encode otherwise fails (`UNREAD`, `MOVES`).
  */
 export function spellings(text) {
-  const depths = [text];
-  for (let next = text.replace(ESCAPE, escape); next !== depths.at(-1);
-    next = next.replace(ESCAPE, escape)) {
-    depths.push(next);
+  const depths = new Set();
+  for (const start of [text, text.replace(ENTITY, entity)]) {
+    for (let each = start; !depths.has(each); each = each.replace(ESCAPE, escape)) {
+      depths.add(each);
+    }
   }
-  return depths.map((each) => each.replace(ENTITY, entity).replace(/[\t\r\n]/g, "")
+  return [...new Set([...depths].map((each) => each.replace(ENTITY, entity).replace(/[\t\r\n]/g, "")
     .replace(/(?:%[\da-f]{2})+/gi, decoded)
     .normalize("NFKC").replace(/\p{Default_Ignorable_Code_Point}/gu, "")
-    .replace(/[。｡]/g, ".").toLowerCase());
+    .replace(/[。｡]/g, ".").toLowerCase()))];
 }
 
 const { SyntaxKind } = ts;
