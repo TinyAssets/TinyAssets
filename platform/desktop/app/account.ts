@@ -45,11 +45,11 @@ export class Owner {
   #renewing: Promise<string> | null = null;
   #signIns = 0;
 
-  private constructor(kept: boolean, file: string, held: Held | null,
+  private constructor(kept: boolean, file: Kept, held: Held | null,
                       forgotten: string | null) {
     this.kept = kept;
     this.forgotten = forgotten;
-    this.#kept = new Kept(file);
+    this.#kept = file;
     this.#held = held;
   }
 
@@ -60,13 +60,14 @@ export class Owner {
    * here (`FORGOTTEN`).
    */
   static async open(file: string): Promise<Owner> {
+    const kept = new Kept(file);
     if (!await keychain()) {
-      return new Owner(false, file, null, null);
+      return new Owner(false, kept, null, null);
     }
-    const opened = await new Kept(file).open();
+    const opened = await kept.open();
     return opened.kind === "kept"
-      ? new Owner(true, file, { access_token: null, refresh_token: opened.secret }, null)
-      : new Owner(true, file, null, opened.kind === "unreadable" ? FORGOTTEN : null);
+      ? new Owner(true, kept, { access_token: null, refresh_token: opened.secret }, null)
+      : new Owner(true, kept, null, opened.kind === "unreadable" ? FORGOTTEN : null);
   }
 
   get signedIn(): boolean {
