@@ -71,7 +71,8 @@ The whole research, with file and line for each claim:
    bound test now pins that refusal whole. No other spec, doc or skill names the deleted door.
 7. **The `limits` row** stays owed on the two sibling lines still open in `limits-guard.md`'s
    Owed (`untangle/inbound-agent-width` and `untangle/fallbacks-vendor-limit` landed first); its
-   state names two caps and no longer this branch. No row changes state, so `commitments-table.md` decision 3's counts stand.
+   state names two caps and no longer this branch. No row changes state, so
+   `commitments-table.md` decision 3's counts stand.
 
 ## As built
 
