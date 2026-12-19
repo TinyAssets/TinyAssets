@@ -285,6 +285,10 @@ export function census(copy: Copy, tiers: Tiers): Census {
       hardlinks: sum((owner) => owner.tree.hardlinks),
       sqlite_in_user_files: sum((owner) => owner.tree.sqliteInUser),
       archived_stores: sum((owner) => owner.tree.archived.length),
+      // What an owner or their agent named at the image root or a center's top, carried as
+      // their files (`OWNER_NAMED`): how many at each, never a name or a digest.
+      owner_named: { root: sum((owner) => owner.tree.ownerNamed.root),
+                     center: sum((owner) => owner.tree.ownerNamed.center) },
     },
     rows: { policies: sum((owner) => owner.tree.rows.policy),
             collection_rows: sum((owner) => owner.tree.rows.collection),
@@ -342,6 +346,8 @@ export function census(copy: Copy, tiers: Tiers): Census {
     row("links", owner.tree.links.length);
     row("refused_names", owner.tree.refused.length);
     row("ignored", owner.tree.ignored);
+    row("owner_named_root", owner.tree.ownerNamed.root);
+    row("owner_named_center", owner.tree.ownerNamed.center);
     const policy = policies.get(owner.key);
     if (policy !== undefined && "document" in policy.mapped) {
       row("policy_old", policy.old !== null);

@@ -18,6 +18,7 @@ import { PLATFORM } from "../../ci/paths";
 import { FILE_DEFAULTS } from "../../contract/src/file-defaults";
 import { IMPORTED, portableName, unportable } from "../../contract/src/paths";
 import { DEFAULT_IGNORES, ignoredBy } from "../../contract/src/sync-ignore";
+import { buildTree } from "../build";
 import { buildBundles, HELD } from "../bundle";
 import { census } from "../census";
 import { ERASURE_SOURCES } from "../erasure";
@@ -78,7 +79,7 @@ describe("the census", () => {
       files: 10, dirs: 5, bytes: (report["files"] as { bytes: number }).bytes, inline_files: 9,
       largest: (report["files"] as { largest: number }).largest, links: 1, refused_names: 2,
       ignored: 2, ignored_trees: 1, specials: 1, hardlinks: 0, sqlite_in_user_files: 0,
-      archived_stores: 8,
+      archived_stores: 8, owner_named: { root: 0, center: 0 },
     });
     expect((report["files"] as { largest: number }).largest).toBe(4 * 1024 * 1024 + 10);
     expect(report["rows"]).toEqual({ policies: 2, collection_rows: 2, body_bytes: 27 });
@@ -171,13 +172,66 @@ describe("rule 0", () => {
     expect(table).toContain(`${keyOf(BOB)}\tproblem unknown_table\troot/.centers.db/mystery`);
   });
 
-  it("refuses an entry no rule names, naming it by its digest alone", () => {
+  it("carries what an owner or their agent named at the image root or a center's top as their " +
+     "files (`OWNER_NAMED`), counted by level, never named", () => {
     const f = fresh();
-    writeFileSync(join(f.tree(BOB), "main", "mystery-novel.txt"), "who wrote this");
+    const root = f.tree(BOB);
+    writeFileSync(join(root, "main", "mystery-novel.txt"), "who wrote this");
+    // A folder whose name is no center's: carried, and read for tombstones all the same.
+    mkdirSync(join(root, "mystery drafts"));
+    writeFileSync(join(root, "mystery drafts", "chapter-1.md"), "a dark night");
+    writeFileSync(join(root, "mystery.txt"), "at the root");
+    const { report, ready, table, fleet } = census(f.copy, TIERS);
+    expect(report["problems"]).toEqual({});
+    expect(ready).toBe(true);
+    expect(report["files"]).toMatchObject({ owner_named: { root: 2, center: 1 } });
+    expect(table).toContain(`${keyOf(BOB)}\towner_named_root\t2`);
+    expect(table).toContain(`${keyOf(BOB)}\towner_named_center\t1`);
+    const bob = fleet.owners.find((owner) => owner.principal === BOB)!;
+    expect(bob.tree.carried.map((item) => item.path)).toEqual(expect.arrayContaining([
+      `${IMPORTED}/main/mystery-novel.txt`, `${IMPORTED}/mystery drafts`,
+      `${IMPORTED}/mystery drafts/chapter-1.md`, `${IMPORTED}/mystery.txt`]));
+    expect(JSON.stringify(report) + table).not.toContain("mystery");
+    for (const name of ["mystery-novel.txt", "mystery drafts", "mystery.txt"]) {
+      expect(JSON.stringify(report) + table).not.toContain(sha(name).slice(0, 12));
+    }
+  });
+
+  it("carries an owner's entry under a free name where the import makes its own or a Windows " +
+     "computer cannot hold it, recorded, the import's own never replaced", () => {
+    const f = fresh();
+    const root = f.tree(BOB);
+    const readme = "the owner's own readme";
+    writeFileSync(join(root, "README.md"), readme);
+    mkdirSync(join(root, ".records"));
+    writeFileSync(join(root, ".records", "x.txt"), "the owner's records");
+    writeFileSync(join(root, "main", ".records"), "a file of the owner's");
+    writeFileSync(join(root, "a:b.txt"), "colon");
+    const copy = f.copy;
+    const { report, ready, fleet } = census(copy, TIERS);
+    expect(report["problems"]).toEqual({});
+    expect(ready).toBe(true);
+    const bob = fleet.owners.find((owner) => owner.principal === BOB)!;
+    const I = IMPORTED;
+    expect(bob.tree.renamed.map((each) => [each.from, each.path]).sort()).toEqual([
+      [`${I}/.records`, `${I}/.records (2)`], [`${I}/README.md`, `${I}/README (2).md`],
+      [`${I}/a:b.txt`, `${I}/a-b.txt`], [`${I}/main/.records`, `${I}/main/.records (2)`],
+    ].sort());
+    const built = buildTree(bob, copy, null, null);
+    const size = (path: string) => built.entries.find((entry) => entry.path === path)?.size;
+    expect(size(`${I}/README (2).md`)).toBe(Buffer.byteLength(readme));
+    expect(size(`${I}/README.md`)).not.toBe(Buffer.byteLength(readme));
+    expect(size(`${I}/.records (2)/x.txt`)).toBe(Buffer.byteLength("the owner's records"));
+    expect(size(`${I}/renamed.txt`)).toBeGreaterThan(0);
+  });
+
+  it("refuses a center's folder its centers list does not name, never carrying its stores", () => {
+    const f = fresh();
+    makeStore(join(f.tree(BOB), "drafts", ".tinyassets.db"), "CREATE TABLE notes (x)", {});
     const { report, table } = census(f.copy, TIERS);
-    expect(report["problems"]).toEqual({ unknown_entry: 1 });
-    expect(table).toContain(`problem unknown_entry\tcenter/#${sha("mystery-novel.txt").slice(0, 12)}`);
-    expect(table).not.toContain("mystery");
+    expect(report["problems"]).toEqual({ unknown_center: 1 });
+    expect(table)
+      .toContain(`${keyOf(BOB)}\tproblem unknown_center\troot/#${sha("drafts").slice(0, 12)}`);
   });
 
   it("drops the packages' blobs, the box's HOME and the rollback log at the image root, and " +
@@ -211,24 +265,24 @@ describe("rule 0", () => {
                                     ignored_trees: before.ignored_trees + 3 });
   });
 
-  it("names an unknown entry by the name when rule 0 already publishes it, else by its digest " +
-     "on the host alone, and lets out only each level's count of those", () => {
+  it("refuses a name a platform rule gives where no rule places it, naming it, and a name that " +
+     "is not UTF-8 by its digest on the host alone; lets out only each level's count", () => {
     const f = fresh();
     writeFileSync(join(f.tree(BOB), "main", ".gitconfig"), "[user]\n");
-    writeFileSync(join(f.tree(BOB), "main", "mystery-novel.txt"), "who wrote this");
-    mkdirSync(join(f.tree(BOB), "mystery-drafts"));
+    mkdirSync(join(f.tree(BOB), "status.json"));
+    writeFileSync(Buffer.concat([Buffer.from(join(f.tree(BOB), "main") + "/"), BAD_NAME]), "odd");
     mkdirSync(join(f.work, "data", "_data", ".npm"));
     const { report, table } = census(f.copy, TIERS);
     expect(report["problems"]).toEqual({ unknown_entry: 4 });
     expect(report["unknown_entries"]).toEqual({ "center/.gitconfig": 1, "center/#": 1,
-                                                "root/#": 1, "shared/.npm": 1 });
+                                                "root/status.json": 1, "shared/.npm": 1 });
+    expect(report["files"]).toMatchObject({ owner_named: { root: 0, center: 0 } });
     expect(table).toContain(`${keyOf(BOB)}\tproblem unknown_entry\tcenter/.gitconfig`);
+    expect(table).toContain(`${keyOf(BOB)}\tproblem unknown_entry\troot/status.json`);
     expect(table).toContain("fleet\tproblem unknown_entry\tshared/.npm");
-    const digest = sha("mystery-novel.txt").slice(0, 12);
+    const digest = sha(BAD_NAME).slice(0, 12);
     expect(table).toContain(`${keyOf(BOB)}\tproblem unknown_entry\tcenter/#${digest}`);
     expect(JSON.stringify(report)).not.toContain(digest);
-    expect(JSON.stringify(report)).not.toContain(sha("mystery-drafts").slice(0, 12));
-    expect(JSON.stringify(report) + table).not.toContain("mystery");
   });
 
   it("drops the locks and older session records the old code leaves in a sessions folder, " +
@@ -258,13 +312,13 @@ describe("rule 0", () => {
   it("reads the centers list only once its store holds to its rule", () => {
     const f = fresh();
     // A hot journal beside Bob's centers list: the list names no center, so his center's
-    // folder is an entry no rule names, and none of his centers is counted (the erasure's
-    // read of the same list refuses it too).
+    // folder is a center's the list does not name, never carried as his files, and none of
+    // his centers is counted (the erasure's read of the same list refuses it too).
     writeFileSync(join(f.tree(BOB), ".centers.db-journal"), "a journal");
     const { report, table } = census(f.copy, TIERS);
-    expect(report["problems"]).toEqual({ erasure_unread: 1, unclean_store: 1, unknown_entry: 1 });
+    expect(report["problems"]).toEqual({ erasure_unread: 1, unclean_store: 1, unknown_center: 1 });
     expect(table)
-      .toContain(`${keyOf(BOB)}\tproblem unknown_entry\troot/#${sha("main").slice(0, 12)}`);
+      .toContain(`${keyOf(BOB)}\tproblem unknown_center\troot/#${sha("main").slice(0, 12)}`);
     expect(report["owners"]).toMatchObject({ centers: 3 });
   });
 
@@ -654,9 +708,6 @@ describe("an image whose tombstones cannot be read whole", () => {
       rmSync(join(f.tree(ALICE), "scratch"), { recursive: true, force: true });
       symlinkSync(join(f.work, "elsewhere"), join(f.tree(ALICE), "scratch"));
     }],
-    ["a folder at the root whose name no center has", "300004/unreadable", (f) => {
-      mkdirSync(join(f.tree(DORA), "not a center"));
-    }],
     ["a center that is a link", "300004/unreadable", (f) => {
       rmSync(join(f.tree(DORA), "diary"), { recursive: true });
       symlinkSync(f.tree(ALICE), join(f.tree(DORA), "diary"));
@@ -681,21 +732,24 @@ describe("an image whose tombstones cannot be read whole", () => {
     });
   }
 
-  it("reads every folder the old daemon takes for a center, listed or not", () => {
-    // Dora is withheld, her image never walked: a center her centers list does not name.
-    const f = fresh();
-    makeStore(join(f.tree(DORA), "unlisted", ".tinyassets.db"), TOMBSTONES,
-              { deleted_principals: [[sha(BOB)]] });
-    const { report, ready, table } = census(f.copy, TIERS);
-    expect(ready).toBe(true);
-    expect(report["problems"]).toEqual({});
-    expect(table).toContain(`${keyOf(BOB)}\terasure_pending\ttrue`);
-    // Alice is live: hers is refused (`unknown_entry`), and its tombstone still withholds Bob.
+  it("reads every folder at the root not dotted, a center's or the owner's, listed or not", () => {
+    // Dora is withheld, her image never walked: a center her centers list does not name, and
+    // a folder whose name no center has.
+    for (const name of ["unlisted", "not a center"]) {
+      const f = fresh();
+      makeStore(join(f.tree(DORA), name, ".tinyassets.db"), TOMBSTONES,
+                { deleted_principals: [[sha(BOB)]] });
+      const { report, ready, table } = census(f.copy, TIERS);
+      expect(ready, name).toBe(true);
+      expect(report["problems"], name).toEqual({});
+      expect(table, name).toContain(`${keyOf(BOB)}\terasure_pending\ttrue`);
+    }
+    // Alice is live: hers is refused (`unknown_center`), and its tombstone still withholds Bob.
     const g = fresh();
     makeStore(join(g.tree(ALICE), "unlisted", ".tinyassets.db"), TOMBSTONES,
               { deleted_principals: [[sha(BOB)]] });
     const live = census(g.copy, TIERS);
-    expect(live.report["problems"]).toEqual({ unknown_entry: 1 });
+    expect(live.report["problems"]).toEqual({ unknown_center: 1 });
     expect(live.table).toContain(`${keyOf(BOB)}\terasure_pending\ttrue`);
   });
 

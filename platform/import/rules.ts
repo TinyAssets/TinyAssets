@@ -2,7 +2,9 @@
  * Rule 0 of the cutover import (`import_research.md` §2): a reviewed rule for every store,
  * table and entry the old stack keeps, so the census and the bundle builder never guess.
  * A store, table or entry no rule names stops that owner loudly; it is never read as a
- * default. Every rule says what the import does with it:
+ * default. The one exception is a rule of its own with its reason: a name the owner or their
+ * agent gave at the image root or a center's top is theirs (`OWNER_NAMED`). Every rule says
+ * what the import does with it:
  *
  * - `carry`: written live into the owner's object (admission, tier, the policy and the
  *   collections), and kept in the owner's archive beside it;
@@ -544,6 +546,28 @@ const PUBLISHED_NAMES: ReadonlySet<string> =
  */
 export function published(name: string): boolean {
   return PUBLISHED_NAMES.has(name);
+}
+
+/**
+ * The one rule for a name no rule of its level gives at the image root or a center's top,
+ * the two folders the owner's agent worked in (the box's HOME, its tools' working folder):
+ * the owner's files, as the old stack's own owner-box move carried every center entry it had
+ * no rule for (`box_layout_migration.py`). A name a platform rule gives anywhere (`published`)
+ * is the platform's out of place, never taken by it: refused, by its name. At every other
+ * level a name no rule gives is refused.
+ */
+export const OWNER_NAMED: UserRule = user("what the owner or their agent named: owner-made " +
+  "names are the owner's files, carried verbatim (Fact 9), since dropping them cannot be " +
+  "undone and carrying them can");
+const OWNED_AT: ReadonlySet<Level> = new Set([ROOT, CENTER]);
+
+/**
+ * `OWNER_NAMED` where it holds for `name` at `at`, else `null`. `ruleOf` never answers it, so
+ * what asks whether a platform rule claims a name (a center's name against the root's, the
+ * erasure's read) is not misled.
+ */
+export function ownerNamed(at: Level, name: string): UserRule | null {
+  return OWNED_AT.has(at) && ruleOf(at, name) === null && !published(name) ? OWNER_NAMED : null;
 }
 
 /** A table's use under `rule`, or `null` when the rule names no such table. */

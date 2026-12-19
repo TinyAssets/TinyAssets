@@ -28,13 +28,27 @@ import {
   type ErasureFacts, erasureFacts, imageTombstones, names, withImageFacts,
 } from "./erasure";
 import {
-  ACCOUNT, ACCOUNT_NAME, CENTER, CENTER_NAME, type EntryRule, type Level, PUBLISHED,
+  ACCOUNT, ACCOUNT_NAME, CENTER, CENTER_NAME, type EntryRule, type Level, ownerNamed, PUBLISHED,
   PUBLISHED_APPS, published, ROOT, ruleOf, SESSIONS, SHARED, SIDECAR, type StoreRule, tableUse,
   type Use,
 } from "./rules";
 
 /** Where the archived stores go, in that tree and in each center's. */
 export const RECORDS = ".records";
+
+/** The files the import itself writes in that tree beside what it carries (`build.ts`). */
+export const MADE = Object.freeze({
+  readme: "README.md", links: "links.txt", renamed: "renamed.txt", refused: "refused.tar",
+  ignored: "ignored.tar", policy: "policy.json",
+});
+
+/**
+ * The names the import makes at the image root's place (`imported/`) and at a center's: an
+ * owner's entry there is carried under a free name (`freeName`), never in their place.
+ */
+const MADE_AT_ROOT: ReadonlySet<string> = new Set([RECORDS, ...Object.values(MADE)]);
+const MADE_AT_CENTER: ReadonlySet<string> = new Set([RECORDS]);
+const MADE_NONE: ReadonlySet<string> = new Set();
 
 export type Code =
   // the backup copy itself
@@ -130,6 +144,8 @@ export interface Tree {
   specials: number;
   hardlinks: number;
   sqliteInUser: number;
+  /** The entries carried by `OWNER_NAMED`, at the image root and at each center's top. */
+  ownerNamed: { root: number; center: number };
   /** The rows that carry live: the policy document, and the collections' rows and bodies. */
   rows: { policy: number; collection: number; body_bytes: number };
 }
@@ -254,6 +270,7 @@ export function newTree(): Tree {
   return { carried: [], links: [], refused: [], renamed: [], archived: [], stores: [],
            problems: [],
            ignoredTrees: [], ignored: 0, specials: 0, hardlinks: 0, sqliteInUser: 0,
+           ownerNamed: { root: 0, center: 0 },
            rows: { policy: 0, collection: 0, body_bytes: 0 } };
 }
 
@@ -470,27 +487,82 @@ function walkNode(source: Buffer, path: string, member: Buffer, tree: Tree,
     tree.sqliteInUser += stat.size > 0 && isStore(source) ? 1 : 0;
     return;
   }
-  const names = entriesOf(source).map((name) => ({ name, text: nameText(name) }));
-  // The names carried as they are, which a portable name is never given.
-  const taken = new Set(names.flatMap(({ text }) =>
-    text !== null && unportable(text) === null ? [text] : []));
-  for (const { name, text } of names) {
-    const child = at(source, name);
-    const childMember = Buffer.concat([member, Buffer.from("/"), name]);
-    const given = text === null || unportable(text) === null ? text : freeName(text, taken);
-    const stored = given === null ? null : storable(`${path}/${given}`);
-    if (stored === null) {
+  const names = entriesOf(source);
+  const taken = takenIn(names, MADE_NONE);
+  for (const name of names) {
+    carryChild(source, name, path, member, taken, MADE_NONE, tree, matcher);
+  }
+}
+
+/**
+ * The names in a folder carried as they are, which a portable name is never given, and the
+ * names the import makes there (`made`).
+ */
+function takenIn(names: readonly Buffer[], made: ReadonlySet<string>): Set<string> {
+  return new Set([...made, ...names.flatMap((name) => {
+    const text = nameText(name);
+    return text !== null && unportable(text) === null ? [text] : [];
+  })]);
+}
+
+/**
+ * The entry `name` of the folder `source`, carried below `path` as `walkUser` says, under a
+ * free portable name where a Windows computer cannot hold its own or the import makes it
+ * there (`made`); its member in `refused.tar` is `member`'s child (`member` empty: the name).
+ */
+function carryChild(source: Buffer, name: Buffer, path: string, member: Buffer,
+                    taken: Set<string>, made: ReadonlySet<string>, tree: Tree,
+                    matcher: Matcher): void {
+  const text = nameText(name);
+  const child = at(source, name);
+  const childMember = member.length === 0 ? name : Buffer.concat([member, Buffer.from("/"), name]);
+  const given = text === null || (unportable(text) === null && !made.has(text)) ? text
+    : freeName(text, taken);
+  const stored = given === null ? null : storable(`${path}/${given}`);
+  if (stored === null) {
+    tree.refused.push({ member: childMember, source: child });
+    return;
+  }
+  if (given !== text) {
+    taken.add(given!);
+    tree.renamed.push({ path: stored, from: `${path}/${text}` });
+    if (lstatSync(child).isFile()) {
       tree.refused.push({ member: childMember, source: child });
-      continue;
     }
-    if (given !== text) {
-      taken.add(given!);
-      tree.renamed.push({ path: stored, from: `${path}/${text}` });
-      if (lstatSync(child).isFile()) {
-        tree.refused.push({ member: childMember, source: child });
-      }
-    }
-    walkUser(child, stored, childMember, tree, matcher);
+  }
+  walkUser(child, stored, childMember, tree, matcher);
+}
+
+/**
+ * The entries of `dir` that `OWNER_NAMED` takes (`owned`), carried at `path` as the owner's
+ * files, each counted at its `level`; a name the import makes there (`made`) is never given.
+ */
+function carryOwned(dir: Buffer, owned: readonly string[], path: string, member: Buffer,
+                    made: ReadonlySet<string>, level: "root" | "center", tree: Tree,
+                    matcher: Matcher): void {
+  if (owned.length === 0) {
+    return;
+  }
+  const taken = takenIn(entriesOf(dir), made);
+  for (const name of owned) {
+    tree.ownerNamed[level] += 1;
+    carryChild(dir, Buffer.from(name), path, member, taken, made, tree, matcher);
+  }
+}
+
+/**
+ * Whether the folder at the root `path` holds, at its top, a store a center's rule names: a
+ * center's by what it holds, which the old daemon takes for one (`erasure.ts` reads it so).
+ */
+function holdsCenterStore(path: Buffer): boolean {
+  try {
+    return lstatSync(path).isDirectory() && entriesOf(path).some((name) => {
+      const text = nameText(name);
+      return text !== null && ruleOf(CENTER, text)?.kind === "store";
+    });
+  } catch {
+    // One the file system will not list is carried, and its walk stops the owner, loudly.
+    return false;
   }
 }
 
@@ -916,21 +988,41 @@ function surveyVolume(owner: Owner, copy: Copy, pin: { snapshot_id: string; sha2
     }
   }
   const centerDirs: string[] = [];
+  const owned: string[] = [];
   for (const name of others) {
-    if (names.has(name) && lstatSync(join(mounted.root, name)).isDirectory()) {
+    const path = Buffer.from(join(mounted.root, name));
+    if (names.has(name) && lstatSync(path).isDirectory()) {
       centerDirs.push(name);
-    } else {
+    } else if (names.has(name) || ownerNamed(ROOT, name) === null) {
+      // A listed center that is no folder, or a name a platform rule gives elsewhere.
       tree.problems.push({ code: "unknown_entry", at: unknownAt("root", name) });
+    } else if (holdsCenterStore(path)) {
+      // A center's by what it holds, its list not naming it: never carried as plain files.
+      tree.problems.push({ code: "unknown_center", at: `root/${hidden(name)}` });
+    } else {
+      owned.push(name);
     }
   }
+  // The image root was the box's HOME, and its place now is `imported/` (`IMPORTED`).
+  carryOwned(root, owned, IMPORTED, Buffer.alloc(0), MADE_AT_ROOT, "root", tree, matcher);
   for (const center of centerDirs) {
     const base = `${IMPORTED}/${center}`;
-    visitLevel(Buffer.from(join(mounted.root, center)), CENTER, `center`, {
+    const dir = Buffer.from(join(mounted.root, center));
+    const ownedHere: string[] = [];
+    visitLevel(dir, CENTER, `center`, {
       store: (name, path, rule, tables) =>
         archive(tree, `${base}/${RECORDS}/${name}`, path, rule, tables),
       user: (name, path) =>
         walkUser(path, `${base}/${name}`, Buffer.from(`${center}/${name}`), tree, matcher),
+      other: (name) => {
+        if (ownerNamed(CENTER, name) === null) {
+          tree.problems.push({ code: "unknown_entry", at: unknownAt("center", name) });
+        } else {
+          ownedHere.push(name);
+        }
+      },
     }, tree.problems, tree.stores);
+    carryOwned(dir, ownedHere, base, Buffer.from(center), MADE_AT_CENTER, "center", tree, matcher);
   }
   const sessions = join(mounted.root, ".agent-sessions");
   if (lstatExists(sessions) && lstatSync(sessions).isDirectory()) {

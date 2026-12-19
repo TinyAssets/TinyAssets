@@ -46,6 +46,27 @@ the engines' and tools' documented files, read here.
 - **What the rest of the 82 is cannot be read from the repo.** The likely rest is what the
   agent wrote at its center's top (`owner_tools.py`'s `write` takes any path under the root):
   names an owner or their agent chose, which no public rule can name.
+- **Where an owner's entry lands, at a center's top and at the image root** (the coordinator's
+  follow-up: both are engineering calls, not the founder's). The old stack's owner-box move
+  carried every center entry it had no rule for to the owner (`box_layout_migration.py`:
+  `parts[0] in centers` is `("owner", center)`, but the credential and runtime names), and
+  dropped a folder it could not place at the data root (`unknown_dir`). Dropping cannot be
+  undone and carrying can (Fact 9), so here both are carried. The image root was the box's
+  HOME, and the import already maps it to `imported/`: the root's ruled user entries land at
+  `imported/<name>`, each center at `imported/<center>`, the root's stores at
+  `imported/.records/`. So an owner's entry at the root lands at `imported/<name>`, beside
+  them, and one at a center's top at `imported/<center>/<name>`. Two hazards there: the import
+  writes its own files at `imported/` (`README.md`, `links.txt`, `renamed.txt`,
+  `refused.tar`, `ignored.tar`, `policy.json`, written last, so an owner's `README.md` would
+  have been replaced silently in the tree) and `.records` at both; a center's name cannot
+  take any of them (`CENTER_NAME` has no dot), an owner's entry can. And a folder at the root
+  that holds a center's stores is what the old daemon takes for a center whatever the list
+  says (`erasure.ts` reads it so): carried as plain files it would carry the platform's own
+  stores and credentials (`.subscription_state.db`) silently.
+- **The erasure read refused every folder at the root whose name no center has**
+  (`erasure.ts`, `erasure_unread`, which stops the whole run), so an owner's carried folder
+  named `my drafts` would have stopped every owner. The read is the safe superset of what a row
+  could name: a folder of any name read for tombstones is as safe as one of a center's name.
 - **`pending_work`.** The census refuses an owner whose `owner_volumes.work` is not null at the
   backup, but a box never run or an erased one's (`survey.ts` `noImage`). The backup pins each
   owner's published snapshot and "never serializes ordinary box work" (`platform_backup.py`).
@@ -83,14 +104,12 @@ the engines' and tools' documented files, read here.
    candidate names beside the rules, which every rule added would have to leave in step; and
    printing a file's extension (the old migration's report did), which is part of a name the
    owner chose.
-5. **What the report can say of an owner's name.** An entry is printed by name only when a
-   platform rule in this public file gives that name. An owner whose own file happens to
-   carry one (a folder they named `scratch` in a center) is printed as that public word at
-   its level: the log tells that the word is there, which the rule already publishes, and
-   nothing the owner wrote. Every other name stays a digest on the host. Whether even that
-   coincidence may be printed is part of the founder's call on owner-chosen names (owed below);
-   until then it stands as the smallest that tells the operator which platform names are out
-   of place.
+5. **What the report can say of an owner's name: decided.** An entry is printed by name only
+   when a platform rule in this public file gives that name. An owner whose own entry happens
+   to carry one (a folder they named `scratch` in a center) is printed as that public word at
+   its level: the log tells only that the word is there, which the rule already publishes, and
+   nothing the owner wrote. Every other name stays a digest on the host. This is an
+   engineering call, not the founder's (the coordinator's follow-up), and it stands.
 6. **The window waits for every box to sleep before the backup** (`checklist.md`, "Then every
    box sleeps, its snapshot published, before the backup"; `tasks.md` Step 10). Its check is a
    read-only query of `owner_volumes` on the droplet that prints each work kind the census would
@@ -100,6 +119,36 @@ the engines' and tools' documented files, read here.
    census's `refusals` now say the same for `pending_work`, since its fix is the old stack's.
 7. **The `canary` line is stated first and in bold** in step 4 of the credentials, with
    `reh2`'s count beside it.
+8. **An owner's name at the image root or a center's top is theirs, by one named rule**
+   (`rules.ts` `OWNER_NAMED`, a `user` rule whose reason is Fact 9; `ownerNamed(at, name)`).
+   It holds only at `ROOT` and `CENTER`, the two folders the agent worked in, for a UTF-8 name
+   no rule of that level gives and no platform rule gives anywhere (`published`). So it is not
+   a default: `ruleOf` still answers `null` for such a name, which the center-name check and
+   the erasure read rely on, and a platform name out of place is still refused and named
+   (decision 4), so platform junk is never carried silently. At every other level (the shared
+   root, an account, a sessions folder, a folder a `dir` rule walks) a name no rule gives is
+   refused as before. The census counts what it carried, per level and nothing else:
+   `files.owner_named: { root, center }` in the report, `owner_named_root` and
+   `owner_named_center` per owner in the table; none of them is an `unknown_entry`.
+9. **Where it lands** (research above): `imported/<name>` from the root, `imported/<center>/<name>`
+   from a center, walked as any owner's file is (`walkUser`: links listed, names a Windows
+   computer cannot hold made portable, names the files plane cannot store kept in
+   `refused.tar`). A name the import makes there (`survey.ts` `MADE` and `RECORDS`; `build.ts`
+   derives its paths from `MADE`) is carried under the next free name (`README (2).md`,
+   `.records (2)`) and listed in `renamed.txt`, never in the import's place. Rejected:
+   refusing such a name (it would stop an owner for a file named `README.md`), and moving the
+   import's own files into a folder of their own (every owner's tree and README would change
+   for a rare name).
+10. **What still refuses**: a name that is not UTF-8 (`unknown_entry`, by its digest); a name
+    a platform rule gives, out of place (`unknown_entry`, by its name); a listed center that is
+    no folder (`unknown_entry`); a `dir` rule's entry that is no folder (`unknown_entry`); and
+    a folder at the root holding, at its top, a store a center's rule names, which the centers
+    list does not name (`unknown_center`, by its digest): a center's by what it holds,
+    never carried as plain files, so its stores and credentials are not carried silently.
+11. **The erasure read takes every folder at the root that is not dotted, whatever its name**
+    (`erasure.ts` `imageTombstones`): a carried owner's folder is read for tombstones, never a
+    stop. A link or a special entry there is still unreadable (its target cannot be told), and
+    so is a name that is not UTF-8.
 
 ## Mutations
 
@@ -111,6 +160,12 @@ Each run against `guards/census.test.ts` and `guards/rules.test.ts`, then restor
   `user` rules' names: 1 fails.
 - `withoutDigest` keeping the digest: 1 fails.
 - `pending_work`'s words removed: 1 fails.
+- `OWNER_NAMED` taking a published name: 2 fail; holding at the root alone: 3 fail; the root's
+  owner names refused as before: 2 fail; not counted: 1 fails; the table's row dropped: 1
+  fails.
+- No import-made names held at the root: 1 fails; a held name not renamed: 1 fails.
+- No center-by-content check: 3 fail.
+- The erasure read refusing a folder no center's name has, as before: 3 fail.
 
 ## Untangle
 
@@ -122,6 +177,14 @@ Each run against `guards/census.test.ts` and `guards/rules.test.ts`, then restor
 - A copy, kept and cited: the drain read in `checklist.md` repeats the census's exemption
   (`survey.ts` `noImage`: no snapshot and work `create` or `erase`). A doc cannot import it;
   it names its source, and was run against the old schema (checked above).
+- One place for the import's own names: `MADE` beside `RECORDS` in `survey.ts`, which
+  `build.ts` derives its paths from, so the names an owner's entry never takes and the files
+  the import writes cannot drift apart.
+- One walk: the owner-named entries at a level's top go through the body `walkNode` already
+  used for every child (`carryChild`), so a top-level name is renamed, refused or carried
+  exactly as a name one folder down is.
+- A special case removed: the erasure read's two branches for a folder at the root (a root
+  rule's, or one with a center's name) were one once the name test went.
 - No special case, shim or test-only hook added.
 
 ## Checked and left
@@ -135,21 +198,28 @@ Each run against `guards/census.test.ts` and `guards/rules.test.ts`, then restor
   (`owner_volumes.py`), with a row of each work kind: it printed `create`, `restore`, `running`
   and `snapshot` once each, and nothing for a never-run box, an erased one or a box asleep, as
   the census counts them. It has not run on the droplet (owed below).
+- An owner-named entry that is a link at the image root still stops the run in the erasure
+  read (`erasure_unread`), as any link there does: its target cannot be read from the copy,
+  so whether a universe's tombstones lie behind it cannot be told. The old stack makes none;
+  an agent's `ln -s` at HOME would, and the operator then reads it by hand.
+- The README lists each center and archived store; an owner's own entries need no line, being
+  their files where they were.
 - Open PR #6138 (`untangle/s6-app-serving-2`) edits `census.ts`'s `published_app` words,
   `checklist.md`'s close and `tasks.md`'s S6 lines; this branch touches none of those lines.
 
 ## Owed
 
 - [ ] Re-run `census` on `reh2` once this merges (live: the operator's dispatch), and read its
-  `unknown_entries`: each `<level>/<name>` is a platform name out of place, ruled with its
-  reason (`untangle/census-ready-2`); each `<level>/#` count is a name an owner or their agent
-  chose, decided by the founder below.
-- [ ] Founder call: what the import does with entries an owner or their agent named at a
+  `unknown_entries` and `owner_named`: each `<level>/<name>` is a platform name out of place,
+  ruled with its reason (`untangle/census-ready-2`); each `<level>/#` (a name not UTF-8) and
+  each `unknown_center` is read on the host and settled there.
+- [x] ~~Founder call: what the import does with entries an owner or their agent named at a
   center's or the image root's top, which no public rule can name and `rules.ts` forbids a
   default for, and whether an owner's entry that happens to carry a platform rule's name may
   be printed as that word (decision 5). The old stack's own owner-box move carried every entry
   of a center as the owner's (`box_layout_migration.py`); the shape follows the answer,
-  researched first (`untangle/census-owner-names`).
+  researched first (`untangle/census-owner-names`).~~ Engineering calls, settled in this PR:
+  carried as the owner's by `OWNER_NAMED` (decisions 8 to 11), and decision 5 stands.
 - [ ] The drain read run on the droplet at the window (live: the founder's window), or first in
   a proof run: `clean` `reh2`, then `census` on a backup taken after the read prints nothing,
   which then shows `ready: true` end to end (live: the operator's runs).

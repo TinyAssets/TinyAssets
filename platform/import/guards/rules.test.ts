@@ -2,8 +2,9 @@
  * Rule 0's own table (`rules.ts`): it names nothing twice (it would not load), every rule
  * says why, a shared store's table is never archived into one owner's tree (it holds every
  * owner's rows), and a name is matched by its exact rule or a family the old stack minted,
- * never by a default; and every table the old stack's own DDL makes in a store ruled table
- * by table has its rule.
+ * never by a default (an owner's name at the image root or a center's top is theirs by one
+ * named rule, `OWNER_NAMED`, never one a platform rule gives); and every table the old
+ * stack's own DDL makes in a store ruled table by table has its rule.
  */
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -12,8 +13,8 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
 import {
-  ACCOUNT, CENTER, type EntryRule, type Level, published, ROOT, ruleOf, SESSIONS, SHARED,
-  tableUse,
+  ACCOUNT, CENTER, type EntryRule, type Level, OWNER_NAMED, ownerNamed, published, ROOT, ruleOf,
+  SESSIONS, SHARED, tableUse,
 } from "../rules";
 
 function rules(level: Level, at = ""): [string, EntryRule][] {
@@ -95,6 +96,31 @@ describe("rule 0", () => {
                         ".worker_supervisor.queue-7.json", `request-${"a".repeat(64)}.lock`,
                         ".conversation_memory.db.bak-1", ""]) {
       expect(published(name), name).toBe(false);
+    }
+  });
+
+  it("carries as the owner's files a name they or their agent gave at the image root or a " +
+     "center's top (`OWNER_NAMED`), never one a platform rule gives, nor at another level", () => {
+    expect(OWNER_NAMED.kind).toBe("user");
+    expect(OWNER_NAMED.why).toMatch(/Fact 9/);
+    for (const level of [ROOT, CENTER]) {
+      for (const name of ["chapter-1.md", "my drafts", "AGENTS.md.bak-1",
+                          `${"b".repeat(32)}.json`]) {
+        expect(ownerNamed(level, name), name).toBe(OWNER_NAMED);
+        // Not a default: `ruleOf` still answers that no rule of the level gives it.
+        expect(ruleOf(level, name), name).toBeNull();
+      }
+      // A name a platform rule gives, at any level: out of place it is refused, by its name.
+      for (const name of [".gitconfig", "status.json", "blobs", "owner-identities.db"]) {
+        expect(ownerNamed(level, name), name).toBeNull();
+      }
+    }
+    // A name the level's own rules give is that rule's; an owner's name out of place is theirs.
+    expect([ownerNamed(ROOT, ".npm"), ownerNamed(CENTER, "AGENTS.md")]).toEqual([null, null]);
+    expect([ownerNamed(ROOT, "AGENTS.md"), ownerNamed(CENTER, "knowledge")])
+      .toEqual([OWNER_NAMED, OWNER_NAMED]);
+    for (const level of [SHARED, ACCOUNT, SESSIONS]) {
+      expect(ownerNamed(level, "chapter-1.md")).toBeNull();
     }
   });
 });
