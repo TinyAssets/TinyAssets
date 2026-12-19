@@ -104,8 +104,15 @@ the deploy kit's copies and the Workers' configs.
 - [x] The lives of requests held for the owner (`CARD_TTL_S` 7 days, `ACTION_LIMITS.cardTtlS`
   30 days and `approvalTtlS` a day, `POLICY_LIMITS.proposalTtlS` 90 days) each go into one of
   Fact 15's kinds (`untangle/fact15-caps`).
-- [ ] Each ceiling's share of the 10 GB room gets its reason (`untangle/fact15-caps`), and a
-  guard holds every cap and retention in source to `limits-audit.md` (`untangle/limits-guard`).
-- [ ] `tasks.md` Step 5's call-11 line (#5730) is ticked by whichever of
+- [x] ~~Each ceiling's share of the 10 GB room gets its reason (`untangle/fact15-caps`), and a
+  guard holds every cap and retention in source to `limits-audit.md` (`untangle/limits-guard`).~~
+  Done in part: the shares in `fact15-caps.md`; the guard (`limits-guard.md`), holding what
+  `docs/commitments.md`'s `limits` row says it holds. Not done: the literal caps, and five
+  caps of no Fact 15 kind, each removed or an owner setting off by default (four by the founder's
+  answer of 2026-12-19), owed in `limits-guard.md`'s Owed (`untangle/inbound-agent-width`,
+  `untangle/fallbacks-vendor-limit`, `untangle/hook-timeout-setting`, `untangle/pairing-life`)
+  and `uncalled-doors.md`'s (`MAX_FORGET`, `untangle/uncalled-doors-drop`).
+- [x] ~~`tasks.md` Step 5's call-11 line (#5730) is ticked by whichever of
   `untangle/fact15-defaults-2`, `untangle/fact15-caps` and `untangle/limits-guard` lands last,
-  since it names all three.
+  since it names all three.~~ All three landed; `tasks.md` Step 5 item 11 now points at
+  `limits-guard.md`'s Owed for the rest, owing nothing anew here.
