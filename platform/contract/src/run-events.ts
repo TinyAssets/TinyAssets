@@ -22,7 +22,7 @@
  * and then retries it itself says so (`retry`), which withdraws that error: only a call it gave
  * up on fails the run.
  */
-import { RESET_LATEST_S } from "./limits.ts";
+import { RESET_LATEST_S, SESSION_ID_CHARS } from "./limits.ts";
 import { Refusal } from "./refusal.ts";
 
 /**
@@ -244,13 +244,14 @@ function answerLost(events: EngineEvents, event: unknown): boolean {
 }
 
 /**
- * A session id a conversation keeps and a resume hands back to its CLI: 1 to 256 printable
- * ASCII characters, no space (`conversations.session_id`'s CHECK); no `/` or `*`, which would
- * reach past its own files in the engine's store (`resume_paths`); no leading `-`, which the
- * CLI would read as a flag. The VM is untrusted, so the owner keeps no other, and the runner
- * resumes no other.
+ * A session id a conversation keeps and a resume hands back to its CLI: 1 to
+ * `SESSION_ID_CHARS` printable ASCII characters, no space (`conversations.session_id`'s
+ * CHECK); no `/` or `*`, which would reach past its own files in the engine's store
+ * (`resume_paths`); no leading `-`, which the CLI would read as a flag. The VM is untrusted,
+ * so the owner keeps no other, and the runner resumes no other: an event's id is read as it
+ * names it (`readEvent`), and each reader holds it to this shape.
  */
-export const SESSION_ID = /^(?!-)[!-)+-.0-~]{1,256}$/;
+export const SESSION_ID = new RegExp(`^(?!-)[!-)+-.0-~]{1,${SESSION_ID_CHARS}}$`);
 
 /** What one event is, by its record's matchers. */
 export interface Read {
@@ -299,8 +300,7 @@ export function readEvent(events: EngineEvents, event: unknown): Read {
   const lost = answerLost(events, event);
   return {
     kind,
-    session_id: typeof session === "string" && session.length > 0 && session.length <= 256
-      ? session : null,
+    session_id: typeof session === "string" && session.length > 0 ? session : null,
     text: lost ? { value: "", accumulate: false, cut: true } : text === null ? null
       : { value: text.text, accumulate: result?.accumulate === true,
           cut: cutUnder(event, text.from) },

@@ -21,7 +21,7 @@ import { AGENT_DISABLED, AGENT_UNDEFINED } from "../../contract/src/agent-defini
 import { AUTHORITY_CHANGED } from "../src/authority";
 import { RUN_NO_MAILBOX } from "../src/ledger";
 import { RUN_STARTS_NONE, SANDBOX_ONLY } from "../src/owner-do";
-import { INLINE_BYTES, QUEUE_BYTES, QUEUE_ROWS, SLOT_WAIT_MS }
+import { INLINE_BYTES, QUEUE_BYTES, QUEUE_ROWS, SESSION_ID_CHARS, SLOT_WAIT_MS }
   from "../../contract/src/limits";
 import { slotBusy } from "../../contract/src/slots";
 import { KEY_OFFERED } from "../../contract/src/placement";
@@ -960,7 +960,7 @@ describe("a run's settle", () => {
   });
 
   it("keeps the run, its result and its session id and no frame as a row; a session id " +
-     "outside its shape is refused and never kept", async () => {
+     "outside its shape, or wider than its column, is refused and never kept", async () => {
     const r = await gated();
     await defineAgent(r.stub, r.bind(), "main", SIGNED_IN);
     const ok = await ownerRun(r.stub, r.bind());
@@ -970,8 +970,16 @@ describe("a run's settle", () => {
     const stored = JSON.stringify(await r.sql("SELECT * FROM runs"));
     expect(stored).toContain("\"result\":\"done\"");
     expect(stored).not.toContain("assistant");
-    // A space, a `/` that would reach past its own files, or a leading `-` (a flag to its CLI).
-    for (const id of ["has a space", "a/b", "--dangerously-skip-permissions"]) {
+    // As wide as its column keeps it.
+    const widest = "s".repeat(SESSION_ID_CHARS);
+    const wide = await ownerRun(r.stub, r.bind());
+    await r.stub.runEvents(runnerBinding(r, wide.start), {
+      frames: frames(INIT(widest), RESULT("done")), end: { exit_code: 0 } });
+    expect(await r.sql("SELECT session_id FROM conversations WHERE id = ?",
+                       wide.run.conversation_id)).toEqual([{ session_id: widest }]);
+    // A space, a `/` that would reach past its own files, a leading `-` (a flag to its CLI), or
+    // one character wider than its column.
+    for (const id of ["has a space", "a/b", "--dangerously-skip-permissions", `${widest}s`]) {
       const bad = await ownerRun(r.stub, r.bind());
       await r.stub.runEvents(runnerBinding(r, bad.start), {
         frames: frames(INIT(id), RESULT("done")), end: { exit_code: 0 } });

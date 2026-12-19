@@ -129,7 +129,7 @@ import type { RunCapability } from "../../contract/src/capabilities";
 import { AUTHORITY_CHANGED, may, OWNER, type StandingGrant, type Stamped } from "./authority";
 import {
   CONVERSATIONS_KEPT, ERROR_BYTES, INPUT_BYTES, LEASE_TTL_S, MAX_LIST, PLACE_BYTES, QUEUE_BYTES,
-  QUEUE_ROWS, RESULT_BYTES, RUN_WAIT_MS,
+  QUEUE_ROWS, RESULT_BYTES, RUN_WAIT_MS, SCHEDULE_ERROR_CHARS,
 } from "../../contract/src/limits";
 import { type Candidate, type Plan, ranked, type Usable } from "./auto";
 import { pickable, type Ranking } from "../../sources/src/ranking";
@@ -3546,7 +3546,8 @@ export class Runs {
   /** In a unit: what came of a schedule's run: the run, or why it was refused. */
   ran(scheduleId: string, run: string | null, error: string | null): void {
     this.#sql.exec("UPDATE run_schedules SET last_run = coalesce(?, last_run), last_error = ? " +
-                     "WHERE id = ?", run, error === null ? null : error.slice(0, 256), scheduleId);
+                     "WHERE id = ?", run,
+                   error === null ? null : error.slice(0, SCHEDULE_ERROR_CHARS), scheduleId);
   }
 
   /** The latest reset `runId`'s vendor stated (`latest`), or null; undefined for no run. A read. */
