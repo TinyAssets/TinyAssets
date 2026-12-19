@@ -94,6 +94,73 @@ body's array element (`this.#caps[0]`). Read at 9d01efdb2 before rebuilding:
   parameter's callers' objects; a value changed by a method rather than an assignment
   (`caps.push`, `Object.assign`).
 
+## Research: every read and every call, closed (review 6140g)
+
+Review 6140g accepted the backward shape and found five more escapes: a field read by a
+string key (`o["most"]`), a field read through an interface (`l: L`), and three callers the
+name index missed (an inherited constructor, a destructured rename, an overload). The
+binding table closed the declarations; nothing closed the two other sets the read walks. So
+both are listed here from the compiler, before building, each kind followed or owed by name
+with a fixture line (`w/src/d.ts` in the net fixture, or the line named).
+
+**The reads.** The read starts at an expression and must reach a value. TypeScript 6.0.3
+counts 48 of its 360 `SyntaxKind`s as expressions (`ts.isExpression`, probed on a node of
+each kind). Each, by what it can name:
+
+| Expression kind | What the read does | Fixture |
+|---|---|---|
+| `NumericLiteral` | the literal: a cap where counted | throughout |
+| `Identifier` | resolved to its declaration (`getSymbolAtLocation`, an import followed by `getAliasedSymbol`) | `most`, `own` |
+| `PropertyAccessExpression` (with `?.`, `this.`, `super.`, a namespace's `ns.x`) | its name resolved the same way | `l.name`, `this.#o.most`, `dee.default` |
+| `PrivateIdentifier` | only as a property access's name, above | `this.#most` |
+| `ElementAccessExpression`, an index of a literal type (`"most"`, `` `most` ``, `0`, a `const` holding one, an enum member) | the field its type names on the object's type (`getTypeAtLocation`, `getPropertyOfType`), else the element of the array the object holds | `o["most"]`, `o[key]`, `caps[0]` |
+| `ElementAccessExpression`, any other index | owed: no one field | `caps[i]` unfound |
+| `ParenthesizedExpression`, `AsExpression`, `SatisfiesExpression`, `NonNullExpression`, `TypeAssertionExpression` | its operand (`carries`) | `(max as number)!` |
+| `PrefixUnaryExpression` `-`, `+` | its operand | `-low` |
+| `PrefixUnaryExpression` `!`, `~`; `PostfixUnaryExpression`; `TypeOfExpression`, `VoidExpression`, `DeleteExpression` | none: no number carried, or a bit or a mutation | |
+| `BinaryExpression` `+ - * / ** <<`, `??`, `\|\|`, `&&` | its operands (`carries`) | `64 - 1`, `max ?? 99` |
+| `BinaryExpression` `,` | its right operand, the comma's value | `(v.trim(), 54)` |
+| `BinaryExpression` `=` | its right operand, the assignment's value | `(x = 58)` |
+| `BinaryExpression`, any other operator (`%`, bits, a compound assignment, a comparison) | none: no bound carried (decision 4's climb) | |
+| `ConditionalExpression` | its branches | `wide ? max : 8` |
+| `CallExpression`, `Math`'s rounding | its first argument | `Math.floor(max / 2)` |
+| `CallExpression`, any other; `TaggedTemplateExpression`; a getter's read | owed: a function's result | `make`, `Got`'s getter unfound |
+| `AwaitExpression`, `YieldExpression` | none: a promise or a generator's input, a call's result above | |
+| `NewExpression`, `ArrowFunction`, `FunctionExpression`, `ClassExpression`, `ObjectLiteralExpression`, `ArrayLiteralExpression` | none as a number: a record is read through its field or element above | |
+| `StringLiteral`, `NoSubstitutionTemplateLiteral`, `TemplateExpression`, `RegularExpressionLiteral` | none: text (a quantifier is read from the pattern) | |
+| `BigIntLiteral`, `TrueKeyword`, `FalseKeyword`, `NullKeyword`, `ThisKeyword`, `SuperKeyword`, `ImportKeyword`, `MetaProperty` | none: no length's bound | |
+| `SpreadElement`, `OmittedExpression` | none: no value of their own | |
+| `ExpressionWithTypeArguments` | none: a heritage clause's or an instantiated function, no number | |
+| `JsxElement`, `JsxSelfClosingElement`, `JsxFragment` | none: no TSX in Worker or runner source | |
+| `PartiallyEmittedExpression`, `CommaListExpression`, `MissingDeclaration` | none: the compiler's own, never parsed | |
+
+A read that reaches a declaration takes the binding table (decision 4), with one more rule
+for a member: a field read through a class or an interface (`b.most`, `l.name`) may hold
+the value of a class that extends or implements it, so the same-named member of every such
+class, at any depth, is read too (`Over`'s 112 and `Deeper`'s 116 through `Base`, `Named`'s
+120 through `L`).
+An object literal typed as the interface is owed with the object typed apart from its
+parameter (`typedL`'s 190 unfound).
+
+**The calls.** A parameter's callers are found by the names its function may be called by,
+each call confirmed by the checker (`getResolvedSignature`, about 2 s cheaper than resolving
+every call). Every way a function can be named at a call:
+
+| Named by | Followed | Fixture |
+|---|---|---|
+| its own name (a function, a method, a class for its constructor) | yes | `printable(value, 128)`, `new Fit(...)` |
+| its holder's name (`const f = () =>`, `{ strings: () => }`, a field) | yes | `pack`, `check.strings` |
+| a copy: `const g = f`, `{ s: f }`, `{ f }` | yes, each confirmed to resolve to it | `say` |
+| an import or a re-export, renamed or not, a default import | yes | `print`, `own` |
+| a namespace's member (`ns.f`) | yes: its own name | |
+| a destructured rename (`const { strings: texts } = check`) | yes: the binding's source field confirmed | `texts('', 8)` |
+| a subclass's constructor, inherited (`new Big(52)`) or by `super(...)` | yes: each class extending its class, at any depth | `new Big(52)`, `new Bigger(62)`, `super(56)` |
+| an overload's signature | yes: the declaration with a body among its symbol's | `over('', 46)` |
+| a function value: a parameter's, an element's, a returned function (`f(150)`) | owed: its signature is a type, no declaration | `apply`'s 150 unfound |
+| `.call`, `.apply`, `.bind` | owed: the library's method is the callee | `printable.call(null, v, 160)` unfound |
+| an interface's or a type's method (`o.agentsAt(...)`) | owed (decision 4) | |
+| a tagged template, a decorator, a getter, JSX | none: no number argument a bound takes, or no TSX | |
+
 ## What was built
 
 - **The net** (`platform/ci/guards/limits.test.ts` `literalCaps`): a number literal of 2 or
@@ -103,9 +170,11 @@ body's array element (`this.#caps[0]`). Read at 9d01efdb2 before rebuilding:
   backwards (review 6140f, its research above): from each place a value bounds, each name or
   field in the value is resolved by the checker to its declaration, wherever it sits, and the
   value that declaration holds is read the same way: a name's or field's initializer, an
-  element its literal index names, a destructured name's default and source field, a
-  parameter's default and its callers' arguments; a declaration at a module's top is the
-  audit's (`audits`), and one assigned again holds nothing. It bounds where it is compared by order
+  element or field an index of a literal type names, a destructured name's default and source
+  field, each heir's field read through a base or an interface, a parameter's default and its
+  callers' arguments; a declaration at a module's top is the audit's (`audits`), and one
+  assigned again holds nothing. Every expression kind and every way a call can name a
+  function is listed, followed or owed (review 6140g, its research above). It bounds where it is compared by order
   with a `.length`, `.size` or `.byteLength`, a call's result, a constant holding one, or a
   value carrying one (`a.length + b.length`, `Date.now() - started`); the
   end of a `.slice`, `.substring` or `.subarray`; an argument of `Math.min` or `Math.max`; a
@@ -150,6 +219,12 @@ body's array element (`this.#caps[0]`). Read at 9d01efdb2 before rebuilding:
   (the ci project's budget is about 14 s a test, `ci/budgets.json`); a
   parameter's callers are found by the names its function may be called by, the checker
   confirming each, since resolving every call's signature up front took about 2 s more.
+  Review 6140g's closure (its research above) finds the same 287 in 77 again, compared the
+  same way. Its reads and names cost no measurable time: the heritage clauses and the
+  destructured renames join the one syntax pass that indexes calls, and the checker runs
+  only for what a read reaches (a key's type, a base's or an interface's heirs, an
+  overload's declarations). `literalCaps` took 3.5 to 4.0 s on the tree against 3.5 to
+  3.6 s before it, within one run's noise.
 - The audit's intro, the commitments row and the guard's header say the same.
 
 ## Decisions
@@ -210,7 +285,8 @@ body's array element (`this.#caps[0]`). Read at 9d01efdb2 before rebuilding:
    | `Math.min`, `Math.max` | no | a clamp: its argument is a bound already (`CLAMPS`) |
    | any other call | no | the callee's parameter, whose callers' arguments `passed` reads |
    | a name that holds the value | the binding-kind check below | |
-   | `++`, `--`, `,`, `void`, `typeof` | no | no number carried |
+   | the right side of `,` or `=` | yes (review 6140g) | the expression's value: `(v.trim(), 54)`, `(x = 58)` |
+   | `++`, `--`, `void`, `typeof` | no | no number carried |
 
    A literal is a cap only where every operand the climb combines it with is a figure too
    (`64 - 1`, `12 * 2`): beside another value it is an offset or a ratio (`max / 2`,
@@ -251,19 +327,20 @@ body's array element (`this.#caps[0]`). Read at 9d01efdb2 before rebuilding:
    | `Parameter`, a parameter property too | its default and each caller's argument, wherever it is read | `max = 1024`; `Fit`'s `max = 64` and `new Fit(undefined, 128)`; `r.most` outside `Room`, its `new Room(48)` and `super(56)` |
    | `BindingElement` | its default; outside a parameter, its source's field (`getPropertyOfType`) or element | `deep = 4096`, `lim = 333`, `most = 9`; `const { most } = o`'s 72 |
    | `EnumMember` | its initializer | `W.N`'s 128, `P.Q`'s 96 |
-   | `PropertyDeclaration`, a local class's static or an instance field, private or not | its initializer, wherever the field is read | `#most = 512`, `wide = 2048`, `l.name`'s 128 outside `Limits`, `K.MOST`'s 256, `K.LEAST`'s 3 |
+   | `PropertyDeclaration`, a local class's static or an instance field, private or not | its initializer, wherever the field is read; read through a base, each subclass's field of that name too (`overriding`) | `#most = 512`, `wide = 2048`, `l.name`'s 128 outside `Limits`, `K.MOST`'s 256, `K.LEAST`'s 3; `b.most`'s 112 and 116 |
    | `PropertyDeclaration` with no initializer, assigned only in the constructor | owed | `Late`'s `this.#max = 999` unfound |
    | `PropertyAssignment` | its initializer, the field read through the object's type | `o.most`'s 300, `#o.most`'s 300 |
    | `PropertyAssignment` in an object passed to a parameter typed apart from it | owed: the read resolves to the type's `PropertySignature` | `typed`'s 777 unfound |
    | `ShorthandPropertyAssignment` (`{ max }`) | the name it copies (`getShorthandAssignmentValueSymbol`) | `pack`'s 55 |
-   | an `ArrayLiteralExpression`'s element | the element a literal index names; at any other index, owed | `caps[0]`'s 128, `this.#caps[0]`'s 160 |
+   | an `ArrayLiteralExpression`'s element, or a field read by an index | the field or element an index of a literal type names (`getTypeAtLocation`); at any other index, owed | `caps[0]`'s 128, `this.#caps[0]`'s 160, `o['most']`'s 88, `o[key]`'s 92; `caps[i]`'s 170 unfound |
+   | `PropertySignature` of an interface | each implementing or extending class's field of that name, at any depth (`overriding`) | `l.name`'s 120 through `L`; an object literal typed as it is owed (`typedL`'s 190 unfound) |
    | `ExportAssignment` (`export default 8192`) | its expression, read through an import | `own`'s 8192 |
    | `ImportSpecifier`, `ImportClause`, `NamespaceImport`, `ExportSpecifier`, `ImportEqualsDeclaration` | an alias, followed to its declaration (`getAliasedSymbol`); a function so renamed is found at its calls (`copies`) | `own`; `print` and `say` calling `printable` |
    | a function's, method's, getter's or arrow's result | owed: a call is no declaration | `make`'s 640 unfound |
    | `SpreadElement`, `SpreadAssignment` | no name: the spread value's own row | |
    | `ClassStaticBlockDeclaration` | its assignments: a field assigned again, nothing | |
    | `JsxAttribute` | none: no TSX in Worker or runner source | |
-   | `TypeParameter`, `PropertySignature`, `MethodSignature`, `IndexSignature`, `CallSignature`, `ConstructSignature`, `TypeAliasDeclaration`, `InterfaceDeclaration`, `NamedTupleMember`, `ImportType` | none: types, no runtime value | |
+   | `TypeParameter`, a type literal's `PropertySignature`, `MethodSignature`, `IndexSignature`, `CallSignature`, `ConstructSignature`, `TypeAliasDeclaration`, `InterfaceDeclaration`, `NamedTupleMember`, `ImportType` | none: types, no runtime value | |
    | `FunctionDeclaration`, `MethodDeclaration`, `ClassDeclaration`, `ModuleDeclaration` | a function, a class or a namespace, no number (its result above) | |
    | `JSDoc*` | none: comments | |
 
@@ -360,6 +437,21 @@ Then each mutation, run once on the built tree, restored after:
 | (review 6140f) a figure beside another value counted | fails: the fixture; the tree test, 15 offsets and ratios in files no line owes (`owner/src/erasure.ts:65: 1000 clamps (Math.max)`) |
 | (review 6140f) an order with no measure counted | fails: the fixture; the tree test, 21 statuses and codes (`gateway/src/failure.ts:53: 400 is compared with status`) |
 
+| (review 6140g) a field by its index's key not read | fails: the fixture, `o['most']`'s 88 and `o[key]`'s 92 unfound |
+| (review 6140g) an index read by its syntax, not its type | fails: the fixture, `o[key]`'s 92 unfound |
+| (review 6140g) no heir's member read (`overriding`) | fails: the fixture, `Named`'s 120, `Over`'s 112 and `Deeper`'s 116 unfound |
+| (review 6140g) heirs one level deep | fails: the fixture, `new Bigger(62)` unfound (a member's heirs climb through `declaration` too) |
+| (review 6140g) no subclass's `new` read | fails: the fixture, `new Big(52)` unfound |
+| (review 6140g) no destructured rename a copy | fails: the fixture, `texts('', 8)` unfound |
+| (review 6140g) no overload's implementation | fails: the fixture, `over('', 46)` unfound |
+| (review 6140g) no `,` or `=` carried | fails: the fixture, `(v.trim(), 54)` and `(x = 58)` unfound |
+
+Review 6140g's fixture file (`w/src/d.ts`) was written before its build and failed first: nine
+findings unfound (`o['most']`, `o[key]`, `Named`'s 120, `Over`'s 112, `new Big(52)`,
+`texts('', 8)`, `over('', 46)`, the comma's 54 and the assignment's 58), its owed lines
+unfound as they still are. `Deeper` and `Bigger`, at a second depth, came after, and the
+mutations above prove them. `r.least`'s 6 replaces `fit.max`, which found nothing of its own.
+
 The rebuild's first fixture lines (`l.name` and `r.most` outside their classes, `new Room(48)`, the destructured `most`, `this.#caps[0]`, `own`) failed first, all eight findings unfound, with `pack`'s 55 and `caps[0]`'s 128, which the old net owed. The lines for a renamed and a `super` call (`print`, `say`, `super(56)`) came with the callers' index that replaced resolving every call, and the mutations above prove them.
 
 ## Owed
@@ -375,11 +467,12 @@ The rebuild's first fixture lines (`l.name` and `r.most` outside their classes, 
   accumulator's start: `sandbox/runner/core/frames.ts`' `let bytes = 64`,
   `contract/src/encoded.ts`' `let bytes = 2`), in a field assigned only in the constructor,
   in an object passed to a parameter typed apart from it (an options object's `{ max: 64 }`),
-  in an object a destructured parameter takes from its callers, in an array's element read
-  at an index no literal spells, wherever the array sits, changed by a method rather than an
-  assignment (`caps.push`, `Object.assign`), or returned by a function; and an argument of a
-  call through a function value (`run(fn)` calling `fn(128)`), whose signature is a type, no
-  declaration), and a
+  in an object literal typed as an interface, in an object a destructured parameter takes
+  from its callers, in an element or field read at an index of no literal type, wherever it
+  sits, changed by a method rather than an assignment (`caps.push`, `Object.assign`), or
+  returned by a function or a getter; and an argument of a call through a function value
+  (`run(fn)` calling `fn(128)`, an element's or a returned function), whose signature is a
+  type, no declaration, or through `.call`, `.apply` or `.bind`), and a
   figure in SQL text a source spells (#6137's `log_capture` triggers, where they land). With
   them, the caps found so, each named or removed with its row once the net reads its shape:
   the owner's files module's fetch cut tags' 16 (`index < 16`) and a sync writer's named

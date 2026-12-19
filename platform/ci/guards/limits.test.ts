@@ -632,13 +632,16 @@ function joins(node: ts.Node): node is ts.BinaryExpression {
  * Whether `parent` carries `child`'s value, as it is or changed by arithmetic, the one climb
  * `measure` reads down and a bound or a literal reads up (`limits-literals-guard.md` decision
  * 4): a wrapper (parentheses, `as`, `satisfies`, `!`, `<T>`), `+ - * / ** <<` but a text's
- * join, a sign, either branch of a conditional, either side of `??`, `||` or `&&`, and a
- * rounding call. The log lists what it does not climb, and why.
+ * join, a sign, either branch of a conditional, either side of `??`, `||` or `&&`, the right
+ * side of `,` or `=` (the value either is), and a rounding call. The log lists what it does
+ * not climb, and why.
  */
 function carries(parent: ts.Node, child: ts.Node): boolean {
   if (ts.isBinaryExpression(parent)) {
     const kind = parent.operatorToken.kind;
-    return (ARITHMETIC.has(kind) && !joins(parent)) || FALLBACKS.has(kind);
+    return (ARITHMETIC.has(kind) && !joins(parent)) || FALLBACKS.has(kind)
+      || ((kind === ts.SyntaxKind.CommaToken || kind === ts.SyntaxKind.EqualsToken)
+          && parent.right === child);
   }
   return ts.isParenthesizedExpression(parent) || ts.isAsExpression(parent)
     || ts.isSatisfiesExpression(parent) || ts.isNonNullExpression(parent)
@@ -784,7 +787,10 @@ function nameOf(at: ts.SignatureDeclaration): string {
  * what carries it (`carries`), and from a name or a field to its declaration, as the checker
  * resolves it (imports followed), wherever the declaration sits: a holder's initializer, a
  * parameter's default and each call's argument to it (`printable(v, 128)`), a destructured
- * name's default and its source's field, an element its literal index names. A declaration
+ * name's default and its source's field, an element or a field an index of a literal type
+ * names (`o["most"]`), and each heir's field read through a base or an interface (`l.name`
+ * of `L`); the log lists every expression kind and every way a call names a function,
+ * followed or owed (`limits-literals-guard.md`, review 6140g). A declaration
  * the audit reads or module-state refuses (`audits`), or one assigned again (`assigned`),
  * ends the read. An order with no measure bounds a parameter it reads (`max > 0`), never a
  * literal, as `status >= 400` is no cap. Never one: 0 and 1, every range's ends; a hex, octal
@@ -802,12 +808,23 @@ function literalCaps(files: ReadonlyMap<string, string>): Literal[] {
     [file, program.getSourceFile(posix.join(PLATFORM, file))!] as const);
   /** Each call's function, as `declared` resolves it once. */
   const resolved = new Map<ts.CallExpression | ts.NewExpression, ts.SignatureDeclaration | null>();
-  /** The function in `files` a call resolves to, with a body to read. */
+  /** Whether `at` is a function with a body to read. */
+  const bodied = (at: ts.Node | undefined): boolean =>
+    at !== undefined && ts.isFunctionLike(at) && "body" in at && at.body !== undefined;
+  /**
+   * The function in `files` a call resolves to, with a body to read: for an overload's
+   * signature, the declaration with a body among its function's (`over(v, 46)`).
+   */
   const declared = (call: ts.CallExpression | ts.NewExpression) => {
     if (!resolved.has(call)) {
       const at = checker.getResolvedSignature(call)?.declaration;
-      resolved.set(call, at !== undefined && !ts.isJSDocSignature(at) && "body" in at
-        && at.body !== undefined && ours(at.getSourceFile()) ? at : null);
+      const body: ts.Node | undefined = at === undefined || ts.isJSDocSignature(at)
+        || bodied(at) ? at
+        : ts.isConstructorDeclaration(at) ? at.parent.members.find(bodied)
+        : at.name === undefined ? undefined
+        : checker.getSymbolAtLocation(at.name)?.declarations?.find(bodied);
+      resolved.set(call, body !== undefined && bodied(body) && ours(body.getSourceFile())
+        ? body as ts.SignatureDeclaration : null);
     }
     return resolved.get(call)!;
   };
@@ -822,6 +839,12 @@ function literalCaps(files: ReadonlyMap<string, string>): Literal[] {
       symbol = checker.getAliasedSymbol(symbol);
     }
     const at = symbol?.valueDeclaration ?? symbol?.declarations?.[0];
+    return at !== undefined && ours(at.getSourceFile()) ? at : undefined;
+  };
+  /** The declaration in `files` of the field `key` of `object`'s type (`o["most"]`, `{ most }`). */
+  const fieldOf = (object: ts.Node, key: string): ts.Node | undefined => {
+    const field = checker.getPropertyOfType(checker.getTypeAtLocation(object), key);
+    const at = field?.valueDeclaration ?? field?.declarations?.[0];
     return at !== undefined && ours(at.getSourceFile()) ? at : undefined;
   };
   /**
@@ -866,12 +889,19 @@ function literalCaps(files: ReadonlyMap<string, string>): Literal[] {
       }
     }
   };
+  /**
+   * Each class or interface in `files` that extends or implements another, by the name each
+   * of its heritage clauses ends in: a member read through a base or an interface may hold
+   * an heir's value (`heirs`), and a subclass's `new` may call its base's constructor.
+   */
+  const heritage = new Map<string, (ts.ClassLikeDeclaration | ts.InterfaceDeclaration)[]>();
   /** Each call in `files` with an argument, by the name its callee ends in (`super`: its base). */
   const calls = new Map<string, (ts.CallExpression | ts.NewExpression)[]>();
   /**
    * Each declaration that may copy another by a new name (`const g = printable`,
-   * `import { printable as g }`, `import g from`, `{ strings: s }`), by the name it may copy:
-   * the names a function may be called by, each confirmed by the checker (`passed`).
+   * `import { printable as g }`, `import g from`, `{ strings: s }`,
+   * `const { strings: texts } = check`), by the name it may copy: the names a function may be
+   * called by, each confirmed by the checker (`passed`).
    */
   const copies = new Map<string, ts.Node[]>();
   const copy = (from: string | undefined, to: ts.Node) => {
@@ -912,6 +942,15 @@ function literalCaps(files: ReadonlyMap<string, string>): Literal[] {
         copy((node.propertyName ?? node.name).text, node);
       } else if (ts.isImportClause(node)) {
         copy("default", node);
+      } else if (ts.isBindingElement(node) && node.propertyName !== undefined) {
+        copy(label({ name: node.propertyName } as ts.NamedDeclaration), node);
+      } else if (ts.isClassLike(node) || ts.isInterfaceDeclaration(node)) {
+        for (const each of (node.heritageClauses ?? []).flatMap((clause) => clause.types)) {
+          const name = ending(each.expression);
+          if (name !== undefined) {
+            heritage.set(name, [...heritage.get(name) ?? [], node]);
+          }
+        }
       }
       ts.forEachChild(node, visit);
     };
@@ -932,6 +971,44 @@ function literalCaps(files: ReadonlyMap<string, string>): Literal[] {
     }
     return again.get(at)!;
   };
+  /** Each class's or interface's heirs, as `heirs` finds them once. */
+  const descended = new Map<ts.Node, (ts.ClassLikeDeclaration | ts.InterfaceDeclaration)[]>();
+  /**
+   * Every class or interface in `files` that extends or implements `at`, at any depth: each
+   * heritage clause its name ends (`heritage`), resolved by the checker to `at`.
+   */
+  const heirs = (at: ts.Node): (ts.ClassLikeDeclaration | ts.InterfaceDeclaration)[] => {
+    if (!descended.has(at)) {
+      descended.set(at, []);
+      const direct = (heritage.get(label(at) ?? "") ?? []).filter((each) =>
+        (each.heritageClauses ?? []).some((clause) =>
+          clause.types.some((type) => named(type.expression) === at)));
+      descended.set(at, [...new Set(direct.flatMap((each) => [each, ...heirs(each)]))]);
+    }
+    return descended.get(at)!;
+  };
+  /**
+   * The members of `at`'s heirs that `at` names too, when `at` is a class's or an
+   * interface's field or parameter property: a read through the base (`b.most`, `l.name`)
+   * may hold any of their values.
+   */
+  const overriding = (at: ts.Node): ts.Node[] => {
+    const owner = ts.isParameter(at) && ts.isParameterPropertyDeclaration(at, at.parent)
+      ? at.parent.parent
+      : (ts.isPropertyDeclaration(at) || ts.isPropertySignature(at)) ? at.parent : undefined;
+    const name = label(at);
+    return owner === undefined || name === undefined
+      || !(ts.isClassLike(owner) || ts.isInterfaceDeclaration(owner)) ? []
+      : heirs(owner).flatMap((heir) => [
+        ...(heir.members as ts.NodeArray<ts.Node>).filter((member) =>
+          (ts.isPropertyDeclaration(member) || ts.isPropertySignature(member))
+          && label(member) === name),
+        ...(heir.members as ts.NodeArray<ts.Node>).filter(ts.isConstructorDeclaration)
+          .flatMap((constructor) => constructor.parameters.filter((parameter) =>
+            ts.isParameterPropertyDeclaration(parameter, constructor)
+            && label(parameter) === name)),
+      ]);
+  };
   /** Each node read so far, by whether a literal it holds counts as a cap. */
   const reached = new Map<ts.Node, boolean>();
   /** The literals read where they count: the caps. */
@@ -939,8 +1016,8 @@ function literalCaps(files: ReadonlyMap<string, string>): Literal[] {
   /**
    * Read the value `node` down to the literals it holds, each a cap where `counted`: through
    * what carries it, a figure beside another value an offset or a ratio, no cap (`max - 2`);
-   * an element its literal index names (`caps[0]`); and a name or a field, at its
-   * declaration (`declaration`).
+   * an element or a field an index of a literal type names (`caps[0]`, `o["most"]`,
+   * `o[key]`); and a name or a field, at its declaration (`declaration`).
    */
   const value = (node: ts.Node, counted: boolean): void => {
     const before = reached.get(node);
@@ -960,13 +1037,18 @@ function literalCaps(files: ReadonlyMap<string, string>): Literal[] {
       value(each, counted && (!arithmetic || operands.every((other) =>
         other === each || figured(other))));
     }
-    if (ts.isElementAccessExpression(node) && ts.isNumericLiteral(node.argumentExpression)) {
-      const held = named(bare(node.expression));
+    const key = ts.isElementAccessExpression(node)
+      ? checker.getTypeAtLocation(node.argumentExpression) : undefined;
+    if (ts.isElementAccessExpression(node) && key !== undefined
+        && (key.isStringLiteral() || key.isNumberLiteral())) {
+      const field = fieldOf(node.expression, String(key.value));
+      const held = field === undefined ? named(bare(node.expression)) : undefined;
       const list = held === undefined ? undefined : holds(held);
       const element = list !== undefined && ts.isArrayLiteralExpression(bare(list))
-        ? (bare(list) as ts.ArrayLiteralExpression).elements[Number(node.argumentExpression.text)]
-        : undefined;
-      if (element !== undefined && !ts.isSpreadElement(element)) {
+        ? (bare(list) as ts.ArrayLiteralExpression).elements[Number(key.value)] : undefined;
+      if (field !== undefined) {
+        declaration(field, counted);
+      } else if (element !== undefined && !ts.isSpreadElement(element)) {
         value(element, counted);
       }
     } else if (ts.isIdentifier(node) || ts.isPropertyAccessExpression(node)) {
@@ -989,9 +1071,9 @@ function literalCaps(files: ReadonlyMap<string, string>): Literal[] {
     : undefined;
   /**
    * Each argument the calls in `files` pass `parameter`: of each call by a name its function
-   * may be called by (its own, its holder's or its class's, `default` for a default export,
-   * and each name the checker finds copying one of those: `copies`) that the checker resolves
-   * to it (`declared`), no spread before it.
+   * may be called by (its own, its holder's, its class's or a subclass's, `default` for a
+   * default export, and each name the checker finds copying one of those: `copies`) that the
+   * checker resolves to it (`declared`), no spread before it.
    */
   const passed = (parameter: ts.ParameterDeclaration): ts.Expression[] => {
     const at = parameter.parent;
@@ -1004,14 +1086,17 @@ function literalCaps(files: ReadonlyMap<string, string>): Literal[] {
     const holder = slot.parent;
     const held = (ts.isVariableDeclaration(holder) || ts.isPropertyAssignment(holder)
       || ts.isPropertyDeclaration(holder)) && holder.initializer === slot ? [holder] : [];
-    const known = new Set<ts.Node>([own, ...held]);
-    const names = new Set([label(own), ...held.map(label),
+    const subclasses = ts.isConstructorDeclaration(at) ? heirs(own).filter(ts.isClassLike) : [];
+    const known = new Set<ts.Node>([own, ...held, ...subclasses]);
+    const names = new Set([label(own), ...held.map(label), ...subclasses.map(label),
       ts.isExportAssignment(holder) || (ts.getCombinedModifierFlags(own as ts.Declaration)
                                         & ts.ModifierFlags.Default) !== 0 ? "default" : undefined]);
     for (const name of names) {
       for (const each of copies.get(name ?? "") ?? []) {
         const copied = ts.isVariableDeclaration(each) || ts.isPropertyAssignment(each)
-          ? named(bare(each.initializer!)) : named((each as ts.NamedDeclaration).name!);
+          ? named(bare(each.initializer!))
+          : ts.isBindingElement(each) ? fieldOf(each.parent, name!)
+          : named((each as ts.NamedDeclaration).name!);
         if (copied !== undefined && known.has(copied)) {
           known.add(each);
           names.add(label(each));
@@ -1034,9 +1119,13 @@ function literalCaps(files: ReadonlyMap<string, string>): Literal[] {
    * each call's argument to it count (`printable(v, 128)`), wherever it was read; a
    * destructured name's default counts as a parameter's does, and its source's field is read
    * (`const { most } = o`); a shorthand field (`{ max }`) is the name it copies; any other
-   * declaration, the value it holds (`holds`).
+   * declaration, the value it holds (`holds`); and a class's or an interface's field, each
+   * heir's field of that name too (`overriding`).
    */
   const declaration = (at: ts.Node, counted: boolean): void => {
+    for (const each of overriding(at)) {
+      declaration(each, counted);
+    }
     if (ts.isParameter(at)) {
       if (!parameters.has(at)) {
         parameters.add(at);
@@ -1077,10 +1166,9 @@ function literalCaps(files: ReadonlyMap<string, string>): Literal[] {
     }
     if (ts.isObjectBindingPattern(pattern)) {
       const key = element.propertyName ?? element.name;
-      const field = ts.isIdentifier(key) || ts.isStringLiteral(key)
-        ? checker.getPropertyOfType(checker.getTypeAtLocation(pattern), key.text) : undefined;
-      const held = field?.valueDeclaration ?? field?.declarations?.[0];
-      if (held !== undefined && ours(held.getSourceFile())) {
+      const held = ts.isIdentifier(key) || ts.isStringLiteral(key) ? fieldOf(pattern, key.text)
+        : undefined;
+      if (held !== undefined) {
         declaration(held, counted);
       }
     } else if (ts.isVariableDeclaration(pattern.parent)
@@ -2094,15 +2182,45 @@ describe("the limits guard", () => {
         "export class Top { static readonly R = { most: 77 }; fits(v: string) { return v.length <= Top.R.most; } }",
         "export class Limits { readonly name = 128; #caps = [160]; fits(v: string) { return v.length <= this.#caps[0]!; } }",
         "export const named = (v: string, l: Limits) => v.length <= l.name;",
-        "export class Room { constructor(readonly most = 40, readonly least = 2) {} }",
+        "export class Room { constructor(readonly most = 40, readonly least = 6) {} }",
         "new Room(48);",
-        "export const roomy = (v: string, r: Room, fit: Fit) => v.length > r.most || v.length > fit.max;",
+        "export const roomy = (v: string, r: Room) => v.length > r.most || v.length < r.least;",
         "export const spread = (v: string) => { const o = { most: 72 }; const { most } = o; return v.length > most; };",
         "import own from './c.ts';",
         "export const big = (v: string) => v.length > own;",
         "import { printable as print } from './checks.ts';",
         "const say = print; export const said = (v: string) => say(v, 144, 'x') + print(v, 136, 'y');",
         "export class Wide extends Room { constructor() { super(56); } }",
+      ].join("\n")],
+      ["w/src/d.ts", [
+        "import { Room } from './c.ts';",
+        "import { printable } from './checks.ts';",
+        "import * as dee from './d.ts';",
+        "export const keyed = (v: string) => { const o = { most: 88, wide: 92 }; const key = 'wide'; return v.length > o['most'] || v.length > o[key]; };",
+        "interface L { readonly name: number }",
+        "export class Named implements L { readonly name = 120; }",
+        "export const viaL = (v: string, l: L) => v.length > l.name;",
+        "export class Base { readonly most: number = 1; }",
+        "export class Over extends Base { override readonly most = 112; }",
+        "export const viaBase = (v: string, b: Base) => v.length > b.most;",
+        "export class Big extends Room {}",
+        "new Big(52);",
+        "const check = { strings: (v: string, max: number) => v.length > max };",
+        "const { strings: texts } = check; texts('', 8);",
+        "export function over(v: string, max: number): boolean;",
+        "export function over(v: string): boolean;",
+        "export function over(v: string, max = 30) { return v.length > max; }",
+        "over('', 46);",
+        "export const comma = (v: string) => { let x = 0; return v.length > (v.trim(), 54) || v.length > (x = 58); };",
+        "export default 4040;",
+        "export const viaNs = (v: string) => v.length > dee.default;",
+        "export const apply = (f: (n: number) => boolean) => f(150); apply((n) => 'x'.length > n);",
+        "export const called = (v: string) => printable.call(null, v, 160, 'x');",
+        "export const indexed = (v: string, i: number) => { const caps = [170]; return v.length > caps[i]!; };",
+        "export class Got { get most() { return 180; } fits(v: string) { return v.length > this.most; } }",
+        "export const typedL = (v: string) => { const l: L = { name: 190 }; return viaL(v, l); };",
+        "export class Deeper extends Over { override readonly most = 116; }",
+        "export class Bigger extends Big {} new Bigger(62);",
       ].join("\n")],
     ]);
     expect(literalCaps(files).map((each) => `${each.file}:${each.line} ${each.figure} ` +
@@ -2170,6 +2288,7 @@ describe("the limits guard", () => {
       "w/src/c.ts:34 128 is held by name, a bound",
       "w/src/c.ts:34 160 is held by #caps, a bound",
       "w/src/c.ts:36 40 is the default of most, a bound",
+      "w/src/c.ts:36 6 is the default of least, a bound",
       "w/src/c.ts:37 48 binds Room's bound most",
       "w/src/c.ts:39 72 is held by most, a bound",
       "w/src/c.ts:43 144 binds printable's bound max",
@@ -2177,6 +2296,19 @@ describe("the limits guard", () => {
       "w/src/c.ts:44 56 binds Room's bound most",
       "w/src/checks.ts:15 8 is compared with v.length",
       "w/src/checks.ts:17 99 is compared with v.length",
+      "w/src/d.ts:4 88 is held by most, a bound",
+      "w/src/d.ts:4 92 is held by wide, a bound",
+      "w/src/d.ts:6 120 is held by name, a bound",
+      "w/src/d.ts:9 112 is held by most, a bound",
+      "w/src/d.ts:12 52 binds Room's bound most",
+      "w/src/d.ts:14 8 binds strings's bound max",
+      "w/src/d.ts:17 30 is the default of max, a bound",
+      "w/src/d.ts:18 46 binds over's bound max",
+      "w/src/d.ts:19 54 is compared with v.length",
+      "w/src/d.ts:19 58 is compared with v.length",
+      "w/src/d.ts:20 4040 is the default export, a bound",
+      "w/src/d.ts:27 116 is held by most, a bound",
+      "w/src/d.ts:28 62 binds Room's bound most",
     ]);
   });
 
