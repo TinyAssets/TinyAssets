@@ -463,14 +463,14 @@ export class DeviceRun {
       // mirror, its CLI): on a disk its scratch filled, the user's writes fail where root's
       // (the sandbox's runner) would not, and a run failing before the pruning would never let
       // that scratch go (`device-scratch-disk.md`).
-      const hook = await this.#hookOf(rec);
-      await serial.run("sync", () => this.#syncIn(client, place, rec!));
-      synced = true;
       const cleared = pruneScratch(layout, readIndex(layout), Date.now(),
                                    busyAgents(layout, this.#place.live()));
       if (cleared !== null) {
         this.outbox.push(cleared);
       }
+      const hook = await this.#hookOf(rec);
+      await serial.run("sync", () => this.#syncIn(client, place, rec!));
+      synced = true;
       await this.#owe(rec, this.start.session_id);
       await this.#resume(client, place, rec);
       exitCode = this.#kind() === "engine"

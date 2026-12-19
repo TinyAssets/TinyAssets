@@ -111,7 +111,7 @@ against the original):
 |---|---|---|
 | never prunes | fails: no event told | fails: disk I/O error, no room made (`213b87601`) |
 | pushes nothing it cleared | fails: no event told | not pushed (by hand only) |
-| prunes in `#runCli`, after the sync-in | passes | fails: disk I/O error (above) |
+| prunes after the sync-in | passes | fails: disk I/O error (`6ef05c26e`) |
 | hands the prune no live agents | fails: own agent evicted | not pushed |
 
 ## Untangle check
