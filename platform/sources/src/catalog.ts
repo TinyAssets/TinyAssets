@@ -49,15 +49,15 @@ export function bundledSources(): Sources {
 
 /**
  * The fields of a source record whose readers take them from the platform's records alone, so
- * an owner's record carries none: what a key can pay for (`credit`) and which models its
- * vendor lists it (`listing`), each read by the key's lane from its platform record
- * (`owner/src/connections.ts`); its routers (`routers`, the reserve's price, `owner/src/egress.ts`
- * `pricedBy`); and what a vendor states the same for each of its records (`VENDOR_KEYS`: its
- * fallback list, its limit's reset and class), read by the key's provider (`providerVendor`)
- * in the pick, the runner and the gateway. A declared endpoint's would be read by nothing.
+ * an owner's record carries none, these and `VENDOR_KEYS`: what a key can pay for (`credit`)
+ * and which models its vendor lists it (`listing`), each read by the key's lane from its
+ * platform record (`owner/src/connections.ts`), and its routers (`routers`, the reserve's
+ * price, `owner/src/egress.ts` `pricedBy`); what a vendor states the same for each of its
+ * records (`VENDOR_KEYS`: its fallback list, its limit's reset and class) is read by the key's
+ * provider (`providerVendor`) in the pick, the runner and the gateway. A declared endpoint's
+ * would be read by nothing.
  */
-const OWNER_UNREAD: readonly string[] = Object.freeze(["credit", "listing", "routers",
-                                                       ...VENDOR_KEYS]);
+const OWNER_UNREAD = Object.freeze(["credit", "listing", "routers"] as const);
 
 /**
  * The owner's own record of source `id` (founder call 5), as its file (`contract/src/paths.ts`
@@ -80,7 +80,7 @@ export function ownerRecord(id: string, value: unknown): SourceRecord {
     throw new SourceRecordError(`source record ${JSON.stringify(id)}: an owner's record ` +
                                 "connects by a pasted key alone, with no oauth");
   }
-  const unread = OWNER_UNREAD.find((key) => value[key] !== undefined);
+  const unread = [...OWNER_UNREAD, ...VENDOR_KEYS].find((key) => value[key] !== undefined);
   if (unread !== undefined) {
     throw new SourceRecordError(`source record ${JSON.stringify(id)}: an owner's record ` +
                                 `carries no ${unread}, which is read from the platform's ` +

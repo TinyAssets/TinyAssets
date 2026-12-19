@@ -363,8 +363,8 @@ describe("an owner's record's fields the seal does not carry", () => {
     id: "m".repeat(SOURCE_ID_CHARS), display_name: "\uD800".repeat(128), suggested: true,
     help_url: url(URL_MAX), not_interactive: escaped(16, PATTERN),
   };
-  // The fields read from the platform's records alone (`catalog.ts` `OWNER_UNREAD`), each as a
-  // platform record may hold it: an owner's record carrying any is refused.
+  // The fields read from the platform's records alone (`catalog.ts` `OWNER_UNREAD`, `VENDOR_KEYS`),
+  // each as a platform record may hold it: an owner's record carrying any is refused.
   const keys = (count = 8, chars = 64) => Array.from({ length: count }, () => "k".repeat(chars));
   const unread = {
     credit: { url: url(URL_MAX), refused: [402], none_when: [{ path: keys(1), at_most: 0 }],
