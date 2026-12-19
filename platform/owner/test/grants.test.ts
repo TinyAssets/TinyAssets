@@ -517,7 +517,7 @@ describe("every door admits an outside client against its grant", () => {
     const through = await failure(() => r.stub.collectionPull(
       { owner: r.owner, caller: "bob", origin: CHATGPT, source: MCP },
       { collection: "board", limit: 1 }));
-    expect(through.message).toBe("the account answers its owner's own callers only");
+    expect([through.code, through.message]).toEqual(["invalid", "invalid visitor binding"]);
     expect((await failure(() => r.stub.outsideAgents(visitor))).message)
       .toBe("the account answers its owner's own callers only");
   });
@@ -536,7 +536,8 @@ describe("every door admits an outside client against its grant", () => {
     await grant(r, CHATGPT, "revoked");
     expect((await failure(() => propose("card-z"))).message).toBe("outside client revoked");
     for (const [binding, message] of [
-      [{ ...r.bind(null), owner: "someone-else" }, "this object belongs to another owner"],
+      [{ ...r.bind(null), owner: "someone-else", caller: "someone-else" },
+       "this object belongs to another owner"],
       [{ ...r.bind(null), caller: "bob" }, "the account answers its owner's own callers only"],
       [{ owner: r.owner, caller: r.owner } as never, "invalid account binding"],
     ] as const) {
