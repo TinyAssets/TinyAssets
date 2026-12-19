@@ -12,7 +12,7 @@ import { fileURLToPath } from "node:url";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { asUser } from "../test/as-user";
+import { asUser, giveUser } from "../test/as-user";
 
 import { LinkRefused, safePieces, safeRead, safeReadHead, safeWrite, walkFiles } from "./fsafe";
 
@@ -93,6 +93,28 @@ try {
 }`, [sticky]);
     expect([ran.out, readdirSync(sticky), readFileSync(join(sticky, "f"), "utf8")])
       .toEqual(["rename EPERM\n", ["f"], "root's"]);
+  });
+
+  // Its folder made read-only between the open and the rename: the rename is refused, and so
+  // is letting its temporary file go. The rename's refusal is thrown, saying the file is kept.
+  it("throws its rename's refusal where letting its temporary file go is refused too", () => {
+    const own = join(t, "own");
+    mkdirSync(own);
+    chmodSync(t, 0o755);
+    giveUser(own);
+    const ran = asUser(HERE, `import { chmodSync, readdirSync } from "node:fs";
+import { safeStream } from "./fsafe.ts";
+const [dir] = process.argv.slice(2);
+const out = safeStream(dir, dir + "/f", 0o600);
+out.append(new TextEncoder().encode("theirs"));
+chmodSync(dir, 0o555);
+try {
+  out.commit();
+} catch (error) {
+  console.log(error.syscall, error.code, / is kept: /.test(error.message));
+}
+console.log(readdirSync(dir).length);`, [own]);
+    expect(ran.out).toBe("rename EACCES true\n1\n");
   });
 });
 

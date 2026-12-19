@@ -96,7 +96,8 @@ export function safeDirs(base: string, dir: string, mode: number,
  * name is replaced, never written through). What it holds at once is the piece in hand,
  * whatever the file's size; a failure, its rename refused among them (over a file flagged
  * immutable, or another user's in a sticky folder), or `abort`, removes what was written, the
- * failure thrown.
+ * failure thrown; where that removal is refused too, what was written is kept, and the thrown
+ * failure names it.
  */
 export function safeStream(base: string, path: string, mode: number,
                            owner?: { uid: number; gid: number }, dirMode = 0o700):
@@ -114,9 +115,17 @@ export function safeStream(base: string, path: string, mode: number,
       closeSync(fd);
     }
   };
+  // The first failure is thrown. Where letting the temporary file go is refused too (its
+  // folder made read-only since the open), the file is kept, and the thrown failure says so.
   const failed = (error: unknown): never => {
-    close();
-    unlinkSync(temp);
+    try {
+      close();
+      unlinkSync(temp);
+    } catch (kept) {
+      if (error instanceof Error) {
+        error.message += ` (${temp} is kept: ${kept instanceof Error ? kept.message : kept})`;
+      }
+    }
     throw error;
   };
   return {

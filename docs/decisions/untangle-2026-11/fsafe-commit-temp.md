@@ -44,7 +44,7 @@ summed up below with its sources.
 2. **`committed` goes** (`core/sync.ts`): `fetchInto`'s `put` is `out.commit()`, and `placeIn`
    writes each marker and the copy by `safeWrite`, as before #6141.
 3. **The recipe moves** (`sandbox/guards/template.test.ts` `RECIPE`, from `4efc0280…` to
-   `134771a3…`), and the tree's image tag to `tinyassets-sandbox:s943c50e0d1956d49`. This PR
+   `577c0209…`, with review 6149's fix below), and the tree's image tag with it. This PR
    neither builds nor pins it: the next pin does (owed below).
 
 ## How it was proved
@@ -61,6 +61,17 @@ The mutation, applied by hand and restored from a copy: `renameSync` back after 
 `sync.test.ts`'s "over another user's file in a sticky folder, is told and left, no temporary
 file kept" and "its row marked unread and its copy another user's in a sticky folder: a resume
 fails, named, the copy as it was and no temporary file kept" (3 of 73).
+
+Fixed (review 6149): where the rename is refused and letting the temporary file go is refused
+too (its folder made read-only since the open), `failed` threw the unlink's refusal, so the
+rename's was lost, and the file stayed though the doc said it goes. Now the first failure is
+thrown, its message naming the kept file and why (Fact 8), as git's `rename_tempfile` returns
+the rename's errno across the delete; `safeStream`'s doc says the file is kept then. Test,
+written first: `fsafe-refusals.test.ts` "throws its rename's refusal where letting its
+temporary file go is refused too" (as uid 65534, its own folder made 0555 between the append
+and the commit) read `unlink EACCES false` on the PR's first head, and reads `rename EACCES
+true`, one file kept, now. Mutation: `failed`'s `try` around the close and unlink removed, the
+test fails again with `unlink EACCES false`.
 
 ## Untangle check
 
@@ -80,7 +91,7 @@ fails, named, the copy as it was and no temporary file kept" (3 of 73).
 ## Owed
 
 - [ ] `sandbox-template.yml mode=build` on `main` builds the tree's image (this PR's recipe,
-  `tinyassets-sandbox:s943c50e0d1956d49` at its merge, or the tag of whatever later recipe
+  the tag its build prints at this PR's merge, or the tag of whatever later recipe
   change rides the same build) and passes its standing checks; then its `passed-json`
   artifact, byte for byte, as `template/passed.json`'s new entry, the pin in
   `sandbox/wrangler.jsonc`, and a `deploy/platform.json` `forward.changes` entry naming the
