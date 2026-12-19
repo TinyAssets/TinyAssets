@@ -2,8 +2,9 @@
  * Rule 0's own table (`rules.ts`): it names nothing twice (it would not load), every rule
  * says why, a shared store's table is never archived into one owner's tree (it holds every
  * owner's rows), and a name is matched by its exact rule or a family the old stack minted,
- * never by a default; and every table the old stack's own DDL makes in a store ruled table
- * by table has its rule.
+ * never by a default (an owner's name at the image root or a center's top is theirs by one
+ * named rule, `OWNER_NAMED`, never one a platform rule gives); and every table the old
+ * stack's own DDL makes in a store ruled table by table has its rule.
  */
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -12,7 +13,8 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
 import {
-  ACCOUNT, CENTER, type EntryRule, type Level, ROOT, ruleOf, SESSIONS, SHARED, tableUse,
+  ACCOUNT, CENTER, type EntryRule, type Level, OWNER_NAMED, ownerNamed, platformNamed, published,
+  ROOT, ruleOf, SESSIONS, SHARED, tableUse,
 } from "../rules";
 
 function rules(level: Level, at = ""): [string, EntryRule][] {
@@ -71,10 +73,174 @@ describe("rule 0", () => {
       expect(ruleOf(SESSIONS, name), name).toBeNull();
     }
     expect(ruleOf(CENTER, `${"b".repeat(32)}.json`)).toBeNull();
+    // The box's HOME was the image root and its tools' working folder a center: each name
+    // where the tool made it, and nowhere else.
+    expect([ruleOf(ROOT, ".npm")?.kind, ruleOf(CENTER, ".npm")])
+      .toEqual(["drop", null]);
+    expect([ruleOf(CENTER, "node_modules")?.kind, ruleOf(ROOT, "node_modules")])
+      .toEqual(["user", null]);
+    const packages = ROOT[".command-center-packages"]!;
+    expect(packages.kind === "dir" && ruleOf(packages.entries, "blobs")?.kind).toBe("drop");
     const policy = ACCOUNT["policy.db"]!;
     expect(policy.kind === "store" && [tableUse(policy, "policy"), tableUse(policy, "receipts"),
       tableUse(policy, "once_approvals"), tableUse(policy, "coupons")])
       .toEqual(["carry", "archive", "drop", null]);
+  });
+
+  it("publishes exactly the names its rules give the platform's own entries, at any level", () => {
+    for (const name of [".gitconfig", "blobs", ".agents", "owner-identities.db", "status.json"]) {
+      expect(published(name), name).toBe(true);
+    }
+    // An owner's names (a `user` rule's), a name no rule gives, and a minted family's member.
+    for (const name of ["AGENTS.md", "notes", "node_modules", "chapter-1.md",
+                        ".worker_supervisor.queue-7.json", `request-${"a".repeat(64)}.lock`,
+                        ".conversation_memory.db.bak-1", ""]) {
+      expect(published(name), name).toBe(false);
+    }
+  });
+
+  it("carries as the owner's files a name they or their agent gave at the image root or a " +
+     "center's top (`OWNER_NAMED`), never one a platform rule gives, nor at another level", () => {
+    expect(OWNER_NAMED.kind).toBe("user");
+    expect(OWNER_NAMED.why).toMatch(/Fact 9/);
+    for (const level of [ROOT, CENTER]) {
+      for (const name of ["chapter-1.md", "my drafts", "AGENTS.md.bak-1",
+                          `${"b".repeat(32)}.json`]) {
+        expect(ownerNamed(level, name), name).toBe(OWNER_NAMED);
+        // Not a default: `ruleOf` still answers that no rule of the level gives it.
+        expect(ruleOf(level, name), name).toBeNull();
+      }
+      // A name a platform rule gives, at any level: out of place it is refused, by its name.
+      for (const name of [".gitconfig", "status.json", "blobs", "owner-identities.db"]) {
+        expect(ownerNamed(level, name), name).toBeNull();
+      }
+    }
+    // A name the level's own rules give is that rule's; an owner's name out of place is theirs.
+    expect([ownerNamed(ROOT, ".npm"), ownerNamed(CENTER, "AGENTS.md")]).toEqual([null, null]);
+    expect([ownerNamed(ROOT, "AGENTS.md"), ownerNamed(CENTER, "knowledge")])
+      .toEqual([OWNER_NAMED, OWNER_NAMED]);
+    for (const level of [SHARED, ACCOUNT, SESSIONS]) {
+      expect(ownerNamed(level, "chapter-1.md")).toBeNull();
+    }
+  });
+
+  it("tells a name a level's rule gives the platform's own entries from an owner's", () => {
+    // A center's store, its credentials and runtime, a store's backup copy, a heartbeat.
+    for (const name of [".tinyassets.db", ".credential-vault.json", ".credentials",
+                        ".oauth-refresh", ".provider-authority", "subscriptions.json", "status.json",
+                        ".conversation_memory.db.bak-1", ".worker_supervisor.queue-7.json"]) {
+      expect(platformNamed(CENTER, name), name).toBe(true);
+    }
+    for (const name of ["AGENTS.md", "workspace", "node_modules", "chapter-1.md", ".npm"]) {
+      expect(platformNamed(CENTER, name), name).toBe(false);
+    }
+  });
+
+  /**
+   * Each shape the platform or SQLite derives from a name of its own (`fromPlatform`): a name so
+   * made from a platform name is the platform's, at the level that rules the name, and never
+   * the owner's at any level; one made from an owner's name stays theirs.
+   */
+  const SHAPES: [string, string[], string[]][] = [
+    ["SQLite's log, shared memory and rollback journal",
+     [".subscription_state.db-wal", ".conversation_memory.db-shm", ".authoring.db-journal"],
+     ["chapter-1.md-wal", "workspace-journal"]],
+    ["SQLite's super-journal", [".conversation_memory.db-mj1A2B3C49F"], ["notes-mj0A1B2C3D"]],
+    ["a store's backup copy", [".subscription_state.db.bak-premigrate",
+                               ".conversation_memory.db.prerepair.bak"],
+     ["AGENTS.md.bak-1", "AGENTS.md.old.bak"]],
+    ["an atomic write's temporary, the name kept", [".credential-vault.json.tmp",
+                                                    "subscriptions.json.k3j2x9.tmp",
+                                                    ".subscriptions.json.k3j2x9.tmp",
+                                                    ".credentials.json.partial",
+                                                    "status.json.new",
+                                                    ".worker_supervisor.queue-7.json.tmp"],
+     ["chapter-1.md.tmp", ".AGENTS.md.k3j2x9.tmp", "notes.json.partial"]],
+    ["an atomic write's temporary, the extension replaced", ["status.tmp", "requests.json.tmp",
+                                                             "universe.new"],
+     ["chapter-1.tmp", "goals.new"]],
+    ["a lock beside a name", [".credentials.json.lock", ".subscriptions.json.lock",
+                              "status.lock"],
+     ["notes.lock", "AGENTS.md.lock"]],
+    ["a copy under any suffix the old code appends (a platform file's name, then `.` or `-`)",
+     [".workflow.db.legacy-20261102T030405Z", ".workflow.db.legacy-20261102T030405Z-wal",
+      ".effector_consents.db.premigration", "provider_definitions.json.cutover",
+      "status.json.sha256", ".credential-vault.json.draft",
+      // A trailing dot, which a Windows computer cannot hold: refused at the top, never made
+      // portable into the platform's own name.
+      "status.json."],
+     // No platform file's name begins these: a plain word (`state`, `runs`, `scratch`,
+     // `reviews`) or a bare stem (`status`) is no base.
+     ["notes.md", "state.md", "runs.txt", "scratch-notes.md", "reviews-q3.md", "status.md",
+      "status-report.md"]],
+    // A name made from one the `stem` row makes: `status.json` gives the center the stem.
+    ["shapes stacked", [".subscription_state.db.bak-1-wal", ".credentials.json.4821.tmp.lock",
+                        "status.tmp.lock", "status.v2.20261102T030405Z.bak-journal",
+                        ".status.new-wal", "...conversation_memory.db.abc123.tmp.abc123.tmp",
+                        "status.v2.20261102T030405Z.tmp", ".conversation_memory.json.new"],
+     ["AGENTS.md.bak-1-wal", "notes.tmp.lock", "notes.v2.20261102T030405Z.bak-journal",
+      "status.draft.tmp", "status.md.bak"]],
+  ];
+  for (const [shape, platform, owner] of SHAPES) {
+    it(`takes a name derived from a platform name for the platform's: ${shape}`, () => {
+      for (const name of platform) {
+        expect(platformNamed(CENTER, name), name).toBe(true);
+        expect([ownerNamed(ROOT, name), ownerNamed(CENTER, name)], name).toEqual([null, null]);
+      }
+      for (const name of owner) {
+        expect(platformNamed(CENTER, name), name).toBe(false);
+        expect([ownerNamed(ROOT, name), ownerNamed(CENTER, name)], name)
+          .toEqual([OWNER_NAMED, OWNER_NAMED]);
+      }
+    });
+  }
+
+  it("takes a temporary under a prefix the platform names for the platform's, where it writes it",
+     () => {
+    // `providers/definition.py`: `mkstemp(prefix=".provdef-", suffix=".json.tmp")` beside the
+    // center's `provider_definitions.json`, eight of Python's temporary name characters.
+    const name = ".provdef-ab12cd_9.json.tmp";
+    expect(ruleOf(CENTER, name)?.kind).toBe("drop");
+    expect([platformNamed(CENTER, name), ownerNamed(CENTER, name)]).toEqual([true, null]);
+    for (const other of [".provdef-ab12.json.tmp", ".provdef-AB12CD_9.json.tmp"]) {
+      expect(ruleOf(CENTER, other), other).toBeNull();
+    }
+  });
+
+  it("takes a store's backup under its stem, a tag and a stamp for the platform's " +
+     "(`memory/episodic.py`), and no owner's name built on a bare stem", () => {
+    // `{source.stem}.episodic-neutral.{stamp}.bak` beside the root's `episodic.db`.
+    const name = "episodic.episodic-neutral.20261102T030405Z.bak";
+    expect([platformNamed(ROOT, name), ownerNamed(ROOT, name), ownerNamed(CENTER, name)])
+      .toEqual([true, null, null]);
+    expect(platformNamed(CENTER, name)).toBe(false);
+    // A bare stem then `.` takes ordinary names, so it is no base: these stay the owner's.
+    for (const owner of
+      ["episodic.md", "status.md.bak", "status.notes", "chapter.v2.final.bak"]) {
+      expect([ownerNamed(ROOT, owner), ownerNamed(CENTER, owner)], owner)
+        .toEqual([OWNER_NAMED, OWNER_NAMED]);
+    }
+  });
+
+  it("answers a long name on a platform stem at once, whatever its segments", () => {
+    // The `stem` row is read by a regular expression: one with nested choices that overlap
+    // would take exponential time on an owner's name such as this.
+    const name = `rules.${"json.".repeat(48)}x`;
+    const started = performance.now();
+    expect([ownerNamed(CENTER, name), platformNamed(CENTER, name)]).toEqual([OWNER_NAMED, false]);
+    expect(platformNamed(CENTER, `rules.${"json.".repeat(48)}tmp`)).toBe(true);
+    expect(performance.now() - started).toBeLessThan(500);
+  });
+
+  it("takes a name derived from any level's platform name out of the owner's at the top", () => {
+    // The shared root's credentials store, its log at the image root: never the owner's.
+    for (const name of [".auth.db-wal", ".auth.db-journal", ".hosted-model-auth.db-shm"]) {
+      expect([ownerNamed(ROOT, name), ownerNamed(CENTER, name)], name).toEqual([null, null]);
+      expect(platformNamed(CENTER, name), name).toBe(false);
+    }
+    // Printed only as the exact names the rules give: a derived name may carry a tag no rule
+    // publishes.
+    expect([published(".auth.db"), published(".auth.db-wal")]).toEqual([true, false]);
   });
 });
 

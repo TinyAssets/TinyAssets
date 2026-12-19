@@ -256,8 +256,9 @@ async function waitFor(check: () => boolean, ms = 15_000): Promise<void> {
  * tools may write, is never posted as it.
  */
 const RUNNER_TYPES = ["ta.line", "ta.stderr", "ta.signin", "ta.sync_refused", "ta.sync_skipped",
-  "ta.sync_conflicts", "ta.sync_collided", "ta.sync_unremoved", "ta.sync_ignore_unapplied",
-  "ta.sync_unnamed", "ta.sync_ignore_slow", "ta.sync_fenced", "ta.storage_full",
+  "ta.sync_conflicts", "ta.sync_collided", "ta.sync_unremoved", "ta.sync_unwritten",
+  "ta.sync_ignore_unapplied", "ta.sync_unnamed", "ta.sync_ignore_slow", "ta.sync_fenced",
+  "ta.storage_full",
   "ta.uploads_open", "ta.renewing", "ta.renewed", "ta.recovered", "ta.resumed",
   "ta.scratch_cleared", "ta.disk_low", "ta.refused", "ta.runner_error", "ta.cli_refused"];
 const ACTED_ON: Record<string, Record<string, unknown>> = {
@@ -2767,6 +2768,35 @@ describe("the sync", () => {
                 [{ type: "ta.sync_unremoved", count: 1,
                    paths: ["/workspace/agents/main/build"] }],
                 false, 0o555, ["mod"]]);
+  });
+
+  it("tells the owner's newer file and a skill's link that a run's read-only folder refuses " +
+     "the sync agent, leaves each, mode and all, and the run goes on", async () => {
+    const out = "/workspace/agents/main/notes/out.md";
+    doors.files.write("/workspace/skills/owners/SKILL.md", "owner's");
+    box.cli("codex", { lines: SHAPES["codex"]!.lines, writes: { "notes/out.md": "the run's" } });
+    await run("codex");
+    // A run user's folders it made read-only (as Go's module cache does): the one its synced
+    // file is in, and one in its skills path's place.
+    const notes = box.path("/workspace/agents/main/notes");
+    const skills = box.path("/workspace/agents/main/.agents/skills");
+    rmSync(skills, { recursive: true });
+    mkdirSync(skills);
+    for (const each of [notes, skills]) {
+      chownSync(each, POOL_UIDS[0]!, TA_GID);
+      chmodSync(each, 0o555);
+    }
+    doors.files.write(out, "the owner's");
+    box.cli("codex", { lines: SHAPES["codex"]!.lines });
+    expect([(await run("codex")).end,
+            doors.frames().filter((event) => event["type"] === "ta.sync_unwritten"),
+            readFileSync(box.path(out), "utf8"), statSync(notes).mode & 0o777,
+            readdirSync(skills)])
+      .toEqual([{ exit_code: 0 },
+                [{ type: "ta.sync_unwritten", count: 2,
+                   paths: [out, "/workspace/agents/main/.agents/skills/owners"] },
+                 { type: "ta.sync_unwritten", count: 1, paths: [out] }],
+                "the run's", 0o555, []]);
   });
 
   it("takes the owner's next version of a file under a link in its folder's place once the " +
