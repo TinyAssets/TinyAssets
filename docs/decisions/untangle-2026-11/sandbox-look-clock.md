@@ -116,6 +116,6 @@ each, and `:2144` failed once (the move made before the `/age`). Unloaded, `:204
   (`untangle/sandbox-stall-1005`).~~ No wait in the look is shown to hang: the logged line is a
   batch flushed at the test's end, and the reports past their timeouts (`:1023` 10.6 s, `:1005`
   0.9 s) are workerd frozen (a wait on Node under either is not shown, and none is left in an
-  own object's call, `workerd-node-wait.md`), in windows that line up with the guards'
-  template files finishing; the guards now run in their own leg, unproven, its proof owed in
-  `sandbox-stall-1005.md` (#6089).
+  own object's call past its test file's first, `workerd-node-wait.md`), in windows that line
+  up with the guards' template files finishing; the guards now run in their own leg, unproven,
+  its proof owed in `sandbox-stall-1005.md` (#6089).

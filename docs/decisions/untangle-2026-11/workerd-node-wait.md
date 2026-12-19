@@ -43,28 +43,35 @@ and the published packages read beside it in `untangle/workerd-node-wait/`.
    runtime's alarm finished it during setup's own-object calls. CI's base recorded it done in
    the doors' run and under `abuse`, not under `billing`, `both` or `pending`; this machine's
    base, done under all four; the change, done under none (run 49173700350, shards 3 and 8).
+7. **The waits on Node left.** With the change (Decided 1), a test file's first call into a
+   test Worker's own object still resolves the Worker's module over RPC, and a module's first
+   load in an isolate is resolved and fetched from Node, as Vitest serves every test's code
+   (`resolve-once.test.ts`'s second and third cases show both). A near-timer timeout at such
+   an await may be Node answering late, the runner busy; `sandbox-stall-1005.md`'s `live:`
+   window routes it so.
 
 ## Decided
 
 1. **Each workerd project resolves a module once in a run request.** `ci/resolve-once.ts`, a
    setup file `project()` adds to every workerd project after the class check (`kitSetup`),
    keeps the module runner's resolutions by id and importer for the run request they were
-   asked in (Vitest's `ctx`, one a test file), so after a Worker's first load an own-object
-   call asks Node nothing. That is the span Vitest keeps its own warm modules for, and the
-   only one a change can reach (Vitest 5.0.5, as published): its worker invalidates modules
-   as a request begins and only then (`chunks/base.CzXt2BO_.js:214-223`), and answers an
-   evaluated module from the isolate within one ("if module is invalidated, the worker will
-   be recreated, so cached is always true in a single worker", `chunks/index.CK-t0WMg.js:782`);
-   a watch rerun waits for the run before it (`chunks/cli-api.De07GUeT.js:12855`, `:13146`),
+   asked in (Vitest's `ctx`, one a test file), so an own-object call after the first of its
+   file asks Node nothing (Found 7 names the waits left). That rests on what the published
+   Vitest 5.0.5 is seen to do, not on a contract it states: its worker invalidates modules as
+   a request begins and at no other point (`chunks/base.CzXt2BO_.js:214-223`), the span it
+   keeps its own warm modules for (`chunks/index.CK-t0WMg.js:700-712`). Its comment that an
+   invalidated module recreates the worker (`:782`) does not hold under `isolate: false`. A
+   watch rerun waits for the run before it (`chunks/cli-api.De07GUeT.js:12855`, `:13146`),
    whose pool workers, and so the plugin's Miniflare (its `stop`), are stopped once no task of
-   that run is queued for them (`chunks/index.1TqnEahn.js:5931-5941`). So no isolate outlives a
+   that run is queued for them (`chunks/index.1TqnEahn.js:5931-5941`): no isolate outlives a
    watch change. One serves many files of a run under `isolate: false`, keeping one module
    runner (`base.CzXt2BO_.js:118`) and evaluating the setup files again for each
    (`chunks/index.aTZaPVhf.js:8464-8466`): the cache is dropped as each request begins and
-   the transport wrapped once. It wraps
+   the transport wrapped once. A later Vitest that kept one `ctx` and changed its files in
+   place would fail the next call, by name. It wraps
    `vitestOptions.transport.resolveId`, the one call that leaves, not `import`; the mocker keeps
-   the unwrapped resolver. Another Vitest without that field, or without `ctx`, fails every
-   workerd project at setup, naming what to find (Fact 8), never a quiet no-op. With it, the
+   the unwrapped resolver. Another Vitest without that field, or without `ctx` and its files,
+   fails every workerd project at setup, naming what to find (Fact 8). With it, the
    same cycles leave own-object calls at most 65 ms, and the 15 s stop, landing 1.2 s and
    0.6 s into the file, left all 27 tests passing, the slowest 120 ms.
    Weighed: naming the wait in a timeout's message instead, which needs the same internal field
@@ -74,10 +81,11 @@ and the published packages read beside it in `untangle/workerd-node-wait/`.
    founder.
 2. **Its test is the kit's own.** The kit's workerd project gains a test Worker
    (`ci/test/own-worker.ts`, one object, OWN), and `ci/test/resolve-once.test.ts` reads from the
-   worker's RPC to Node what four own-object calls ask of it: nothing. A record, no timer; a
-   second case shows the record sees a module new to the isolate asked of Node, so the first
-   cannot pass with the record blind; a third, that a new run request asks again, once; a
-   fourth, that evaluating the setup file again leaves one wrap. `timeouts.test.ts` pins the
+   worker's RPC to Node what four own-object calls after the file's first ask of it: nothing.
+   A record, no timer; a second case shows the record sees a module new to the isolate asked
+   of Node, so the first cannot pass with the record blind; a third, that a new run request
+   asks again, once; a fourth, that a request whose files change in place fails the call by
+   name; a fifth, that evaluating the setup file again leaves one wrap. `timeouts.test.ts` pins the
    setup files and shows `configProblems` sees a workerd project without it.
 3. **That owner test runs the due pass itself** (`drainDue`, the suite's helper) before its
    door, so the job it reads is the pass's, whichever of it and the runtime's alarm runs it:
@@ -94,6 +102,7 @@ and the published packages read beside it in `untangle/workerd-node-wait/`.
 ## Owed
 
 None. Whether `:707` was a wait on Node stays unknown (Found 4) and needs no branch: the wait
-is gone from own-object calls, so a repeat of that shape is a freeze that ended before its
-timer, or a wait on Node outside such a call, of which none is known. The `live:` window in
-`sandbox-stall-1005.md` routes both by lateness ("What one decides"), this branch no longer.
+is gone from own-object calls past each file's first, so a repeat of that shape is a freeze
+that ended before its timer, a wait left at a file's first such call or a module's first load
+(Found 7), or one not yet known. The `live:` window in `sandbox-stall-1005.md` routes each by
+its lateness and its await ("What one decides"), this branch no longer.

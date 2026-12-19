@@ -1,8 +1,8 @@
 /**
  * The Workers pool's module resolutions kept for each run request (`ci/resolve-once.ts`, every
- * workerd project's setup file): a call into the test Worker's own Durable Object asks
- * Vitest's Node process nothing, so a busy or stopped Node side cannot hold a test that waits
- * only on workerd. What a call asks of the Node side is read from the worker's RPC to it, as
+ * workerd project's setup file): a call into the test Worker's own Durable Object after the
+ * first of its run request asks Vitest's Node process nothing, so a busy or stopped Node side
+ * cannot hold it. What a call asks of the Node side is read from the worker's RPC to it, as
  * the module runner reaches it (Vitest's worker state, read at each call).
  */
 import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
@@ -17,8 +17,8 @@ const e = env as unknown as { readonly OWN: DurableObjectNamespace<Own> };
  * Vitest's worker state in this isolate: its `rpc` is the worker's way to the Node side, its
  * `ctx` the run request (one per test file; Vitest invalidates modules as each begins).
  */
-const worker = (globalThis as unknown as { __vitest_worker__: { rpc: object; ctx: object } })
-  .__vitest_worker__;
+const worker = (globalThis as unknown as { __vitest_worker__: { rpc: object;
+  ctx: { files: unknown[] } } }).__vitest_worker__;
 
 /** The pool's module runner: its way in (`import`) and the transport `resolve-once.ts` wraps. */
 const runner = (globalThis as unknown as { __vitest_mocker__: { moduleRunner: {
@@ -85,6 +85,21 @@ describe("a call into the test Worker's own object", () => {
     } finally {
       worker.ctx = ctx;
     }
+  });
+
+  it("fails loudly where a run request's files change in place", async () => {
+    // A later Vitest that kept one `ctx` for a reused worker's next file would look so.
+    const own = e.OWN.getByName("one");
+    expect(await own.ping()).toBe("pong");
+    const files = worker.ctx.files;
+    worker.ctx.files = [...files, { filepath: "/another.test.ts" }];
+    try {
+      expect(await own.ping().then(() => "answered", (error: unknown) => String(error)))
+        .toMatch(/changed its files in place/);
+    } finally {
+      worker.ctx.files = files;
+    }
+    expect(await own.ping()).toBe("pong");
   });
 
   it("is one wrap of the transport, however often its setup file is evaluated", async () => {

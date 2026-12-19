@@ -1,7 +1,8 @@
 /**
  * Every workerd project's setup file (`project.ts` adds it, after the class check): each module
- * id the pool's module runner resolves is resolved once in each run request, so a call into a
- * test Worker's own Durable Object never waits on Vitest's main Node process.
+ * id the pool's module runner resolves is resolved once in each run request (a test file), so
+ * a call into a test Worker's own Durable Object waits on Vitest's main Node process only as
+ * the first such call of its file, as a module's first load does.
  *
  * The Workers pool (`@cloudflare/vitest-plugin`) reaches a test Worker's own objects through a
  * wrapper that imports the Worker's main module again at every call, and Vitest's module runner
@@ -10,13 +11,14 @@
  * `runDurableObjectAlarm` waited on Node: stopping that process held a sandbox test to its
  * timeout, the timer on time (`docs/decisions/untangle-2026-11/workerd-node-wait.md`).
  *
- * A resolution is kept for the run request it was asked in (Vitest's `ctx`, one a test file),
- * the span Vitest keeps its own warm modules for: it invalidates modules only as a request
- * begins, so a module, and what an import names, changes for the isolate only then. A worker
- * Vitest reuses for the next file (`isolate: false`) keeps one module runner and evaluates its
- * setup files again, so the transport is wrapped once. These are the pinned Vitest's fields
- * (`deps.ts` refuses another install); where they are not, this fails loudly rather than leave
- * the wait in place.
+ * A resolution is kept for the run request it was asked in (Vitest's `ctx`). That rests on
+ * what Vitest 5.0.5 is seen to do, not on a contract it states: its worker invalidates modules
+ * only as a request begins, so what an import names changes for the isolate only then. A
+ * worker Vitest reuses for the next file (`isolate: false`) keeps one module runner and
+ * evaluates its setup files again, so the transport is wrapped once; a `ctx` whose files
+ * change in place, which no new request would show, fails the call. These are the pinned
+ * Vitest's fields (`deps.ts` refuses another install); where they are not, this fails loudly
+ * rather than leave the wait in place or keep a resolution past a change.
  */
 
 type Resolve = (id: string, importer?: string) => Promise<unknown>;
@@ -25,20 +27,28 @@ interface Transport {
   resolveId?: Resolve;
 }
 
+/** A run request: Vitest's `ctx`, and the test files it was made for, as one string. */
+interface RunRequest {
+  readonly ctx: object;
+  readonly files: string;
+}
+
 const vitest = globalThis as {
   __vitest_mocker__?: { moduleRunner?: { vitestOptions?: { transport?: Transport } } };
-  __vitest_worker__?: { ctx?: object };
+  __vitest_worker__?: { ctx?: { files?: unknown } };
 };
 
 /** The run request the worker is in now; it throws where Vitest's worker state has none. */
-function request(): object {
+function request(): RunRequest {
   const ctx = vitest.__vitest_worker__?.ctx;
-  if (ctx === undefined) {
-    throw new Error("the workerd pool's worker state has no ctx, so a module resolution cannot " +
-                    "be kept to the run request Vitest invalidates by: find this Vitest's run " +
-                    "request, and keep resolutions to it");
+  const files = ctx?.files;
+  if (ctx === undefined || !Array.isArray(files)) {
+    throw new Error("the workerd pool's worker state has no ctx with its files, so a module " +
+                    "resolution cannot be kept to the run request Vitest invalidates by: find " +
+                    "this Vitest's run request, and keep resolutions to it");
   }
-  return ctx;
+  return { ctx, files: files.map((file: { filepath?: unknown }) => String(file.filepath))
+    .join("\n") };
 }
 
 const transport = vitest.__vitest_mocker__?.moduleRunner?.vitestOptions?.transport;
@@ -56,9 +66,13 @@ if (!(WRAPPED in transport)) {
   let resolved = new Map<string, Promise<unknown>>();
   transport.resolveId = (id, importer) => {
     const now = request();
-    if (now !== asked) {
+    if (now.ctx !== asked.ctx) {
       asked = now;
       resolved = new Map();
+    } else if (now.files !== asked.files) {
+      throw new Error("Vitest's run request changed its files in place, so a new test file " +
+                      "reads modules this one resolved: keep resolutions to what this Vitest " +
+                      "invalidates modules by");
     }
     const key = `${importer ?? ""}\n${id}`;
     let answer = resolved.get(key);

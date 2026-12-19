@@ -82,7 +82,7 @@ more beside two fsync writers: no failure, slowest 1,074 ms); the CI log's pipe 
 3. **Nothing changes in the look.** No wait in it is shown to hang (findings 1 and 2), so none
    gets a deadline or a named failure here. `:1005` and `:1023` are freezes by their lateness
    (findings 2 and 5); a wait on Node under either, or under `:707`, is not shown, and an own
-   object's call waits on Node no more (`workerd-node-wait.md`).
+   object's call waits on Node now only as its test file's first (`workerd-node-wait.md`).
 
 ## Owed
 
@@ -110,16 +110,19 @@ more beside two fsync writers: no failure, slowest 1,074 ms); the CI log's pipe 
     `:707`, 63 ms late, fits a wait on Node or a freeze that ended in time; `:1005`, 0.9 s,
     and `:1023`, 10.6 s, are freezes), and the guards ran in the same Vitest run as the
     workerd tests, whose main Node process those tests then waited on at every call into a
-    test Worker's own object (finding 5; ended since, `workerd-node-wait.md`). So the split
+    test Worker's own object (finding 5; since, only at a test file's first such call and at
+    a module's first load, `workerd-node-wait.md`). So the split
     was the fix chosen for both, and any timeout in the window undoes it. Its lateness then
     says where the next step goes. Later than 100 ms past its timeout is workerd's timer
     running late, a freeze, and goes to the runner's memory and CPU steal recorded beside the
     sandbox and doors legs, which would cover finding 6's freezes too. Within 100 ms (an
     on-time timer: 9 to 18 ms late in findings 2 and 5) is a freeze that ended before the
-    timer fired, which goes there too, or a wait on Node outside an own object's call, the
-    one wait on Node still possible (none is known): the test's awaits are read for one, and
-    one found is ended as `workerd-node-wait.md` ended the calls'. A hook timeout is read the
-    same way.
+    timer fired, which goes there too, or a wait on Node, so the test's awaits are read. One
+    that is its test file's first call into a test Worker's own object, or a module's first
+    load, is a wait on Node still left (`workerd-node-wait.md`, Found 6): Node answering
+    late, the same runner busy, so it goes there too, its await named. One that is neither is
+    a wait on Node not yet known, ended as `workerd-node-wait.md` ended the later calls'. A
+    hook timeout is read the same way.
   - **The undo**: `test:workerd` back to `--project workerd --project guards`; `test` back to
     `npm run test:workerd && npm run test:root`; `test:guards` and the `sandbox-guards` leg
     removed; `tests.yml`'s comment back to "split in two"; the struck lines that say the guards
@@ -131,7 +134,10 @@ more beside two fsync writers: no failure, slowest 1,074 ms); the CI log's pipe 
   dependence, or name it where a busy Node side stalls a test. Unknown: which await it is, and
   whether any CI timeout was one. `:707` (63 ms late) is the only one that fits; `:1005` (0.9 s)
   and `:1023` (10.6 s) are freezes, either perhaps during one (`untangle/workerd-node-wait`).~~
-  Found and ended (`workerd-node-wait.md`): every call into a test Worker's own object resolved
-  the Worker's module over RPC to Node; each workerd project now resolves once in its isolate
-  (`ci/resolve-once.ts`), and a 15 s stop of Node holds no test. Whether `:707` was one stays
+  Found, and ended past each file's first call (`workerd-node-wait.md`): every call into a
+  test Worker's own object resolved
+  the Worker's module over RPC to Node; each workerd project now resolves it once in each run
+  request, a test file (`ci/resolve-once.ts`), so only a file's first such call and a module's
+  first load still wait on Node, and a 15 s stop of Node landing after a file's first calls
+  held none of its tests. Whether `:707` was one stays
   unknown: its four such calls fit a stalled Node side or a freeze, and CI's log cannot tell.

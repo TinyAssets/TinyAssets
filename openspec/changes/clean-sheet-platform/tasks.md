@@ -357,8 +357,8 @@ keep running (the untangle skill's "Process first", founder 2026-11-15).
     read when the record is malformed", "is armed again when a look fails, before the edge"), not
     shown to be that race: found and fixed before a repeat fails the 5 s floor its budget now
     is (`untangle/sandbox-stall-1005`).~~ Workerd froze beside the guards' template files, in
-    both (a wait on Node under either is not shown, and none is left in an own object's call:
-    `untangle-2026-11/workerd-node-wait.md`); no
+    both (a wait on Node under either is not shown, and none is left in an own object's call
+    past its test file's first: `untangle-2026-11/workerd-node-wait.md`); no
     wait in the look is shown to hang; the guards run in their own leg, unproven, its proof owed
     (#6089; `untangle-2026-11/sandbox-stall-1005.md`).
   - [x] ~~`budgets.json` re-measured over three merge-group runs (`live:` three after #6085) and
