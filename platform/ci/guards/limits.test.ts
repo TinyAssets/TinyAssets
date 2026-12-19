@@ -64,13 +64,15 @@
  *   and edits made, the audit's anchored edit too, each moved file at its new path, and every
  *   source, config and the audit read through the kit's scoped move rule (`repointed`).
  * - **Spelled figures** (`spelledFigures`): no refusal's text in Worker and runner source (an
- *   error's, a `Refusal`'s, a `fail`'s, or a constant's one throws) spells, as a literal figure,
+ *   error's, a `Refusal`'s, a `fail`'s, an answer's `refused`, `why` or `error` field's, or a
+ *   constant's or a function's result one throws) spells, as a literal figure,
  *   the value of a constant its module defines or reads, directly or through a constant built
  *   from it (`LIMIT_VALUE`, a pattern of `LIMIT_VALUE_MAX`), a hyphenated unit after it too
  *   (`32-byte`): a refusal's "1 to 64" beside `LIMIT_VALUE_MAX` reads true only until the
  *   constant changes, so it is written `${LIMIT_VALUE_MAX}`. Outside it (`limits-literals.md`,
  *   decision 7, owed to `untangle/limits-literals-guard`): a figure in a converted unit
- *   (`4 KiB` for 4,096), JSON, and a constant read only in another module.
+ *   (`4 KiB` for 4,096), JSON, a constant read only in another module, and an answer's
+ *   refusal in another field (`{ message: ... }`, an `answer(400, ...)` body's own keys).
  *
  * A finding neither tied nor listed fails, naming its file, line and value; so does a row or an
  * entry naming a constant, field or key its file does not hold, a tied number no marker names,
@@ -373,14 +375,26 @@ const refuser = (at: ts.Node): ts.CallExpression | ts.NewExpression | null =>
   (ts.isNewExpression(at) || ts.isCallExpression(at)) && REFUSER.test(at.expression.getText())
     ? at : null;
 
+/** The fields an answer carries its refusal in (`{ refused: "..." }`, `{ error: "..." }`). */
+const REFUSAL_FIELDS: ReadonlySet<string> = new Set(["refused", "why", "error"]);
+
+/** The name a function is called by: its declaration's, or the constant's it is the value of. */
+function calledBy(at: ts.SignatureDeclaration): string | null {
+  const name = at.name ?? (ts.isVariableDeclaration(at.parent) ? at.parent.name : undefined);
+  return name !== undefined && ts.isIdentifier(name) ? name.text : null;
+}
+
 /**
- * Whether `node` is (part of) a refusal's text: an argument of what `REFUSER` names, within
- * its statement, or the value of a constant one names (`named`, each name a refusal's
- * argument holds), not an argument of another call within it (`const done = spawnSync(...)`,
- * its `done.stderr` refused). A query's or a command's text (`LIMIT 3`, `2>&1`) is none.
+ * Whether `node` is (part of) a refusal's text, as a whole and not an argument of another call
+ * within it (`const done = spawnSync(...)`, its `done.stderr` refused): an argument of what
+ * `REFUSER` names, within its statement; the value of a field an answer refuses in
+ * (`REFUSAL_FIELDS`); or the value of a constant, or what a function returns, that a refusal
+ * names (`named`, each name a refusal's argument holds: `throw new Error(said(w))`). A query's
+ * or a command's text (`LIMIT 3`, `2>&1`) is none.
  */
 function refusal(node: ts.Node, named: ReadonlySet<string>): boolean {
   let whole = true;
+  let returned = false;
   for (let at = node.parent; at !== undefined && !ts.isSourceFile(at); at = at.parent) {
     const by = refuser(at);
     if (by !== null && (by.arguments ?? []).some((each) => each.pos <= node.pos
@@ -388,10 +402,20 @@ function refusal(node: ts.Node, named: ReadonlySet<string>): boolean {
       return true;
     }
     whole &&= !ts.isCallExpression(at) && !ts.isNewExpression(at);
+    if (ts.isPropertyAssignment(at) && ts.isIdentifier(at.name)
+        && REFUSAL_FIELDS.has(at.name.text) && whole) {
+      return true;
+    }
     if (ts.isVariableDeclaration(at) && ts.isIdentifier(at.name)) {
       return whole && named.has(at.name.text);
     }
-    if (ts.isStatement(at) || ts.isFunctionLike(at)) {
+    returned ||= ts.isReturnStatement(at) && whole;
+    if (ts.isFunctionLike(at)) {
+      const body = ts.isArrowFunction(at) && !ts.isBlock(at.body) && whole;
+      const name = calledBy(at);
+      return (body || returned) && name !== null && named.has(name);
+    }
+    if (ts.isStatement(at) && !returned) {
       return false;
     }
   }
@@ -419,8 +443,9 @@ function refusalNames(source: ts.SourceFile): Set<string> {
  * number that reads true only until the constant changes. A constant built from another
  * (`LIMIT_VALUE`, a pattern of `LIMIT_VALUE_MAX`) reads that one. A pattern's source
  * (`new RegExp`'s) is no message, and 0 and 1, the ends every range starts from, are no figure
- * of a cap. Outside it: a figure in another unit (`4 KiB` for 4,096), JSON, and a constant
- * only another module reads (`limits-literals.md`, decision 7).
+ * of a cap. Outside it: a figure in another unit (`4 KiB` for 4,096), JSON, a constant only
+ * another module reads, and an answer's refusal in a field `REFUSAL_FIELDS` does not name
+ * (`limits-literals.md`, decision 7).
  */
 function spelledFigures(files: readonly string[], modules: Modules): string[] {
   return [...files].sort().flatMap((file) => {
@@ -1147,7 +1172,7 @@ const fromDisk: Read = (file) => {
 };
 
 describe("the limits guard", () => {
-  it("finds no text in Worker and runner source spelling a constant its function reads",
+  it("finds no text in Worker and runner source spelling a constant its module reads",
      () => {
     const files = sources();
     const modules = new Modules((file) => files.get(file) ?? fromDisk(file));
@@ -1155,7 +1180,8 @@ describe("the limits guard", () => {
   });
 
   it("finds a constant's figure copied into a refusal's text in the module that reads it, " +
-     "directly, through a pattern built from it or a constant it throws, and nothing else", () => {
+     "directly, through a pattern built from it, a constant or a function's result it throws, " +
+     "or an answer's refused field, and nothing else", () => {
     const files = new Map([
       ["w/src/limits.ts", "export const WIDE_MAX = 4_096;\n"],
       ["w/src/a.ts", [
@@ -1179,6 +1205,11 @@ describe("the limits guard", () => {
         "export function other(v: string) { return v.length > 2 ? 'past 128 or 4096' : v; }",
         "export const query = 'SELECT name FROM t LIMIT 128';",
         "const done = spawn('mount', ['hidepid=128']); throw new Error(`${done.err}`);",
+        "const said = (w: string) => `${w} is at most 128`; throw new Error(said('x'));",
+        "function told(w: string) { if (w) { return 'at most 128 here'; } return w; }",
+        "throw new Error(told('y'));",
+        "export const answer = { refused: 'a name past 128', count: 'name 128 rows' };",
+        "const shown = (w: string) => `${w} shows 128`; console.log(shown('z'));",
       ].join("\n")],
     ]);
     const modules = new Modules((file) => files.get(file) ?? null);
@@ -1187,6 +1218,8 @@ describe("the limits guard", () => {
     expect(spelledFigures(["w/src/a.ts"], modules)).toEqual([
       spelled(4, "128", "NAME_MAX"), spelled(6, "4,096", "WIDE_MAX"),
       spelled(9, "128", "NAME_MAX"), spelled(15, "128", "NAME_MAX"),
+      spelled(21, "128", "NAME_MAX"), spelled(22, "128", "NAME_MAX"),
+      spelled(24, "128", "NAME_MAX"),
     ]);
   });
 

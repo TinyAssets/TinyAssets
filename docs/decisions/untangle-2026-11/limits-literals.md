@@ -84,8 +84,11 @@ What decided the build, each claim about our code read at that commit:
   message built apart from its check (`ringText`'s, beside `parseRing`'s `KIDS_MAX`) and a
   constant a refusal throws, so the rule reads the whole module, a refusal's text only (a
   query's `LIMIT 3` and a command's `2>&1` are none), and a figure with a hyphenated unit
-  (`32-byte`); a width in hex is an id's shape, which its pattern holds. It found nine more,
-  fixed here (Fact 17): `contract/src/envelope.ts` `ringText` (`KIDS_MAX`, `KEY_BYTES`),
+  (`32-byte`); a width in hex is an id's shape, which its pattern holds. Review 6122b added a
+  function's result a refusal throws (`throw new Error(said(w))`) and an answer's `refused`,
+  `why` or `error` field (`sandbox/src/slots.ts`), which found none more. The module's
+  scope found nine refusals more, ten copied figures (`ringText` holds two), fixed here (Fact 17):
+  `contract/src/envelope.ts` `ringText` (`KIDS_MAX`, `KEY_BYTES`),
   `owner/src/files.ts` (a conflict copy's 4096, `MAX_PATH_BYTES`; a chunk read's 2, now
   its `BATCH_CHUNKS`, `BATCH_BYTES` in whole chunks, kept out of `contract/src/limits.ts` so
   the runner's bundle and the image are unchanged),
@@ -108,8 +111,10 @@ What decided the build, each claim about our code read at that commit:
    `check.chars(value, max, what)` takes the width, so its refusal names it ("1 to `max`
    characters, none a control character"); a free text calls it with its constant
    (`TEXT_MAX`, `REASON_MAX`, `CITATION_MAX`), or tests `prose(max)`, the pattern it builds, and
-   names the constant itself (an authorize param); `check.text` keeps only shapes, and its
-   `max` defaults to none. A shape's pattern is built
+   names the constant itself (an authorize param). The sources checker's
+   `check.text(value, pattern, what)` keeps only shapes and has no width of its own;
+   `contract/src/checks.ts` `text`, whose `max` defaulted to 1,024, takes one only where its
+   caller names one (`Number.MAX_SAFE_INTEGER` otherwise). A shape's pattern is built
    from its width (`LIMIT_VALUE` from `LIMIT_VALUE_MAX`, `inbound-proof.ts`' `HEADER` from
    `PROOF_HEADER_MAX`), so it holds no literal, its refusal reads the constant, and the
    constant is tied.
@@ -135,10 +140,13 @@ What decided the build, each claim about our code read at that commit:
    messages its cases reach. The source rule holds every refusal's text in the module of the
    constant it copies, whoever writes it next, at the value it has. A module is its scope, not
    a function, so a message built apart from its check is held; a refusal's text only, so a
-   query's or a command's figures are not. 0 and 1, every range's ends, are no figure of a cap,
+   query's or a command's figures are not. A refusal is an error's, a `Refusal`'s or a
+   `fail`'s argument, an answer's `refused`, `why` or `error` field, or a constant or a
+   function's returned text one of those names. 0 and 1, every range's ends, are no figure of a cap,
    nor is a width in hex (an id's shape). Outside it, owed to `untangle/limits-literals-guard`:
-   a figure in a converted unit (`4 KiB` for 4,096), a figure in JSON, and a constant read only
-   in another module (a message built from a width its module never names).
+   a figure in a converted unit (`4 KiB` for 4,096), a figure in JSON, a constant read only
+   in another module (a message built from a width its module never names), and an answer's
+   refusal in another field (`{ message: ... }`, an `answer(400, ...)` body's own keys).
 8. **A new literal cap is still the reviewer's to find** until the guard reads literal
    positions, whose net (which positions, which numbers ignored) is its own research
    (`untangle/limits-literals-guard`).
@@ -171,6 +179,8 @@ from a constant. Then each mutation, run once on the built tree, restored by `se
 | `refusal` taking a constant whose text is another call's argument | fails: the guard's own test, `spawn('mount', ['hidepid=128'])` found (line 20) |
 | `FIGURE_IN_TEXT` passing a figure a hyphen follows again | fails: the guard's own test, `a 128-byte name` (line 15) unfound |
 | `ringText`'s refusal back to "64 kids" | fails: the limits guard, `envelope.ts:170: a text spells 64, KIDS_MAX's figure, which its module reads` |
+| `refusal` taking no function's returned text a refusal names | fails: the guard's own test, `said`'s and `told`'s 128 (lines 21, 22) unfound |
+| `refusal` taking no answer's `refused` field | fails: the guard's own test, `refused: 'a name past 128'` (line 24) unfound |
 | `fallbacks.path` held to 4 keys of `BODY_KEY`'s 64 again | fails: `sources.test.ts`, "say where a vendor reads a request's fallback models ...": `fallbacks.path is a list of at most 4 valid strings` |
 
 ## Owed
@@ -198,4 +208,5 @@ from a constant. Then each mutation, run once on the built tree, restored by `se
   the literal positions (a call, a comparison, a default, a quantifier: its net and the numbers
   it ignores), then the guard failing an unnamed literal cap in any file, so a new one is no
   longer the reviewer's to find; and `spelledFigures`' bounds (decision 7): a figure in a
-  converted unit (`4 KiB`), a figure in JSON, and a constant read only in another module.
+  converted unit (`4 KiB`), a figure in JSON, a constant read only in another module, and an
+  answer's refusal in a field other than `refused`, `why` or `error`.
