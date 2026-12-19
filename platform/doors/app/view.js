@@ -371,8 +371,9 @@ export function eventShown(event) {
       "holds something it may not remove, such as a folder a run made read-only (Go's module " +
       "cache makes its folders so), and it never changes a mode to force it. Each stays there " +
       "as it was and the run went on. A conversation resumed from one goes on from it while " +
-      "your files hold no newer version of it; once they do, its resume fails, saying so, until " +
-      "that folder is writable. To let one go, make it writable and delete it there.",
+      "neither your files nor another copy of it on that computer holds a newer version; once " +
+      "one does, its resume fails, saying so, until that folder is writable. To let one go, " +
+      "make it writable and delete it there.",
              facts: { type, count: event.count, paths: event.paths } };
   }
   if (type === "ta.sync_ignore_slow" && whole(event.match_ms)) {

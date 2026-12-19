@@ -83,8 +83,9 @@ copy placed before a refused folder marker: the markers now go first (design poi
   resume still fails, and the next resume finds a copy taken with a marker missing, which
   `folderMarks` writes then anyway. Chosen: the markers first, then the copy, the error
   naming the path refused. A refusal then places no copy, so nothing is half done. A marker
-  written before a refused copy claims for the id only the folder the registry or the
-  copy's own markers already give it (`folderId`, `ownerRel`), what the copy's placing would.
+  written before a refused copy claims for the id the working folder `folderId` gives it
+  (`homeRel` placed the copy under that id), what the copy's placing would; one `folderId`
+  picks anew (`<fresh>-1`) is found again by the next `folderId` through that marker.
 - **Market leaders** (read 2026-12-19): Syncthing records a failed deletion as that item's pull
   error (`newPullError(file.Name, fmt.Errorf("delete dir: %w", err))`), kept a path at a time
   (`tempPullErrors`), syncs the rest and tries it again at the next pull [ST1]; git's
@@ -122,8 +123,9 @@ copy placed before a refused folder marker: the markers now go first (design poi
    `#syncIn`, `#resume`, `#stage`). The app says it (`doors/app/view.js`):
    where the run ran, the sync tried to remove these paths and may not, something there it may
    not remove stays as it was, the run went on, a conversation resumed from one goes on from
-   it while the owner's files hold no newer version of it, and once they do its resume fails,
-   saying so, until that folder is writable (point 6); making it writable and deleting it
+   it while neither the owner's files nor another copy of it on that computer holds a newer
+   version, and once one does its resume fails, saying so, until that folder is writable
+   (point 6); making it writable and deleting it
    there lets it go. It names no reason the sync
    tried (the owner's removal, a stale copy, a second copy of a session), and no one who can
    (no run reaches the sandbox's store).
@@ -134,13 +136,14 @@ copy placed before a refused folder marker: the markers now go first (design poi
    sync-out (its row marked), so it is told at each sync-out until it can be put there. Nothing
    throws for it at any of them. A session's copy left keeps its row as it was, so each later
    staging (a stale copy, marked) or resume (a copy gone from the owner's files, its row still
-   marked) tries it again and tells it while refused. A resume reads the copy left while the
-   owner's files hold no newer version of it, as its CLI reads any copy in its home: a turn
-   the run adds is sent, so the owner's files hold that conversation again; one it adds none
-   to is tried again by that run's staging. Once they hold a newer version (its row moved on,
-   or only marked unread), a resume in its home fetches that over it, and while its folder is
-   read-only that fails the resume, named (point 6), at every resume until the folder is
-   writable. A copy left in
+   marked) tries it again and tells it while refused. A resume reads the copy left while
+   neither the owner's files nor the place's other home holds a newer version of it, as its
+   CLI reads any copy in its home: a turn the run adds is sent, so the owner's files hold that
+   conversation again; one it adds none to is tried again by that run's staging. Once the
+   owner's files hold a newer version (its row moved on, or only marked unread), a resume in
+   its home fetches that over it; once the other home holds a newer copy (a run's, unsent),
+   the resume's `gather` moves that over it. While its folder is read-only either write fails
+   the resume, named (point 6), at every resume until the folder is writable. A copy left in
    the other home (`gather`) holds nothing of its own (design point 5), so a staging never
    sends it and lets it go again, and the next resume never moves it and lets it go again,
    whatever the row has become since.
@@ -201,8 +204,9 @@ copy placed before a refused folder marker: the markers now go first (design poi
   before the failure reported taken (review 6126b); its folder writable again, it fetches the
   owner's version over it. A Gemini session (review 6126c), the home's registry giving the
   working folder its own id, its row marked unread and its `history/<id>/` folder read-only:
-  the resume fails naming that marker, the copy as it was and nothing taken; writable again,
-  the next resume places the copy and both markers, and takes it.
+  the resume fails naming that marker, the copy as it was and nothing taken, the tmp marker
+  written before it left (`tmp/<id>/` is writable); writable again, the next resume writes
+  the history marker and the copy, and takes it, both markers then naming the folder.
 - `sandbox/runner/runner.test.ts` (root suite, a real sandbox run, its sync agent `ta-sync`): a
   run user's 0555 folder in a folder the owner deleted: the next run ends `exit_code: 0`, the
   event names the folder, the folder keeps its mode, and the synced file beside it goes. The
@@ -222,7 +226,10 @@ copy placed before a refused folder marker: the markers now go first (design poi
   synced session the owner's files then hold newer (its row only marked unread, review
   6126c), its vendor-home folder so: its resume fetches the newer version over the copy, fails
   naming the session and the copy, which stays as it was; once writable, the next resume
-  recalls the newer version.
+  recalls the newer version. A copy the gather left (review 6126d), the run's newer copy in
+  the store unsent (its staging refused), the owner's files holding nothing newer: a
+  vendor-login resume's `gather` moves it over the copy left, refused, and fails named, the
+  copy as it was; once writable and sent, the next resume recalls the newer copy.
 - `doors/guards/app-words.test.ts`: the words; an event not of its shape shown as it came; what
   the VM wrote never in the words.
 
@@ -269,7 +276,7 @@ mutation, then the tests that failed):
   every owed session (`run.ts` `#stage`), so `gather`'s copy left in the other home is told
   again there (review 6126b).
 - a resume's refused write thrown as it came (`placeIn`): the core's row-moved-on and Gemini
-  tests, the device's 6126b and marked-unread tests.
+  tests, the device's 6126b, marked-unread and gather-move tests.
 - a failed resume's `took` dropped (`storeResume`): the core's row-moved-on test.
 - a failed resume's run `in/` kept (`storeResume`): the core's row-moved-on test.
 - a session's copy written before its folder markers (`placeIn`): the core's Gemini test.
@@ -323,7 +330,10 @@ mutation, then the tests that failed):
 - Found (review 6126c): design point 4, the research and `storeResume`'s comment said a
   resume reads a copy left while its row has not moved on, false for a row only marked
   unread, which `fetchSessions` fetches over too. Fixed: all three state the words' rule,
-  once the owner's files hold a newer version.
+  once the owner's files hold a newer version. Review 6126d found that rule missed `gather`'s
+  move of a newer copy from the other home here (`placeIn`, refused the same way while the
+  owner's files hold nothing newer): the words, design points 3 and 4 and `storeResume`'s
+  comment now name it, and a device test holds the case.
 - Found (review 6126c, from `main`'s resume): `placeIn` wrote a copy before its folder
   markers, so a refused marker left the copy placed and untaken. Fixed: the markers first,
   the error naming the path refused.

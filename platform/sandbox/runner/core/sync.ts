@@ -1325,9 +1325,9 @@ function placeIn(session: string, rec: Served, home: SessionHome, folder: string
  * A copy its user may not remove (a run made its folder read-only) stays, its row unmoved, and
  * is returned to be told (`Left`); its hash is kept (`letGo`), as `gather`'s and a staging's
  * are, so no later resume or staging takes it for a run's change, and each tries it again.
- * Once the owner's files hold a newer version of it (its row moved on, or marked unread), a
- * resume fetches that over it, and where its folder is read-only that write fails the
- * resume, naming it (`placeIn`).
+ * Once the owner's files hold a newer version of it (its row moved on, or marked unread), or
+ * the place's other home a newer copy (`gather` moves it), a resume puts that over it, and
+ * where its folder is read-only that write fails the resume, naming it (`placeIn`).
  */
 export async function storeResume(layout: Layout, run: string, rec: Served, authority: string,
                                   session: string | null, folder: string, home: SessionHome,
