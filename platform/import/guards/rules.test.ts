@@ -12,7 +12,8 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
 import {
-  ACCOUNT, CENTER, type EntryRule, type Level, ROOT, ruleOf, SESSIONS, SHARED, tableUse,
+  ACCOUNT, CENTER, type EntryRule, type Level, published, ROOT, ruleOf, SESSIONS, SHARED,
+  tableUse,
 } from "../rules";
 
 function rules(level: Level, at = ""): [string, EntryRule][] {
@@ -71,10 +72,28 @@ describe("rule 0", () => {
       expect(ruleOf(SESSIONS, name), name).toBeNull();
     }
     expect(ruleOf(CENTER, `${"b".repeat(32)}.json`)).toBeNull();
+    // The box's HOME was the image root and its tools' working folder a center: each name
+    // where the tool made it, and nowhere else.
+    expect([ruleOf(ROOT, ".npm")?.kind, ruleOf(CENTER, ".npm")])
+      .toEqual(["drop", null]);
+    expect([ruleOf(CENTER, "node_modules")?.kind, ruleOf(ROOT, "node_modules")])
+      .toEqual(["user", null]);
+    const packages = ROOT[".command-center-packages"]!;
+    expect(packages.kind === "dir" && ruleOf(packages.entries, "blobs")?.kind).toBe("drop");
     const policy = ACCOUNT["policy.db"]!;
     expect(policy.kind === "store" && [tableUse(policy, "policy"), tableUse(policy, "receipts"),
       tableUse(policy, "once_approvals"), tableUse(policy, "coupons")])
       .toEqual(["carry", "archive", "drop", null]);
+  });
+
+  it("publishes exactly the names its rules give, at any level, and no family's member", () => {
+    for (const name of [".gitconfig", "blobs", "node_modules", "owner-identities.db", "AGENTS.md"]) {
+      expect(published(name), name).toBe(true);
+    }
+    for (const name of ["chapter-1.md", ".worker_supervisor.queue-7.json",
+                        `request-${"a".repeat(64)}.lock`, ".conversation_memory.db.bak-1", ""]) {
+      expect(published(name), name).toBe(false);
+    }
   });
 });
 

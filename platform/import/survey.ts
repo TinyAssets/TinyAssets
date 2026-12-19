@@ -6,9 +6,9 @@
  * checked by SQLite's `integrity_check`, the files to carry and the stores to archive
  * listed, never their contents.
  *
- * A problem is a reason code and where it is: a rule's path and a table's name (schema
- * names), or a name's digest (`#` and the first 12 hex of its SHA-256), never a name the
- * owner chose, so the census's output holds no user content.
+ * A problem is a reason code and where it is: a rule's path, a table's name and a name some
+ * rule gives (schema names), or a name's digest (`#` and the first 12 hex of its SHA-256),
+ * never a name the owner chose, so the census's output holds no user content.
  */
 import { lstatSync, readdirSync, readlinkSync, type Stats } from "node:fs";
 import { join } from "node:path";
@@ -29,7 +29,8 @@ import {
 } from "./erasure";
 import {
   ACCOUNT, ACCOUNT_NAME, CENTER, CENTER_NAME, type EntryRule, type Level, PUBLISHED,
-  PUBLISHED_APPS, ROOT, ruleOf, SESSIONS, SHARED, SIDECAR, type StoreRule, tableUse, type Use,
+  PUBLISHED_APPS, published, ROOT, ruleOf, SESSIONS, SHARED, SIDECAR, type StoreRule, tableUse,
+  type Use,
 } from "./rules";
 
 /** Where the archived stores go, in that tree and in each center's. */
@@ -234,6 +235,21 @@ export function hidden(name: Buffer | string): string {
   return `#${sha256Hex(name).slice(0, 12)}`;
 }
 
+/**
+ * Where an entry no rule takes is (`unknown_entry`): by its name when a rule elsewhere gives
+ * that name (`published`), so the census says which of the platform's names are out of place;
+ * by its digest otherwise, since no rule says who chose it.
+ */
+function unknownAt(where: string, name: Buffer | string): string {
+  const text = typeof name === "string" ? name : nameText(name);
+  return `${where}/${text !== null && published(text) ? text : hidden(name)}`;
+}
+
+/** A problem's place with a name's digest cut to its `#`: what may leave the host. */
+export function withoutDigest(at: string): string {
+  return at.replace(/#[0-9a-f]{12}$/, "#");
+}
+
 export function newTree(): Tree {
   return { carried: [], links: [], refused: [], renamed: [], archived: [], stores: [],
            problems: [],
@@ -342,14 +358,14 @@ export function visitLevel(dir: Buffer, rules: Level, where: string, visit: Leve
       continue;
     }
     if (value === null) {
-      problems.push({ code: "unknown_entry", at: `${where}/${hidden(name)}` });
+      problems.push({ code: "unknown_entry", at: unknownAt(where, name) });
       continue;
     }
     const path = at(dir, name);
     const rule: EntryRule | null = ruleOf(rules, value);
     if (rule === null) {
       if (visit.other === undefined) {
-        problems.push({ code: "unknown_entry", at: `${where}/${hidden(name)}` });
+        problems.push({ code: "unknown_entry", at: unknownAt(where, name) });
       } else {
         visit.other(value, path);
       }
@@ -701,7 +717,7 @@ export function survey(copy: Copy): Fleet {
     const text = nameText(name);
     if (text === null || !ACCOUNT_NAME.test(text)
         || !lstatSync(at(Buffer.from(accounts), name)).isDirectory()) {
-      problems.push({ code: "unknown_entry", at: `shared/.broker/accounts/${hidden(name)}` });
+      problems.push({ code: "unknown_entry", at: unknownAt("shared/.broker/accounts", name) });
     } else if (!digests.has(text)) {
       orphanAccounts += 1;
     } else {
@@ -904,7 +920,7 @@ function surveyVolume(owner: Owner, copy: Copy, pin: { snapshot_id: string; sha2
     if (names.has(name) && lstatSync(join(mounted.root, name)).isDirectory()) {
       centerDirs.push(name);
     } else {
-      tree.problems.push({ code: "unknown_entry", at: `root/${hidden(name)}` });
+      tree.problems.push({ code: "unknown_entry", at: unknownAt("root", name) });
     }
   }
   for (const center of centerDirs) {

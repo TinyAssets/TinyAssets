@@ -180,6 +180,57 @@ describe("rule 0", () => {
     expect(table).not.toContain("mystery");
   });
 
+  it("drops the packages' blobs, the box's HOME and the rollback log at the image root, and " +
+     "carries what the box's tools made in a center", () => {
+    const f = fresh();
+    const put = (path: string) => {
+      mkdirSync(join(path, ".."), { recursive: true });
+      writeFileSync(path, "x");
+    };
+    const files = () => census(f.copy, TIERS).report["files"] as { files: number;
+                                                                     ignored_trees: number };
+    const before = files();
+    const root = f.tree(ALICE);
+    for (const path of [`.command-center-packages/blobs/${sha("package")}.json`,
+                        ".cache/pip/http/x", ".config/gh/hosts.yml", ".local/bin/tool",
+                        ".npm/_logs/debug.log", ".npmrc", ".gitconfig", ".git-credentials",
+                        ".pki/nssdb/cert9.db", ".agents/rollback.log"]) {
+      put(join(root, path));
+    }
+    for (const path of [".git/HEAD", "package.json", "package-lock.json",
+                        "node_modules/dep/index.js", "__pycache__/tool.cpython-311.pyc",
+                        ".pytest_cache/README.md"]) {
+      put(join(root, "novel", path));
+    }
+    const { report, ready } = census(f.copy, TIERS);
+    expect(report["problems"]).toEqual({});
+    expect(ready).toBe(true);
+    // The repository and npm's manifests are the owner's files; the regenerable trees are
+    // left in the final backup by the sync's defaults, as anywhere in the workspace.
+    expect(files()).toMatchObject({ files: before.files + 3,
+                                    ignored_trees: before.ignored_trees + 3 });
+  });
+
+  it("names an unknown entry by the name when rule 0 already publishes it, else by its digest " +
+     "on the host alone, and lets out only each level's count of those", () => {
+    const f = fresh();
+    writeFileSync(join(f.tree(BOB), "main", ".gitconfig"), "[user]\n");
+    writeFileSync(join(f.tree(BOB), "main", "mystery-novel.txt"), "who wrote this");
+    mkdirSync(join(f.tree(BOB), "mystery-drafts"));
+    mkdirSync(join(f.work, "data", "_data", ".npm"));
+    const { report, table } = census(f.copy, TIERS);
+    expect(report["problems"]).toEqual({ unknown_entry: 4 });
+    expect(report["unknown_entries"]).toEqual({ "center/.gitconfig": 1, "center/#": 1,
+                                                "root/#": 1, "shared/.npm": 1 });
+    expect(table).toContain(`${keyOf(BOB)}\tproblem unknown_entry\tcenter/.gitconfig`);
+    expect(table).toContain("fleet\tproblem unknown_entry\tshared/.npm");
+    const digest = sha("mystery-novel.txt").slice(0, 12);
+    expect(table).toContain(`${keyOf(BOB)}\tproblem unknown_entry\tcenter/#${digest}`);
+    expect(JSON.stringify(report)).not.toContain(digest);
+    expect(JSON.stringify(report)).not.toContain(sha("mystery-drafts").slice(0, 12));
+    expect(JSON.stringify(report) + table).not.toContain("mystery");
+  });
+
   it("drops the locks and older session records the old code leaves in a sessions folder, " +
      "and refuses one outside their grammar", () => {
     const f = fresh();
@@ -260,6 +311,9 @@ describe("the backup's own gate", () => {
     expect(ready).toBe(false);
     expect(report["problems"])
       .toEqual({ image_mismatch: 1, not_mounted: 1, pending_work: 1, erasure_unread: 1 });
+    // Its fix is the old stack's, so the report says it in words.
+    expect((report["refusals"] as Record<string, string>)["pending_work"])
+      .toMatch(/awake.*not yet published.*every box asleep.*backup again/s);
   });
 });
 

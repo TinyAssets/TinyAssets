@@ -342,6 +342,9 @@ const ROOT_STORES: (readonly [string, EntryRule])[] = [
       drop: "blobs package_versions extension_hook_events extension_ui_projections",
     }), "the owner's installed packages and pins, archived; published blobs drop with the " +
         "commons")],
+    // `command_center_packages.py` `store_blob`: `blobs/<sha256>.json`, one a package.
+    ["blobs", drop("the content of each package the owner published: published blobs drop " +
+                   "with the commons, as their `packages.db` table does")],
   ]), "the owner's packages")],
   ...named(".owner_leases.db wiki_trigger_attempts.db .node_eval.db " +
            ".external_write_receipts.db .idempotency.db .universe_seats.db",
@@ -378,9 +381,21 @@ const MINTED_IN: ReadonlyMap<Level, readonly (readonly [RegExp, EntryRule])[]> =
   ]],
 ]);
 
+/**
+ * What the box's tools keep in their HOME, which was the image root: the box ran every owner
+ * process with `HOME=/home/owner` (`boxes/gvisor_runtime.py`), the owner mount
+ * (`owner_runtime.py` `OWNER_MOUNT`). The tools are the box image's (`Dockerfile`): pip's
+ * user install and cache (`pip install` falls back to the user site, the venv being
+ * read-only), npm and npx's cache and settings, git's and gh's settings and stored sign-ins,
+ * and the browser's certificate store (Chromium, for Playwright).
+ */
+const BOX_HOME = ".cache .config .local .npm .npmrc .gitconfig .git-credentials .pki";
+
 /** The image root: its own entries and stores; each center is matched by name (`CENTER`). */
 export const ROOT: Level = level(ROOT_STORES, [
   [".agent-home", drop("the engine CLIs' HOME: sign-ins and caches (research §2)")],
+  [".agents", drop("the rollback engine's log (`rollback.py` `_append_rollback_log`: " +
+                   "`<data root>/.agents/rollback.log`): run internals, as branches drop")],
   [".ta-cli", drop(CREDENTIALS)],
   [".universe-sidecars", drop("per-center daemon sockets and consents")],
   [".agent-sessions", drop("each center's sessions, read by `SESSIONS`")],
@@ -396,6 +411,8 @@ export const ROOT: Level = level(ROOT_STORES, [
                          "goals, monitors)")),
    named("founder_offers", drop("market offers (`scoped_reset.py`): no market now")),
    named(".deleting .account-deletions", UNFINISHED_ERASURE),
+   named(BOX_HOME, drop("the box's tools' HOME (`BOX_HOME`): caches, settings and sign-ins, " +
+                        "as the engine CLIs' (`.agent-home`)")),
    named(".owner-boxd .runtime .workspace-staging .agent-turn-runners .consumer_liveness " +
          ".owner_tree .universe-tool-slots .outbound-proxy .run-execution-locks " +
          ".run-file-operation-locks .delivery-locks .workspace-family-locks " +
@@ -467,6 +484,13 @@ export const CENTER: Level = level(
                        "`agents/<slug>/AGENTS.md`, `settings.yaml`)")),
   named("previews", user("the custom UI's rendered previews (`ui_preview.py`)")),
   named("starter", user("the starter's owner files (`starter/muse/checkins.py`)")),
+  // The agent's tools ran in its center (`agent_loop/owner_tools.py`: `cwd` the center), and
+  // these are the names the box image's tools make there themselves: git's repository, npm's
+  // packages and manifests, Python's bytecode and pytest's cache.
+  named(".git node_modules package.json package-lock.json __pycache__ .pytest_cache",
+        user("what the box's tools made in the agent's working folder: the owner's work, the " +
+             "regenerable trees left in the final backup by the sync's defaults " +
+             "(`DEFAULT_IGNORES`) as anywhere in the workspace")),
   named(".wiki_write_back_destination_markers.db .external_write_receipts.db .idempotency.db",
         store("drop", RUNTIME)),
 );
@@ -500,6 +524,23 @@ export function ruleOf(at: Level, name: string): EntryRule | null {
     return HEARTBEAT;
   }
   return (MINTED_IN.get(at) ?? []).find(([pattern]) => pattern.test(name))?.[1] ?? null;
+}
+
+/** Every name a rule gives, at every level and in every folder a rule walks. */
+function namesOf(at: Level): string[] {
+  return Object.entries(at).flatMap(([name, rule]) =>
+    [name, ...rule.kind === "dir" ? namesOf(rule.entries) : []]);
+}
+const PUBLISHED_NAMES: ReadonlySet<string> =
+  new Set([SHARED, ACCOUNT, ROOT, CENTER, SESSIONS].flatMap(namesOf));
+
+/**
+ * Whether a rule gives `name` exactly, at any level: a name this public file already prints,
+ * which the census may print wherever it finds it unruled. A minted family's member is never
+ * one (its minted part is no schema name), nor is any other name.
+ */
+export function published(name: string): boolean {
+  return PUBLISHED_NAMES.has(name);
 }
 
 /** A table's use under `rule`, or `null` when the rule names no such table. */

@@ -23,7 +23,7 @@ import { OwnerObject } from "./object";
 import { inMemory } from "./sqlite";
 import { type Built, buildTree, type Fit, fitOf, type PolicyImport, tierOf } from "./build";
 import {
-  type Code, type Copy, type Fleet, type Owner, type Problem, type Refusal, survey,
+  type Code, type Copy, type Fleet, type Owner, type Problem, type Refusal, survey, withoutDigest,
 } from "./survey";
 import { TAR_MEMBER_MAX } from "./tar";
 
@@ -160,10 +160,15 @@ export function measure(owner: Owner, copy: Copy, tiers: Tiers | null, dir: stri
 /**
  * The operator's words for each refusal whose fix is outside the import: at one of the
  * platform's limits, the measure, its ceiling, and the fix, which is the owner's (research §3:
- * the import never raises a setting); for a published app, what serves it. The per-owner table
- * names the owner and its measure.
+ * the import never raises a setting); for a published app, what serves it; for a box's work at
+ * the backup, the old stack's drain. The per-owner table names the owner and its measure.
  */
 const refusalWords = (): Partial<Record<Code, string>> => ({
+  pending_work: "an owner's box had work at the backup (awake, or its sleep's snapshot not " +
+    "yet published), so its pinned image may be older than its files: before the backup, " +
+    "wait until every box asleep has its snapshot published (`platform/deploy/checklist.md`, " +
+    "the old stack's stop), then take the backup again and census that copy; the same copy " +
+    "counts it again",
   over_file_bytes: `a file larger than the platform's largest, ${FILE_DEFAULTS.max_file_bytes} ` +
     "bytes (the table's `largest`): ask the owner to remove it, then run the census again",
   over_storage: "more bytes in files and rows than the owner's tier stores: a file larger " +
@@ -302,6 +307,10 @@ export function census(copy: Copy, tiers: Tiers): Census {
     },
     stores,
     problems: tally(problems.map((problem) => problem.code)),
+    // Each entry no rule takes, by its level and its name when a rule elsewhere gives it,
+    // else `<level>/#`: the per-owner table names that one by its digest.
+    unknown_entries: tally(problems.filter((problem) => problem.code === "unknown_entry")
+      .map((problem) => withoutDigest(problem.at))),
     // What each refusal outside the import's own fix means, for the operator: the table names
     // each owner and its measure.
     refusals: Object.fromEntries(Object.entries(refusalWords())
