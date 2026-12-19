@@ -575,10 +575,17 @@ interface Source {
   readonly place: string;
 }
 
-/** A source a place could give a run, before its fallbacks are read (`#pick`). */
-/** A source the pick may place a run on; `refused`: one it refuses where placed (`#pick`). */
+/**
+ * A source a place could give a run, before its fallbacks are read (`#pick`); `refused`: a key
+ * whose owner's record no longer fits, refused where it is the one placed.
+ */
 type Offered = Omit<Source, "fallbacks"> & { readonly unranked: Candidate | null;
-                                             readonly refused?: Error };
+                                             readonly refused?: Refusal };
+
+/** `#pick`'s answer where the source it would place a run on is refused (`Offered.refused`). */
+interface Misfit {
+  readonly refused: Refusal;
+}
 
 /**
  * The owner's "Move to…" of one waiting run (ADR-040 decision 2: "that run, once"), taken at
@@ -664,7 +671,7 @@ export type ModelPreview = { readonly engine: string; readonly model: string;
                              readonly source: string; readonly place: string;
                              readonly app: string | null;
                              readonly app_verified: boolean | null }
-  | { readonly waits: string; readonly code: Unplaced["code"] };
+  | { readonly waits: string; readonly code: Unplaced["code"] | Refusal["code"] };
 
 /** The source a run was given, its id and secret: what its environment is made from. */
 interface Chosen {
@@ -1850,7 +1857,7 @@ export class Runs {
     return {
       movable: PLACE_KINDS.flatMap((kind) => {
         const picked = this.#pick(turn, tiers, now, { place: kind, key: false });
-        return "code" in picked ? []
+        return "code" in picked || "refused" in picked ? []
           : [{ kind, place: picked.place, ...this.#appAt(picked.place) }];
       }),
       key_offer: row.code === KEY_OFFERED,
@@ -1990,6 +1997,9 @@ export class Runs {
                    | "conversation" | "hooked" | "due" | "prompt">,
          now: number, moved: Moved | null): Source | Unplaced {
     const picked = this.#pick(ask, ask.tiers, now, moved);
+    if ("refused" in picked) {
+      throw picked.refused;
+    }
     if ("code" in picked && moved !== null) {
       throw new Refusal("run_not_movable", picked.why);
     }
@@ -2031,7 +2041,9 @@ export class Runs {
       const picked = this.#pick({ agent, file, ranking, sources, unattended, origin: null,
                                   conversation: null, hooked, due: null, prompt },
                                 this.#host.tiers(), now, null);
-      return "code" in picked ? { waits: picked.why, code: picked.code }
+      return "refused" in picked
+        ? { waits: picked.refused.message, code: picked.refused.code }
+        : "code" in picked ? { waits: picked.why, code: picked.code }
         : { engine: picked.engine, model: picked.model,
             source: this.#sourceLabel(picked.engine, picked.connection), place: picked.place,
             ...this.#appAt(picked.place) };
@@ -2057,14 +2069,15 @@ export class Runs {
 
   /**
    * `choose`'s pick, telling nothing and throwing nothing: the source at its place, and the
-   * candidate picked when no entry ranks its model and the agent names none (`unranked`); or
-   * why no place can take the run now. `tiers` are the numbers its sandbox's room is counted
-   * against (none kept: no room). A read.
+   * candidate picked when no entry ranks its model and the agent names none (`unranked`); the
+   * refusal of the key it would place the run on, whose owner's record no longer fits
+   * (`Misfit`); or why no place can take the run now. `tiers` are the numbers its sandbox's
+   * room is counted against (none kept: no room). A read.
    */
   #pick(ask: Pick<Ask, "agent" | "file" | "ranking" | "sources" | "unattended" | "origin"
                  | "conversation" | "hooked" | "due" | "prompt">,
         tiers: Tiers | null, now: number, moved: Moved | null):
-      (Source & { readonly unranked: Candidate | null }) | Unplaced {
+      (Source & { readonly unranked: Candidate | null }) | Misfit | Unplaced {
     const { agent, file, unattended } = ask;
     const policy = this.#host.places();
     const authority = authorityOf(ask.origin);
@@ -2264,7 +2277,7 @@ export class Runs {
         const offered = at(spot);
         const [best] = [...offered].sort((a, b) => unmet(a) - unmet(b));
         if (best?.refused !== undefined && spot.room) {
-          throw best.refused;
+          return { refused: best.refused };
         }
         if (best !== undefined && spot.room) {
           return { ...best, fallbacks: fallbacksOf(best, offered) };
@@ -2330,12 +2343,16 @@ export class Runs {
           : !handable ? "takes an input this long"
           : `can do all its work needs (${needs}) at the door`}`);
     // The key offered is for a name with no pin: a pin to a plan is the owner's one source.
-    const offer = metered || pin !== null ? undefined
-      : places.flatMap(keysAt).find((one) => one.refused === undefined);
+    // A key whose owner's record no longer fits is not offered, and the wait says why.
+    const offered = metered || pin !== null ? undefined : places.flatMap(keysAt)[0];
+    const offer = offered?.refused === undefined ? offered : undefined;
+    const misfit = offered?.refused === undefined ? "" : ` Your ${
+      this.#sourceLabel(offered.engine, offered.connection)} key is not offered: ${
+      offered.refused.message}`;
     return { code: offer === undefined ? PLACE_WAITING : KEY_OFFERED,
              why: `${agent} waits for a place that can run it: ${
       why.length === 0 ? "none of its places is in your order for this work" : why.join("; ")
-    }.${offer === undefined ? "" : ` Your ${this.#sourceLabel(offer.engine, offer.connection)
+    }.${offer === undefined ? misfit : ` Your ${this.#sourceLabel(offer.engine, offer.connection)
     } key could run it: let it whenever no plan can (places.metered.fallback_agents), or pin ` +
       "it to this agent (places.sources)."}` };
   }

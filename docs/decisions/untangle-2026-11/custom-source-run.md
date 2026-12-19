@@ -56,9 +56,14 @@ end to end, on an engine the owner's own record names. The research, in short, i
    `Sources.refused` holds it apart and `get` reads it as no record, so no reader can throw it
    by asking: a reader that ignores `refused` only skips that one key. The pick offers that
    key on each engine that runs a key of its provider (a record that fits may name no other),
-   and `first` throws its refusal only where that offer is the one placed. A plan, or a key
+   and `first` answers its refusal only where that offer is the one placed. A plan, or a key
    ranked above it, runs as it would beside no declared key; ranked first, it still refuses,
-   never quietly passing the run to a weaker source (Fact 8).
+   never quietly passing the run to a weaker source (Fact 8). `#pick` itself throws nothing:
+   it answers that refusal (`Misfit`), which a run's turn throws (`choose`), a preview gives
+   as that mode's answer and the owner's choices take as that kind's absence, so one mode or
+   kind no longer fails the whole read (review 6120a). Where no key may be used, the wait
+   names the refusal in place of the key's offer, and `ids()` lists only the ids `get`
+   answers.
 4. **An owner's record carries none of the fields read from the platform's records alone**
    (`catalog.ts` `OWNER_UNREAD`: `credit`, `listing`, `routers` and `VENDOR_KEYS`): one is
    refused at the check, saying so, never kept unread (Fact 8). A declared key's run gets no

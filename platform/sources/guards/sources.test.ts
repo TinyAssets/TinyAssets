@@ -30,7 +30,7 @@ import { describe, expect, it } from "vitest";
 import { PLATFORM } from "../../ci/paths";
 import {
   bundledRecords, bundledSources, catalogOf, fallbacksMost, ownerOrigin, ownerRecord,
-  providerVendor,
+  providerVendor, withOwnerRecords,
 } from "../src/catalog";
 import { sealedSource, sealedValues, sourceRecord } from "../src/check";
 import { LOCKS as LOCK_JSON } from "../src/locks";
@@ -41,6 +41,7 @@ import { placesAt } from "../src/served";
 import { signinShape } from "../src/signin";
 import { supportedApis } from "../../contract/src/api-rules";
 import { DECLARED_PROVIDER, source } from "../../contract/src/egress-scope";
+import { Refusal } from "../../contract/src/refusal";
 import { readEvent } from "../../contract/src/run-events";
 import { CREDENTIAL_NAME, forbids } from "../../contract/src/text";
 import { RECORDS_DIR, recordFiles } from "../write-records";
@@ -437,6 +438,20 @@ describe("an owner's own record", () => {
     expect(refusedOwn(client)).toMatch(/pasted key alone/);
     expect(refusedOwn({ connect: ["oauth"], oauth })).toMatch(/pasted key alone/);
     expect(refusedOwn({ oauth })).toMatch(/pasted key alone/);
+  });
+
+  it("sits beside the platform's records, one that no longer fits held apart as its refusal: " +
+     "read as no record, and listed by no id", () => {
+    const misfit = new Refusal("invalid", "my-old-llm does not fit");
+    const sources = withOwnerRecords(new Map<string, SourceRecord | Refusal>([
+      ["my-llm", ownerRecord("my-llm", OWN)], ["my-old-llm", misfit]]));
+    expect(sources.get("my-llm")).toMatchObject({ id: "my-llm" });
+    expect(sources.get("groq")).toEqual(bundledSources().get("groq"));
+    expect(sources.get("my-old-llm")).toBeUndefined();
+    expect(sources.refused("my-old-llm")).toBe(misfit);
+    expect([sources.refused("my-llm"), sources.refused("groq")]).toEqual([undefined, undefined]);
+    expect(sources.ids()).toEqual([...bundledSources().ids(), "my-llm"]);
+    expect(sources.ids().every((id) => sources.get(id) !== undefined)).toBe(true);
   });
 
   it("holds any uncurated record to one origin, and leaves the platform's as they are", () => {

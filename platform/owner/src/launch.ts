@@ -560,8 +560,8 @@ export class Launcher implements RunHost {
    * not fit is its refusal (`invalid`, the check's words), which refuses only a run its pick
    * would place on that key (`Sources.refused`), never one a plan or another key takes.
    */
-  async #ownRecords(hold: PoolHold): Promise<Map<string, SourceRecord | Error>> {
-    const own = new Map<string, SourceRecord | Error>();
+  async #ownRecords(hold: PoolHold): Promise<Map<string, SourceRecord | Refusal>> {
+    const own = new Map<string, SourceRecord | Refusal>();
     for (const { source, provider } of this.#o.connections.usable()) {
       if (provider !== DECLARED_PROVIDER || own.has(source)) {
         continue;
@@ -576,7 +576,7 @@ export class Launcher implements RunHost {
         if (error instanceof SourceRecordError) {
           own.set(source, new Refusal("invalid", error.message));
         } else if (refusalOf(error)?.transient === false) {
-          own.set(source, error as Error);
+          own.set(source, refusalOf(error)!);
         } else {
           throw error;
         }

@@ -52,6 +52,7 @@ import type { HookEvent } from "../../contract/src/agent-definition.ts";
 import type {
   CreditRead, Endpoint, ListingRead, Upstream,
 } from "../../contract/src/egress-scope.ts";
+import type { Refusal } from "../../contract/src/refusal.ts";
 import type { EngineEvents } from "../../contract/src/run-events.ts";
 import type { CredentialKind, EnginePlace } from "../../contract/src/sandbox.ts";
 
@@ -788,7 +789,7 @@ export interface Sources {
    * Why an owner's record of `id` is held apart: its file no longer fits, so the one reader
    * that would run its key refuses that run, saying why (`owner/src/runs.ts` `#pick`).
    */
-  refused(id: string): Error | undefined;
-  /** Every record's id. */
+  refused(id: string): Refusal | undefined;
+  /** Every record's id: each one `get` answers. */
   ids(): readonly string[];
 }

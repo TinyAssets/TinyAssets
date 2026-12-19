@@ -1372,6 +1372,15 @@ describe("a run on the owner's own endpoint", () => {
     return { owner, app, key, connection };
   }
 
+  /** The owner's key let run whenever no plan can (`on`), or never, as its policy says. */
+  async function fallback(owner: string, app: { session: string }, on: boolean): Promise<void> {
+    const bound = ownerBound(owner);
+    const { generation, policy } = await policyOf(owner);
+    await bound.stub.policyWrite({ ...bound.binding, session: app.session }, {
+      expected_generation: generation,
+      policy: { ...policy, places: on ? { metered: { fallback: true } } : {} } });
+  }
+
   /** `main`'s next run, submitted in the owner's app: its answer's status and body. */
   async function submitted(app: { access_token: string }, send: string) {
     const answer = await appPost("agent/submit", app.access_token, null,
@@ -1479,5 +1488,37 @@ describe("a run on the owner's own endpoint", () => {
     const start = (await recorded(owner)).starts.find((each) => each.run === runs.body["run_id"])!;
     expect(start).toMatchObject({ engine: "pi", credential: "api_key" });
     expect(JSON.stringify(start.config.env)).toContain(`ta_ph_${connection}_`);
+  });
+
+  it("gives a misfit record's refusal in a read as that mode's or place's answer, and names it " +
+     "where its key would be offered", async () => {
+    const { owner, app } = await declared();
+    await own(app, { ...OWN, engines: ["codex"] });
+    const misfit = "engine \"codex\" is a CLI record that runs on an API key of provider " +
+      "\"custom\"";
+    const preview = async () => {
+      const answer = await appPost("agent/model", app.access_token, null, { agent_id: "main" });
+      expect(answer.status, await answer.clone().text()).toBe(200);
+      return await answer.json<Record<string, { waits?: string; code?: string }>>();
+    };
+    // Its key the one a run would be placed on: each mode's answer is the refusal.
+    for (const mode of Object.values(await preview())) {
+      expect(mode).toEqual({ waits: expect.stringContaining(misfit), code: "invalid" });
+    }
+    // No key let run: its key is not offered, and the wait says why.
+    await fallback(owner, app, false);
+    const { attended } = await preview();
+    expect(attended).toEqual({ waits: expect.stringContaining(misfit), code: "place_waiting" });
+    const waits = await submitted(app, "own-7");
+    expect(waits, JSON.stringify(waits.body)).toMatchObject({
+      status: 200, body: { state: "waiting" } });
+    // Its key let run again: the waiting run's choices leave out the place it would refuse at,
+    // and the read answers.
+    await fallback(owner, app, true);
+    const listed = await appPost("runs", app.access_token, null, {});
+    expect(listed.status, await listed.clone().text()).toBe(200);
+    const { runs } = await listed.json<{ runs: Record<string, unknown>[] }>();
+    expect(runs.find((run) => run["run_id"] === waits.body["run_id"]))
+      .toMatchObject({ state: "waiting", movable: [] });
   });
 });

@@ -8,6 +8,7 @@
 import { object } from "../../contract/src/checks.ts";
 import { DECLARED_PROVIDER } from "../../contract/src/egress-scope.ts";
 import { sourceFile } from "../../contract/src/paths.ts";
+import { Refusal } from "../../contract/src/refusal.ts";
 import { SOURCE_ID, utf8Decoder } from "../../contract/src/text.ts";
 
 import { checkedTogether, sourceRecord } from "./check.ts";
@@ -159,18 +160,19 @@ export function ownerRecordBytes(id: string, bytes: Uint8Array): SourceRecord {
  * then the owner's. One whose file did not fit is held apart as its error (`refused`), read by
  * `get` as no record, so it refuses only the run its key would take, never one another reads.
  */
-export function withOwnerRecords(own: ReadonlyMap<string, SourceRecord | Error>): Sources {
+export function withOwnerRecords(own: ReadonlyMap<string, SourceRecord | Refusal>): Sources {
   const platform = bundledSources();
   return {
     get: (id) => {
       const found = platform.get(id) ?? own.get(id);
-      return found instanceof Error ? undefined : found;
+      return found instanceof Refusal ? undefined : found;
     },
     refused: (id) => {
       const found = platform.get(id) === undefined ? own.get(id) : undefined;
-      return found instanceof Error ? found : undefined;
+      return found instanceof Refusal ? found : undefined;
     },
-    ids: () => [...platform.ids(), ...own.keys()],
+    ids: () => [...platform.ids(),
+                ...[...own].filter(([, found]) => !(found instanceof Refusal)).map(([id]) => id)],
   };
 }
 
