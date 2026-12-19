@@ -3222,14 +3222,26 @@ describe("the posts", () => {
     expect(seqs).toEqual(seqs.map((_s, i) => i + 1));
   });
 
-  it("cut an event past a frame's bound, marked", async () => {
-    box.cli("codex", { lines: [...SHAPES["codex"]!.lines,
-                               { type: "item.completed", item: { type: "reasoning",
-                                                                 text: "x".repeat(100_000) } }] });
-    await run("codex");
-    const cut = doors.frames().find((event) => event["ta_cut"] === true)!;
-    expect(cut["type"]).toBe("item.completed");
+  it("cut an event past a frame's bound to its shape, so the record still reads its error " +
+     "and its answer", async () => {
+    // pi's `--mode json` messages, each with reasoning past a frame: a call it gave up on, then
+    // its final answer.
+    const thinking = { type: "thinking", thinking: "x".repeat(100_000) };
+    box.cli("pi", { lines: [
+      { type: "session", id: "p-1" },
+      { type: "message_end", message: { role: "assistant", stopReason: "error",
+                                        errorMessage: "529 overloaded", content: [thinking] } },
+      { type: "message_end", message: { role: "assistant", stopReason: "stop",
+                                        content: [thinking, { type: "text", text: "all done" }] } },
+    ] });
+    await run("pi");
     expect(doors.events().every((post) => JSON.stringify(post.body).length < 65_536)).toBe(true);
+    const cut = doors.frames().filter((event) => event["ta_cut"] !== undefined);
+    expect(cut.map((event) => event["ta_cut"])).toEqual([
+      { "/message/content/0/thinking": 100_000 }, { "/message/content/0/thinking": 100_000 }]);
+    const reads = cut.map((event) => readEvent(sources.get("pi")!.cli!.engine.events, event));
+    expect(reads.map((read) => [read.error, read.text?.value ?? null]))
+      .toEqual([["529 overloaded", ""], [null, "all done"]]);
   });
 
   it("stop the CLI when the object ended the run", { tags: ["large"] }, async () => {

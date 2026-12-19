@@ -69,22 +69,23 @@
  * The runner's own doors (its events, the sign-in report) take the runner's secret, which
  * no CLI holds.
  *
- * **Settle** (`settle`), once, in a unit: `succeeded` from the runner's end with exit 0 and
- * no error event, `failed` otherwise (a cancelled run's is `cancelled`, whatever failed it
- * after the cancel; a revoked or changed client grant's `revoked`, at once), `unknown` when
- * the runner was lost (its lease lapsed, its own heartbeat lapsed, or a start whose answer
- * never came). A device's run whose heartbeat lapsed is `away` instead, unsettled, and is
- * settled `unknown` only by its device's report without it, a revoke, a Stop, the owner's
- * own bound on away, or its device's own word that TinyAssets quit there (ADR-040 decision 7;
- * `lost`, `deviceReported`): a run whose device said so (`QUIT_FRAME`) is `failed`
- * (`device_quit`) at its end, or `unknown` once its heartbeat lapses, never `away`. Unknown is
- * never replayed. The run grant goes with it (a cancel revokes it at once), and the lease when no
- * live run holds it any more; every settle prunes the receipts to `RUNS_KEPT`. The batch that
- * reports its vendor's limit keeps it as a row of its own, one an agent, authority, source,
- * credential and place (`vendor_limits`, `#limited`), whatever the run's end, and every end of
- * a row (a run served there, its reset passed, the ceiling, its sandbox's client, computer or
- * key gone) tells its notice again from the rows (`#end`), so no prune of the runs ends a
- * limit and no notice outlives its row.
+ * **Settle** (`settle`), once, in a unit: `succeeded` from the runner's end with exit 0, no
+ * error event, no device quit and an answer or a deferred stop (`ending`), or a hand-off's
+ * reply that is an answer; `failed` otherwise (`no_answer` for no answer alone; a cancelled
+ * run's is `cancelled`, whatever failed it after the cancel; a revoked or changed client
+ * grant's `revoked`, at once), `unknown` when the runner was lost (its lease lapsed, its own
+ * heartbeat lapsed, or a start whose answer never came). A device's run whose heartbeat lapsed
+ * is `away` instead, unsettled, and is settled `unknown` only by its device's report without
+ * it, a revoke, a Stop, the owner's own bound on away, or its device's own word that
+ * TinyAssets quit there (ADR-040 decision 7; `lost`, `deviceReported`): a run whose device
+ * said so (`QUIT_FRAME`) is `failed` (`device_quit`) at its end, or `unknown` once its
+ * heartbeat lapses, never `away`. Unknown is never replayed. The run grant goes with it (a
+ * cancel revokes it at once), and the lease when no live run holds it any more; every settle
+ * prunes the receipts to `RUNS_KEPT`. The batch that reports its vendor's limit keeps it as a
+ * row of its own, one an agent, authority, source, credential and place (`vendor_limits`,
+ * `#limited`), whatever the run's end, and every end of a row (a run served there, its reset
+ * passed, the ceiling, its sandbox's client, computer or key gone) tells its notice again from
+ * the rows (`#end`), so no prune of the runs ends a limit and no notice outlives its row.
  * There is no platform deadline: a run's lease's tokens live while its heartbeat renews it
  * (`ROW_LIVED`), so its only time bound is the sandbox's own, the vendor's.
  *
@@ -899,6 +900,14 @@ type RunRow = {
   vendor_limit: RunLimit | null;
   /** 1 where the owner's "Move to…" placed it (`Turn.moved`), else 0. */
   moved: number;
+  /**
+   * The facts its batches read that its end decides by, each kept apart, 1 once read (`batch`):
+   * its device said TinyAssets quit there, its engine stopped at a deferred call, its engine
+   * reported its vendor's limit. `ending` alone makes its code of them.
+   */
+  quit: number;
+  deferred: number;
+  limited: number;
 };
 
 type GrantRow = {
@@ -957,9 +966,45 @@ export const SESSION_REFUSED = "session_id_refused: the engine named a session i
 /**
  * The code a run settles with when its engine stopped at a tool call it deferred (its
  * record's `deferred` matcher, R5 P-resume): it ended, and its call waits on the owner's
- * card, so its result is no reply. Kept on the row from the batch that brought the stop.
+ * card, so its result is no reply. Kept on the row as it is read (`deferred`).
  */
 export const TOOL_DEFERRED = "tool_deferred";
+/**
+ * The code a run fails with when it ended with no answer, though its CLI exited 0 and its
+ * engine reported no error: no final text its record reads, or a blank one (`answered`), and
+ * no deferred stop. Its asker would get nothing, so it never stands as a success (Fact 8).
+ */
+export const NO_ANSWER = "no_answer";
+
+/**
+ * Whether a run's result is an answer: some text that is not blank. A blank result posts
+ * nothing to its asker; a run with nothing to tell says `NO_REPLY`.
+ */
+function answered(result: string | null): result is string {
+  return result !== null && result.trim() !== "";
+}
+
+/**
+ * How a run ends at its runner's end, by what its batches read (`batch`): failed when it was
+ * stopped before its end (its CLI exited other than 0, its owner cancelled it, or its device
+ * said TinyAssets quit there), whatever it said before the stop, when its engine reported an
+ * error, or when it neither answered nor stopped at a deferred call. Its code is the first
+ * that holds of the vendor's limit, its device's quit, the exit, the error, the deferred stop
+ * and no answer (`settle` makes a cancelled one's `cancelled`). A vendor's limit only names a
+ * failed run's code, never fails one: its engine may be served after it, by a retry or a
+ * fallback. `events` settles by it, and `answering` reads it ahead.
+ */
+function ending(row: RunRow, exit: number | null, read: ReturnType<typeof batch>):
+    { failed: boolean; code: string | null } {
+  const stopped = exit !== 0 || row.cancel_requested === 1 || read.quit;
+  const unanswered = !read.deferred && !answered(read.result);
+  const failed = stopped || read.error !== null || unanswered;
+  return { failed, code: failed && read.limited ? VENDOR_LIMIT
+    : read.quit ? DEVICE_QUIT : exit !== 0 ? "exit"
+      : read.error !== null ? "engine_error" : read.deferred ? TOOL_DEFERRED
+        : unanswered ? NO_ANSWER : null };
+}
+
 /**
  * A schedule's `last_error` once the vendor's limit held its fire (`Runs.held`), a fixed text,
  * so the owner reads why it waits; its next fire that starts a run clears it (`ran`).
@@ -978,16 +1023,16 @@ function batch(row: RunRow, cli: CliSpec, frames: readonly PostedFrame[],
                held: (path: string) => boolean): {
   last: number; result: string | null; resultCut: boolean; error: string | null;
   session: string | null; deferred: boolean; limit: { reset: number | null } | null;
-  quit: boolean; relayed: Frame[];
+  limited: boolean; quit: boolean; relayed: Frame[];
 } {
   let last = row.last_seq;
   let result = row.result;
   let resultCut = row.result_cut === 1;
   let error = row.error;
   let session: string | null = null;
-  let deferred = row.code === TOOL_DEFERRED;
+  let deferred = row.deferred === 1;
   // Its device's word that TinyAssets quit there, from its runner alone: a VM's never quits so.
-  let quit = row.code === DEVICE_QUIT;
+  let quit = row.quit === 1;
   // The vendor's refusals in this batch, and the latest reset they state.
   let limit: { reset: number | null } | null = null;
   const relayed: Frame[] = [];
@@ -1007,7 +1052,7 @@ function batch(row: RunRow, cli: CliSpec, frames: readonly PostedFrame[],
         : read.text.value;
       const kept = cut(joined, RESULT_BYTES);
       result = kept.text;
-      resultCut = kept.cut || (read.text.accumulate && resultCut);
+      resultCut = kept.cut || read.text.cut || (read.text.accumulate && resultCut);
     }
     if (read.error !== null && error === null) {
       error = cut(read.error, ERROR_BYTES).text;
@@ -1031,7 +1076,8 @@ function batch(row: RunRow, cli: CliSpec, frames: readonly PostedFrame[],
     relayed.push(Object.freeze({ v: FRAME_VERSION, run: row.id, seq: frame.seq, at: frame.at,
                                  kind: read.kind, event: frame.event }));
   }
-  return { last, result, resultCut, error, session, deferred, limit, quit, relayed };
+  return { last, result, resultCut, error, session, deferred, limit,
+           limited: limit !== null || row.limited === 1, quit, relayed };
 }
 
 /**
@@ -1879,8 +1925,9 @@ export class Runs {
   /**
    * In a unit: a reply `result` from the vendor's own agent `sender` to `runId`'s hand-off
    * `parent` (ADR-040 decision 3): while the run is live and handed to that agent, its result,
-   * posted as any run's answer is, and the run settled `succeeded`. False otherwise: a reply
-   * to a hand-off after its run settled, was offered on or was stopped settles nothing.
+   * posted as any run's answer is, and the run settled `succeeded`, or `failed` (`no_answer`)
+   * for a blank reply. False otherwise: a reply to a hand-off after its run settled, was
+   * offered on or was stopped settles nothing.
    */
   replied(runId: string, parent: string, sender: string, result: string, now: number):
       boolean {
@@ -1895,7 +1942,8 @@ export class Runs {
     if (answer !== null) {
       this.#host.answer(answer);
     }
-    return this.settle(runId, "succeeded", null, null, now);
+    return answered(kept.text) ? this.settle(runId, "succeeded", null, null, now)
+      : this.settle(runId, "failed", NO_ANSWER, null, now);
   }
 
   /**
@@ -2760,13 +2808,6 @@ export class Runs {
   }
 
   /**
-   * In a unit: the runner's frames for a live run under the live lease, renewing it (each
-   * batch is the runner's heartbeat); each new frame (`seq` past the last) read by the run's
-   * record, its session id, result and error kept; the frames to relay, and the settle the
-   * runner's `end` brings. A mail's run that succeeded with a result answers it before it
-   * settles, while its mail is still held (`RunHost.answer`).
-   */
-  /**
    * A read, before an events batch's unit: the reply its settle would post
    * (`RunHost.answer`), or null, so the door can place a long one in R2 first (ADR-035).
    */
@@ -2777,20 +2818,19 @@ export class Runs {
     if (row === undefined || end === null || cli === undefined) {
       return null;
     }
-    const { result, error, deferred } = batch(row, cli, frames,
-                                              (path) => this.#host.held(path));
-    return this.#answerOf(row, end.exit_code !== 0 || error !== null
-      || row.cancel_requested === 1 || deferred, result);
+    const read = batch(row, cli, frames, (path) => this.#host.held(path));
+    return this.#answerOf(row, ending(row, end.exit_code, read).failed || read.deferred,
+                          read.result);
   }
 
   /**
    * The post a settled run's result makes: its reply to the mail it answers, or a scheduled
    * run's to its owner's room with its agent; null for none (a failed run, one stopped at a
-   * deferred call, an empty result).
+   * deferred call, a blank result).
    */
   #answerOf(row: RunRow, unanswered: boolean, result: string | null): MailAnswer | null {
     const grant = this.#sql.exec<GrantRow>(`${GRANTS} WHERE g.run = ?`, row.id).toArray()[0];
-    if (unanswered || result === null || result === "" || grant === undefined
+    if (unanswered || !answered(result) || grant === undefined
         || (row.mail === null && row.initiator !== "schedule")) {
       return null;
     }
@@ -2805,6 +2845,13 @@ export class Runs {
              origin: granted.origin };
   }
 
+  /**
+   * In a unit: the runner's frames for a live run under the live lease, renewing it (each
+   * batch is the runner's heartbeat); each new frame (`seq` past the last) read by the run's
+   * record, its session id, result and error kept; the frames to relay, and the settle the
+   * runner's `end` brings. A mail's run that succeeded with a result answers it before it
+   * settles, while its mail is still held (`RunHost.answer`).
+   */
   events(runId: string, lease: LiveLease, frames: readonly PostedFrame[],
          end: { readonly exit_code: number | null } | null, sent: number | null, now: number):
       { conversation: string; frames: Frame[]; settled: RunState | null } {
@@ -2819,8 +2866,9 @@ export class Runs {
     if (record === undefined) {
       throw new Error(`run ${runId}'s engine ${row.source} has no record`);
     }
-    const { last, result, resultCut, error, session, deferred, limit, quit, relayed } =
-      batch(row, record.cli, frames, (path) => this.#host.held(path));
+    const read = batch(row, record.cli, frames, (path) => this.#host.held(path));
+    const { last, result, resultCut, error, session, deferred, limit, limited, quit, relayed } =
+      read;
     // A state of the run's place, a sandbox or a device, which each sync-out reports, zero
     // included (`unnamedReport`): some tells it, none lets it go, each only when newer by its
     // sync's start than the last its place applied, as another run's sync there can land first,
@@ -2875,24 +2923,22 @@ export class Runs {
           "every run of it is until that changes. The run says which file, why, and what to " +
           "change.");
     }
-    const limited = limit !== null || row.code === VENDOR_LIMIT;
     const reset = latest(row.vendor_reset, limit?.reset ?? null);
     // The batch is this run's own heartbeat, as it renews the lease; an away run's, its device
     // back under its lease (its outbox's frames, ADR-040 decision 7).
     this.#sql.exec("UPDATE runs SET last_seq = ?, result = ?, result_cut = ?, error = ?, " +
-                     "code = ?, vendor_reset = ?, " +
+                     "quit = ?, deferred = ?, limited = ?, vendor_reset = ?, " +
                      "state = CASE WHEN state IN ('queued', 'away') THEN 'running' ELSE " +
                      "state END, " +
                      "started_at = coalesce(started_at, ?), beat_at = ? WHERE id = ?",
                    last, result, resultCut ? 1 : 0, error,
-                   deferred ? TOOL_DEFERRED : limited ? VENDOR_LIMIT : quit ? DEVICE_QUIT
-                     : row.code, reset,
+                   quit ? 1 : 0, deferred ? 1 : 0, limited ? 1 : 0, reset,
                    now, now, runId);
     // The vendor's limit is kept at its key, and the owner told, from the batch that brings
     // it, with the run's reset (a refused call's settle may have stated one first), and again
     // where a later batch states the vendor's reset, as a later settle does (`vendorRefused`):
     // so however the run then ends, cancelled, lost or revoked, its limit stands.
-    if (limit !== null && (row.code !== VENDOR_LIMIT || limit.reset !== null)) {
+    if (limit !== null && (row.limited !== 1 || limit.reset !== null)) {
       this.#limited({ ...row, vendor_reset: reset }, now, true);
     }
     // A session is the place's that named it: a run elsewhere is told it moved.
@@ -2902,15 +2948,13 @@ export class Runs {
     }
     let settled: RunState | null = null;
     if (end !== null) {
-      const failed = end.exit_code !== 0 || error !== null || row.cancel_requested === 1;
+      const { failed, code } = ending(row, end.exit_code, read);
       settled = failed ? "failed" : "succeeded";
       const answer = this.#answerOf(row, failed || deferred, result);
       if (answer !== null) {
         this.#host.answer(answer);
       }
-      this.settle(runId, settled, failed && limited ? VENDOR_LIMIT : failed && quit ? DEVICE_QUIT
-        : end.exit_code !== 0 ? "exit" : error !== null ? "engine_error"
-          : deferred ? TOOL_DEFERRED : null, end.exit_code, now);
+      this.settle(runId, settled, code, end.exit_code, now);
     }
     return { conversation: row.conversation, frames: relayed, settled };
   }
@@ -3142,8 +3186,8 @@ export class Runs {
       .map((lease) => `${lease.lease_id}/${lease.epoch}`));
     const beating = this.#sql.exec<{ run: string; lease_id: string; epoch: number;
                                      beat_at: number; place: string; cancel_requested: number;
-                                     code: string | null; error: string | null }>(
-      "SELECT id AS run, lease_id, epoch, beat_at, place, cancel_requested, code, error " +
+                                     quit: number; error: string | null }>(
+      "SELECT id AS run, lease_id, epoch, beat_at, place, cancel_requested, quit, error " +
         `FROM runs WHERE ${BEATING} ORDER BY seq`).toArray();
     const lost = beating.filter((row) => !atDevice(row.place)
       && (!leases.has(`${row.lease_id}/${row.epoch}`) || row.beat_at + LEASE_TTL_S <= now));
@@ -3162,7 +3206,7 @@ export class Runs {
       if (atDevice(row.place) && row.beat_at + LEASE_TTL_S <= now) {
         if (row.cancel_requested === 1) {
           this.settle(row.run, "unknown", "cancelled", null, now);
-        } else if (row.code === DEVICE_QUIT) {
+        } else if (row.quit === 1) {
           this.settle(row.run, "unknown", DEVICE_QUIT, null, now);
         } else {
           this.#sql.exec("UPDATE runs SET state = 'away' WHERE id = ?", row.run);
@@ -3505,7 +3549,7 @@ export class Runs {
    * kept on the run with its others (`whoseLimit`), and the reset it stated, if any, kept on
    * the run where it is its latest; and the limit at the run's key kept, the owner told again
    * in the words of whose limit stands there (`#limited`), as a later batch does: a live run's
-   * where its engine has reported the vendor's limit (its code `vendor_limit`), as a refusal;
+   * where its engine has reported the vendor's limit (`limited`), as a refusal;
    * a run that ended unserved, however (refused, cancelled, lost, revoked), only where a limit
    * still stands there, which it changes and never starts (a run served there since, or another
    * end, ended it). So a settle and the batch that reports the limit leave the same row, notice
@@ -3524,7 +3568,7 @@ export class Runs {
                      kind, runId);
     }
     const live = LIVE_STATES.includes(row.state);
-    if (live ? row.code === VENDOR_LIMIT : row.state === "failed" || row.state === "unknown") {
+    if (live ? row.limited === 1 : row.state === "failed" || row.state === "unknown") {
       this.#limited({ ...row, vendor_reset: reset, vendor_limit: kind }, now, live);
     }
   }

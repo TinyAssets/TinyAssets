@@ -92,9 +92,15 @@ const DEVICE_ENDED = Object.freeze({
     w`finished`],
 });
 
-/** A code in plain words: a start's, a wait's or a device's run's end, else as it came. */
+/** Why a run ended failed with no error of its own (`owner/src/runs.ts`), in plain words. */
+const RUN_ENDED = Object.freeze({
+  no_answer: [w`its engine ended without an answer TinyAssets could read, so it gave you `,
+    w`nothing`],
+});
+
+/** A code in plain words: a start's, a wait's, a device's run's or a run's end, else as it came. */
 function inWords(code) {
-  return NOT_STARTED[code] ?? WAITS[code] ?? DEVICE_ENDED[code] ?? code;
+  return NOT_STARTED[code] ?? WAITS[code] ?? DEVICE_ENDED[code] ?? RUN_ENDED[code] ?? code;
 }
 
 /**

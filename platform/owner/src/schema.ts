@@ -4194,6 +4194,67 @@ export const MIGRATIONS: readonly Migration[] = Object.freeze([
       "'*[^0-9a-f]*')), device TEXT CHECK ((device IS NULL) = (state != 'claimed') AND " +
       "(device IS NULL OR (length(device) = 16 AND device NOT GLOB '*[^0-9a-f]*'))))",
   ]),
+  // 57 (`runs.ts`; `untangle-2026-11/run-answer.md`, review 6129a): each fact a run's batches
+  // read that its end decides by is kept apart on the run, so no fact overwrites another:
+  // whether its device said TinyAssets quit there (`quit`), its engine stopped at a deferred
+  // call (`deferred`), and its engine reported its vendor's limit (`limited`). The one `code`
+  // held them before, the last batch's winning, so a deferred stop or a limit read beside a
+  // quit hid it, and the run settled `succeeded`. `ending` alone derives a run's code from
+  // them at its end. Each live run's is taken from the code it holds now; a settled run's code
+  // is its end's. Its table is exported, so its capture triggers image the columns.
+  Object.freeze([
+    "ALTER TABLE runs ADD COLUMN quit INTEGER NOT NULL DEFAULT 0 CHECK (quit IN (0, 1))",
+    "ALTER TABLE runs ADD COLUMN deferred INTEGER NOT NULL DEFAULT 0 CHECK (deferred IN (0, 1))",
+    "ALTER TABLE runs ADD COLUMN limited INTEGER NOT NULL DEFAULT 0 CHECK (limited IN (0, 1))",
+    "UPDATE runs SET quit = 1 WHERE code = 'device_quit' AND state IN ('queued', 'running', " +
+      "'away')",
+    "UPDATE runs SET deferred = 1 WHERE code = 'tool_deferred' AND state IN ('queued', " +
+      "'running', 'away')",
+    "UPDATE runs SET limited = 1 WHERE code = 'vendor_limit' AND state IN ('queued', 'running', " +
+      "'away')",
+    "DROP TRIGGER runs_logged_insert",
+    "DROP TRIGGER runs_logged_update",
+    "CREATE TRIGGER runs_logged_insert AFTER INSERT ON runs WHEN (SELECT capturing FROM " +
+      "log_capture) = 1 BEGIN INSERT INTO change_log (line) SELECT CASE WHEN length(CAST(image " +
+      "AS BLOB)) <= 1572864 THEN image ELSE '{\"t\":\"wide\"}' END FROM (SELECT json_object('t', " +
+      "'row', 'table', 'runs', 'row', json_object('seq', NEW.seq, 'id', NEW.id, 'agent', " +
+      "NEW.agent, 'conversation', NEW.conversation, 'source', NEW.source, 'credential', " +
+      "NEW.credential, 'place', NEW.place, 'model', NEW.model, 'state', NEW.state, 'initiator', " +
+      "NEW.initiator, 'client', NEW.client, 'stamp', NEW.stamp, 'request', NEW.request, " +
+      "'unattended', NEW.unattended, 'mail', NEW.mail, 'cancel_requested', NEW.cancel_requested, " +
+      "'requests', NEW.requests, 'tokens', NEW.tokens, 'cost', NEW.cost, 'last_seq', " +
+      "NEW.last_seq, 'result', NEW.result, 'result_cut', NEW.result_cut, 'error', NEW.error, " +
+      "'code', NEW.code, 'exit_code', NEW.exit_code, 'created_at', NEW.created_at, 'started_at', " +
+      "NEW.started_at, 'settled_at', NEW.settled_at, 'epoch', NEW.epoch, 'beat_at', NEW.beat_at, " +
+      "'sandbox_ms', NEW.sandbox_ms, 'held', NEW.held, 'vendor_reset', NEW.vendor_reset, " +
+      "'moved', NEW.moved, 'vendor_limit', NEW.vendor_limit, 'quit', NEW.quit, 'deferred', " +
+      "NEW.deferred, 'limited', NEW.limited)) AS image) WHERE (SELECT capturing FROM " +
+      "log_capture) = 1 AND (SELECT bytes FROM log_capture) < 71303168; UPDATE log_capture SET " +
+      "capturing = 0, overflow = 1 WHERE capturing = 1 AND (bytes >= 71303168 OR (SELECT line " +
+      "FROM change_log WHERE seq = log_capture.last) = '{\"t\":\"wide\"}'); END",
+    "CREATE TRIGGER runs_logged_update AFTER UPDATE ON runs WHEN (SELECT capturing FROM " +
+      "log_capture) = 1 BEGIN INSERT INTO change_log (line) SELECT CASE WHEN length(CAST(image " +
+      "AS BLOB)) <= 1572864 THEN image ELSE '{\"t\":\"wide\"}' END FROM (SELECT json_object('t', " +
+      "'gone', 'table', 'runs', 'key', json_array(OLD.seq)) AS image) WHERE (SELECT capturing " +
+      "FROM log_capture) = 1 AND (SELECT bytes FROM log_capture) < 71303168 AND NOT (OLD.seq IS " +
+      "NEW.seq); INSERT INTO change_log (line) SELECT CASE WHEN length(CAST(image AS BLOB)) <= " +
+      "1572864 THEN image ELSE '{\"t\":\"wide\"}' END FROM (SELECT json_object('t', 'row', " +
+      "'table', 'runs', 'row', json_object('seq', NEW.seq, 'id', NEW.id, 'agent', NEW.agent, " +
+      "'conversation', NEW.conversation, 'source', NEW.source, 'credential', NEW.credential, " +
+      "'place', NEW.place, 'model', NEW.model, 'state', NEW.state, 'initiator', NEW.initiator, " +
+      "'client', NEW.client, 'stamp', NEW.stamp, 'request', NEW.request, 'unattended', " +
+      "NEW.unattended, 'mail', NEW.mail, 'cancel_requested', NEW.cancel_requested, 'requests', " +
+      "NEW.requests, 'tokens', NEW.tokens, 'cost', NEW.cost, 'last_seq', NEW.last_seq, 'result', " +
+      "NEW.result, 'result_cut', NEW.result_cut, 'error', NEW.error, 'code', NEW.code, " +
+      "'exit_code', NEW.exit_code, 'created_at', NEW.created_at, 'started_at', NEW.started_at, " +
+      "'settled_at', NEW.settled_at, 'epoch', NEW.epoch, 'beat_at', NEW.beat_at, 'sandbox_ms', " +
+      "NEW.sandbox_ms, 'held', NEW.held, 'vendor_reset', NEW.vendor_reset, 'moved', NEW.moved, " +
+      "'vendor_limit', NEW.vendor_limit, 'quit', NEW.quit, 'deferred', NEW.deferred, 'limited', " +
+      "NEW.limited)) AS image) WHERE (SELECT capturing FROM log_capture) = 1 AND (SELECT bytes " +
+      "FROM log_capture) < 71303168; UPDATE log_capture SET capturing = 0, overflow = 1 WHERE " +
+      "capturing = 1 AND (bytes >= 71303168 OR (SELECT line FROM change_log WHERE seq = " +
+      "log_capture.last) = '{\"t\":\"wide\"}'); END",
+  ]),
 ]);
 
 /**
@@ -4359,6 +4420,14 @@ const SCHEDULES_HELD = "makes due each repeating schedule the vendor's limit hel
   "vendor refused it for, which a generation's run lines do not hold";
 
 /**
+ * Why no generation from before its migration can be brought forward. Declared before the
+ * cutover, when no owner keeps a generation (`untangle-2026-11/run-answer.md`).
+ */
+const RUN_FACTS = "keeps on each run, apart, whether its device quit, its engine stopped at a " +
+  "deferred call and its engine reported its vendor's limit, which a generation's run lines " +
+  "do not hold";
+
+/**
  * How a generation of an older schema is brought forward across each migration, one entry a
  * migration in `MIGRATIONS`' order (`restore.ts`; `untangle-2026-11/r-restore-schema.md`):
  * null where the migration changes no exported table (`export.ts` `exported`), so each line
@@ -4429,6 +4498,7 @@ export const FORWARD: readonly (string | null)[] = Object.freeze([
   null,  // 54
   SCHEDULES_HELD,  // 55
   null,  // 56
+  RUN_FACTS,  // 57
 ]);
 
 /**

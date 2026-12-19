@@ -670,6 +670,74 @@ describe("a device's run whose TinyAssets quit", () => {
     expect(await status(r, plain.run)).toMatchObject({ state: "failed", code: "exit" });
   });
 
+  it("is settled failed when its engine ended with no answer read, though it exited 0, and for " +
+     "the quit if it quit", async () => {
+    const r = await gated();
+    await defineAgent(r.stub, r.bind(), "main", CLAUDE);
+    const device = await paired(r);
+    const link = await attach(r, device);
+    await report(r, device, link);
+    const silent = await placedAt(r, device, link);
+    await posted(r, device, silent.start, 1, [INIT("sess-d")], { exit_code: 0 });
+    expect(await status(r, silent.run)).toMatchObject({ state: "failed", code: "no_answer" });
+    const quit = await placedAt(r, device, link);
+    await posted(r, device, quit.start, 1, [{ type: QUIT_FRAME }], { exit_code: 0 });
+    expect(await status(r, quit.run)).toMatchObject({ state: "failed", code: DEVICE_QUIT });
+  });
+
+  it("is settled failed for the quit when its device quit it, though its engine answered first " +
+     "and exited 0: what it said before the stop is no answer", async () => {
+    const r = await gated();
+    await defineAgent(r.stub, r.bind(), "main", CLAUDE);
+    const device = await paired(r);
+    const link = await attach(r, device);
+    await report(r, device, link);
+    const { run, start } = await placedAt(r, device, link);
+    await posted(r, device, start, 1, [INIT("sess-q"), { type: "result", result: "I'll check" },
+                                       { type: QUIT_FRAME }], { exit_code: 0 });
+    expect(await status(r, run)).toMatchObject({ state: "failed", code: DEVICE_QUIT });
+  });
+
+  describe("keeps its quit beside each other fact its batches read, so it fails for it", () => {
+    const ANSWER = { type: "result", result: "half done" };
+    const LIMIT = { type: "rate_limit_event", rate_limit_info: {
+      status: "rejected", isUsingOverage: false,
+      resetsAt: Math.floor(Date.now() / 1000) + 3_600 } };
+    const DEFERRED = { type: "result", result: "", stop_reason: "tool_deferred" };
+    /** A device run's state and code once its `batches` are posted, the last with its end. */
+    const ended = async (batches: unknown[][]) => {
+      const r = await gated();
+      await defineAgent(r.stub, r.bind(), "main", CLAUDE);
+      const device = await paired(r);
+      const link = await attach(r, device);
+      await report(r, device, link);
+      const { run, start } = await placedAt(r, device, link);
+      let seq = 1;
+      for (const [at, events] of batches.entries()) {
+        await posted(r, device, start, seq, events,
+                     at === batches.length - 1 ? { exit_code: 0 } : null);
+        seq += events.length;
+      }
+      const { state, code } = await status(r, run) as { state: string; code: string | null };
+      return { state, code };
+    };
+
+    it("a vendor's limit read in the quit's batch, its end in the next", async () => {
+      expect(await ended([[ANSWER, LIMIT, { type: QUIT_FRAME }], []]))
+        .toEqual({ state: "failed", code: VENDOR_LIMIT });
+    });
+
+    it("a vendor's limit read in a batch after the quit's", async () => {
+      expect(await ended([[ANSWER, { type: QUIT_FRAME }], [LIMIT], []]))
+        .toEqual({ state: "failed", code: VENDOR_LIMIT });
+    });
+
+    it("a deferred stop read with the quit", async () => {
+      expect(await ended([[{ type: QUIT_FRAME }, DEFERRED], []]))
+        .toEqual({ state: "failed", code: DEVICE_QUIT });
+    });
+  });
+
   it("is settled unknown for the quit once its heartbeat lapses with no end, never away",
      async () => {
     const r = await gated();
