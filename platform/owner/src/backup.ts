@@ -71,7 +71,7 @@ import {
   CHUNK_BYTES, GC_GRACE_S, LOG_BYTES, MANIFEST_PARTS, SLOT_WAIT_MS,
 } from "../../contract/src/limits";
 import type { ChangeLog } from "./changelog";
-import { clock, clockMs } from "./clock";
+import { clock, clockMs, Deadline } from "./clock";
 import {
   chunkLine, type Cursor, decodeCursor, encodeCursor, encodeLines, endLine, EXPORT_PAGE_BYTES,
   type Lines,
@@ -385,6 +385,16 @@ export class Backups {
   }
 
   /**
+   * What stops the pass before its next outside write, read after each outside call lands:
+   * "halted", an erasure begun (the lane ends, nothing goes on later: the root carries the
+   * key), or "passed", the pass's end (what follows is the next pass's); null to go on. A
+   * read.
+   */
+  #stop(until: Deadline): "halted" | "passed" | null {
+    return this.#parts.halted() ? "halted" : until.passed() ? "passed" : null;
+  }
+
+  /**
    * In a unit that wrote (the write gate's `onChange`, never a quiet unit), or at once where a
    * changed control record is kept (`keepControl`, any unit): the owner changed
    * since each generation that had no change yet began (`changed_at`). Whether this was the
@@ -607,19 +617,20 @@ export class Backups {
 
   /**
    * One pass: the rows of generations no longer kept deleted and any sweep owed made, then the
-   * one due begun or carried on, until the wall clock reaches `until` (ms). One it did not
-   * finish goes on `MANIFEST_CONTINUE_S` later; an R2 call that fails backs the lane off in its
-   * row (`MANIFEST_RETRY_S`); the pass itself completes. One at a time: a pass asked while one
-   * runs (the lane's, or a restore's pin carrying its fresh generation) joins it.
+   * one due begun or carried on, until `until` has passed, after which nothing new begins
+   * (`#run` opens none, and each step gives the next leave only with time left). One it did
+   * not finish goes on `MANIFEST_CONTINUE_S` later; an R2 call that fails backs the lane off
+   * in its row (`MANIFEST_RETRY_S`); the pass itself completes. One at a time: a pass asked
+   * while one runs (the lane's, or a restore's pin carrying its fresh generation) joins it.
    */
-  run(now: number, until: number): Promise<void> {
+  run(now: number, until: Deadline): Promise<void> {
     this.#pass ??= this.#run(now, until).finally(() => {
       this.#pass = null;
     });
     return this.#pass;
   }
 
-  async #run(now: number, until: number): Promise<void> {
+  async #run(now: number, until: Deadline): Promise<void> {
     try {
       await this.#write(() => this.#prune(clock()));
       if (!await this.#sweep(until)) {
@@ -628,7 +639,9 @@ export class Backups {
       const due = this.next(now);
       let writing = this.#rows().find((row) => row.state === "writing");
       const newest = this.#rows().filter((row) => row.state === "done").at(-1);
-      if (writing === undefined && due !== null && now >= due && !currentAt(newest, now)) {
+      // Nothing new begins once the pass has ended: tonight's generation is the next pass's.
+      if (writing === undefined && due !== null && now >= due && !currentAt(newest, now)
+          && !until.passed()) {
         const gen = await this.#write(() => this.#open(now));
         writing = this.#rows().find((row) => row.gen === gen);
       }
@@ -704,7 +717,7 @@ export class Backups {
    * names what it restores from. Whether the pass goes on: false when it ran out of time or
    * the lane halted, the sweep still owed.
    */
-  async #sweep(until: number): Promise<boolean> {
+  async #sweep(until: Deadline): Promise<boolean> {
     const { sweep: owed, sweep_retry: retry } = this.#sweepState();
     if (owed === 0 || (retry !== null && retry > clock()) || this.#parts.pinned() !== null) {
       return true;
@@ -712,7 +725,7 @@ export class Backups {
     const { ns } = await this.#parts.space();
     let cursor: string | null = null;
     do {
-      if (clock() >= until || this.#parts.halted()) {
+      if (this.#stop(until) !== null) {
         return false;
       }
       const names = await this.#write(() => this.#parts.pinned() === null
@@ -818,14 +831,21 @@ export class Backups {
    * The generation finished: its tail (segments past E) deleted, its root put naming the
    * segments through E, its row done (its lists in the root) with what a restore stages of its
    * log (the capture's peak), its log gone; from here on none restorable is told (`lost`, 0
-   * while this one can be restored).
+   * while this one can be restored). Null once it is; else what stopped it after its tail's
+   * delete landed (`#stop`): no root is put, and after "passed" the next pass deletes the tail
+   * its row still lists again, then puts it.
    */
-  async #finish(ns: string, key: string, gen: string): Promise<void> {
+  async #finish(ns: string, key: string, gen: string,
+                until: Deadline): Promise<"halted" | "passed" | null> {
     const row = this.#rows().find((each) => each.gen === gen)!;
     const segments = segmentsOf(row.segment_list);
     const tail = segments.filter((segment) => segment.b > row.e!);
     if (tail.length > 0) {
       await this.#parts.store.deleteSegments(ns, gen, tail);  // no root is put yet
+      const stop = this.#stop(until);
+      if (stop !== null) {
+        return stop;
+      }
     }
     const logged = segments.filter((segment) => segment.b <= row.e!);
     await this.#parts.store.putManifestRoot(ns, key, gen, partsOf(row.part_list), logged,
@@ -840,33 +860,37 @@ export class Backups {
                        "ELSE coalesce(lost, 0) END", restorableAt(done, now) ? 1 : 0);
       this.#parts.log.stop();
     }));
+    return null;
   }
 
   /**
    * Ship the generation's log through `through`, a segment at a time, until it is or the pass
    * ends: each pending segment recorded, put, then acknowledged with its list's entry. No
    * segment spans `cut` (E, once fixed): those past it are the tail, which only a base read
-   * again after a crash needs, and which the root never names. Whether every seq through
-   * `through` is shipped; null once past `MANIFEST_PARTS`. Each segment built and put holding
-   * `SHIP_UNITS` of the pool, now or refused `busy` (the lane goes on after
+   * again after a crash needs, and which the root never names. Null once every seq through
+   * `through` is shipped and the pass goes on; else what stopped it before a segment or after
+   * the last landed (`#stop`: a segment that lands at the pass's end is kept, and what follows
+   * is the next pass's), or "ceiling" once past `MANIFEST_PARTS`. Each segment built and put
+   * holding `SHIP_UNITS` of the pool, now or refused `busy` (the lane goes on after
    * `MANIFEST_BUSY_RETRY_S`); never inside a burst, which holds its parts meanwhile.
    */
-  async #ship(ns: string, key: string, row: GenerationRow, through: number, until: number,
-              cut: number | null = null): Promise<boolean | null> {
+  async #ship(ns: string, key: string, row: GenerationRow, through: number, until: Deadline,
+              cut: number | null = null): Promise<"halted" | "passed" | "ceiling" | null> {
     const log = this.#parts.log;
     while (log.state().shipped < through) {
-      if (clock() >= until || this.#parts.halted()) {
-        return false;
+      const stop = this.#stop(until);
+      if (stop !== null) {
+        return stop;
       }
       const at = this.#rows().find((each) => each.gen === row.gen)!;
       if (at.parts + at.segments + 1 > MANIFEST_PARTS) {
-        return null;
+        return "ceiling";
       }
       if (!await this.#shipOne(ns, key, row, through, cut)) {
-        return true;  // nothing left to ship through `through`
+        break;  // nothing left to ship through `through`
       }
     }
-    return true;
+    return this.#stop(until);
   }
 
   /**
@@ -950,9 +974,10 @@ export class Backups {
   /**
    * The generation of `row` carried on until it finishes or the pass does: base bursts, each
    * followed by shipping the log so far. Whether it ended (finished, given up, or halted), so
-   * a pass that did not finish backs off.
+   * a pass that did not finish backs off. A step stopped (`#stop`) goes back to the loop's
+   * top, the one place that answers it, the halt before the pass's end.
    */
-  async #carry(row: GenerationRow, until: number): Promise<boolean> {
+  async #carry(row: GenerationRow, until: Deadline): Promise<boolean> {
     const { ns, key } = await this.#parts.space();
     const log = this.#parts.log;
     if (row.schema !== MIGRATIONS.length) {
@@ -963,9 +988,10 @@ export class Backups {
       await this.#abandon(row, null);  // a generation whose capture is not its own
       return true;
     }
-    while (clock() < until) {
-      if (this.#parts.halted()) {
-        return true;
+    for (;;) {
+      const stop = this.#stop(until);
+      if (stop !== null) {
+        return stop === "halted";  // an erasure ends the lane; the pass's end backs off
       }
       if (log.state().overflow === 1) {
         await this.#abandon(row, MANIFEST_LOG_OVERFLOW);
@@ -974,17 +1000,13 @@ export class Backups {
       const at = this.#rows().find((each) => each.gen === row.gen)!;
       if (at.cursor === ENDED) {
         const shipped = await this.#ship(ns, key, at, at.e!, until);
-        if (shipped === null) {
+        if (shipped === "ceiling") {
           await this.#abandon(at, MANIFEST_CEILING);
           return true;
         }
-        if (!shipped) {
-          return false;
+        if (shipped !== null || await this.#finish(ns, key, at.gen, until) !== null) {
+          continue;  // stopped: the loop's top answers it
         }
-        if (this.#parts.halted()) {
-          return true;  // the root carries the key: none is written once the erasure began
-        }
-        await this.#finish(ns, key, at.gen);
         // What it supersedes goes in the same pass.
         await this.#write(() => this.#prune(clock()));
         await this.#sweep(until);
@@ -993,15 +1015,12 @@ export class Backups {
       // The log so far first: what a pass that ended mid-burst, and the wait for the next,
       // left unshipped never waits on another burst too.
       const first = await this.#ship(ns, key, at, log.state().last, until);
-      if (first === null) {
+      if (first === "ceiling") {
         await this.#abandon(at, MANIFEST_CEILING);
         return true;
       }
-      if (!first) {
-        return false;
-      }
-      if (this.#parts.halted()) {
-        return true;  // an erasure begun while the log shipped: no burst begins
+      if (first !== null) {
+        continue;  // stopped: no burst begins
       }
       // A burst of whole base pages, its parts put and recorded (`#burst`), in a frame of
       // its own, so nothing of it is live once its log ships.
@@ -1012,12 +1031,11 @@ export class Backups {
       const e = burst.e;
       // And the log written while the burst's parts were put and recorded, before the next
       // burst, each segment under its own hold (cut at E once fixed).
-      if (await this.#ship(ns, key, at, log.state().last, until, e) === null) {
+      if (await this.#ship(ns, key, at, log.state().last, until, e) === "ceiling") {
         await this.#abandon(at, MANIFEST_CEILING);
         return true;
       }
     }
-    return false;
   }
 
   /**

@@ -19,6 +19,7 @@ import { chunkedId, inlineId } from "../../contract/src/content";
 import type { ChunkStore } from "../../contract/src/files";
 import { sha256Hex } from "../../contract/src/digest";
 import { FILE_SETTINGS } from "../../contract/src/policy-document";
+import { Deadline } from "../src/clock";
 import { WriteGate } from "../src/gate";
 import { type OwnerDO, ownerStores } from "../src/owner-do";
 import { MIGRATIONS } from "../src/schema";
@@ -517,7 +518,7 @@ describe("a chunk", () => {
     await sqlIn(r.stub, "UPDATE file_chunks SET gc_after = 1 WHERE sha256 = ?", sha);
     const hung: ChunkStore = { ...failing, deleteChunks: () => new Promise(() => undefined) };
     await inFiles(r.stub, (files) => files.run(
-      Date.now() / 1000, (Date.now() + DELETE_FLOOR_MS + 20) / 1000), hung);
+      Date.now() / 1000, Deadline.afterMs(DELETE_FLOOR_MS + 20)), hung);
     expect((await chunk(r, sha))!["gc_after"] as number).toBeGreaterThan(Date.now() / 1000);
     // A pass with less than DELETE_FLOOR_MS left, or none, begins no delete: FILES is not
     // asked, and the chunk waits in its row as it was.
@@ -530,7 +531,7 @@ describe("a chunk", () => {
     expect(DELETE_FLOOR_MS).toBeGreaterThan(500);
     for (const left of [500, -1]) {
       await sqlIn(r.stub, "UPDATE file_chunks SET gc_after = 1 WHERE sha256 = ?", sha);
-      await inFiles(r.stub, (files) => files.run(Date.now() / 1000, (Date.now() + left) / 1000),
+      await inFiles(r.stub, (files) => files.run(Date.now() / 1000, Deadline.afterMs(left)),
                     recording);
       expect(await chunk(r, sha)).toMatchObject({ state: "deleting", gc_after: 1 });
     }

@@ -47,7 +47,7 @@ import type { EgressOpened, EgressRefusal, EgressRequest } from "../../contract/
 import { EGRESS_BEAT_S } from "../../contract/src/egress";
 import { Egress, EGRESS_LIMITS, OPEN_CALL_BYTES } from "../src/egress";
 import type { Located } from "../src/bodies";
-import { clock } from "../src/clock";
+import { clock, Deadline } from "../src/clock";
 import { markErasing } from "../src/erasure";
 import { OWNER } from "../src/authority";
 import { LEDGER_LIMITS, pairRoom } from "../src/ledger";
@@ -464,7 +464,7 @@ export class LegOwner extends OwnerDO {
     });
     await this.#gate.write(() => sql.exec("UPDATE owner_backups SET changed_at = ? WHERE changed_at IS NULL", Date.now() / 1000));
     await this.#gate.quiet(() => backups.forExport(Date.now() / 1000));
-    await backups.run(Date.now() / 1000, Date.now() / 1000 + 120);
+    await backups.run(Date.now() / 1000, Deadline.afterMs(120_000));
     if (parts < 3) {
       throw new Error(`the burst case put ${parts} parts: its write never ran`);
     }
@@ -515,7 +515,7 @@ export class LegOwner extends OwnerDO {
       sql.exec("UPDATE owner_notices SET detail = printf('%.999c', 'b') || char(8364) " +
                "WHERE seq <= 4200");
     });
-    await backups.run(Date.now() / 1000, Date.now() / 1000 + 120);
+    await backups.run(Date.now() / 1000, Deadline.afterMs(120_000));
     if (segments < 2) {
       throw new Error(`the ship case shipped ${segments} segments, not a full one and more`);
     }
