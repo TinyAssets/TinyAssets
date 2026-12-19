@@ -594,7 +594,7 @@
         "required": { "package": { "type": "string" } },
         "optional": {
           "after": { "type": "string" }, "offset": { "type": "integer" },
-          "etag": { "type": "string" }
+          "version": { "type": "integer" }
         }
       }
     },

@@ -188,7 +188,11 @@ const publish = (r: Rig, names: readonly string[]) =>
 /** One piece of a published package's page, as `publishedFiles` answers it. */
 type Piece = { path: string; kind: string; size?: number; mode?: number; etag?: string;
                offset?: number; bytes?: Uint8Array };
-type Next = { after: string; offset: number; etag?: string } | null;
+type Next = { after: string; offset: number; version: number } | null;
+
+/** A page after the package changed below its folder since its first page. */
+const CHANGED = { code: "conflict", message: "main changed as it was read; read the package " +
+                  "again" };
 
 /** Every page of the published package `name`, as a visitor reads them, in order. */
 async function pages(r: Rig, name: string, binding = visitor(r)):
@@ -329,8 +333,47 @@ describe("a published package, as another owner reads it", () => {
     expect(next).toMatchObject({ after: "data/big.bin", offset: CHUNK_BYTES });
     await put(large.map(() => 2));
     expect(await failure(() => r.stub.publishedFiles(visitor(r), { package: "main", ...next })))
-      .toMatchObject({ code: "conflict", message: "data/big.bin changed as it was read; read " +
-                       "the package again" });
+      .toMatchObject(CHANGED);
+  });
+
+  /** Each change below the folder, or another folder under its name, after a first page. */
+  const changes: [string, (r: Rig) => Promise<unknown>][] = [
+    ["an edit of a file a page sent", async (r) => r.stub.fileWrite(r.session(null), {
+      path: `${MAIN}/hooks.json`, expected_etag: (await stat(r, `${MAIN}/hooks.json`))!.etag,
+      content: JSON.stringify({ hooks: [] }) })],
+    ["a delete of a file a page sent", (r) => inFiles(r.stub, (files, unit) => unit(
+      () => files.remove(`${MAIN}/SOUL.md`, { expected: files.stat(`${MAIN}/SOUL.md`)!.etag,
+                                              writer: OWNER })))],
+    ["another folder under its name", (r) => inFiles(r.stub, (files, unit) => unit(() => {
+      const moved = (from: string, to: string) => files.rename(from, to, {
+        expected: files.stat(from)!.etag, replace: false, writer: OWNER });
+      moved(MAIN, "/workspace/agents/was");
+      return moved("/workspace/agents/other", MAIN);
+    }))],
+  ];
+
+  it.each(changes)("refuses the next page after %s: read it again", async (_, change) => {
+    const r = await rig();
+    await install(r, MAIN, "other");
+    // Two files of a chunk each: the second starts the next page, the folder's own files sent.
+    for (const name of ["a.bin", "b.bin"]) {
+      await inFiles(r.stub, (files) => files.write(`${MAIN}/data/${name}`,
+                                                   new Uint8Array(CHUNK_BYTES).fill(1),
+                                                   { expected: null, writer: OWNER }));
+    }
+    await publish(r, ["main"]);
+    const first = await r.stub.publishedFiles(visitor(r), { package: "main" }) as
+      unknown as { entries: Piece[]; next: Next };
+    expect(first.entries.map((piece) => piece.path)).toEqual(
+      expect.arrayContaining(["agent.json", "hooks.json", "SOUL.md", "data/a.bin"]));
+    expect(first.next).toMatchObject({ after: "data/a.bin", offset: 0 });
+    // What the owner changes beside the folder moves nothing of it.
+    await write(r, "/workspace/notes/beside.md", "beside");
+    const again = () => r.stub.publishedFiles(visitor(r), { package: "main", ...first.next });
+    expect((await again() as unknown as { entries: Piece[] }).entries[0]!.path)
+      .toBe("data/b.bin");
+    await change(r);
+    expect(await failure(again)).toMatchObject(CHANGED);
   });
 });
 

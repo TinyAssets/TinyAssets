@@ -132,7 +132,7 @@ export interface DoorRequests {
     readonly package: string;
     readonly after?: string;
     readonly offset?: number;
-    readonly etag?: string;
+    readonly version?: number;
   };
   readonly agentSubmit: {
     readonly message: string;

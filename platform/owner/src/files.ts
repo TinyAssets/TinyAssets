@@ -1208,6 +1208,26 @@ export class Files {
     };
   }
 
+  /** The owner's last change's version (`seq`): what a reader marks a read by. A read. */
+  version(): number {
+    return this.#sql.exec<{ seq: number }>("SELECT seq FROM file_space").one().seq;
+  }
+
+  /**
+   * Whether `dir` or anything below it changed after `version`, an earlier `version()`, by
+   * the history the feed reads (`changes`): changed too where history after it was let go
+   * (the feed's floor), since then nothing tells. Every change appends a row at each path it
+   * moves, so a rename or delete of the folder, or of one holding it, has rows below it too.
+   * A read of the rows after `version`: the owner's changes since.
+   */
+  changedSince(dir: string, version: number): boolean {
+    const { feed_floor } = this.#sql.exec<{ feed_floor: number }>(
+      "SELECT feed_floor FROM file_space").one();
+    return version < feed_floor || this.#sql.exec(
+      "SELECT 1 FROM file_history WHERE version > ? AND (path = ? OR (path >= ? AND " +
+        "path < ?)) LIMIT 1", version, dir, `${dir}/`, `${dir}0`).toArray().length > 0;
+  }
+
   /**
    * The owner's counters (the object's real storage) and limits, and the caller's own
    * scope's: an outside client's share, or the owner's own writers'.

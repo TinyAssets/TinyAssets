@@ -10,9 +10,10 @@
  * (`PUBLISHED`, `publishedPackages`), and withdraws it by taking the name out. Another owner
  * reaches only those, as a visitor the postmaster carries (ADR-032 d2; `package-directory.md`):
  * `publishedPackages`, the directory, and `publishedFiles`, the package's files a page at a time,
- * their bytes as stored, which the installer writes as its own copy. Nothing else of the
- * publisher's crosses: no path outside the folder, no kept version but the current one, and no
- * entry's writer or time.
+ * their bytes as stored, which the installer writes as its own copy, every page of one read
+ * of the folder as the first found it (its `version`). Nothing else of the publisher's
+ * crosses: no path outside the folder, no kept version but the current one, and no entry's
+ * writer or time.
  */
 import {
   AGENT_FILES, agentPath, checkDefinitionFile, definitionText, folderPackage, type PackageEntry,
@@ -79,7 +80,7 @@ export interface PublishedFilesRequest {
   readonly package: string;
   readonly after?: string;
   readonly offset?: number;
-  readonly etag?: string;
+  readonly version?: number;
 }
 
 /** A file of a published package as a page shows it, its path relative to the folder. */
@@ -102,12 +103,13 @@ export type PublishedPiece = { readonly path: string; readonly kind: "dir" }
 
 /**
  * Where the next page starts: after the path `after`, or, with `offset` past 0, inside that
- * file, from `offset`, while its etag is still `etag`.
+ * file, from `offset`; and the owner's `version` the first page read the folder at, which
+ * every next page refuses (`conflict`) once anything below the folder changed after it.
  */
 export interface PublishedNext {
   readonly after: string;
   readonly offset: number;
-  readonly etag?: string;
+  readonly version: number;
 }
 
 /** A page as its unit lays it out: each chunked piece's bytes still to fetch, by index. */
@@ -188,7 +190,9 @@ export const packagesDoors = Object.freeze({
    * size, so a page crosses the postmaster's two calls well inside Workers RPC's 32 MiB. A
    * folder `published.json` does not name is `not_found` in one set of words whether or not it
    * is there; one that is no package is refused in the package rule's words; one withdrawn
-   * between pages, at the next. A page going on in a file whose etag moved is `conflict`.
+   * between pages, at the next. The pages are one read of the folder as the first page found
+   * it: a next page after any change below it, or another folder under its name, is
+   * `conflict` (`Files.changedSince`), so an install never mixes two states of it.
    */
   async publishedFiles(o: FilesDoorNeeds, door: Door<PublishedFilesRequest>):
       Promise<{ entries: PublishedPiece[]; next: PublishedNext | null }> {
@@ -204,8 +208,19 @@ export const packagesDoors = Object.freeze({
     if (!whole(offset, 0) || (offset > 0 && from === null)) {
       throw new Refusal("invalid", "offset is a whole number, past 0 only inside a file");
     }
+    const asked = r["version"];
+    if ((from === null) !== (asked === undefined) || (asked !== undefined && !whole(asked, 0))) {
+      throw new Refusal("invalid", "a next page carries its first page's version, and only it");
+    }
     const fetched: ChunkGet[] = [];
     const page = await o.door((): { entries: Laid[]; next: PublishedNext | null } => {
+      const version = asked ?? o.files.version();
+      if (version > o.files.version()) {
+        throw new Refusal("invalid", `version ${version} is past the owner's own`);
+      }
+      if (asked !== undefined && o.files.changedSince(folder, asked)) {
+        throw new Refusal("conflict", `${name} changed as it was read; read the package again`);
+      }
       const entries: Laid[] = [];
       let bytes = 0;
       const relative = (path: string) => path.slice(folder.length + 1);
@@ -232,8 +247,7 @@ export const packagesDoors = Object.freeze({
         }
         for (const piece of pieces.filter((each) => each.at >= start)) {
           if (!fits(piece.size)) {
-            return piece.at === 0 ? "full"
-              : { after: shown.path, offset: piece.at, etag: entry.etag };
+            return piece.at === 0 ? "full" : { after: shown.path, offset: piece.at, version };
           }
           bytes += piece.size;
           entries.push(piece.sha256 === null ? { ...shown, offset: 0, bytes: stored! }
@@ -243,9 +257,8 @@ export const packagesDoors = Object.freeze({
       };
       if (offset > 0) {
         const entry = o.files.stat(from);
-        if (entry?.kind !== "file" || entry.etag !== r["etag"]) {
-          throw new Refusal("conflict", `${relative(from!)} changed as it was read; read the ` +
-                            "package again");
+        if (entry?.kind !== "file") {
+          throw new Refusal("invalid", `${relative(from!)} is no file a page goes on in`);
         }
         const left = take(entry, null, offset);
         if (left !== null) {
@@ -258,7 +271,7 @@ export const packagesDoors = Object.freeze({
         const left = entry.kind === "dir" ? (fits(0) ? null : "full")
           : take(entry, entry.inline, 0);
         if (left === "full") {
-          return { entries, next: { after: last!, offset: 0 } };
+          return { entries, next: { after: last!, offset: 0, version } };
         }
         if (left !== null) {
           return { entries, next: left };
@@ -269,7 +282,7 @@ export const packagesDoors = Object.freeze({
         last = relative(entry.path);
       }
       return { entries, next: scanned.next === null ? null
-        : { after: relative(scanned.next), offset: 0 } };
+        : { after: relative(scanned.next), offset: 0, version } };
     });
     const chunks = fetched.length === 0 ? [] : await o.files.fetch(fetched);
     return {
