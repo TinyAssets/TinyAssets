@@ -70,6 +70,8 @@ three. A final message stopped by the output cap is owed below.
   record: pi's `message_end` `stopReason: "length"` (pi's text mode exits 1 for it), which
   needs an error matcher's own fixed words (the event carries none), and Claude Code's,
   Codex's and Gemini's truncated answers researched first; and whether pi 1.6.0's `deferred`
-  stop reason belongs in pi.json's `deferred` (`untangle/run-answer-length`).
+  stop reason belongs in pi.json's `deferred`; and whether each CLI exits before its stdout
+  drains, which drops a long answer's tail as the test harness's fake CLI did (it fails
+  `no_answer` now) (`untangle/run-answer-length`).
 - [ ] #6096 (`untangle/vendor-limit-move-2`) edits the same settle in `runs.ts` `events`:
   whichever of it and this branch merges second keeps `ending` as the settle's one rule.
