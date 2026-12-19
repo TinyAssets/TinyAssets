@@ -11,18 +11,22 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { writeControl } from "../../ci/fixtures";
 import { CONTROL_KEY } from "../../contract/src/control";
-import { INLINE_BYTES } from "../../contract/src/limits";
+import { INLINE_BYTES, NOTICE_DETAIL } from "../../contract/src/limits";
 import { AGENTS_DIR } from "../../contract/src/paths";
 import { KEY_OFFERED, SANDBOX_NOT_LAST } from "../../contract/src/placement";
 import { type Binding, PLATFORM_CALLER } from "../../contract/src/binding";
-import { SANDBOX_WAITING, type SandboxStart } from "../../contract/src/sandbox";
+import { CREDENTIAL_KINDS, SANDBOX_WAITING, type SandboxStart } from "../../contract/src/sandbox";
+import { AGENT_ID, SOURCE_ID } from "../../contract/src/text";
+import { VENDOR_LIMITS } from "../../contract/src/gateway";
+import { HEX64 } from "../../contract/src/ids";
 import {
   PLACE_WAITING, PREFERENCE_UNMET, type RunHost, type RunReceipt, Runs, RUNS_KEPT,
   SOURCE_MOVED, VENDOR_HELD, VENDOR_LIMITS_FULL, VENDOR_LIMITS_KEPT, VENDOR_WINDOW_S,
+  vendorNotice,
 } from "../src/runs";
 import { GRANT_LIMITS } from "../src/grants";
 import type { OwnerDO } from "../src/owner-do";
-import { served, signsIn } from "../../sources/src/served";
+import { served, servedRecord, signsIn } from "../../sources/src/served";
 import { ANTHROPIC, catalog, gated, type Gated } from "./gateway-support";
 import { verifyToken } from "../../contract/src/routing-mac";
 import { egressTokenOf } from "../../contract/src/egress";
@@ -30,8 +34,9 @@ import { secretOf } from "../../ci/workerd";
 import { restored } from "./generation-support";
 import { dm, MCP, MUSE, signedIn } from "./ledger-support";
 import {
-  ALL_SCOPES, defineAgent, hashed, inboundEvent, keyPin, meteredFallback, ownerFile, ownerPlaces,
-  ownerRun, ownerWaits, recorder, runBinding, runnerBinding, runnerSandbox, startOf,
+  ALL_SCOPES, answeredEnd, defineAgent, hashed, inboundEvent, keyPin, meteredFallback,
+  ownerFile, ownerPlaces, ownerRun, ownerWaits, recorder, runBinding, runnerBinding,
+  runnerSandbox, startOf,
 } from "./runs-support";
 import { drainDue, failure, gateFor, signinRecord, spaceOf } from "./support";
 import { OPEN_RECORD, scripted } from "./runs-support";
@@ -174,7 +179,7 @@ describe("every subscription before any metered source", () => {
       path, expected_etag: entry!.etag,
       content: JSON.stringify({ engine: "pi", model: "claude-sonnet-4-5",
                                 scopes: ["read_files", "write_files"] }) });
-    await r.stub.runEvents(runnerBinding(r, start), { frames: [], end: { exit_code: 0 } });
+    await r.stub.runEvents(runnerBinding(r, start), answeredEnd());
     expect((await ownerRun(r.stub, r.bind(), undefined, "self")).run)
       .toMatchObject({ engine: "claude-code", credential: "vendor_login" });
     await claudeSignin(r, plan, false);
@@ -196,7 +201,7 @@ describe("the owner's metered choices", () => {
       ...places, metered: { fallback_agents: ["fallback"] } }));
     const settle = async (agent: string) => {
       const { run, start } = await ownerRun(r.stub, r.bind(), undefined, agent);
-      await r.stub.runEvents(runnerBinding(r, start), { frames: [], end: { exit_code: 0 } });
+      await r.stub.runEvents(runnerBinding(r, start), answeredEnd());
       return run;
     };
     expect(await settle("fallback")).toMatchObject({ credential: "api_key" });
@@ -211,7 +216,7 @@ describe("the owner's metered choices", () => {
     await drainDue(r.stub);
     const scheduled = await startOf(r.stub, (await recorder(r.stub)).starts.at(-1)!.run);
     expect(scheduled).toMatchObject({ agent: "fallback", engine: "claude-code" });
-    await r.stub.runEvents(runnerBinding(r, scheduled), { frames: [], end: { exit_code: 0 } });
+    await r.stub.runEvents(runnerBinding(r, scheduled), answeredEnd());
     expect(await told(r, SOURCE_MOVED)).toEqual([]);
     expect(await settle("fallback")).toMatchObject({ engine: "claude-code",
                                                      credential: "vendor_login" });
@@ -306,7 +311,7 @@ describe("a run held waiting", () => {
     await r.connect("sk-good");
     // The plan signed in, its run ended: no sandbox is live.
     const plan = await claudePlan(r);
-    await r.stub.runEvents(runnerBinding(r, plan), { frames: [], end: { exit_code: 0 } });
+    await r.stub.runEvents(runnerBinding(r, plan), answeredEnd());
     const held = async (run: RunReceipt) =>
       (await r.sql("SELECT held FROM runs WHERE id = ?", run.run_id))[0]!["held"];
     // Held for a place: work that needs the owner's own files.
@@ -368,7 +373,7 @@ describe("a run held waiting", () => {
     const start = await startOf(r.stub, keyed.run_id);
     await r.stub.signinReport(runnerSandbox(r, start), {
       signins: [{ engine: "claude-code", signed_in: true }] });
-    await r.stub.runEvents(runnerBinding(r, start), { frames: [], end: { exit_code: 0 } });
+    await r.stub.runEvents(runnerBinding(r, start), answeredEnd());
     expect(await r.sql("SELECT authority FROM sandbox_leases WHERE authority != 'owner'"))
       .toEqual([]);
     // With no key let and no lease live, its next run takes the sign-in its sandbox keeps.
@@ -377,7 +382,7 @@ describe("a run held waiting", () => {
     expect(planned).toMatchObject({ engine: "claude-code", credential: "vendor_login" });
     expect((await startOf(r.stub, planned.run_id)).authority).toBe(MUSE.client);
     await r.stub.runEvents(runnerBinding(r, await startOf(r.stub, planned.run_id)),
-                           { frames: [], end: { exit_code: 0 } });
+                           answeredEnd());
     // A change of its grant that is no revoke (here the agent it is) ends its runs, never what
     // its sandbox reported: the client and its sandbox's logins remain.
     await defineAgent(r.stub, r.bind(), "other", { engine: "auto", scopes: [] });
@@ -516,6 +521,30 @@ describe("the owner's places", () => {
 });
 
 describe("a vendor's limit", () => {
+  it("is told whole, never cut, for the widest subject its grammars allow, on every served " +
+     "engine and on one no record serves", () => {
+    // Each part at its widest, derived from what bounds it, never a guessed worst case: the
+    // agent's id and an engine's at their grammars' widest, an outside client's id, every
+    // served record (its id and its own name) on each credential, and an engine no record
+    // serves, named by its id twice. A record or grammar that breaks the fit fails here.
+    const widest = (grammar: RegExp) => {
+      let n = 1;
+      while (grammar.test("a".repeat(n + 1))) { n++; }
+      return n;
+    };
+    const unserved = "a".repeat(widest(SOURCE_ID));
+    expect(servedRecord(unserved)).toBeUndefined();
+    const subjects = [...served().keys(), unserved].flatMap((source) =>
+      CREDENTIAL_KINDS.map((credential) => ({
+        agent: "a".repeat(widest(AGENT_ID)), client: "f".repeat(64), source, credential })));
+    expect(subjects.every(({ client }) => HEX64.test(client))).toBe(true);
+    const notices = subjects.flatMap((subject) =>
+      [null, ...VENDOR_LIMITS, "unknown" as const].map((limit) => vendorNotice(subject, limit)));
+    expect(Math.max(...notices.map((notice) => [...notice].length)))
+      .toBeLessThanOrEqual(NOTICE_DETAIL);
+    expect(notices.some((notice) => notice.includes(`${unserved} refused a run`))).toBe(true);
+  });
+
   it("tells an outside client's sandbox's apart from the owner's own, as each is held",
      async () => {
     const r = await gated();
@@ -541,11 +570,11 @@ describe("a vendor's limit", () => {
     // Each tells where the runs someone waits on go, the client's as the owner's: none says
     // "you start" or "directly", which a person's mail and a run's own launch would belie.
     for (const detail of await told(r, "vendor_limit")) {
-      expect(detail).toContain("A run someone is waiting on goes back to the refused one where " +
-                               "it stated no reset, or a week after the refusal; scheduled " +
-                               "runs, runs started by a run, and mail or events from agents " +
-                               "and outside apps stay off it. A run started before then, or a " +
-                               "waiting one no other can take, may be refused again.");
+      expect(detail).toContain("With none stated, a repeating schedule waits for a run " +
+                               "served on it; only a one-off's run and a run someone waits on " +
+                               "go to it, the latter also a week after the refusal whatever " +
+                               "the reset. Runs started before then, or waiting ones no " +
+                               "schedule started, may be refused again.");
       expect(detail).not.toMatch(/you start|run it yourself|directly/);
     }
     // The client revoked: its limits go with it, the owner's own stays.
@@ -602,7 +631,7 @@ describe("a vendor's limit", () => {
     const notice = async () => (await r.stub.noticeList(r.bind())).notices
       .filter(({ type }) => type === "vendor_limit").map(({ detail, said }) => ({ detail, said }));
     const before = await notice();
-    expect(before).toEqual([{ detail: expect.stringMatching(/the fire starts no run before /),
+    expect(before).toEqual([{ detail: expect.stringMatching(/fire starts no run before /),
                               said: new Date(reset * 1000).toISOString() }]);
     // `RUNS_KEPT` runs of another agent settled after it, as a five-minute cron's settle in a
     // week, then one more of it admitted and served: the prune takes the refused run's row.
@@ -704,7 +733,7 @@ describe("a vendor's limit", () => {
                 "'retired-engine') WHERE type = 'vendor_limit'");
     // Another agent's run settles, so only the sweep can let main's notice go.
     const { run, start } = await ownerRun(r.stub, r.bind(), undefined, "other");
-    await r.stub.runEvents(runnerBinding(r, start), { frames: [], end: { exit_code: 0 } });
+    await r.stub.runEvents(runnerBinding(r, start), answeredEnd());
     expect(await status(r, run)).toMatchObject({ state: "succeeded" });
     expect(await r.sql("SELECT source FROM vendor_limits")).toEqual([]);
     expect(await told(r, "vendor_limit")).toEqual([]);
@@ -719,7 +748,7 @@ describe("a vendor's limit", () => {
     const reset = Math.floor(Date.now() / 1000) + 7 * 86_400;
     await refusedOnPlan(r, window(reset));
     const holding = await noticed(r.stub, r);
-    expect(holding).toEqual([{ detail: expect.stringMatching(/the fire starts no run before /),
+    expect(holding).toEqual([{ detail: expect.stringMatching(/fire starts no run before /),
                             said: new Date(reset * 1000).toISOString() }]);
     // Let go while its limit stands: by the notices' bound, or migration 55's change of key.
     await r.sql("DELETE FROM owner_notices WHERE type = 'vendor_limit'");
@@ -747,7 +776,7 @@ describe("a vendor's limit", () => {
     expect(await r.sql("SELECT place, reset FROM vendor_limits"))
       .toEqual([{ place: "sandbox", reset }]);
     expect(await noticed(r.stub, r)).toEqual([{
-      detail: expect.stringMatching(/the fire starts no run before /),
+      detail: expect.stringMatching(/fire starts no run before /),
       said: new Date(reset * 1000).toISOString() }]);
     expect(await fired(r.stub, r)).toEqual({ starts: [], errors: [{ last_error: VENDOR_HELD }] });
   });
@@ -776,7 +805,7 @@ describe("a vendor's limit", () => {
       .exec("SELECT client, place, reset FROM vendor_limits").toArray()))
       .toEqual([{ client: "", place: "sandbox", reset }]);
     expect(await noticed(stub, r)).toEqual([{
-      detail: expect.stringMatching(/the fire starts no run before /),
+      detail: expect.stringMatching(/fire starts no run before /),
       said: new Date(reset * 1000).toISOString() }]);
     expect(await fired(stub, r)).toEqual({ starts: [], errors: [{ last_error: VENDOR_HELD }] });
   });
@@ -813,7 +842,7 @@ describe("a vendor's limit", () => {
     const moved = await ownerRun(r.stub, r.bind());
     expect(moved.run).toMatchObject({ engine: "codex", credential: "vendor_login",
                                       place: "sandbox" });
-    await r.stub.runEvents(runnerBinding(r, moved.start), { frames: [], end: { exit_code: 0 } });
+    await r.stub.runEvents(runnerBinding(r, moved.start), answeredEnd());
     expect(await told(r, SOURCE_MOVED)).toEqual([
       "main (attended): its runs now run on your codex plan, in your sandbox."]);
     // Its reset passed: the agent's own plan again.
@@ -835,7 +864,7 @@ describe("a vendor's limit", () => {
     await refusedOnPlan(r, window(Math.floor(Date.now() / 1000) + 315_360_000));
     const moved = await ownerRun(r.stub, r.bind());
     expect(moved.run).toMatchObject({ engine: "codex", place: "sandbox" });
-    await r.stub.runEvents(runnerBinding(r, moved.start), { frames: [], end: { exit_code: 0 } });
+    await r.stub.runEvents(runnerBinding(r, moved.start), answeredEnd());
     // A week after the refusal, and the reset still ahead: the owner's own run tries the plan.
     await r.sql("UPDATE vendor_limits SET at = ?", Date.now() / 1000 - VENDOR_WINDOW_S - 1);
     expect((await ownerRun(r.stub, r.bind())).run)
@@ -862,7 +891,7 @@ describe("a vendor's limit", () => {
     // A run of it served on the plan, the owner's own: the plan takes its runs again.
     const { run, start } = await ownerRun(r.stub, r.bind());
     expect(run).toMatchObject({ engine: "claude-code", credential: "vendor_login" });
-    await r.stub.runEvents(runnerBinding(r, start), { frames: [], end: { exit_code: 0 } });
+    await r.stub.runEvents(runnerBinding(r, start), answeredEnd());
     expect(await scheduled(r)).toMatchObject({ engine: "claude-code",
                                                credential: "vendor_login" });
     expect((await told(r, SOURCE_MOVED)).at(-1))
@@ -970,7 +999,7 @@ describe("a vendor's limit", () => {
     await lanePass(r);
     const served = await startOf(r.stub, waiting.run_id);
     expect(served).toMatchObject({ engine: "claude-code", credential: "vendor_login" });
-    await r.stub.runEvents(runnerBinding(r, served), { frames: [], end: { exit_code: 0 } });
+    await r.stub.runEvents(runnerBinding(r, served), answeredEnd());
     // Settled in the refusal's own millisecond, it still counts as after: its seq says nothing.
     await r.sql("UPDATE runs SET settled_at = (SELECT settled_at FROM runs WHERE id = ?) " +
                 "WHERE id = ?", limited.run, served.run);
@@ -987,7 +1016,7 @@ async function scheduled(r: Gated): Promise<SandboxStart> {
               Date.now() / 1000 - 1);
   await lanePass(r);
   const start = await startOf(r.stub, (await recorder(r.stub)).starts.at(-1)!.run);
-  await r.stub.runEvents(runnerBinding(r, start), { frames: [], end: { exit_code: 0 } });
+  await r.stub.runEvents(runnerBinding(r, start), answeredEnd());
   return start;
 }
 
@@ -1086,7 +1115,7 @@ describe("the owner's Move to… of one waiting run (place-app.md)", () => {
     expect((await failure(() => r.stub.runMove(owner, { run_id: waiting.run_id,
                                                         key: true }))).code)
       .toBe("run_not_movable");
-    await r.stub.runEvents(runnerBinding(r, start), { frames: [], end: { exit_code: 0 } });
+    await r.stub.runEvents(runnerBinding(r, start), answeredEnd());
     // The move changed no rule: the agent's next run waits for the owner's word again.
     expect(await ownerWaits(r.stub, r.bind(), "mover")).toMatchObject({ code: KEY_OFFERED });
     expect((await recorder(r.stub)).starts.filter((one) => one.credential === "api_key")

@@ -13,8 +13,12 @@ import { OWNER_UNADMITTED, PLATFORM_ONLY, PLATFORM_TIER_ONLY } from "../src/admi
 import { apiKeyOrigin, type Binding, PLATFORM_CALLER } from "../../contract/src/binding";
 import { ownerRows } from "../src/door-steps";
 import { NO_ERASURE } from "../src/erasure";
-import { BREAKER_FAILURES, Inbound, INSTALL_PROOF } from "../src/inbound";
-import { profile, proves } from "../../contract/src/inbound-proof";
+import { BREAKER_FAILURES, created, Inbound, INSTALL_PROOF } from "../src/inbound";
+import {
+  MAX_SKEW_S, PREFIX_MAX, PROOF_HEADER_MAX, profile, proves, VERSION_MAX,
+} from "../../contract/src/inbound-proof";
+import { sha256Hex } from "../../contract/src/digest";
+import { INBOUND_SECRET_LEAST, INBOUND_SECRET_MAX } from "../../contract/src/limits";
 import { PROBE_KEY_NAME, TOO_MANY_KEYS } from "../src/keys";
 import { KEY_FULL } from "../../contract/src/refusal";
 import { MAX_KEYS, PROBE_KEY_S } from "../../contract/src/limits";
@@ -352,6 +356,36 @@ describe("an inbound binding", () => {
       expect(() => profile(bad)).toThrow();
     }
   });
+
+  it("holds a profile's fields, a token and a secret to their named widths, one more or less " +
+     "refused", () => {
+    const hmac = (over: Record<string, unknown>) => ({
+      method: "hmac-sha256", signature_header: "x-s", encoding: "hex", prefix: "", ...over });
+    const widest = { prefix: "p".repeat(PREFIX_MAX), version: "v".repeat(VERSION_MAX),
+                     signature_header: "h".repeat(PROOF_HEADER_MAX) };
+    expect(profile(hmac(widest))).toMatchObject(widest);
+    // Every field at its width at once, the prefix all escapes, fits its column's 1,024.
+    const full = { ...widest, encoding: "base64", prefix: "\\".repeat(PREFIX_MAX),
+                 timestamp_header: "t".repeat(PROOF_HEADER_MAX), max_skew_seconds: MAX_SKEW_S };
+    expect(JSON.stringify(profile(hmac(full))).length).toBeLessThanOrEqual(1024);
+    for (const over of [{ prefix: "p".repeat(PREFIX_MAX + 1) },
+                        { version: "v".repeat(VERSION_MAX + 1) },
+                        { signature_header: "h".repeat(PROOF_HEADER_MAX + 1) }]) {
+      expect(() => profile(hmac(over)), Object.keys(over)[0]).toThrow();
+    }
+    // A token is the owner's proof secret, as wide as an HMAC's key may be.
+    for (const [length, proven] of [[INBOUND_SECRET_MAX, true],
+                                    [INBOUND_SECRET_MAX + 1, false]] as const) {
+      const value = "t".repeat(length);
+      const token = profile({ method: "token", header: "x-t", digest: sha256Hex(value) });
+      expect(proves(token, { "x-t": value }, new Uint8Array(0), null, 0)).toBe(proven);
+    }
+    const create = (secret: string) => () => created({
+      kind: "capability", agent: "main", route: `h:${"a".repeat(64)}`, profile: hmac({}), secret });
+    expect(create("s".repeat(INBOUND_SECRET_LEAST))).not.toThrow();
+    expect(create("s".repeat(INBOUND_SECRET_LEAST - 1)))
+      .toThrow(`an inbound proof secret is ${INBOUND_SECRET_LEAST} to ${INBOUND_SECRET_MAX}`);
+  });
 });
 
 describe("an inbound event at the object's door, as the doors hand it", () => {
@@ -421,6 +455,19 @@ describe("an inbound event at the object's door, as the doors hand it", () => {
     expect(await inboundMail(r)).toHaveLength(1);
     expect(await accept(r, binding, "evt-1", "{\"other\":true}", at))
       .toEqual({ state: "refused", error: "event_conflict" });
+  });
+
+  it("takes an event's id and time as wide as the doors hand them: no width of their own " +
+     "(Fact 15), a time in milliseconds too, and only a time JavaScript holds exactly",
+     async () => {
+    const r = await rig();
+    const binding = await capability(r);
+    const id = "\u{1F600}".repeat(300);
+    expect(await accept(r, binding, id, "{}", Date.now())).toMatchObject({ state: "admitted" });
+    for (const at of [1.5, -1, Number.MAX_SAFE_INTEGER + 1]) {
+      expect(await failure(() => accept(r, binding, "evt-t", "{}", at)))
+        .toMatchObject({ code: "invalid" });
+    }
   });
 
   it("refuses an event at the hot ceiling mailbox_full, whether it clears by itself or is held " +
