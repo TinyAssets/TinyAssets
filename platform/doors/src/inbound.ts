@@ -31,7 +31,7 @@
  * `200`, so its failure budget with its vendor is kept, unless it is for the moment only
  * (`mailbox_full`, a full pool's `busy`), when the app is told to send it again.
  */
-import { keyed, object } from "../../contract/src/checks";
+import { keyed, object, whole } from "../../contract/src/checks";
 import { utf8Decoder } from "../../contract/src/text";
 import { sha256Hex } from "../../contract/src/digest";
 import { EGRESS_BODY_MAX } from "../../contract/src/limits";
@@ -53,7 +53,13 @@ import { answer, boundedBytes, mediaType, randomToken } from "./kit";
 import { answered, asInbound, asShared } from "./refused";
 
 const TOKEN = /^[A-Za-z0-9_-]{1,128}$/;
-const STAMP = /^[0-9]{1,12}$/;
+/**
+ * An event's time: its digits, a whole number JavaScript holds exactly (`whole`), in whatever
+ * unit its sender stamps. An event's time, id, installation and setup challenge have no width
+ * of their own (Fact 15): each is inside a request already bounded (`HEADER_VALUE_MAX`, the
+ * body's `EGRESS_BODY_MAX`), and is hashed, echoed or carried in mail the ledger bounds.
+ */
+const STAMP = /^[0-9]+$/;
 /** The headers an event carries to the object (its owner-held proof may name any). */
 const HEADERS_MAX = 64;
 const HEADER_VALUE_MAX = 8 * 1024;
@@ -155,7 +161,7 @@ function sharedEvent(app: SharedApp, request: Request, body: Uint8Array,
   }
   if (envelope["type"] === shape.setup_type) {
     const challenge = envelope[shape.challenge];
-    return typeof challenge === "string" && challenge !== "" && challenge.length <= 1024
+    return typeof challenge === "string" && challenge !== ""
       ? { kind: "answer", response: answer(200, { challenge }) } : noOp;
   }
   if (envelope["type"] !== shape.event_type
@@ -173,14 +179,12 @@ function sharedEvent(app: SharedApp, request: Request, body: Uint8Array,
     return noOp;
   }
   const identity = install[enterprise ? shape.enterprise_id : shape.workspace_id];
-  if (typeof identity !== "string" || identity === "" || identity.length > 256) {
+  if (typeof identity !== "string" || identity === "") {
     return noOp;
   }
   const eventId = envelope[shape.event_id];
   const eventAt = envelope[shape.event_time];
-  if (typeof eventId !== "string" || !eventId.trim() || eventId.length > 256
-      || typeof eventAt !== "number" || !Number.isSafeInteger(eventAt)
-      || !STAMP.test(String(eventAt))) {
+  if (typeof eventId !== "string" || !eventId.trim() || !whole(eventAt, 0)) {
     // An authenticated event the platform cannot key is a no-op, never a 400 that spends
     // the app's failure budget on an event its vendor retries.
     return { kind: "answer", response: asShared(new Refusal("event_identity_required")) };
@@ -193,7 +197,7 @@ function sharedEvent(app: SharedApp, request: Request, body: Uint8Array,
 function capabilityEvent(token: string, request: Request): Routed {
   const eventId = request.headers.get("Idempotency-Key") ?? "";
   const stamp = request.headers.get("X-Event-Timestamp") ?? "";
-  if (!eventId.trim() || eventId.length > 256 || !STAMP.test(stamp)) {
+  if (!eventId.trim() || !STAMP.test(stamp) || !whole(Number(stamp), 0)) {
     throw new Refusal("event_identity_required");
   }
   return { kind: "event", shared: false, eventId, eventAt: Number(stamp),
