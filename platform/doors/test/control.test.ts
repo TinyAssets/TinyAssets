@@ -374,8 +374,9 @@ describe("the doors' keeper", () => {
 
   it("looks in the location's cache once while no copy is held anywhere", async () => {
     // A record missing from KV and no copy cached: the first drop looks, every later one not.
+    await doorsKeeper().keep(null, 0);  // whatever copy an earlier test left, dropped
     const keeper = doorsKeeper();
-    await keeper.keep(null, 1);
+    expect(await keeper.keep(null, 1)).toBe(false);
     const looks = vi.spyOn(caches.default, "match");
     try {
       expect(await keeper.keep(null, 2)).toBe(false);

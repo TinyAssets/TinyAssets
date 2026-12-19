@@ -59,10 +59,12 @@ which no restore loads, and the backup lane sets no job. Research first (Fact 14
    keep served code mode's own read of the record (`objectKeeper`). The other doors that bind
    in a quiet unit (`sessionExtend`, `exportEnd`, a restore's pin) go through the same keep.
 8. **The doors' keeper wrote what its location already held** (review 6127d, thread
-   4988414831, from before this PR). It compared against the isolate's memory, null until
-   `kept()` runs, which `readControl` calls only on an outage or a malformed record: a fresh
-   isolate's good read put the cache's own text again, and a `keep(null)` deleted from an
-   empty cache, each answering that it wrote, against `ControlKeeper.keep`'s contract.
+   4988414831). It compared against the isolate's memory, null until `kept()` runs, which
+   `readControl` calls only on an outage or a malformed record: a fresh isolate's good read
+   put the cache's own text again, and a `keep(null)` deleted from an empty cache. Only those
+   extra writes predate this PR; on main `keep` returned nothing. The answer that it wrote,
+   against `ControlKeeper.keep`'s contract, was this PR's own, from `2cb1396d` (which gave
+   `keep` its boolean) until `c80663477`.
 9. **The first fix looked in the cache on every drop** (review 6127e, from `c80663477`).
    `kept()` leaves the memory unset on a cache miss, so with the record missing from KV and no
    copy cached, every request's `keep(null)` read the cache for the isolate's life; the old
