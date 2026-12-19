@@ -24,6 +24,7 @@ of `main`.
    npm ci
    npm test
    npm run build
+   npm run check:links
    ```
 
 2. Run the rendered sweep over the export and read the screenshots:

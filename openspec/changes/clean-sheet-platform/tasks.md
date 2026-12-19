@@ -814,10 +814,16 @@ platform's tests, and `platform/deploy/` is release-critical (d3 §B2–§B4, §
 - [ ] The site at the cutover, one PR (d3 §C6 F2): the site reads `identity.json`,
   `contract/apps.json` and `profiles.json`; the `/connect` page sent to the doors' (§9); the
   privacy and account-deletion pages corrected, in the founder's copy; its old public-read
-  surface gone or rebuilt on a platform door (`founder-answers.md` call 18). Its links to the
-  deleted specs go before the window, in a PR of their own (`untangle/site-spec-links`): they
-  are the cutover guard's owed rows, and the window's gate refuses while one is owed
-  (`window-owed-check.md`).
+  surface gone or rebuilt on a platform door (`founder-answers.md` call 18); the developers
+  page's handle table and Python source path, the old stack's, rewritten. Its links to the
+  deleted specs went before the window, so the window's gate can open. The site's tests, build
+  and link check now run on every pull request (job `site`), and its build and link check in the
+  dry run, on the cutover's tree. The check allows the static export to name the repository only
+  with the strings `lib/site.ts` makes, each a path of main the tree holds, or the repository, a
+  pull request or a release asset, and core-js's two bundled links; it fails on any other text
+  naming the repository, GitHub or a tree route, on markup that runs, rebases or embeds a link,
+  on a character reference React does not write and on a script the site's build does not
+  write (`untangle/site-spec-links`, done: `site-spec-links.md` decision 3).
 - [x] The mark's source is `WebSite/brand/mark.py`; the cutover manifest lists the old copy
   and the retired tray and onboarding exports and checks (d3 §C6 F4, `site-mark.md`).
 - [ ] The live stage's four PRs (d3 §H), in order, as cut in `untangle-2026-11/stage.md`: the
@@ -906,9 +912,12 @@ platform's tests, and `platform/deploy/` is release-critical (d3 §B2–§B4, §
     release (built in `untangle/desktop-release-signed`, `desktop-release-signed.md`: its first
     release waits on the founder's Developer ID certificate, `live:`; the helper installing the
     app is `untangle/device-install-macos-signed`).
-    - [ ] A device's scratch cleared when its disk is low, by the sandbox's rule, the owner and
+    - [x] A device's scratch cleared when its disk is low, by the sandbox's rule, the owner and
       agent told, the pruning taking the place's `Layout` and naming each agent's folder by
-      `scratchOf` (`untangle/device-scratch-clear`, owed in `device-scratch.md`).
+      `scratchOf` (`untangle/device-scratch-clear`, owed in `device-scratch.md`). Done:
+      `device-scratch-clear.md`.
+      - [ ] A device run on a real small disk in CI, so its told event is held by a test
+        (`untangle/device-scratch-disk`, owed in `device-scratch-clear.md`).
     - [ ] The core's `homeDirs` makes a home's `tmp` by `homeTmp`, landing with the image build it
       needs (`untangle/home-tmp-image`, owed in `device-scratch.md`).
     - [ ] The first Developer ID release and the founder's signed install, a write into the app

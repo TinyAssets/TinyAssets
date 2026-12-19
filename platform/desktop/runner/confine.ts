@@ -29,7 +29,7 @@ import { dirname, join } from "node:path";
 import type { ConfinedState } from "../../contract/src/device.ts";
 import { spawnBounded } from "../../sandbox/runner/core/spawn.ts";
 
-import type { DeviceLayout, DeviceSystem } from "./layout.ts";
+import { type DeviceLayout, type DeviceSystem, engineReads } from "./layout.ts";
 
 /** Seatbelt's launcher, by its absolute path alone. */
 export const SANDBOX_EXEC = "/usr/bin/sandbox-exec";
@@ -195,14 +195,6 @@ export function seatbelt(reach: Reach, argv: readonly string[]): string[] {
   return [SANDBOX_EXEC, "-p", seatbeltProfile(reads.length, writes.length),
           ...reads.map((path, at) => `-DREAD_${at}=${path}`),
           ...writes.map((path, at) => `-DWRITE_${at}=${path}`), "--", ...argv];
-}
-
-/**
- * What every engine's command here reaches besides its own: the engines' installs and the
- * pinned Node's folder, read and run, which no grant may cover (`folders.ts` `ownPaths`).
- */
-export function engineReads(layout: DeviceLayout): string[] {
-  return [layout.engines, dirname(layout.node[0]!)];
 }
 
 /**
