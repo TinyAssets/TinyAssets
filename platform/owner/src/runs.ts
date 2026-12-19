@@ -3325,9 +3325,10 @@ export class Runs {
    * admitted (`require_work`: a suspended owner's schedules wait), a waiting run's turn, each
    * live lease's expiry while a run is held for room (a lapsed lease's row going rings it),
    * each reset ahead of a vendor's limit of an agent with a schedule's run held for a place
-   * (the pass ends it, `resetsPassed`, which rings the run), each live run's lease expiry or own heartbeat's lapse (a lost runner is settled then, a
-   * device's run goes away), and each away run's end by the owner's own bound, when set. Null
-   * for none: with no run live and none due, the lane is disarmed. A read.
+   * (the pass ends it, `resetsPassed`, which rings the run), each live run's lease expiry or
+   * own heartbeat's lapse (a lost runner is settled then, a device's run goes away), and each
+   * away run's end by the owner's own bound, when set. Null for none: with no run live and none
+   * due, the lane is disarmed. A read.
    */
   next(now: number, admitted: boolean): number | null {
     const due = !admitted ? null : this.#sql.exec<{ at: number | null }>(
@@ -3642,9 +3643,10 @@ function limitHolds(credential: string | null, limit: RunLimit | null): boolean 
  * call of its key is on record. Else where the agent's runs go until the reset or a run
  * served on the refused source (`#atLimit`), and, where none can take them, what its
  * schedules and their waiting runs do (`#vendorHeld`). Each stays whole under
- * `NOTICE_DETAIL` for the longest subject (`place-rule.test.ts`). The reset, a time the platform parsed from the VM's report
- * (`resetAt`), is data beside the notice once a batch states it, never its words: one notice
- * an agent, sandbox, engine and credential, however many runs and batches meet the limit.
+ * `NOTICE_DETAIL` for the longest subject (`place-rule.test.ts`). The reset, a time the
+ * platform parsed from the VM's report (`resetAt`), is data beside the notice once a batch
+ * states it, never its words: one notice an agent, sandbox, engine and credential, however
+ * many runs and batches meet the limit.
  */
 function vendorNotice(row: Subject, limit: RunLimit | null): string {
   // An engine no record serves any more (a deploy dropped it, or a restore brought back its

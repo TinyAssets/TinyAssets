@@ -367,8 +367,9 @@ reader left, inlined), `Notices.saidGone`, the host's `noticeOutdated` and `noti
 the one method's one caller, the store's refusal closing its evasions. The store's refusal of
 `VENDOR_LIMIT` in its general methods is the one place that type's rule lives, so no caller
 carries a check of its own. Left: a run a fire wrote waiting, placed at its turn as any waiting
-run (decision 1, done since by `vendor-limit-held-wait.md`); the notice store's bound, a revoked sandbox's notices and a
-restore (decision 2); the table's ceiling, past which the oldest limit goes, told (decision 2).
+run (decision 1, done since by `vendor-limit-held-wait.md`); the notice store's bound, a
+revoked sandbox's notices and a restore (decision 2); the table's ceiling, past which the oldest
+limit goes, told (decision 2).
 The diff adds no shim, alias, copied value, one-caller parameter, test-only hook or optional
 binding. The migration's literal is the old `VENDOR_HELD` text as it was written, frozen with
 the migration, not a copy that must follow the constant.
