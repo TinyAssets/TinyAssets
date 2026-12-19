@@ -94,6 +94,13 @@ once `failed` has tried the removal, and `abort` does nothing then. Test, writte
 refusal test above calls `abort` after the failed commit; it threw `unlink EACCES` before, and
 now reads `aborted 1`. Mutation: `abort`'s `settled` check removed, the test fails again.
 
+Fixed (review 6149e): `sync.ts` `placeIn` wrapped a refused write in its own message, keeping
+only the refusal's code, and the runner reports a failure's message, not its cause (`runner.ts`
+`String(error)`). So the kept-file note never reached the report. The message now ends with the
+refusal's own words, which name a kept temporary file where there is one. Test: the sticky
+folder's refused rename (`sync.test.ts`) now also expects `it there: EPERM: ... rename` in the
+reported message. Mutation: the old message restored, and the test fails.
+
 ## Untangle check
 
 - Found: `commit` let its temp file go at two of its three failures, by two spellings (`failed`,

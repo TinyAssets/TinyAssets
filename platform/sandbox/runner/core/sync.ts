@@ -1253,7 +1253,9 @@ function placeIn(session: string, rec: Served, home: SessionHome, folder: string
                     `(${(error as NodeJS.ErrnoException).code}), a folder of it read-only, ` +
                     "so its latest copy may not go where its CLI reads it, and the copy there " +
                     "is not resumed in its place; once that folder is writable, a resume puts " +
-                    "it there", { cause: error });
+                    // The refusal's own words, which name a temporary file it could not let go
+                    // (`safeStream`): the runner reports this message, not its cause.
+                    `it there: ${(error as Error).message}`, { cause: error });
   }
 }
 
