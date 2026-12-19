@@ -72,11 +72,19 @@ home has no cleaner.
    `remove`, refused, first moves the tree into a folder it makes beside it (`.going-<random>`,
    0700) and walks it only there; one it still cannot remove is moved back, where its owner
    finds it, and its error thrown. A tree's parent (`layout.scratch`, `layout.homes`) is in no
-   run's reach, which holds its home and its agent's scratch, never the folders above them, and
-   the device's Seatbelt matches each access's resolved path (`confine.ts` `Reach`), so once
-   moved nothing a run started can change the tree, through a folder it holds open included.
-   Linux takes no runs until its launcher (Landlock) lands, whose rules hold a hierarchy as it
-   is at each access. The move stays in the tree's parent, so on its filesystem: a holding
+   run's reach, which holds its home and its agent's scratch, never the folders above them, nor
+   any grant (item 13), and the device's Seatbelt matches each access's resolved path
+   (`confine.ts` `Reach`), so once moved nothing a run started can change the tree, through a
+   folder it holds open included. That premise holds only under a confinement that matches
+   paths. Landlock, Linux's decided launcher, keys a rule to a file hierarchy, and the moved
+   tree keeps its root, so under it a CLI a stopped runner left could still swap a folder in
+   `.going-…/tree` (review 6102b) [LL1]. Linux takes no runs today (`confine.ts`
+   `confinement`: `launcher_missing`, and `DeviceRun` refuses each run, `device_unconfined`,
+   before it prunes), so no confined process there can write a tree; the only processes there
+   are an engine's own sign-in commands, unconfined, which already have the user's whole
+   reach. Its own answer is owed before it takes runs, named in `device-confine.md` (Owed): the
+   launcher the run's child subreaper, outliving every process of its run [SR1]. The move
+   stays in the tree's parent, so on its filesystem: a holding
    folder in the place's state would not be (the sandbox's `/scratch` and `/var/lib/ta`, or
    XDG's cache and data homes, may be different disks). An agent's name never starts with a dot
    (`AGENT_ID`), so a holding folder is never an agent's. Weighed and not taken: a walk by
@@ -102,6 +110,29 @@ home has no cleaner.
     drops the code that used them. `writable` uses only what `fsafe.ts` already imported, so
     the bundle is byte-for-byte main's and the recipe (`template.test.ts` `RECIPE`) holds: no
     paid build for a change root never reaches.
+
+13. **TinyAssets' own folders are one list, and the cache folder is in it** (review 6102b): a
+    grant was judged against `[layout.root, ...engineReads]` at a run and against
+    `appOwnPaths(data, node)` in the window, neither of which held the cache folder, so a grant
+    of `~/Library/Caches` was taken and a granted run could reach `.going-…`. Now
+    `runnerOwn(layout)` (`desktop/runner/folders.ts`) is a runner's own: its data folder (its
+    homes and state), its cache folder (every agent's scratch, and so each folder `remove`
+    moves a tree aside in) and what its engines read (`engineReads`, moved to `layout.ts`, a
+    function of the layout alone). Each run judges its grants by it; the window by it, at the
+    app's runner's layout (`deviceLayout`, as the runner makes it), and the app's own files and
+    the protected install. The app layer may now name `cacheFolder`, `deviceLayout`,
+    `DeviceLayout` and `runnerOwn` (`ci/kit/layers.ts`).
+14. **A tree left aside is swept, and never read as an agent's or a run's** (review 6102b): a
+    crash between the move and the removal, or a move back refused, left `.going-…`, which the
+    pruning listed as an agent (told by the wrong name) and nothing removed. Now
+    `sweepAside(dir)` (`fsafe.ts`) removes each one in a folder as `remove` would, saying
+    loudly any it cannot; `remove`, refused, sweeps its parent first, the pruning sweeps the
+    scratch area and the runner's start (`reclaimHomes`) the homes. The pruning and the homes'
+    readers list by `listed(dir)`, which leaves out every dot name, as no agent's, run's or
+    home's name starts with one: one rule, in `fsafe.ts` beside the name it keeps out.
+    `remove` does not sweep on every call: it is called once a file in some folders (the
+    inbox, a store), where listing the parent each time would cost the folder's size again
+    and again; only its refused path makes a folder aside.
 
 ## The research, in brief
 
@@ -135,12 +166,18 @@ home has no cleaner.
   The one it could not free is told (`uncleared`), left where it was, no holding folder left;
   told when none went. A folder of a 0555 tree swapped for a link to 4000 of the user's
   read-only folders the moment its mode changes (a second uid-65534 process watching it) leaves
-  every one of their modes as it was.
+  every one of their modes as it was. A tree left aside is swept at the prune, freeing the
+  disk; one it cannot remove (root's folder in it) is said and never read as an agent's;
+  `remove`, refused, sweeps its parent's first, though that one's folders are 0555.
 - `desktop/runner/device.test.ts`: the device runs the rule before each run at its layout: a
   run live at another's start has its agent marked in use, the starting run's agent marked,
   scratch it never saw marked, a stamp of scratch gone forgotten, the index in its state; a
   run's CLI record names its agent; an agent whose CLI, left by a stopped runner, is alive (a
-  real detached process, its record's start unread) marked in use at the next run.
+  real detached process, its record's start unread) marked in use at the next run; the
+  next runner's start sweeps a home left aside.
+- `desktop/runner/folders.test.ts`: the cache folder, its scratch area, an agent's scratch, a
+  folder aside in it, and the folder holding the cache folder, each refused at a run (left
+  out of it) and in the window.
 - `doors/guards/app-words.test.ts`: the words name the sandbox's disk or this computer's, and an
   unknown place gets none; what could not be cleared is said, alone or after what went; an
   event without `uncleared`, or with neither list naming an agent, gets none.
@@ -173,6 +210,12 @@ Each mutation was applied with `sed`, run against its tests, and restored with `
 | the agents not cleared never named (`core/scratch.ts`) | the core's could-not-free and none-went tests |
 | nothing told unless something went (`core/scratch.ts`) | the core's none-went test |
 | the words never say what could not be cleared (`view.js`) | the words' scratch test |
+| a runner's own folders leave out the cache folder (`folders.ts` `runnerOwn`) | the folders' cache test |
+| the window's own paths leave out a runner's but its data folder (`app/folders.ts`) | the folders' cache test; the packaged Mac app's test |
+| every name listed, dot names too (`fsafe.ts` `listed`) | the core's held-aside-not-an-agent test |
+| the pruning sweeps nothing (`core/scratch.ts`) | the core's swept-at-prune and held-aside-not-an-agent tests |
+| the runner's start sweeps no home (`run.ts` `reclaimHomes`) | the device's reclaim test |
+| `remove`, refused, sweeps nothing (`fsafe.ts`) | the core's remove-sweeps-first test |
 
 ## Untangle check
 
@@ -201,6 +244,12 @@ Each mutation was applied with `sed`, run against its tests, and restored with `
   device's homes too) is held.
 - Found (review 6102a): a scratch that could not be cleared reached only the runner's log.
   Fixed: the told event names it, and the app says so.
+- Found (review 6102b): TinyAssets' own folders were two lists (a run's, the window's), and
+  neither held the cache folder. Fixed: one, `runnerOwn`, which the window extends.
+- Found (review 6102b): `engineReads`, a function of the layout alone, sat in `confine.ts`, so
+  the window could not reach it. Fixed: moved to `layout.ts`.
+- Found (review 6102b): three readers listed a folder by `existsSync ? readdirSync : []`, each
+  taking whatever names it held. Fixed: one `listed`, leaving dot names out.
 - Found: `fsafe.ts`'s import list reaches the image's recipe through the engines' bundle, a
   hidden link a new `node:fs` name trips. Left as it is: the recipe guard says so at once
   (`template.test.ts`), and this change keeps to the names already there.
@@ -216,7 +265,7 @@ Each mutation was applied with `sed`, run against its tests, and restored with `
   a macOS `hdiutil` image, as `runner/fold.test.ts` makes one, in a job of
   `platform-desktop-macos.yml` (`untangle/device-scratch-disk`).
 
-## Sources (read 2026-12-13; [GNU1] 2026-12-19)
+## Sources (read 2026-12-13; [GNU1], [LL1], [SR1], [UB1] 2026-12-19)
 
 - [N1] https://raw.githubusercontent.com/nodejs/node/v22.23.0/doc/api/fs.md (`fs.statfsSync`,
   `fs.StatFs`)
@@ -227,3 +276,7 @@ Each mutation was applied with `sed`, run against its tests, and restored with `
 - [X1] https://developer.apple.com/forums/thread/812408
 - [GNU1] https://debbugs.gnu.org/db/11/11108.html (chmod -R's symlink race), and
   https://sources.debian.org/src/coreutils/9.7-3/lib/fchmodat.c (gnulib's fallback)
+- [LL1] https://docs.kernel.org/userspace-api/landlock.html ("The rule key is a file
+  hierarchy"; a move "implies propagation of the hierarchy constraints"; rules only grant)
+- [SR1] https://man7.org/linux/man-pages/man2/PR_SET_CHILD_SUBREAPER.2const.html
+- [UB1] https://discourse.ubuntu.com/t/understanding-apparmor-user-namespace-restriction/58007

@@ -392,11 +392,16 @@ function escapedName(raw: Buffer): string {
  * Node has no `openat`, and `O_NOFOLLOW` refuses a link only as a path's last part: a process
  * still writing in the tree could swap a folder on that path for a link, and the walk would
  * change the modes of what the link leads to. A tree's parent is its remover's, in no run's
- * reach (a run reaches its home and its agent's scratch, never the folders that hold them;
- * `desktop/runner/confine.ts`, whose Seatbelt matches each access's resolved path), so once
- * moved no run's process can change anything in it, an open folder of it included. The move
- * stays in that parent, so on its filesystem. A tree that still cannot be removed is moved
- * back, where its owner finds it, and its error thrown.
+ * reach: a run reaches its home and its agent's scratch, never the folders that hold them,
+ * and no grant may be, hold or lie in TinyAssets' own folders (`desktop/runner/folders.ts`
+ * `runnerOwn`). That holds under a confinement that matches each access's resolved path, as
+ * macOS's Seatbelt does (`desktop/runner/confine.ts`): once moved, no run's process can change
+ * anything in the tree, through a folder of it it holds open included. It does not hold under
+ * one that keys its rules to a folder's inode, as Linux's Landlock does, since the moved tree
+ * keeps its root's; Linux takes no runs until its launcher answers that
+ * (`device-confine.md`, Owed). The move stays in that parent, so on its filesystem. A tree that
+ * still cannot be removed is moved back, where its owner finds it, and its error thrown; one
+ * left aside (by a crash, or a move back refused) goes at the next `sweepAside` of its parent.
  */
 export function remove(path: string | Buffer): void {
   try {
@@ -408,6 +413,7 @@ export function remove(path: string | Buffer): void {
     }
   }
   const tree = path.toString();
+  sweepAside(join(tree, ".."));
   const holding = join(tree, "..", `.going-${randomBytes(8).toString("hex")}`);
   const held = join(holding, "tree");
   mkdirSync(holding, { mode: 0o700 });
@@ -430,6 +436,65 @@ export function remove(path: string | Buffer): void {
                       `it stays at ${held}`);
     }
     throw error;
+  }
+}
+
+/** A folder `remove` holds a tree aside in, beside where the tree was. */
+const ASIDE = /^\.going-[0-9a-f]{16}$/;
+
+/** The names in `dir`, none where it is not there. */
+function names(dir: string): string[] {
+  let listing: Dir;
+  try {
+    listing = opendirSync(dir);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+      return [];
+    }
+    throw error;
+  }
+  try {
+    const found: string[] = [];
+    for (let entry = listing.readSync(); entry !== null; entry = listing.readSync()) {
+      found.push(entry.name);
+    }
+    return found;
+  } finally {
+    listing.closeSync();
+  }
+}
+
+/**
+ * The names in `dir` a caller's own entries have (none where it is not there): every one but
+ * a dot name, as no agent's, run's or home's name starts with a dot (`AGENT_ID`, `RUN_ID`), so
+ * a tree `remove` left aside (`.going-…`) is never read as one of them.
+ */
+export function listed(dir: string): string[] {
+  return names(dir).filter((name) => !name.startsWith("."));
+}
+
+/**
+ * Each tree `remove` left aside in `dir` (`.going-…`: by a crash between its move and its
+ * removal, or a move back refused) removed, as `remove` would, each it still cannot said
+ * loudly and left. Nothing else is touched.
+ */
+export function sweepAside(dir: string): void {
+  for (const name of names(dir).filter((each) => ASIDE.test(each))) {
+    const aside = join(dir, name);
+    try {
+      try {
+        rmSync(aside, { recursive: true, force: true });
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== "EACCES") {
+          throw error;
+        }
+        writable(aside);  // already out of every run's reach
+        rmSync(aside, { recursive: true, force: true });
+      }
+    } catch (error) {
+      console.error(`${aside}, a tree held aside to be removed, is still there: ` +
+                    String(error));
+    }
   }
 }
 

@@ -87,6 +87,15 @@ export interface DeviceLayout extends Layout {
   readonly engines: string;
 }
 
+/**
+ * What every engine's command here reaches besides its own: the engines' installs and the
+ * pinned Node's folder, read and run (`confine.ts`), which no grant may cover
+ * (`folders.ts` `runnerOwn`).
+ */
+export function engineReads(layout: DeviceLayout): string[] {
+  return [layout.engines, dirname(layout.node[0]!)];
+}
+
 /** `folder` made (0700, the user's alone), by its real path, taken once. */
 function realFolder(folder: string): string {
   mkdirSync(folder, { recursive: true, mode: 0o700 });

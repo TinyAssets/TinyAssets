@@ -108,6 +108,23 @@ describe("old scratch let go", () => {
   });
 });
 
+/** A tree `remove` held aside to be removed (`fsafe.ts`), as a crash leaves it. */
+const ASIDE = ".going-0123456789abcdef";
+
+describe("a tree held aside to be removed", () => {
+  // b's 77 pages and the left tree's 77 with 1720 beside them leave 174 free: low; with the
+  // left tree gone, 251, not low.
+  it("is swept as the scratch is pruned, so the disk it took is free and no agent need go",
+     () => {
+    const { layout, index } = place({ b: 77 }, 1720, "device");
+    used(index, { b: NOW - 1 });
+    mkdirSync(join(layout.scratch, ASIDE, "tree"), { recursive: true });
+    writeFileSync(join(layout.scratch, ASIDE, "tree", "file"), Buffer.alloc(77 * PAGE, 4));
+    expect(pruneScratch(layout, index, NOW, new Set())).toBeNull();
+    expect(readdirSync(layout.scratch)).toEqual(["b"]);
+  });
+});
+
 /** An unprivileged user's id, as a device's runner is its user's, not root. */
 const USER = 65534;
 
@@ -118,39 +135,62 @@ function owned(layout: Layout): void {
 }
 
 /**
- * `pruneScratch` at `layout` run as `USER` in a Node of its own, with `live`: what it
- * returned, the index after, and what it logged. The child runs `scratch.ts` bundled into a
- * folder of its own that `USER` may read, and from there, so it reads nothing of a checkout
- * it may not (a CI runner's home is its own alone).
+ * `code`, a module beside this file's sources, run as `USER` in a Node of its own with `args`:
+ * its stdout and what it logged. It runs bundled into a folder of its own that `USER` may read,
+ * and from there, so it reads nothing of a checkout it may not (a CI runner's home is its own
+ * alone).
  */
-function prunedAsUser(layout: Layout, live: readonly string[]) {
+function asUser(code: string, args: readonly string[]): { out: string; logged: string } {
   const out = mkdtempSync(join(tmpdir(), "ta-scratch-user-"));
   try {
     chmodSync(out, 0o755);
     const { buildSync } = createRequire(import.meta.url)("esbuild") as typeof import("esbuild");
-    buildSync({ stdin: { contents: `import { pruneScratch, readIndex } from "./scratch.ts";
-const layout = JSON.parse(process.argv[2]);
-const index = readIndex(layout);
-const cleared = pruneScratch(layout, index, ${NOW}, new Set(JSON.parse(process.argv[3])));
-console.log(JSON.stringify({ cleared, used: index.used }));`, resolveDir: import.meta.dirname,
-                         loader: "ts" },
+    buildSync({ stdin: { contents: code, resolveDir: import.meta.dirname, loader: "ts" },
                 bundle: true, platform: "node", format: "esm", logLevel: "error",
-                outfile: join(out, "pruned.mjs") });
+                outfile: join(out, "entry.mjs") });
     const ran = spawnSync("setpriv", [`--reuid=${USER}`, `--regid=${USER}`, "--clear-groups",
-                                      process.execPath, join(out, "pruned.mjs"),
-                                      JSON.stringify({ scratch: layout.scratch,
-                                                       state: layout.state,
-                                                       place: layout.place }),
-                                      JSON.stringify(live)], { cwd: out, encoding: "utf8" });
+                                      process.execPath, join(out, "entry.mjs"), ...args],
+                          { cwd: out, encoding: "utf8" });
     expect(ran.status, ran.stderr).toBe(0);
-    return { ...JSON.parse(ran.stdout) as { cleared: { evicted: string[];
-                                                       uncleared: string[] } | null;
-                                            used: Record<string, number> },
-             logged: ran.stderr };
+    return { out: ran.stdout, logged: ran.stderr };
   } finally {
     rmSync(out, { recursive: true, force: true });
   }
 }
+
+/**
+ * `pruneScratch` at `layout` run as `USER` (`asUser`), with `live`: what it returned, the index
+ * after, and what it logged.
+ */
+function prunedAsUser(layout: Layout, live: readonly string[]) {
+  const ran = asUser(`import { pruneScratch, readIndex } from "./scratch.ts";
+const layout = JSON.parse(process.argv[2]);
+const index = readIndex(layout);
+const cleared = pruneScratch(layout, index, ${NOW}, new Set(JSON.parse(process.argv[3])));
+console.log(JSON.stringify({ cleared, used: index.used }));`,
+                     [JSON.stringify({ scratch: layout.scratch, state: layout.state,
+                                       place: layout.place }), JSON.stringify(live)]);
+  return { ...JSON.parse(ran.out) as { cleared: { evicted: string[];
+                                                  uncleared: string[] } | null;
+                                       used: Record<string, number> },
+           logged: ran.logged };
+}
+
+describe("a tree removed by its own user, refused an entry", () => {
+  it("sweeps first a tree held aside beside it that a crash left, though its folders are 0555",
+     () => {
+    const { layout } = place({ go: 1 }, 0, "device");
+    const stuck = join(layout.scratch, ASIDE, "tree", "pkg");
+    mkdirSync(stuck, { recursive: true });
+    const tree = join(layout.scratch, "go", "repo");
+    owned(layout);
+    chmodSync(stuck, 0o555);
+    chmodSync(tree, 0o555);
+    asUser(`import { remove } from "./fsafe.ts";
+remove(process.argv[2]);`, [join(layout.scratch, "go")]);
+    expect(readdirSync(layout.scratch)).toEqual([]);
+  });
+});
 
 describe("old scratch let go by its own user, not root", () => {
   // Two agents of 77 pages and 1750 beside them leave 144 free: one gone leaves 221, not low.
@@ -183,6 +223,21 @@ describe("old scratch let go by its own user, not root", () => {
     expect(ran.logged).toContain("theirs's scratch could not be cleared");
     expect(existsSync(join(locked, "file"))).toBe(true);
     expect(readdirSync(layout.scratch)).toEqual(["theirs"]);  // none held aside left
+  });
+
+  it("never reads a tree held aside that it cannot remove as an agent's, and says it", () => {
+    const { layout, index } = place({ b: 77 }, 1750, "device");
+    used(index, { b: NOW - 1 });
+    const locked = join(layout.scratch, ASIDE, "tree", "locked");
+    mkdirSync(locked, { recursive: true });
+    owned(layout);
+    expect(spawnSync("chown", ["0:0", locked]).status).toBe(0);
+    writeFileSync(join(locked, "file"), Buffer.alloc(77 * PAGE, 3));
+    const ran = prunedAsUser(layout, []);
+    expect([ran.cleared?.evicted, ran.cleared?.uncleared]).toEqual([["b"], []]);
+    expect(Object.keys(ran.used)).toEqual([]);
+    expect(ran.logged).toContain(`${ASIDE}, a tree held aside to be removed, is still there`);
+    expect(readdirSync(layout.scratch)).toEqual([ASIDE]);
   });
 
   it("tells a scratch it could not free when none went", () => {

@@ -1677,7 +1677,8 @@ if (fs.existsSync(process.argv[1] + ".hang")) {
   });
 
   it("sends a key run's session whose run was cut short after its CLI named it, its home kept " +
-     "back into the store as the next runner opens, and no other home", async () => {
+     "back into the store as the next runner opens, no other home, and a tree left aside to be " +
+     "removed swept", async () => {
     const hanging = hangingClaude();
     writeFileSync(hanging, "");
     newSession("c-1");
@@ -1696,6 +1697,9 @@ if (fs.existsSync(process.argv[1] + ".hang")) {
       name !== "engine-claude-code" && name !== earlier
         && isNamed(RUN, "c-1", join(layout.homes, name))));
     rmSync(hanging);
+    // A home `remove` held aside and a crash left (`core/fsafe.ts` `sweepAside`).
+    mkdirSync(join(layout.homes, ".going-0123456789abcdef", "tree"), { recursive: true });
+    writeFileSync(join(layout.homes, ".going-0123456789abcdef", "tree", "turn"), "left\n");
     const { device } = await runner();
     expect(homes()).toEqual(["engine-claude-code", earlier].sort());
     device.link(true);

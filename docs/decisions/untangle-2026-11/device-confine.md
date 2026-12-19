@@ -416,7 +416,23 @@ under the device's own profile (`device-signin-macos-store.md` Owed).
 ## Owed
 
 - [ ] Linux: the `ta-confine` launcher (Landlock and seccomp, static, x64 and arm64), its
-  build and pin, its ABI floor and reasons (`untangle/device-confine-linux`).
+  build and pin, its ABI floor and reasons (`untangle/device-confine-linux`). Before Linux
+  takes runs it needs its own answer to `core/fsafe.ts` `remove`'s move aside, which holds
+  only under a confinement that matches paths (Seatbelt): Landlock keys a rule to a file
+  hierarchy, and a moved tree keeps its root, so a CLI a stopped runner left could still swap
+  a folder in `.going-…/tree` while the runner walks it (review 6102b). The answer named here,
+  the simplest that is closed: no process of a run outlives its launcher. The launcher makes
+  itself the run's child subreaper (`PR_SET_CHILD_SUBREAPER`, Linux 3.4: an orphan "will be
+  reparented to the nearest still living ancestor subreaper", so a double fork or `setsid`
+  escapes to no one else), and exits only once it has no child left, killing what remains
+  when its CLI ends; its CLI's record names the launcher, so `busyAgents` keeps the agent and
+  `reclaimHomes` the home while any process of the run lives, and nothing walks a tree a
+  process of a run can still write. Weighed and not taken: a run in its own PID namespace
+  (closed by the kernel, but it needs unprivileged user namespaces, which Ubuntu 24.04
+  restricts by default, `apparmor_restrict_unprivileged_userns`), its own cgroup killed whole
+  (`cgroup.kill`: it needs a delegated cgroup, systemd's user manager, not on every Linux),
+  and a rule refusing `.going-` trees (Landlock's rules only grant: none takes back what the
+  scratch's own rule gives beneath it).
 - [ ] Linux: the launcher opens each granted folder (`confine.ts` `Reach.granted`, the
   contract every wrapper keeps) with `O_PATH|O_NOFOLLOW` on every component (`openat2`'s
   `RESOLVE_NO_SYMLINKS`) for its Landlock rule, and refuses a link anywhere in it, so the

@@ -59,7 +59,8 @@ import { SkillRefused } from "../../sandbox/runner/core/plugin.ts";
 import { WORKSPACE } from "../../contract/src/paths.ts";
 import { relocated } from "../../sandbox/runner/core/forwarder.ts";
 import { FLUSH_MS, lineEvent, Outbox, Poster } from "../../sandbox/runner/core/frames.ts";
-import { remove, safeDirs, safeRead, safeWrite } from "../../sandbox/runner/core/fsafe.ts";
+import { listed, remove, safeDirs, safeRead, safeWrite, sweepAside }
+  from "../../sandbox/runner/core/fsafe.ts";
 import { installedAt, scratchOf } from "../../sandbox/runner/core/layout.ts";
 import { markUsed, pruneScratch, readIndex } from "../../sandbox/runner/core/scratch.ts";
 import {
@@ -83,8 +84,8 @@ import {
   type SyncReport, tookSessions,
 } from "../../sandbox/runner/core/sync.ts";
 
-import { type Confinement, engineReads, type Reach, runReach } from "./confine.ts";
-import { heldFolders, ownPaths } from "./folders.ts";
+import { type Confinement, type Reach, runReach } from "./confine.ts";
+import { heldFolders, ownPaths, runnerOwn } from "./folders.ts";
 import { Fence } from "./fence.ts";
 import { type DeviceLayout, type DeviceSystem, deviceSystem, engineHomeName } from "./layout.ts";
 import { engineHome, homeKeychain, policyTier, statusesOnce } from "./signins.ts";
@@ -293,7 +294,8 @@ export async function reclaimHomes(layout: DeviceLayout,
     }
   }
   const records = served();
-  for (const name of existsSync(layout.homes) ? readdirSync(layout.homes).sort() : []) {
+  sweepAside(layout.homes);
+  for (const name of listed(layout.homes).sort()) {
     const [, engine = "", run = ""] = KEY_HOME.exec(name) ?? [];
     const rec = records.get(engine);
     if (rec !== undefined && !left.has(run) && !own.has(run)) {
@@ -313,7 +315,7 @@ export async function reclaimHomes(layout: DeviceLayout,
  */
 function unkept(layout: DeviceLayout): Map<string, string[]> {
   const held = new Map<string, string[]>();
-  for (const name of existsSync(layout.homes) ? readdirSync(layout.homes) : []) {
+  for (const name of listed(layout.homes)) {
     const engine = KEY_HOME.exec(name)?.[1];
     if (engine !== undefined) {
       held.set(engine, [...(held.get(engine) ?? []), ...sortedWalk(homeOf(layout, name))]);
@@ -798,7 +800,7 @@ export class DeviceRun {
     safeDirs("/", system, 0o700);
     const program = hook === undefined ? null : this.#program();
     const folders = heldFolders(this.#place.folders,
-                                ownPaths([layout.root, ...engineReads(layout)]));
+                                ownPaths(runnerOwn(layout)));
     // Old scratch let go first while the disk is low, never a busy agent's, by the rule
     // every place runs; then its agent's, the user's alone, kept between its runs as a cache,
     // made and marked used. On a full disk the user's writes fail where root's would not, so

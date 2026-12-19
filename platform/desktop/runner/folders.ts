@@ -14,21 +14,36 @@
  */
 import { realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
-import { isAbsolute, relative } from "node:path";
+import { dirname, isAbsolute, relative } from "node:path";
 
 import { served } from "../../sources/src/served.ts";
+
+import { type DeviceLayout, engineReads } from "./layout.ts";
 
 /** TinyAssets' own paths on this computer, as a grant is judged against them. */
 export interface OwnPaths {
   /** The user's home folder, its real path: no grant is it or holds it. */
   readonly home: string;
   /**
-   * TinyAssets' own folders, each a real path: its data folder (every engine's sign-in, the
-   * runner's state, the app's own settings), the engines' installs and the pinned Node's folder
-   * (`confine.ts` `engineReads`), which a run only reads, or the protected install holding
-   * them. No grant is one, lies in one, or holds one.
+   * TinyAssets' own folders, each a real path: a runner's (`runnerOwn`: its data folder, every
+   * engine's sign-in, the runner's state and the app's own settings among it, its cache folder,
+   * the engines' installs and the pinned Node's folder, which a run only reads), and in the
+   * window the app's own files and the protected install. No grant is one, lies in one, or
+   * holds one.
    */
   readonly kept: readonly string[];
+}
+
+/**
+ * TinyAssets' own folders of the runner at `layout`, which no grant may be, lie in or hold: its
+ * data folder (its runs' homes, its state, the engines installed there), its cache folder
+ * (every agent's scratch), and with them each folder a tree is moved aside in to be removed
+ * (`layout.homes`, `layout.scratch`; `core/fsafe.ts` `remove`), and what every engine's command
+ * reads (`layout.ts` `engineReads`). Each run judges its grants by these; the window by these
+ * and the app's own (`app/folders.ts` `appOwnPaths`).
+ */
+export function runnerOwn(layout: DeviceLayout): string[] {
+  return [layout.root, dirname(layout.scratch), ...engineReads(layout)];
 }
 
 /** Each path's real path where it is there, else as given. */

@@ -21,7 +21,7 @@ import type { EnginePlace } from "../../../contract/src/sandbox";
 
 // Spelled with its `.ts`: the desktop's scripts load the core in Node as it is
 // (`desktop/guards/node.test.ts`).
-import { remove } from "./fsafe.ts";
+import { listed, remove, sweepAside } from "./fsafe.ts";
 import { type Layout, scratchOf } from "./layout.ts";
 
 /**
@@ -119,7 +119,8 @@ export interface ScratchCleared {
  */
 export function pruneScratch(layout: Layout, index: ScratchIndex, now: number,
                              live: ReadonlySet<string>): ScratchCleared | null {
-  const agents = existsSync(layout.scratch) ? readdirSync(layout.scratch) : [];
+  sweepAside(layout.scratch);
+  const agents = listed(layout.scratch);
   for (const agent of agents) {
     if (index.used[agent] === undefined || live.has(agent)) {
       markUsed(index, agent, now);
