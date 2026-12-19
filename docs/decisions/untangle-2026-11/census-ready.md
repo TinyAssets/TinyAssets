@@ -181,7 +181,12 @@ the engines' and tools' documented files, read here.
     a minted heartbeat, a store's backup copy). So `OWNER_NAMED` never takes a derived name,
     and a root folder holding only an orphan log is an `unknown_center`. `published` stays the
     exact names: it is what the census prints, and what was appended can carry a tag no rule
-    publishes, so a derived name is refused by its digest (`<level>/#`).
+    publishes, so a derived name is refused by its digest (`<level>/#`). The derivation is
+    closed under itself (the review of `0de006804`, the fourth finding of this class: a
+    derived name's own derived names): a prefix base counts when a rule holds it or the
+    `stem` row makes it (an episodic backup's `-journal`), every leading dot is read off,
+    and the `stem` row is closed under its own shapes; "Derived names" below says how that
+    was checked.
 
 ## Derived names (the check)
 
@@ -190,9 +195,10 @@ The suffixes the old code and SQLite append to a name of the platform's own, swe
 beside a store, `+ ".tmp"`, `.lock`, `.bak`, `.new`, `.partial`, `.legacy-`, `.premigration`,
 `.cutover`, `.sha256`) and SQLite's own files; swept again at `546628f46` for every write
 beside a `ROOT_STORES` or `CENTER` store (the review of `c9a6540b4`). Each below is a
-platform file's name, then `.` or `-`, so the one prefix rule takes them all, with a test
-row each in `guards/rules.test.ts` ("takes a name derived from a platform name for the
-platform's"), holding for platform bases and not for an owner's:
+platform file's name, or a name the `stem` row makes, then `.` or `-`, so the one prefix
+rule takes them all, with a test row each in `guards/rules.test.ts` ("takes a name derived
+from a platform name for the platform's"), holding for platform bases and not for an
+owner's:
 
 | Appended | Made by | Test row |
 |---|---|---|
@@ -207,14 +213,14 @@ platform's"), holding for platform bases and not for an owner's:
 | `.gz`, `.1`, `.pid` | `storage/rotation.py` (a log's archive and rotation), `singleton_lock.py` (a lock's owner) | a copy under any suffix |
 | `.<tag>.tmp`, `.tmp`, `.partial`, `.new` | `mkstemp` with the name as prefix, `control_plane/tick.py`, `boxes/session_key.py` | the name kept |
 | `.lock` | locks beside a name | a lock beside a name |
-| any of these stacked | `<store>.bak-1-wal`, a temporary's lock | shapes stacked |
+| any of these stacked, on a platform name or on a name the `stem` row makes | `<store>.bak-1-wal`, a temporary's lock; `episodic.episodic-neutral.<stamp>.bak-journal` and `-wal` (`memory/episodic.py` `_backup_sqlite_database`: SQLite's journal beside the copy while it is written, its log once opened) | shapes stacked; `census.test.ts` "refuses the logs of a backup built on a store's stem" |
 | on a minted family's member | `.worker_supervisor.<q>.json.tmp` (`ruleOf`'s `MINTED`) | the name kept |
 
 Two shapes are no prefix and separator, so they stay as rows (`rules.ts` `DERIVED`):
 
 - `dot`, a leading dot before the name (`.<name>.<tag>.tmp`, `.subscriptions.json.lock`:
   `subscription_lease.py`, `universe_files.py`, `activity_shape_migration.py`): the name is
-  read without it too.
+  read without it too, each leading dot in turn.
 - `stem`, a name built on the stem, the store's extension gone:
 
   | Built | Made by | Test |
@@ -227,8 +233,26 @@ Two shapes are no prefix and separator, so they stay as rows (`rules.ts` `DERIVE
   Matched only in these shapes: a stem then `.` as a base was checked and fails, since it
   refuses ordinary owner names at the root and a center's top (`status.md` beside
   `status.json`, `universe.md`, `ledger.xlsx`, `requests.md`, `activity.md`, `episodic.md`).
-  So this row is the one list here that can fall behind the code: the sweep above found no
-  other stem-built name beside a store, and a new one needs a row (`rules.ts` says so).
+  The row is closed under its own shapes: one of them made from a name of the row has that
+  name's Python stem, the stem then `json` or `<tag>.<stamp>`, so any number of those may
+  come first (`<stem>.<tag>.<stamp>.tmp`). It is written with no overlapping choices (pairs
+  of segments, at most one `json`), since the first, overlapping form took exponential time
+  on an owner's `rules.json.json…x` (a test holds it under 500 ms); a script compared it with
+  the closure computed segment by segment on 137,256 tails, and they agree. So this row is
+  the one list here that can fall behind the code: the sweep above found no other
+  stem-built name beside a store, and a new one needs a shape (`rules.ts` says so).
+
+**Derived of derived** (the review of `0de006804`). A script applied every composition of up
+to three of twelve derivations (`-wal`, `-journal`, `.bak-1`, `.<pid>.tmp`,
+`.legacy-<stamp>`; a leading dot with `.<uuid>.tmp` or `.lock`; `with_suffix` to `.tmp`,
+`.json.tmp`, `.new`, `.lock`; the episodic backup on the stem) to every dotted name a rule
+gives the platform at the root and a center's top: 158,132 names at the root and 116,591 at
+a center, each `platformNamed` and never `ownerNamed`. At `0de006804`, 881 of the 1,884
+compositions missed at each level (a stem-built name then a suffix, a third leading dot, a
+stem-built name's own stem-built name). A plain word (`scratch`, `founder_offers`) stays no
+base by design, so its derivations are not taken. The rules close because a prefix of a
+prefix is a prefix of the name, a leading dot is read off before the other rows, a prefix
+base may be one the `stem` row makes, and the `stem` row is closed under its own shapes.
 
 The sweep's other writes beside a store or at a level's top land where no owner name is
 carried or are covered already: `platform_state_move.py`'s `.consents-move.json` and
@@ -258,11 +282,11 @@ is the rare case, and carrying it would be the irreversible one. Not refused: a 
 a plain platform word (`state.md`, `runs.txt`, `scratch-notes.md`, `reviews-q3.md`,
 `accounts.xlsx`, `import.csv`) and one built on a bare stem (`status.md`, `status-report.md`,
 `universe.md`), since matching those would take ordinary owner names: the stem matches only
-with the `stem` row's shapes (`status.lock`, `universe.new`, `status.v2.final.bak` where
-`status` is a platform stem), where a refusal of an owner's name is as rare as the dotted
-case; `status.md.bak` and `chapter.v2.final.bak` stay theirs. A name no platform name begins (`notes.md`) is
-carried (`guards/census.test.ts`, "refuses a copy the old code made of a store under any
-suffix").
+with the `stem` row's shapes (`status.lock`, `universe.new`, `status.v2.final.bak` and
+`status.v2.final.tmp` where `status` is a platform stem), where a refusal of an owner's name
+is as rare as the dotted case; `status.md.bak`, `status.draft.tmp` and
+`chapter.v2.final.bak` stay theirs. A name no platform name begins (`notes.md`) is carried
+(`guards/census.test.ts`, "refuses a copy the old code made of a store under any suffix").
 
 ## Mutations
 
@@ -292,6 +316,11 @@ Each run against `guards/census.test.ts` and `guards/rules.test.ts`, then restor
   as a base, 1 (`status.md`); no leading dot read off, 1; no `with_suffix` stem row, 2.
 - At the review of `c9a6540b4`, the `stem` row's `<stem>.<tag>.<stamp>.bak` cut (its two
   tests written first, failing): 2 fail.
+- At the review of `0de006804` (each test written first, failing): a prefix base counted
+  only when a rule holds it, 2 fail (the episodic backup's `-journal` and `-wal`, shapes
+  stacked); one leading dot read off, 1; the `stem` row not closed under its shapes, 2
+  (shapes stacked, and the long-name test, whose name then no longer matches). The
+  overlapping form of the closed row: the long-name test did not finish in 600 s.
 - `holdsCenterEntry`'s bare catch back (every error read as the file system's): no test fails.
   A file system error cannot be made here cheaply (the tests run as root, so no folder is
   unreadable), and an error of the code's own would need a hook only a test uses; the rethrow
@@ -322,7 +351,8 @@ Each run against `guards/census.test.ts` and `guards/rules.test.ts`, then restor
   names and `platformNamed` both use.
 - One derivation: `fromPlatform`, which `platformNamed` and `ownerNamed` both go through. Its
   prefix rule replaced seven suffix rows; the two shapes it cannot see are `DERIVED`'s rows,
-  the episodic backup one alternative in `stem`, not a rule of its own.
+  the episodic backup one alternative in `stem`, not a rule of its own. A prefix base the
+  `stem` row makes goes through the same `stemmed` test as a whole name, not a copy of it.
   `SIDECAR` stays for `visitLevel`'s claim and `BACKUP_COPY` for `ruleOf`'s, each one place.
 - No special case, shim or test-only hook added.
 
@@ -362,8 +392,9 @@ Each run against `guards/census.test.ts` and `guards/rules.test.ts`, then restor
 
 - [ ] Re-run `census` on `reh2` once this merges (live: the operator's dispatch), and read its
   `unknown_entries` and `owner_named`: each `<level>/<name>` is a platform name out of place,
-  ruled with its reason (`untangle/census-ready-2`); each `<level>/#` (a name not UTF-8) and
-  each `unknown_center` is read on the host and settled there.
+  ruled with its reason (`untangle/census-ready-2`); each `<level>/#` is either a name not
+  UTF-8 or a name made from a platform file's name (decision 12), refused by its digest, and
+  both, with each `unknown_center`, are read on the host and settled there.
 - [x] ~~Founder call: what the import does with entries an owner or their agent named at a
   center's or the image root's top, which no public rule can name and `rules.ts` forbids a
   default for, and whether an owner's entry that happens to carry a platform rule's name may

@@ -173,8 +173,13 @@ describe("rule 0", () => {
      // `reviews`) or a bare stem (`status`) is no base.
      ["notes.md", "state.md", "runs.txt", "scratch-notes.md", "reviews-q3.md", "status.md",
       "status-report.md"]],
-    ["shapes stacked", [".subscription_state.db.bak-1-wal", ".credentials.json.4821.tmp.lock"],
-     ["AGENTS.md.bak-1-wal"]],
+    // A name made from one the `stem` row makes: `status.json` gives the center the stem.
+    ["shapes stacked", [".subscription_state.db.bak-1-wal", ".credentials.json.4821.tmp.lock",
+                        "status.tmp.lock", "status.v2.20261102T030405Z.bak-journal",
+                        ".status.new-wal", "...conversation_memory.db.abc123.tmp.abc123.tmp",
+                        "status.v2.20261102T030405Z.tmp", ".conversation_memory.json.new"],
+     ["AGENTS.md.bak-1-wal", "notes.tmp.lock", "notes.v2.20261102T030405Z.bak-journal",
+      "status.draft.tmp", "status.md.bak"]],
   ];
   for (const [shape, platform, owner] of SHAPES) {
     it(`takes a name derived from a platform name for the platform's: ${shape}`, () => {
@@ -215,6 +220,16 @@ describe("rule 0", () => {
       expect([ownerNamed(ROOT, owner), ownerNamed(CENTER, owner)], owner)
         .toEqual([OWNER_NAMED, OWNER_NAMED]);
     }
+  });
+
+  it("answers a long name on a platform stem at once, whatever its segments", () => {
+    // The `stem` row is read by a regular expression: one with nested choices that overlap
+    // would take exponential time on an owner's name such as this.
+    const name = `rules.${"json.".repeat(48)}x`;
+    const started = performance.now();
+    expect([ownerNamed(CENTER, name), platformNamed(CENTER, name)]).toEqual([OWNER_NAMED, false]);
+    expect(platformNamed(CENTER, `rules.${"json.".repeat(48)}tmp`)).toBe(true);
+    expect(performance.now() - started).toBeLessThan(500);
   });
 
   it("takes a name derived from any level's platform name out of the owner's at the top", () => {

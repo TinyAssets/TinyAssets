@@ -300,6 +300,30 @@ describe("rule 0", () => {
     expect(paths.filter((path) => /legacy|premigration|episodic/.test(path))).toEqual([]);
   });
 
+  it("refuses the logs of a backup built on a store's stem, with or without the backup beside " +
+     "them, never carrying them", () => {
+    // `memory/episodic.py` `_backup_sqlite_database`: SQLite keeps `<target>-journal` beside
+    // the copy while it is written, and opening the copy makes `-wal` the same way.
+    const backup = "episodic.episodic-neutral.20261102T030405Z.bak";
+    for (const beside of [false, true]) {
+      const f = fresh();
+      const root = f.tree(BOB);
+      if (beside) {
+        makeStore(join(root, backup), "CREATE TABLE e (x)", {});
+      }
+      writeFileSync(join(root, `${backup}-journal`), "pages");
+      writeFileSync(join(root, `${backup}-wal`), "pages");
+      const { report, fleet, ready } = census(f.copy, TIERS);
+      const refused = beside ? 3 : 2;
+      expect(report["problems"], String(beside)).toEqual({ unknown_entry: refused });
+      expect(report["unknown_entries"], String(beside)).toEqual({ "root/#": refused });
+      expect(report["files"]).toMatchObject({ owner_named: { root: 0, center: 0 } });
+      expect(ready).toBe(false);
+      const bob = fleet.owners.find((owner) => owner.principal === BOB)!;
+      expect(bob.tree.carried.filter((item) => /episodic/.test(item.path))).toEqual([]);
+    }
+  });
+
   it("drops the packages' blobs, the box's HOME and the rollback log at the image root, and " +
      "carries what the box's tools made in a center", () => {
     const f = fresh();

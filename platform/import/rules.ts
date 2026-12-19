@@ -558,19 +558,28 @@ const platforms = (rule: EntryRule | null): boolean => rule !== null && rule.kin
  * The shapes the rule cannot see stay as rows (`DERIVED`):
  *
  * - a leading dot before the name (`.<name>.<tag>.tmp`, `.subscriptions.json.lock`:
- *   `subscription_lease.py`, `universe_files.py`): the name is read without it too;
+ *   `subscription_lease.py`, `universe_files.py`): the name is read without it too, each
+ *   leading dot in turn (a temporary of a dotted name's temporary);
  * - the extension replaced (Python's `with_suffix`: `published_apps.py`, `engine_mcp_http.py`,
  *   `scoped_reset.py`, `starter/muse/checkins.py`, `boxes/images.py`, `boxes/state.py`):
  *   `<stem>.tmp`, `<stem>.json.tmp`, `<stem>.new`, `<stem>.lock`; and a backup built on the
  *   stem beside the store (`memory/episodic.py` `migrate_episodic_schema_to_domain_neutral`:
- *   `<stem>.<tag>.<stamp>.bak`). The stem is matched only in these shapes, since a bare stem
- *   followed by `.` would take ordinary names (`status.md` beside `status.json`), so these
- *   rows are only as whole as the sweep of the old code's stem-built names (the decision
- *   log's "Derived names"): a new one there needs a row here.
+ *   `<stem>.<tag>.<stamp>.bak`). The row is what follows `<stem>.`, closed under itself: one
+ *   of these shapes made from a name of this row has that name's Python stem, which is the
+ *   row's stem then what a shape holds before its last word (`json`, `<tag>.<stamp>`), so
+ *   any number of those come first (`<stem>.<tag>.<stamp>.tmp`, the backup's temporary).
+ *   Written without overlapping choices (pairs of segments, then at most one `json` among
+ *   them: two would be a pair), so an owner's long name is read in polynomial time.
+ *   The stem is matched only in these shapes, since a bare stem followed by `.` would take
+ *   ordinary names (`status.md` beside `status.json`), so this row is only as whole as the
+ *   sweep of the old code's stem-built names (the decision log's "Derived names"): a new one
+ *   there needs a shape here.
  */
+const PAIR = String.raw`[^.]+\.[^.]+\.`;
 const DERIVED = Object.freeze({
   dot: /^\.(.+)$/,
-  stem: /^(.+?)\.(?:json\.tmp|tmp|new|lock|[^.]+\.[^.]+\.bak)$/,
+  stem: new RegExp(String.raw`^(?:${PAIR})*(?:json\.(?:${PAIR})*)?` +
+                   String.raw`(?:json\.tmp|tmp|new|lock|${PAIR}bak)$`),
 });
 
 /** A name less its last extension (`.db`, `.json`); a name with none, or a dotted one's own. */
@@ -580,26 +589,41 @@ const stemOf = (name: string): string => {
 };
 
 /**
- * Whether `name` is a name `holds` takes, or made from one: it begins with one holding a `.`,
- * then `.` or `-`, read with and without a leading dot (`DERIVED.dot`); or it is a stem in
- * `stems` with a `with_suffix` suffix (`DERIVED.stem`). The one derivation every test of a
- * platform name goes through.
+ * Whether `name` is a name `holds` takes, or made from one: read with and without each leading
+ * dot (`DERIVED.dot`), it is a stem in `stems`, then `.` and the `stem` row (`DERIVED.stem`),
+ * or it begins with a name holding a `.`, then `.` or `-`, where that name is one `holds`
+ * takes or one the `stem` row makes (an episodic backup's `-journal`). The one derivation
+ * every test of a platform name goes through, and closed under itself: a prefix of a prefix
+ * is a prefix of the name, every leading dot is read off before the other rows, and the
+ * `stem` row is closed under its own shapes.
  */
 function fromPlatform(name: string, holds: (base: string) => boolean,
                       stems: ReadonlySet<string>): boolean {
   if (holds(name)) {
     return true;
   }
-  const undotted = DERIVED.dot.exec(name)?.[1];
-  for (const form of undotted === undefined ? [name] : [name, undotted]) {
-    for (let end = 1; end < form.length; end++) {
-      const base = form.slice(0, end);
-      if ((form[end] === "." || form[end] === "-") && base.includes(".") && holds(base)) {
+  const stemmed = (form: string): boolean => {
+    for (let end = form.indexOf(".", 1); end > 0; end = form.indexOf(".", end + 1)) {
+      if (stems.has(form.slice(0, end)) && DERIVED.stem.test(form.slice(end + 1))) {
         return true;
       }
     }
-    const stem = DERIVED.stem.exec(form)?.[1];
-    if (stem !== undefined && stems.has(stem)) {
+    return false;
+  };
+  const forms = [name];
+  for (let form = DERIVED.dot.exec(name)?.[1]; form !== undefined;
+       form = DERIVED.dot.exec(form)?.[1]) {
+    forms.push(form);
+  }
+  for (const form of forms) {
+    for (let end = 1; end < form.length; end++) {
+      const base = form.slice(0, end);
+      if ((form[end] === "." || form[end] === "-") && base.includes(".")
+          && (holds(base) || stemmed(base))) {
+        return true;
+      }
+    }
+    if (stemmed(form)) {
       return true;
     }
   }
