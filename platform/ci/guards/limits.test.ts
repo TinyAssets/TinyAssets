@@ -63,10 +63,14 @@
  * - **The cutover**: the same check runs on the tree the cutover's manifest leaves, its deletes
  *   and edits made, the audit's anchored edit too, each moved file at its new path, and every
  *   source, config and the audit read through the kit's scoped move rule (`repointed`).
- * - **Spelled figures** (`spelledFigures`): no string or template in Worker and runner source
- *   spells, as a literal figure, the value of a constant its own function reads, directly or
- *   through a constant built from it (a pattern of `TEXT_MAX`): a refusal's "1 to 128" beside
- *   `TEXT_MAX` reads true only until the constant changes, so it is written `${TEXT_MAX}`.
+ * - **Spelled figures** (`spelledFigures`): no refusal's text in Worker and runner source (an
+ *   error's, a `Refusal`'s, a `fail`'s, or a constant's one throws) spells, as a literal figure,
+ *   the value of a constant its module defines or reads, directly or through a constant built
+ *   from it (`LIMIT_VALUE`, a pattern of `LIMIT_VALUE_MAX`), a hyphenated unit after it too
+ *   (`32-byte`): a refusal's "1 to 64" beside `LIMIT_VALUE_MAX` reads true only until the
+ *   constant changes, so it is written `${LIMIT_VALUE_MAX}`. Outside it (`limits-literals.md`,
+ *   decision 7, owed to `untangle/limits-literals-guard`): a figure in a converted unit
+ *   (`4 KiB` for 4,096), JSON, and a constant read only in another module.
  *
  * A finding neither tied nor listed fails, naming its file, line and value; so does a row or an
  * entry naming a constant, field or key its file does not hold, a tied number no marker names,
@@ -352,32 +356,79 @@ function sourceFindings(files: readonly string[], modules: Modules): Finding[] {
   });
 }
 
-/** A figure a text spells on its own: grouped or not, no part of a word, a name or a number. */
-const FIGURE_IN_TEXT = /(?<![\w.,-])(?:\d{1,3}(?:,\d{3})+|\d+)(?![\w-]|[.,]\d)/g;
+/**
+ * A figure a text spells on its own: grouped or not, no part of a word, a name or a number,
+ * a hyphenated unit after it taken (`32-byte`). A width in hex (`64 lowercase hex`) is an
+ * id's or a digest's shape, which its pattern holds (`ids.ts`), no cap's figure.
+ */
+const FIGURE_IN_TEXT =
+  /(?<![\w.,-])(?:\d{1,3}(?:,\d{3})+|\d+)(?!\w|-\d|[.,]\d|[\s-]+(?:lowercase\s+)?hex\b)/g;
 /** A constant's name, as the source spells one (`TEXT_MAX`, `LIMITS.most`). */
 const CONSTANT_NAME = /^[A-Z][A-Z0-9_]*$/;
-const FUNCTIONS = new Set([
-  ts.SyntaxKind.FunctionDeclaration, ts.SyntaxKind.FunctionExpression,
-  ts.SyntaxKind.ArrowFunction, ts.SyntaxKind.MethodDeclaration, ts.SyntaxKind.Constructor,
-  ts.SyntaxKind.GetAccessor,
-]);
+/** What makes a refusal of its text: an error (`new Refusal`, `new Error`) or a `fail`. */
+const REFUSER = /(?:^|\.)(?:\w*Error|Refusal|fail)$/;
+
+/** The refusing call or construction `at` is, or null (`new Refusal(...)`, `check.fail(...)`). */
+const refuser = (at: ts.Node): ts.CallExpression | ts.NewExpression | null =>
+  (ts.isNewExpression(at) || ts.isCallExpression(at)) && REFUSER.test(at.expression.getText())
+    ? at : null;
 
 /**
- * Each text in `files` that spells, as a literal figure, the value of a constant its own
- * function reads (`fail("1 to 128 characters")` beside `TEXT_MAX`): a copy of the number
- * that reads true only until the constant changes. A pattern's source (`new RegExp`'s) is no
- * message, and 0 and 1, the ends every range starts from, are no figure of a cap.
+ * Whether `node` is (part of) a refusal's text: an argument of what `REFUSER` names, within
+ * its statement, or the value of a constant one names (`named`, each name a refusal's
+ * argument holds), not an argument of another call within it (`const done = spawnSync(...)`,
+ * its `done.stderr` refused). A query's or a command's text (`LIMIT 3`, `2>&1`) is none.
+ */
+function refusal(node: ts.Node, named: ReadonlySet<string>): boolean {
+  let whole = true;
+  for (let at = node.parent; at !== undefined && !ts.isSourceFile(at); at = at.parent) {
+    const by = refuser(at);
+    if (by !== null && (by.arguments ?? []).some((each) => each.pos <= node.pos
+                                                           && node.end <= each.end)) {
+      return true;
+    }
+    whole &&= !ts.isCallExpression(at) && !ts.isNewExpression(at);
+    if (ts.isVariableDeclaration(at) && ts.isIdentifier(at.name)) {
+      return whole && named.has(at.name.text);
+    }
+    if (ts.isStatement(at) || ts.isFunctionLike(at)) {
+      return false;
+    }
+  }
+  return false;
+}
+
+/** Each name an argument of a refusal in `source` holds: the constants its text may be. */
+function refusalNames(source: ts.SourceFile): Set<string> {
+  const names = new Set<string>();
+  const visit = (node: ts.Node, within: boolean): void => {
+    if (within && ts.isIdentifier(node)) {
+      names.add(node.text);
+    }
+    const by = refuser(node);
+    ts.forEachChild(node, (child) =>
+      visit(child, within || (by !== null && child !== by.expression)));
+  };
+  visit(source, false);
+  return names;
+}
+
+/**
+ * Each text in `files` that spells, as a literal figure, the value of a constant its module
+ * defines or reads (`fail("1 to 128 characters")` in the module of `TEXT_MAX`): a copy of the
+ * number that reads true only until the constant changes. A constant built from another
+ * (`LIMIT_VALUE`, a pattern of `LIMIT_VALUE_MAX`) reads that one. A pattern's source
+ * (`new RegExp`'s) is no message, and 0 and 1, the ends every range starts from, are no figure
+ * of a cap. Outside it: a figure in another unit (`4 KiB` for 4,096), JSON, and a constant
+ * only another module reads (`limits-literals.md`, decision 7).
  */
 function spelledFigures(files: readonly string[], modules: Modules): string[] {
   return [...files].sort().flatMap((file) => {
     const module = modules.module(file)!;
-    const read = new Map<ts.Node, Map<number, string>>();
-    /**
-     * The constants `node`, in `at`, reads, by value, each named: directly, or through a
-     * constant built from them (`TEXT`, a pattern of `TEXT_MAX`).
-     */
-    const reads = (at: string, node: ts.Node, values: Map<number, string>,
-                   seen: Set<string>): void => {
+    const values = new Map<number, string>();
+    const seen = new Set<string>();
+    /** The constants `node`, in `at`, names, by value: directly, or those it is built from. */
+    const reads = (at: string, node: ts.Node): void => {
       const head = ts.isPropertyAccessExpression(node) && ts.isIdentifier(node.expression)
         ? node.expression : node;
       if ((ts.isIdentifier(node) || ts.isPropertyAccessExpression(node))
@@ -390,20 +441,13 @@ function spelledFigures(files: readonly string[], modules: Modules): string[] {
           values.set(value, name);
         } else if (built !== null && !seen.has(`${built[0]} ${name}`)) {
           seen.add(`${built[0]} ${name}`);
-          reads(built[0], built[1], values, seen);
+          reads(built[0], built[1]);
         }
       }
-      ts.forEachChild(node, (child) => reads(at, child, values, seen));
+      ts.forEachChild(node, (child) => reads(at, child));
     };
-    /** The constants `scope` reads, by value: each named, from its first name. */
-    const readBy = (scope: ts.Node): Map<number, string> => {
-      if (!read.has(scope)) {
-        const values = new Map<number, string>();
-        reads(file, scope, values, new Set());
-        read.set(scope, values);
-      }
-      return read.get(scope)!;
-    };
+    reads(file, module.source);
+    const named = refusalNames(module.source);
     const out: string[] = [];
     const visit = (node: ts.Node): void => {
       if (ts.isNewExpression(node) && node.expression.getText(module.source) === "RegExp") {
@@ -412,13 +456,7 @@ function spelledFigures(files: readonly string[], modules: Modules): string[] {
       const texts = ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)
         ? [node.text] : ts.isTemplateExpression(node)
           ? [node.head.text, ...node.templateSpans.map((span) => span.literal.text)] : [];
-      let scope: ts.Node | undefined = node.parent;
-      while (scope !== undefined && !FUNCTIONS.has(scope.kind)) {
-        scope = scope.parent;
-      }
-      if (texts.length > 0 && scope !== undefined
-          && !ts.isImportDeclaration(node.parent) && !ts.isExportDeclaration(node.parent)) {
-        const values = readBy(scope);
+      if (texts.length > 0 && refusal(node, named)) {
         for (const text of texts) {
           for (const match of text.matchAll(FIGURE_IN_TEXT)) {
             const name = values.get(Number(match[0].replaceAll(",", "")));
@@ -426,7 +464,7 @@ function spelledFigures(files: readonly string[], modules: Modules): string[] {
               const line = module.source.getLineAndCharacterOfPosition(
                 node.getStart(module.source)).line + 1;
               out.push(`${file}:${line}: a text spells ${match[0]}, ${name}'s figure, which ` +
-                       `its function reads: write it as \${${name}}`);
+                       `its module reads: write it as \${${name}}`);
             }
           }
         }
@@ -1116,14 +1154,15 @@ describe("the limits guard", () => {
     expect(spelledFigures([...files.keys()], modules)).toEqual([]);
   });
 
-  it("finds a constant's figure copied into a text its function reads, directly or through a " +
-     "pattern built from it, and nothing else", () => {
+  it("finds a constant's figure copied into a refusal's text in the module that reads it, " +
+     "directly, through a pattern built from it or a constant it throws, and nothing else", () => {
     const files = new Map([
       ["w/src/limits.ts", "export const WIDE_MAX = 4_096;\n"],
       ["w/src/a.ts", [
         "import { WIDE_MAX } from './limits';",
         "const NAME_MAX = 128;",
         "const NAME = new RegExp(`^.{1,${NAME_MAX}}$`);",
+        "const SAID = 'a name is 1 to 128 code points';",
         "export function wide(v: string) {",
         "  if (v.length > WIDE_MAX) { throw new Error('at most 4,096 bytes, sha256 of 64-hex'); }",
         "}",
@@ -1133,17 +1172,24 @@ describe("the limits guard", () => {
         "export function told(v: string) {",
         "  if (v.length > WIDE_MAX) { throw new Error(`at most ${WIDE_MAX} bytes, 1 or 4097`); }",
         "}",
+        "export function nested(v: string[]) {",
+        "  v.forEach((each) => { if (!each) { check.fail('a key is a 128-byte name'); } });",
+        "  throw new Error(SAID);",
+        "}",
         "export function other(v: string) { return v.length > 2 ? 'past 128 or 4096' : v; }",
+        "export const query = 'SELECT name FROM t LIMIT 128';",
+        "const done = spawn('mount', ['hidepid=128']); throw new Error(`${done.err}`);",
       ].join("\n")],
     ]);
     const modules = new Modules((file) => files.get(file) ?? null);
+    const spelled = (line: number, figure: string, name: string) => `w/src/a.ts:${line}: a ` +
+      `text spells ${figure}, ${name}'s figure, which its module reads: write it as \${${name}}`;
     expect(spelledFigures(["w/src/a.ts"], modules)).toEqual([
-      "w/src/a.ts:5: a text spells 4,096, WIDE_MAX's figure, which its function reads: write " +
-      "it as ${WIDE_MAX}",
-      "w/src/a.ts:8: a text spells 128, NAME_MAX's figure, which its function reads: write it " +
-      "as ${NAME_MAX}",
+      spelled(4, "128", "NAME_MAX"), spelled(6, "4,096", "WIDE_MAX"),
+      spelled(9, "128", "NAME_MAX"), spelled(15, "128", "NAME_MAX"),
     ]);
   });
+
   it("ties every number in Worker and runner source to limits-audit.md, as a cap or no cap",
      () => {
     const decisions = [...treeFiles(["docs/decisions"])]

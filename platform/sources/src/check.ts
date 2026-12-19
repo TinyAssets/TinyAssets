@@ -360,6 +360,10 @@ const DATE = /^20\d\d-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01])$/;
  */
 export const REASON_MAX = 512;
 const TEMPLATE_MAX = 64 * 1024;
+/** The sandbox paths a CLI record's `files` maps to templates, its own or a part's. */
+const CLI_FILES_MAX = 16;
+/** The packages a CLI record's `install.inert_scripts` names. */
+const INERT_SCRIPTS_MAX = 16;
 
 /**
  * A path's segments under `{home}`, the runner's engine home (sandbox-only, outside
@@ -509,8 +513,8 @@ function cliSpec(check: ReturnType<typeof checker>, value: unknown): CliSpec {
   };
   const declared: string[] = [];
   const fileMap = (item: unknown, what: string): Record<string, string> => {
-    if (!object(item) || Object.keys(item).length > 16) {
-      check.fail(`${what} maps at most 16 sandbox paths to templates`);
+    if (!object(item) || Object.keys(item).length > CLI_FILES_MAX) {
+      check.fail(`${what} maps at most ${CLI_FILES_MAX} sandbox paths to templates`);
     }
     for (const [path, entry] of Object.entries(item as Record<string, unknown>)) {
       sandboxPath(path, `${what} path ${JSON.stringify(path)}`);
@@ -1023,8 +1027,8 @@ function placedSpec(check: ReturnType<typeof checker>, value: unknown): Placed {
 function inertScripts(check: ReturnType<typeof checker>,
                       value: unknown): readonly InertScript[] {
   const what = "cli.install.inert_scripts";
-  if (!Array.isArray(value) || value.length === 0 || value.length > 16) {
-    return check.fail(`${what} is a list of 1 to 16 packages`);
+  if (!Array.isArray(value) || value.length === 0 || value.length > INERT_SCRIPTS_MAX) {
+    return check.fail(`${what} is a list of 1 to ${INERT_SCRIPTS_MAX} packages`);
   }
   const out = value.map((item: unknown, at) => {
     const fields = check.keys(item, `${what}[${at}]`,
@@ -1073,6 +1077,10 @@ function verdict(check: ReturnType<typeof checker>, value: unknown, what: string
 
 /** A CLI record's event pattern, in UTF-16 units. */
 const PATTERN_MAX = 512;
+/** The matchers a CLI record lists for one kind of engine event. */
+const MATCHERS_MAX = 8;
+/** The dotted paths one matcher's `match` or `pattern` maps. */
+const MATCH_PATHS_MAX = 8;
 
 /** Whether `pattern` is a regular expression of 1 to `PATTERN_MAX` units, under `flags`. */
 function compiles(pattern: unknown, flags: string): boolean {
@@ -1089,24 +1097,26 @@ function compiles(pattern: unknown, flags: string): boolean {
 
 function matchers(check: ReturnType<typeof checker>, value: unknown, what: string):
     readonly EventMatcher[] {
-  if (!Array.isArray(value) || value.length > 8) {
-    return check.fail(`${what} is a list of at most 8 matchers`);
+  if (!Array.isArray(value) || value.length > MATCHERS_MAX) {
+    return check.fail(`${what} is a list of at most ${MATCHERS_MAX} matchers`);
   }
   return Object.freeze(value.map((entry, index) => {
     const fields = check.keys(entry, `${what}[${index}]`, ["match", "path"],
                               ["accumulate", "pattern"]);
     const match = fields["match"];
-    if (!object(match) || Object.keys(match).length === 0 || Object.keys(match).length > 8
+    if (!object(match) || Object.keys(match).length === 0
+        || Object.keys(match).length > MATCH_PATHS_MAX
         || !Object.entries(match).every(([key, item]) => DOTTED.test(key)
           && ["string", "number", "boolean"].includes(typeof item))) {
-      check.fail(`${what}[${index}].match maps 1 to 8 dotted paths to scalars`);
+      check.fail(`${what}[${index}].match maps 1 to ${MATCH_PATHS_MAX} dotted paths to scalars`);
     }
     const pattern = fields["pattern"];
     if (pattern !== undefined && (!object(pattern) || Object.keys(pattern).length === 0
-        || Object.keys(pattern).length > 8
+        || Object.keys(pattern).length > MATCH_PATHS_MAX
         || !Object.entries(pattern).every(([key, item]) => DOTTED.test(key)
           && compiles(item, PATTERN_FLAGS)))) {
-      check.fail(`${what}[${index}].pattern maps 1 to 8 dotted paths to regular expressions`);
+      check.fail(`${what}[${index}].pattern maps 1 to ${MATCH_PATHS_MAX} dotted paths to ` +
+                 "regular expressions");
     }
     if (fields["path"] !== "" && !DOTTED.test(String(fields["path"]))) {
       check.fail(`${what}[${index}].path is a dotted path, or empty for the event itself`);

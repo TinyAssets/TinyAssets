@@ -15,10 +15,13 @@
  */
 export const CHUNK_BYTES = 4 * 1024 * 1024;
 /**
- * The most bytes one `FILES` call moves (a put or a get): two whole chunks, well under RPC's
- * 32 MiB, so no call holds much of the isolate's memory.
+ * The most chunks one `FILES` call moves (a put or a get), and so the most one read of a
+ * version's chunks names: two whole chunks, well under RPC's 32 MiB, so no call holds much of
+ * the isolate's memory.
  */
-export const BATCH_BYTES = 2 * CHUNK_BYTES;
+export const BATCH_CHUNKS = 2;
+/** The most bytes one `FILES` call moves: `BATCH_CHUNKS` whole chunks. */
+export const BATCH_BYTES = BATCH_CHUNKS * CHUNK_BYTES;
 /** R2's most keys in one delete, and so the most chunks one alarm run deletes. */
 export const DELETE_BATCH = 1000;
 /**

@@ -167,7 +167,8 @@ export function ringText(ring: Ring): string {
   const text = JSON.stringify({ active: ring.active, keys: Object.fromEntries(
     [...ring.keys].map(([kid, key]) => [kid, base64(key)])) });
   if (parseRing(text) === null) {
-    throw new Error("a ring is at most 64 kids, each a 32-byte key, its active kid among them");
+    throw new Error(`a ring is at most ${KIDS_MAX} kids, each a ${KEY_BYTES}-byte key, ` +
+                    "its active kid among them");
   }
   return text;
 }

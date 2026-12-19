@@ -86,8 +86,8 @@ import { chunkedId, chunkPlan, cut, inlineId } from "../../contract/src/content"
 import { sha256Hex } from "../../contract/src/digest";
 import { blobMax, KEY_BYTES, parseBlob } from "../../contract/src/envelope";
 import {
-  BATCH_BYTES, CHUNK_BYTES, DELETE_BATCH, GC_GRACE_S, INLINE_BYTES, INTENT_ID_BYTES, LEASE_TTL_S,
-  MAX_INTENT_CHUNKS, MAX_LIST, MAX_PATH_BYTES, MAX_SYNC_OPS,
+  BATCH_BYTES, BATCH_CHUNKS, CHUNK_BYTES, DELETE_BATCH, GC_GRACE_S, INLINE_BYTES, INTENT_ID_BYTES,
+  LEASE_TTL_S, MAX_INTENT_CHUNKS, MAX_LIST, MAX_PATH_BYTES, MAX_SYNC_OPS,
 } from "../../contract/src/limits";
 
 import { letGo, planEdit } from "./edit";
@@ -2593,7 +2593,8 @@ export class Files {
       const copy = storedPath(`${parentOf(at)}/${conflictName(nameOf(at), epoch, n)}`);
       if (!taken.has(nameOf(copy))) {
         return rebased(copy, rest, () => new Refusal("refused", "the conflict copy's path " +
-          "would pass 4096 bytes; the sandbox keeps this file and reports it each sync"));
+          `would pass ${MAX_PATH_BYTES} bytes; the sandbox keeps this file and reports it ` +
+          "each sync"));
       }
     }
     throw new Refusal("refused", "too many conflict copies of this path in this epoch");
@@ -3988,9 +3989,10 @@ export const filesDoors = Object.freeze({
       const first = r["first"];
       const many = r["count"];
       if (typeof first !== "number" || typeof many !== "number" || !Number.isSafeInteger(first)
-          || !Number.isSafeInteger(many) || first < 0 || many < 1 || many > 2
+          || !Number.isSafeInteger(many) || first < 0 || many < 1 || many > BATCH_CHUNKS
           || first + many > chunks.length) {
-        throw new Refusal("invalid", "first and count name 1 or 2 of the version's chunks");
+        throw new Refusal("invalid",
+          `first and count name 1 to ${BATCH_CHUNKS} of the version's chunks`);
       }
       return chunks.slice(first, first + many).map(({ sha256 }) => ({ sha256 }));
     });

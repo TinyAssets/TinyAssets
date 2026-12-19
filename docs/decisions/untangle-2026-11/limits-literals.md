@@ -73,12 +73,25 @@ What decided the build, each claim about our code read at that commit:
   said "1 to 128" beside `TEXT_MAX`, a copy that reads true only until the constant changes;
   it now reads `${TEXT_MAX}`, and every refusal of the source record's widths names its width
   (`display_name`, the reasons, `credit.refused`, `routers`, the limit values, a profile's
-  header). The limits guard's `spelledFigures` fails a string or template in Worker and runner
-  source that spells, as a literal figure, the value of a constant its own function reads,
-  directly or through a constant built from it (`TEXT`, then a pattern of `TEXT_MAX`). Its
-  first run found four more copies, fixed here (Fact 17): `contract/src/envelope.ts` (a data
-  key's 32, `KEY_BYTES`), `contract/src/paths.ts` (`MAX_PATH_BYTES`' 4096, `MAX_NAME_BYTES`'
-  255) and `owner/src/files.ts` (an inline write's 4096, `INLINE_BYTES`).
+  header). The limits guard's `spelledFigures` fails a refusal's text in Worker and runner
+  source that spells, as a literal figure, the value of a constant its module defines or
+  reads, directly or through a constant built from it (`LIMIT_VALUE`, a pattern of
+  `LIMIT_VALUE_MAX`). Its first run, a function's scope, found four more copies, fixed here
+  (Fact 17): `contract/src/envelope.ts` (a data key's 32, `KEY_BYTES`),
+  `contract/src/paths.ts` (`MAX_PATH_BYTES`' 4096, `MAX_NAME_BYTES`' 255) and
+  `owner/src/files.ts` (an inline write's 4096, `INLINE_BYTES`).
+- **The rule at a module's scope** (review 6122a at 5d9fe9809). A function's scope missed a
+  message built apart from its check (`ringText`'s, beside `parseRing`'s `KIDS_MAX`) and a
+  constant a refusal throws, so the rule reads the whole module, a refusal's text only (a
+  query's `LIMIT 3` and a command's `2>&1` are none), and a figure with a hyphenated unit
+  (`32-byte`); a width in hex is an id's shape, which its pattern holds. It found nine more,
+  fixed here (Fact 17): `contract/src/envelope.ts` `ringText` (`KIDS_MAX`, `KEY_BYTES`),
+  `owner/src/files.ts` (a conflict copy's 4096, `MAX_PATH_BYTES`; a chunk read's 2, now
+  `BATCH_CHUNKS` in `contract/src/limits.ts`, of which `BATCH_BYTES` is built),
+  `owner/src/sandbox-time.ts` (a days read's 400, `DAYS_KEPT`, its check too), and five
+  unnamed CLI-record caps in `sources/src/check.ts`, now `CLI_FILES_MAX`,
+  `INERT_SCRIPTS_MAX`, `MATCHERS_MAX` and `MATCH_PATHS_MAX`, listed operator (an owner's
+  record holds no engine, `ownerRecord`).
 - **The guard's owed exit.** `LITERALS` (`ci/guards/limits.test.ts`), the branch whose owed
   line a row declaring `a literal, owed its name: ` must name its files on, is now
   `untangle/limits-literals-rest`, the line that owes the rest of the literals; no row
@@ -90,10 +103,15 @@ What decided the build, each claim about our code read at that commit:
    with a frozen SQL twin are a frozen bound each, held where the SQL spells them (`SPELLED`),
    a different mechanism; they go to `untangle/limits-literals-frozen`. The rest of the line's
    sites go to `untangle/limits-literals-rest`. Owed below.
-2. **A pattern is built from its width, not split from it.** `check.text` and `check.strings`
-   keep their callers: ``new RegExp(`^[^\\p{Cc}]{1,${TEXT_MAX}}$`, "u")`` holds no literal, so
-   the guard finds nothing in it, and the constant is tied. A separate width parameter
-   (Kubernetes' split) would change every caller for one pattern's sake.
+2. **A free text's width is the checker's parameter; a shape's is built into its pattern.**
+   `check.chars(value, max, what)` takes the width, so its refusal names it ("1 to `max`
+   characters, none a control character"); a free text calls it with its constant
+   (`TEXT_MAX`, `REASON_MAX`, `CITATION_MAX`), or tests `prose(max)`, the pattern it builds, and
+   names the constant itself (an authorize param); `check.text` keeps only shapes, and its
+   `max` defaults to none. A shape's pattern is built
+   from its width (`LIMIT_VALUE` from `LIMIT_VALUE_MAX`, `inbound-proof.ts`' `HEADER` from
+   `PROOF_HEADER_MAX`), so it holds no literal, its refusal reads the constant, and the
+   constant is tied.
 3. **A cap with no reason goes, not named** (Fact 15). The event's id, identity, challenge and
    time widths are removed, and the tests send each wider than the old cap and see it taken.
 4. **`fallbacks.path`'s 4 and `BODY_KEY`'s 64 go** (Fact 15). The path must equal one the
@@ -113,10 +131,13 @@ What decided the build, each claim about our code read at that commit:
 7. **A copied figure fails by source, not by a changed value.** A test that rebuilt each
    constant's messages at another value needs the checker's constants rebound (a module
    loaded twice, or every width passed in), a refactor for one test; and it holds only the
-   messages its cases reach. The source rule holds every text beside the constant it copies,
-   whoever writes it next, at the value it has; a message built in a function that reads no
-   constant, or a figure joined to a word (`64-hex`, `sha256`), is outside it, and 0 and 1,
-   every range's ends, are no figure of a cap.
+   messages its cases reach. The source rule holds every refusal's text in the module of the
+   constant it copies, whoever writes it next, at the value it has. A module is its scope, not
+   a function, so a message built apart from its check is held; a refusal's text only, so a
+   query's or a command's figures are not. 0 and 1, every range's ends, are no figure of a cap,
+   nor is a width in hex (an id's shape). Outside it, owed to `untangle/limits-literals-guard`:
+   a figure in a converted unit (`4 KiB` for 4,096), a figure in JSON, and a constant read only
+   in another module (a message built from a width its module never names).
 8. **A new literal cap is still the reviewer's to find** until the guard reads literal
    positions, whose net (which positions, which numbers ignored) is its own research
    (`untangle/limits-literals-guard`).
@@ -142,9 +163,13 @@ from a constant. Then each mutation, run once on the built tree, restored by `se
 | the module-state rule taking a built pattern's `g` flag | fails: `module-state.test.ts`, "sees const built = new RegExp(..., 'gu')" |
 | the `apps.ts` Not caps entry taken out | fails: the limits guard, `APP_TEXT_MAX is 1024, in no row of the limits audit and not listed as no cap` |
 | `LITERALS` back to `untangle/limits-literals` | fails: the limits guard's own test of the owed exit |
-| `authorize_params`' refusal back to "128", and `paths.ts`' to "4096" | fails: the limits guard, `check.ts:128: a text spells 128, TEXT_MAX's figure, which its function reads` and `paths.ts:116: ... 4096, MAX_PATH_BYTES's figure` |
+| `authorize_params`' refusal back to "128", and `paths.ts`' to "4096" | fails: the limits guard, `check.ts:128: a text spells 128, TEXT_MAX's figure, which its module reads` and `paths.ts:116: ... 4096, MAX_PATH_BYTES's figure` |
 | `spelledFigures` reading no constant through one built from it | fails: the guard's own test, `NAME_MAX` through `NAME` unfound |
 | the `routers` refusal naming no width again | fails: `sources-attacks.test.ts`, "refuses it with one more router" |
+| `spelledFigures` holding no constant a refusal throws (`refusal`'s `named` dropped) | fails: the guard's own test, `SAID`'s 128 (line 4) unfound |
+| `refusal` taking a constant whose text is another call's argument | fails: the guard's own test, `spawn('mount', ['hidepid=128'])` found (line 20) |
+| `FIGURE_IN_TEXT` passing a figure a hyphen follows again | fails: the guard's own test, `a 128-byte name` (line 15) unfound |
+| `ringText`'s refusal back to "64 kids" | fails: the limits guard, `envelope.ts:170: a text spells 64, KIDS_MAX's figure, which its module reads` |
 | `fallbacks.path` held to 4 keys of `BODY_KEY`'s 64 again | fails: `sources.test.ts`, "say where a vendor reads a request's fallback models ...": `fallbacks.path is a list of at most 4 valid strings` |
 
 ## Owed
@@ -171,4 +196,5 @@ from a constant. Then each mutation, run once on the built tree, restored by `se
 - [ ] `untangle/limits-literals-guard`: research first (Fact 14) on the limits guard reading
   the literal positions (a call, a comparison, a default, a quantifier: its net and the numbers
   it ignores), then the guard failing an unnamed literal cap in any file, so a new one is no
-  longer the reviewer's to find.
+  longer the reviewer's to find; and `spelledFigures`' bounds (decision 7): a figure in a
+  converted unit (`4 KiB`), a figure in JSON, and a constant read only in another module.

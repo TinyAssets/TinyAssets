@@ -91,7 +91,7 @@ export function ownerRecord(id: string, value: unknown): SourceRecord {
  * `limit_class`, each URL and cited page at most `URL_MAX` (2,048, the gateway's), and
  * `engines` empty (no CLI record runs on a custom key).
  * At their widest, every pattern and limit value of `"` and a backslash (two characters each
- * in JSON), the name and the fallbacks' `said` (512, `REASON`'s most) of lone surrogates (six
+ * in JSON), the name and the fallbacks' `said` (512, `REASON_MAX`) of lone surrogates (six
  * each, `\ud800`) and each number of 25 characters (the fallbacks' `most`, a whole one, 16:
  * `Number.MAX_SAFE_INTEGER`), they are 163,054 bytes compact, and the whole record beside
  * models filling the blob 211,115, a margin of 1.24
