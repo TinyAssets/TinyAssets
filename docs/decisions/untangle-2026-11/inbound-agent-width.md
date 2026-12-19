@@ -51,13 +51,13 @@ Full research: `ta-work/untangle/inbound-agent-width.research.md` (read at main 
 
 ## Found (Fact 17)
 
-Nine other agent-id columns spell `AGENT_ID`'s 128 again in SQL (`runs.agent` in each of its
-four makes, `conversations`, `run_schedules`, `native_agents`, `outside_clients` (migration
-23, with the grammar too) and `action_receipts`), and no guard holds any of them equal to
-`AGENT_ID`: the frozen-bounds guard reads only the contract's frozen bounds, and none is 128. A
-wider `AGENT_ID` would be refused by those tables' CHECKs, loudly, but nothing says they change
-together. It is its own PR: it ties several exported tables, `runs` among them, and changes the
-frozen-bounds guard's accounting of every other 128.
+Six other agent-id columns spell `AGENT_ID`'s 128 again in nine places in SQL (`runs.agent` in
+each of its four makes, `conversations`, `run_schedules`, `native_agents`, `outside_clients`
+(migration 23, with the grammar too) and `action_receipts`), and no guard holds any of them
+equal to `AGENT_ID`: the frozen-bounds guard reads only the contract's frozen bounds, and none
+is 128. A wider `AGENT_ID` would be refused by those tables' CHECKs, loudly, but nothing says
+they change together. It is its own PR: it ties several exported tables, `runs` among them, and
+changes the frozen-bounds guard's accounting of every other 128.
 
 ## Owed
 
