@@ -225,7 +225,14 @@ describe("the bundle builder", () => {
       .toEqual(["collection_rows 2", "message_bodies 1"]);
     expect(tables(`${I}/novel/.records/.conversation_memory.db`)).toEqual(["conversation_turns 2"]);
     expect(tables(`${I}/.records/.runs.db`)).toEqual(["branch_schedules 1"]);
-    expect(tables(`${I}/.records/.tinyassets.db`)).toEqual(["branch_definitions 1"]);
+    // A kept table whose definition names a dropped one is kept as it was, its link with it.
+    expect(tables(`${I}/.records/.tinyassets.db`))
+      .toEqual(["branch_definitions 1", "universe_rules 1"]);
+    const main = new DatabaseSync(join(work, sha(`${I}/.records/.tinyassets.db`)),
+                                  { readOnly: true });
+    expect(String(main.prepare("SELECT sql FROM sqlite_master WHERE name = 'universe_rules'")
+      .get()!["sql"])).toContain("REFERENCES universes(universe_id)");
+    main.close();
     const ledger = entries.find((e) => e.path === `${I}/.records/broker/message_ledger.db`)!;
     expect(bytesOf(bundle, ledger)
       .equals(readFileSync(join(f.account(ALICE), "message_ledger.db")))).toBe(true);
