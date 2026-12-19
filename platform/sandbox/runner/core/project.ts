@@ -7,13 +7,14 @@
  * holds only what its feed let it read, so it projects only that. Made by the sync agent's own
  * user, never root; links are never synced, and the last projection's are taken away first.
  */
-import { existsSync, lstatSync, readdirSync, symlinkSync, unlinkSync } from "node:fs";
+import { existsSync, lstatSync, readdirSync, symlinkSync } from "node:fs";
 import { join, relative } from "node:path";
 
 import { skillUnion } from "../../../contract/src/agent-definition";
 import { AGENTS_DIR, WORKSPACE } from "../../../contract/src/paths";
 
 import { safeDirs } from "./fsafe";
+import type { Left } from "./left";
 
 function isDir(path: string): boolean {
   try {
@@ -63,28 +64,36 @@ export function skillsOf(workspace: string, agent: string): Map<string, string> 
 
 /**
  * The agent's projection made (`workspace` the local `/workspace`), the links made returned
- * for the next projection to take away; `previous` the last one's.
+ * for the next projection to take away; `previous` the last one's. A link, or a skills path's
+ * folder, its user may not make or take away (`left`, sync-in's: a run made the folder
+ * read-only) is told and left; a link left is returned with those made, for the next to take
+ * away, and each sync-in projects anew, so what was refused is made once it can be.
  */
 export function project(workspace: string, agent: string, skillsPaths: readonly string[],
-                        previous: readonly string[]): string[] {
-  for (const link of previous) {
-    if (isLink(link)) {
-      unlinkSync(link);
-    }
-  }
+                        previous: readonly string[], left: Left): string[] {
+  const named = (at: string) => join(WORKSPACE, relative(workspace, at));
+  const made = previous.filter((link) => isLink(link) && !left.remove(named(link), link));
   const agentDir = agentFolder(workspace, agent);
   const chosen = skillsOf(workspace, agent);
-  const made: string[] = [];
   for (const path of skillsPaths) {
     const target = join(agentDir, path);
-    safeDirs(agentDir, target, 0o2775);
+    try {
+      safeDirs(agentDir, target, 0o2775);
+    } catch (error) {
+      left.unwritten(named(target), error);
+      continue;
+    }
     for (const [name, skill] of chosen) {
       const at = join(target, name);
       if (skill === at || existsSync(at) || isLink(at)) {
         continue;  // the skill itself (an engine reading `.agents/skills`), or one there
       }
-      symlinkSync(skill, at);
-      made.push(at);
+      try {
+        symlinkSync(skill, at);
+        made.push(at);
+      } catch (error) {
+        left.unwritten(named(at), error);
+      }
     }
   }
   return made;
