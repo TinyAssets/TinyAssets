@@ -11,9 +11,9 @@
  * is refused, and one erased moments ago reaches an object holding only its tombstone, which
  * makes nothing (`owner/src/admission.ts`).
  */
-import { keyed } from "./checks";
-import { OWNER_ENTRY } from "./ids";
-import { principal } from "./text";
+import { keyed } from "./checks.ts";
+import { OWNER_ENTRY } from "./ids.ts";
+import { principal } from "./text.ts";
 
 /** `o:<owner>`: admitted at sign-up (`admitted`), or erased (`erased`), with when. */
 export interface OwnerEntry {
