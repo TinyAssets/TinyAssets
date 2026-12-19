@@ -6,7 +6,7 @@ import { runInDurableObject } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 
 import { WriteGate } from "../src/gate";
-import { Notices, NOTICES_KEPT } from "../src/notices";
+import { CUT_SHORT, Notices, NOTICES_KEPT } from "../src/notices";
 import { NOTICE_DETAIL } from "../../contract/src/limits";
 import { VENDOR_LIMIT } from "../../contract/src/run-events";
 import type { OwnerDO } from "../src/owner-do";
@@ -14,7 +14,7 @@ import { MUSE, rig } from "./ledger-support";
 import { failure } from "./support";
 
 describe("the owner's notices", () => {
-  it("keep only the newest NOTICES_KEPT, newest first, each detail cut", async () => {
+  it("keep only the newest NOTICES_KEPT, newest first, each detail cut saying so", async () => {
     const r = await rig();
     const kept = await runInDurableObject(r.stub, async (_instance: OwnerDO, state) => {
       const gate = new WriteGate(state.storage);
@@ -28,6 +28,26 @@ describe("the owner's notices", () => {
     expect(kept[0]!.detail.startsWith(`${NOTICES_KEPT + 4} `)).toBe(true);
     expect(kept.at(-1)!.detail.startsWith("5 ")).toBe(true);
     expect([...kept[0]!.detail].length).toBe(NOTICE_DETAIL);
+    expect(kept.every(({ detail }) => detail.endsWith(CUT_SHORT))).toBe(true);
+  });
+
+  it("keep a detail of NOTICE_DETAIL characters whole, and find a state's cut notice by its " +
+     "subject to let it go", async () => {
+    const r = await rig();
+    const subject = `${"s".repeat(NOTICE_DETAIL - 4)}:`;
+    const seen = await runInDurableObject(r.stub, async (_instance: OwnerDO, state) => {
+      const gate = new WriteGate(state.storage);
+      const notices = new Notices(gate.storage);
+      await gate.write(() => notices.add("probe", "w".repeat(NOTICE_DETAIL), 1));
+      await gate.write(() => notices.state("model_chosen", subject, `${subject} its own`, 2));
+      const both = notices.list().map(({ detail }) => detail);
+      await gate.write(() => notices.state("model_chosen", subject, null, 3));
+      return { both, after: notices.list().map(({ type }) => type) };
+    });
+    expect(seen.both.map((detail) => [...detail].length)).toEqual([NOTICE_DETAIL, NOTICE_DETAIL]);
+    expect(seen.both[0]!.endsWith(CUT_SHORT)).toBe(true);
+    expect(seen.both[1]).toBe("w".repeat(NOTICE_DETAIL));
+    expect(seen.after).toEqual(["probe"]);
   });
 
   it("keep one notice of a refusal, which its repeat moves to the newest, dated then, with " +

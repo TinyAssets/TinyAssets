@@ -38,7 +38,7 @@ import {
   recorder, runnerBinding, startOf,
 } from "./runs-support";
 import { signedIn } from "./ledger-support";
-import { failure } from "./support";
+import { drainDue, failure } from "./support";
 
 afterEach(() => {
   vi.useRealTimers();
@@ -317,6 +317,122 @@ describe("a schedule the vendor's limit met", () => {
   });
 });
 
+describe("a scheduled run waiting when the vendor's limit met its plan", () => {
+  /** Claude Code's report of the plan's window rejected to `reset`. */
+  const window = (reset: number) => [
+    { seq: 1, at: 1, event: { type: "rate_limit_event", session_id: "s", rate_limit_info: {
+      status: "rejected", resetsAt: reset, rateLimitType: "five_hour",
+      isUsingOverage: false } } },
+    { seq: 2, at: 2, event: { type: "result", is_error: true, result: "limit reached" } }];
+
+  /** Claude Code's report of the plan's usage limit, no reset stated. */
+  const billing = [{ seq: 1, at: 1, event: { type: "assistant", message: { content: [] },
+                                             error: "billing_error" } }];
+
+  /** The sandbox's starts the recorder saw, by run. */
+  const starts = async (r: Gated) => (await recorder(r.stub)).starts.map((start) => start.run);
+
+  /**
+   * Claude's plan in the sandbox refused main's run with `frames`; then main's schedule
+   * (`trigger`) fired while the owner's computer, its own sign-in to the plan, was busy with
+   * desk's run, so its run was written waiting for room there; then the computer was removed,
+   * so at the run's turn only the plan at its limit could take it. The waiting run.
+   */
+  async function waitingOffLimit(r: Gated, frames: readonly unknown[],
+                                 trigger: { cron: string } | { at: number }): Promise<string> {
+    await defineAgent(r.stub, r.bind(), "main", CLAUDE);
+    await defineAgent(r.stub, r.bind(), "desk", CLAUDE);
+    await ownerPlaces(r.stub, r.bind(), (places) => ({ ...places,
+                                                     agents: { desk: { places: ["device"] } } }));
+    const { run, start } = await ownerRun(r.stub, r.bind());
+    expect(run).toMatchObject({ engine: "claude-code", place: "sandbox" });
+    await r.stub.runEvents(runnerBinding(r, start), { frames: frames as never,
+                                                      end: { exit_code: 1 } });
+    expect(await status(r, run)).toMatchObject({ state: "failed", code: "vendor_limit" });
+    const device = await paired(r);
+    const link = await attach(r, device);
+    await report(r, device, link, { capacity: 1 });
+    await placedAt(r, device, link, "desk");
+    await r.stub.agentRun(r.bind(), { agent: "main", input: "brief", ...trigger });
+    await sqlIn(r.stub, "UPDATE run_schedules SET next_at = ?", Date.now() / 1000 - 1);
+    await lanePass(r);
+    const [scheduled] = (await r.stub.runList(r.bind(), { limit: 1 })).runs;
+    expect(scheduled).toMatchObject({ agent: "main", initiator: "schedule", state: "waiting",
+                                      code: DEVICE_BUSY });
+    await r.stub.deviceRevoke(r.bind(), { device_id: device });
+    return scheduled!.run_id;
+  }
+
+  /**
+   * `run`'s state, what holds it and its code, as its row stands, and whether the sandbox saw
+   * its start: read from the rows, as a door the test calls hands its own control record, which
+   * rings what waits for a place.
+   */
+  async function where(r: Gated, run: string) {
+    const [row] = await sqlIn(r.stub, "SELECT state, held, code FROM runs WHERE id = ?", run);
+    return { ...row, started: (await starts(r)).includes(run) };
+  }
+
+  it("keeps it waiting at its turn, never started on the plan before the reset its vendor " +
+     "stated, then starts it there at the reset", async () => {
+    const r = await gated();
+    const reset = Math.floor(Date.now() / 1000) + 3 * 3_600;
+    const run = await waitingOffLimit(r, window(reset), { cron: "0 7 * * *" });
+    await lanePass(r);
+    expect(await where(r, run)).toEqual({ state: "waiting", held: "place",
+                                          code: "place_waiting", started: false });
+    // Told as its fire would be: its schedule says why, and the plan's notice its reset.
+    expect(await sqlIn(r.stub, "SELECT last_error FROM run_schedules"))
+      .toEqual([{ last_error: VENDOR_HELD }]);
+    expect((await sqlIn(r.stub, "SELECT detail, said FROM owner_notices WHERE type = ?",
+                        VENDOR_LIMIT)).map(({ detail, said }) => ({
+      holds: String(detail).includes("a waiting run of it starts at it"), said })))
+      .toEqual([{ holds: true, said: new Date(reset * 1000).toISOString() }]);
+    // The reset passes, and nothing else happens: the lane's own alarm starts it on the plan.
+    later(reset - Date.now() / 1000 + 1);
+    await drainDue(r.stub);
+    expect(await where(r, run)).toMatchObject({ state: "running", started: true });
+    expect(await startOf(r.stub, run)).toMatchObject({ engine: "claude-code",
+                                                       credential: "vendor_login" });
+  });
+
+  it("starts it on the plan at its turn once the reset its vendor stated has passed",
+     async () => {
+    const r = await gated();
+    const reset = Math.floor(Date.now() / 1000) + 3 * 3_600;
+    const run = await waitingOffLimit(r, window(reset), { cron: "0 7 * * *" });
+    await sqlIn(r.stub, "UPDATE vendor_limits SET reset = ?", Date.now() / 1000 - 1);
+    await lanePass(r);
+    expect(await where(r, run)).toMatchObject({ state: "running", started: true });
+    expect(await startOf(r.stub, run)).toMatchObject({ engine: "claude-code",
+                                                       credential: "vendor_login" });
+  });
+
+  it("with no reset stated, keeps a repeating schedule's run waiting until a run is served on " +
+     "the plan, and starts a one-off's there, as their fires do", async () => {
+    const cron = await gated();
+    const repeating = await waitingOffLimit(cron, billing, { cron: "0 7 * * *" });
+    await lanePass(cron);
+    expect(await where(cron, repeating)).toEqual({ state: "waiting", held: "place",
+                                                   code: "place_waiting", started: false });
+    // The owner's own run is the try: served on the plan, it ends the limit, and the waiting
+    // run starts there.
+    const { run, start } = await ownerRun(cron.stub, cron.bind());
+    expect(run).toMatchObject({ engine: "claude-code", place: "sandbox" });
+    await cron.stub.runEvents(runnerBinding(cron, start), { frames: [
+      { seq: 1, at: 1, event: { type: "result", is_error: false, result: "done" } }],
+                                                            end: { exit_code: 0 } });
+    expect(await status(cron, run)).toMatchObject({ state: "succeeded" });
+    await drainDue(cron.stub);
+    expect(await where(cron, repeating)).toMatchObject({ state: "running", started: true });
+    // A one-off cannot wait for a reset none stated: it starts where the rule places it.
+    const once = await gated();
+    const oneOff = await waitingOffLimit(once, billing, { at: Date.now() / 1000 + 3600 });
+    await lanePass(once);
+    expect(await where(once, oneOff)).toMatchObject({ state: "running", started: true });
+  });
+});
+
 describe("the owner's Move to… of one run", () => {
   it("tells no move of the agent's runs for the run the owner moved, nor for the next one the " +
      "rule places where it placed the one before", async () => {
@@ -552,6 +668,74 @@ describe("a device's run whose TinyAssets quit", () => {
     const plain = await placedAt(r, device, link);
     await posted(r, device, plain.start, 1, [], { exit_code: 143 });
     expect(await status(r, plain.run)).toMatchObject({ state: "failed", code: "exit" });
+  });
+
+  it("is settled failed when its engine ended with no answer read, though it exited 0, and for " +
+     "the quit if it quit", async () => {
+    const r = await gated();
+    await defineAgent(r.stub, r.bind(), "main", CLAUDE);
+    const device = await paired(r);
+    const link = await attach(r, device);
+    await report(r, device, link);
+    const silent = await placedAt(r, device, link);
+    await posted(r, device, silent.start, 1, [INIT("sess-d")], { exit_code: 0 });
+    expect(await status(r, silent.run)).toMatchObject({ state: "failed", code: "no_answer" });
+    const quit = await placedAt(r, device, link);
+    await posted(r, device, quit.start, 1, [{ type: QUIT_FRAME }], { exit_code: 0 });
+    expect(await status(r, quit.run)).toMatchObject({ state: "failed", code: DEVICE_QUIT });
+  });
+
+  it("is settled failed for the quit when its device quit it, though its engine answered first " +
+     "and exited 0: what it said before the stop is no answer", async () => {
+    const r = await gated();
+    await defineAgent(r.stub, r.bind(), "main", CLAUDE);
+    const device = await paired(r);
+    const link = await attach(r, device);
+    await report(r, device, link);
+    const { run, start } = await placedAt(r, device, link);
+    await posted(r, device, start, 1, [INIT("sess-q"), { type: "result", result: "I'll check" },
+                                       { type: QUIT_FRAME }], { exit_code: 0 });
+    expect(await status(r, run)).toMatchObject({ state: "failed", code: DEVICE_QUIT });
+  });
+
+  describe("keeps its quit beside each other fact its batches read, so it fails for it", () => {
+    const ANSWER = { type: "result", result: "half done" };
+    const LIMIT = { type: "rate_limit_event", rate_limit_info: {
+      status: "rejected", isUsingOverage: false,
+      resetsAt: Math.floor(Date.now() / 1000) + 3_600 } };
+    const DEFERRED = { type: "result", result: "", stop_reason: "tool_deferred" };
+    /** A device run's state and code once its `batches` are posted, the last with its end. */
+    const ended = async (batches: unknown[][]) => {
+      const r = await gated();
+      await defineAgent(r.stub, r.bind(), "main", CLAUDE);
+      const device = await paired(r);
+      const link = await attach(r, device);
+      await report(r, device, link);
+      const { run, start } = await placedAt(r, device, link);
+      let seq = 1;
+      for (const [at, events] of batches.entries()) {
+        await posted(r, device, start, seq, events,
+                     at === batches.length - 1 ? { exit_code: 0 } : null);
+        seq += events.length;
+      }
+      const { state, code } = await status(r, run) as { state: string; code: string | null };
+      return { state, code };
+    };
+
+    it("a vendor's limit read in the quit's batch, its end in the next", async () => {
+      expect(await ended([[ANSWER, LIMIT, { type: QUIT_FRAME }], []]))
+        .toEqual({ state: "failed", code: VENDOR_LIMIT });
+    });
+
+    it("a vendor's limit read in a batch after the quit's", async () => {
+      expect(await ended([[ANSWER, { type: QUIT_FRAME }], [LIMIT], []]))
+        .toEqual({ state: "failed", code: VENDOR_LIMIT });
+    });
+
+    it("a deferred stop read with the quit", async () => {
+      expect(await ended([[{ type: QUIT_FRAME }, DEFERRED], []]))
+        .toEqual({ state: "failed", code: DEVICE_QUIT });
+    });
   });
 
   it("is settled unknown for the quit once its heartbeat lapses with no end, never away",

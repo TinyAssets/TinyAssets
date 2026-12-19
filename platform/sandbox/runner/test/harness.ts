@@ -688,7 +688,10 @@ const done = () => {
   if (plan.stderr) {
     process.stderr.write(plan.stderr + "\n");
   }
-  const exit = () => setTimeout(() => process.exit(plan.exit || 0), plan.sleepMs || 0);
+  // Its lines written whole first, as a CLI's are: a line past the pipe's buffer is still
+  // queued when its write returns, and an exit then would drop its tail.
+  const exit = () => process.stdout.write("", () =>
+    setTimeout(() => process.exit(plan.exit || 0), plan.sleepMs || 0));
   if (plan.holdUntil) {
     const poll = () => fs.existsSync(plan.holdUntil) ? call(plan.after).then(exit, exit)
       : setTimeout(poll, 20);

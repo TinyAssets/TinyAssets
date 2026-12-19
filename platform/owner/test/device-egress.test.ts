@@ -19,7 +19,7 @@ import {
   placedAt, report,
 } from "./device-support";
 import { gated, type Gated } from "./gateway-support";
-import { defineAgent, later, ownerPlaces } from "./runs-support";
+import { answeredEnd, defineAgent, later, ownerPlaces } from "./runs-support";
 import { failure, inFiles } from "./support";
 
 afterEach(() => {
@@ -58,7 +58,7 @@ describe("a device's run's calls", () => {
     await r.stub.runEvents(binding, { frames: [] });
     expect((await r.stub.agentStatus(r.bind(), { run_id: start.run }))).toMatchObject({
       state: "running" });
-    await r.stub.runEvents(binding, { frames: [], end: { exit_code: 0 } });
+    await r.stub.runEvents(binding, answeredEnd());
     expect((await r.stub.agentStatus(r.bind(), { run_id: start.run }))).toMatchObject({
       state: "succeeded" });
     // Settled, its grant is gone: the key and the secret together reach nothing.

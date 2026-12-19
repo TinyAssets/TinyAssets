@@ -1013,7 +1013,8 @@ export class Launcher implements RunHost {
   }
 
   /**
-   * The `runs` lane's pass: runs whose runner was lost settled `unknown`; then each waiting
+   * The `runs` lane's pass: runs whose runner was lost settled `unknown`, and the vendors'
+   * limits whose reset passed ended (`resetsPassed`, ringing a run they held); then each waiting
    * run whose turn came started, oldest first, through the same admission as a door's (one
    * its turn refuses settles `failed`, its refusal its error); then each mail to one of the
    * owner's agents that no run took, oldest first, starting that agent's run (`#deliver`);
@@ -1050,6 +1051,7 @@ export class Launcher implements RunHost {
     await this.#o.door(() => {
       this.runs.lost(clock());
       this.runs.offerOn(clock());
+      this.runs.resetsPassed(clock());
     });
     await this.reapply();
     while (clock() < until) {
