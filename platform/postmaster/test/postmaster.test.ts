@@ -77,6 +77,49 @@ describe("the postmaster", () => {
       .toBe("invalid");
   });
 
+  it("carries one owner's read of another's published package, whole, and of nothing else",
+     async () => {
+    const [alice, bob] = [await admitted(), await admitted()];
+    const own = { owner: bob, caller: bob, origin: null, control: OPEN_RECORD };
+    const BOB = OWNER.getByName(bob);
+    const asked = (door: string, ...request: unknown[]) =>
+      POSTMASTER.call(alice, bob, door, ...request);
+    expect(await asked("publishedPackages")).toEqual({ packages: [], refused: [] });
+    expect(await refused(() => asked("publishedFiles", { package: "main" })))
+      .toEqual(["not_found", "no published package main"]);
+    // Bob publishes, as only the owner itself may write its own trees: in its session.
+    const { session } = await BOB.sessionOpen({ ...own,
+                                                authenticated_at: Math.floor(Date.now() / 1000) });
+    await BOB.fileWrite({ ...own, session }, {
+      path: "/workspace/published.json", expected_etag: null,
+      content: JSON.stringify({ packages: ["main"] }) });
+    const { packages } = await asked("publishedPackages") as { packages: { package: string }[] };
+    expect(packages.map((each) => each.package)).toEqual(["main"]);
+    const files = new Map<string, string>();
+    let next: object | null = null;
+    do {
+      const page = await asked("publishedFiles", { package: "main", ...next }) as {
+        entries: { path: string; kind: string; bytes?: Uint8Array }[]; next: object | null };
+      for (const entry of page.entries.filter((each) => each.kind === "file")) {
+        files.set(entry.path, new TextDecoder().decode(entry.bytes));
+      }
+      next = page.next;
+    } while (next !== null);
+    expect(files.size).toBeGreaterThan(0);
+    for (const [path, text] of files) {
+      const read = await BOB.fileText(own, { path: `/workspace/agents/main/${path}` }) as
+        unknown as { text: string };
+      expect([path, read.text]).toEqual([path, text]);
+    }
+    // The publisher's other files are not reached through it, however they are named.
+    expect((await refused(() => asked("publishedFiles", { package: "main",
+                                                          after: "../../USER.md", offset: 1,
+                                                          state: "0".repeat(64) })))[0])
+      .toBe("invalid");
+    expect(await refused(() => asked("fileRead", { path: "/workspace/USER.md" })))
+      .toEqual(["refused", "the account answers its owner's own callers only"]);
+  });
+
   it("carries an owner's bound doors alone: never its fetch, alarm or unbound doors",
      async () => {
     const [alice, bob] = [await admitted(), await admitted()];

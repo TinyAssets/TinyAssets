@@ -225,11 +225,14 @@ const TOKENS: readonly BindingKind[] = Object.freeze(["egress", "sync", "run"]);
 
 /**
  * The refusal of a binding of kind `presented` at a door of a caller that takes `takes`, but
- * not it: an import's, the platform's and an inbound route's binding each reach their own
- * doors alone, and those doors take no other; a sandbox door (one that takes the egress or
- * the sync token, or a run alone) takes no other, nor does a device's; then the platform's
- * doors take only the
- * platform, and the owner's account no sandbox token.
+ * not it. Every caller of `CALLER_BINDINGS` whose kinds hold no `account` takes them alone,
+ * and each such kind has a check here: presented at another's door, or another at its own.
+ * The first check that holds answers, in this order: no binding; another owner, at its
+ * owner's account doors and then any other at a visitor's door, so a visitor learns only
+ * whose a door is; the import's, the platform's binding, an inbound route's and a device's,
+ * each its own doors' alone; a sandbox's door; the platform's door, but for a sandbox token;
+ * and last a sandbox token anywhere else. A caller that comes to take a kind alone adds its
+ * check in this order.
  */
 function notTaken(presented: BindingKind, takes: readonly BindingKind[], tier: boolean): Refusal {
   if (presented === "none") {
@@ -238,6 +241,9 @@ function notTaken(presented: BindingKind, takes: readonly BindingKind[], tier: b
   // Another owner, at a door its owner's account takes; at any other, the door's own answer.
   if (presented === "visitor" && takes.includes("account")) {
     return new Refusal("refused", OWN_CALLERS);
+  }
+  if (takes.includes("visitor") && !takes.includes("account")) {
+    return new Refusal("refused", VISITORS_ONLY);
   }
   if (presented === "import" || takes.includes("import")) {
     return new Refusal("refused",
@@ -308,6 +314,8 @@ type RunNeed = "converse" | "run_agents" | null;
 const OUTSIDE_SESSION = "an outside client's call never carries the owner's session";
 /** Another owner, a visitor, at a door whose caller takes none. */
 const OWN_CALLERS = "the account answers its owner's own callers only";
+/** Any caller but another owner visiting, at a door only a visitor takes. */
+const VISITORS_ONLY = "only another owner, visiting through the postmaster, reads this door";
 export const OWN_CARD = "only an outside client files its own agent's registration";
 /** A sandbox token's binding at any door but its own, and any other binding at those. */
 export const SANDBOX_DOORS = "a sandbox's token reaches its own doors only";
@@ -1156,7 +1164,8 @@ export class OwnerDO extends DurableObject<OwnerEnv> implements OwnerDoors {
     switch (row.caller) {
       case "account":
       case "session":
-      case "visitors": {
+      case "visitors":
+      case "visitor": {
         const held = this.#bind(binding, row.caller, row);
         return bound(held.binding, this.#account(held));
       }

@@ -1051,8 +1051,12 @@ platform's tests, and `platform/deploy/` is release-critical (d3 §B2–§B4, §
     `untangle/packages`: the format and install by copy, done (`packages.md`); 8, the template
     picker, done (`untangle/template-picker`, `template-picker.md`); "published by any owner",
     one owner's package found and installed by another through the postmaster
-    (`postmaster.md`), owed on its package-directory line (`untangle/package-directory`,
-    through the postmaster's Worker, landed in `untangle/postmaster-worker`).
+    (`postmaster.md`): its publisher's half landed (`untangle/package-directory`,
+    `package-directory.md`); the rest is owed on the line below.
+  - [ ] 9, its rest: one owner's published package installed by another, through the sender's
+    half of the postmaster (a queue ring and an outbox, `postmaster-worker.md`'s Owed line), the
+    copy landing whole, verbatim and the installer's own (`untangle/package-directory-2`,
+    `package-directory.md`).
   - [x] 10. Code mode off by default until H2 passes (§5; `untangle/codemode-off`): the owner's
     switch off by default, `code` withheld and refused saying why (`codemode-off.md`).
   - [ ] 11. Fact 15: each retention an owner setting, off keeping forever, or a ceiling with its
@@ -1088,9 +1092,10 @@ platform's tests, and `platform/deploy/` is release-critical (d3 §B2–§B4, §
     their senders (`untangle/postmaster-worker`, `postmaster-worker.md`); the sender's half, with
     its outbox, is owed by that log's Owed line, with its first sender, whenever that lands;
     S6's visitors, the one sender that may come before the window, hold it through the
-    `app-serving` row. The doors that take no binding are each reached only through what names
-    their owner for it (`untangle/unbound-doors`, `unbound-doors.md`), so the `postmaster` row
-    is `proven-by-test-only` (`postmaster.md` decision 3).
+    `close` the checklist runs before `routes`, which refuses while an app has no door
+    (`s6-app-serving-2.md`). The doors that take no binding are each reached only through what
+    names their owner for it (`untangle/unbound-doors`, `unbound-doors.md`), so the
+    `postmaster` row is `proven-by-test-only` (`postmaster.md` decision 3).
   - [x] 17. Kimi's record, lock, template install, probes and plan lines dropped, with the
     sign-in regions and the resume in a working directory only it used
     (`untangle/drop-kimi`; `untangle-2026-11/drop-kimi.md` says what brings it back).
@@ -1418,8 +1423,8 @@ real data, in step 5 (d3 §P).
   agents' mailboxes.
 - [ ] S6, the app manifest and agent players, with the app's view of mail-started runs and
   agents' chains; the owner app is among the interfaces it lets the owner customize, and its app
-  serving comes before the cutover (`s6-app-serving.md`'s `untangle/s6-app-serving-2` owed
-  line; `founder-answers.md` call 7).
+  serving, for each app a census counts, comes before the cutover (`s6-app-serving-2.md`'s
+  `untangle/s6-app-serving-3` owed line; `founder-answers.md` call 7).
 - [ ] S8, real-time tiers. (S7, the device runner, moved to Step 5's placement block.)
 - [ ] ADR-040 decision 5's engineering target that no placement lane holds: a client's run
   on the client's own main agent (`untangle/place-client-main`).
