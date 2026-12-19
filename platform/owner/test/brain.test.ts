@@ -2,10 +2,10 @@
  * The shared brain's doors: an outside agent's write-back (`fileAppend`, additive; `fileEdit`, one
  * exact occurrence at its etag; `fileWrite` with text), its first reads waiting for a new owner's
  * seed, and the owner's connected apps by vendor (`outsideAgents`' `apps`, from the vendor each
- * client's sign-in named).
+ * client's sign-in or its key's mint named).
  */
 import { env } from "cloudflare:workers";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { FILE_CONFLICT } from "../src/files";
 import { CHUNK_BYTES, INLINE_BYTES } from "../../contract/src/limits";
@@ -19,7 +19,8 @@ import { AGENTS_OWNER_ONLY } from "../src/paths";
 import { MUSE, rig, type Rig, unseededRig } from "./ledger-support";
 import { connectUrl } from "../../contract/src/apps";
 import { APPS_PAGE } from "../../contract/src/identity";
-import { failure, text } from "./support";
+import { Grants } from "../src/grants";
+import { failure, inObject, inStores, text } from "./support";
 
 const NOTES = "/workspace/notes.md";
 const OTHER: Origin = Object.freeze({ client: "c".repeat(64), family: "d".repeat(64) });
@@ -318,6 +319,52 @@ describe("the owner's connected apps (agents_list's apps)", () => {
       .toMatchObject({ vendor: null });
     await r.stub.grantRevoke(r.bind(null), { client: apiKeyOrigin("1".repeat(16)).client });
     expect((await connected()).map((app) => app.id)).toEqual(["muse"]);
+  });
+
+  it("refuses a set that names an app for a grant that is there already, loudly, so no set " +
+     "renames a client's app", async () => {
+    const r = await rig();
+    const set = Grants.prototype.set;
+    let again = "";
+    // The mint's own set, then the same change again on the row it made, in its call.
+    const spy = vi.spyOn(Grants.prototype, "set").mockImplementation(function (
+        this: Grants, ...args: Parameters<Grants["set"]>) {
+      const made = set.apply(this, args);
+      const [session, change, now] = args;
+      try {
+        set.call(this, session, { ...change, expected_revision: made.revision }, now);
+        again = "made";
+      } catch (error) {
+        again = (error as Error).message;
+      }
+      return made;
+    });
+    try {
+      await r.stub.keyMint(r.session(null), { key_id: "4".repeat(16), name: "key 4", scopes: [],
+                                              app: "copilot" });
+    } finally {
+      spy.mockRestore();
+    }
+    expect(again).toBe("a client's app is named with its first row, never after");
+    const rows = (await r.stub.grantList(r.bind(null))).clients;
+    expect(rows.find((c) => c.client === apiKeyOrigin("4".repeat(16)).client))
+      .toMatchObject({ vendor: "copilot", revision: 1 });
+  });
+
+  it("counts in Other apps only the signed-in clients no listed app matched, never a key made " +
+     "for an app no longer listed", async () => {
+    const r = await rig();
+    await r.stub.keyMint(r.session(null), { key_id: "5".repeat(16), name: "key 5", scopes: [],
+                                            app: "copilot" });
+    await r.stub.outsideAgents(r.bind(MUSE, { vendor: { id: "muse", verified: false } }));
+    // Both apps leave apps.json; their rows keep the ids they were filed under.
+    await inObject(r.stub, (_store, state) => {
+      state.storage.sql.exec(
+        "UPDATE outside_clients SET vendor = 'retired' WHERE vendor IN ('copilot', 'muse')");
+    });
+    const apps = await inStores(r.stub, ({ grants }) => grants.apps());
+    expect(apps.filter((app) => app.connected).map((app) => [app.id, app.connections]))
+      .toEqual([[null, 1]]);
   });
 
   it("names the connect page on every answer, one that lists no app too, for an app with no " +

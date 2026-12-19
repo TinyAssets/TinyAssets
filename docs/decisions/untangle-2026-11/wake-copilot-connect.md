@@ -38,11 +38,13 @@ Read 2026-12-19 from GitHub's own pages (the entry's `source`) and Atlassian's:
    `apps.json`'s ids (the door table's optional field), and the key's grant records it as its
    `vendor`, unverified, written with the grant's first row as a sign-in's is
    (`Grants.set`). The one check that a vendor is an app is `grants.ts` `appId`, which the
-   sign-in's `admit` and the set both call. `Grants.apps()` counts an app connected while any
-   live grant names it, a sign-in's or a key's; "Other apps" stays the signed-in clients no
-   app matched, since a key for no app is the owner's own. So Muse's key path files under
-   Muse too, and a run handed to Copilot's agent names its app (`launch.ts`). No migration:
-   the column was any app's id already (migration 4).
+   sign-in's `admit` and the set both call; a set naming an app for a row already there is
+   refused, never dropped (Fact 8). `Grants.apps()` counts an app connected while any live
+   grant names it, a sign-in's or a key's; "Other apps" stays the signed-in (MCP) clients no
+   listed app matched, since a key for no app, or for an app no longer listed, is the
+   owner's own. So Muse's key path files under Muse too, and a run handed to Copilot's agent
+   names its app (`launch.ts`). No migration: the column was any app's id already
+   (migration 4).
 3. **The doors** pass the body's `app` on to the mint as sent; the object's door table refuses
    one that is not text and `appId` one that is no app's (a doors-side type check was built,
    survived its mutation, and was removed). `keys.ts`'s own copy of the mint's request type

@@ -146,8 +146,8 @@ export type Client = {
   readonly first_seen: number;
   readonly last_seen: number;
   /**
-   * Which of `apps.json`'s vendors the client is, as its sign-in knew it (migration 4),
-   * or null; `vendor_verified` 1 when its CIMD host verified it.
+   * Which of `apps.json`'s vendors the client is, as its sign-in or its key's mint named it
+   * (migration 4), or null; `vendor_verified` 1 when its CIMD host verified it.
    */
   readonly vendor: string | null;
   readonly vendor_verified: number;
@@ -178,7 +178,8 @@ export interface GrantChange {
   readonly agent?: unknown;
   /**
    * The `apps.json` app the client is, as the owner names it (a key's mint: the app the key is
-   * for), unverified: written with the grant's first row and kept, as a sign-in's is.
+   * for), unverified: written with the grant's first row and kept, as a sign-in's is; a set
+   * naming one for a row that is there already is refused.
    */
   readonly vendor?: unknown;
 }
@@ -390,27 +391,29 @@ export class Grants {
   /**
    * The owner's connected AI apps, by vendor (`agents_list`'s `apps`): each of `apps.json`'s
    * apps, connected when a live grant names it (a sign-in's, or a key the owner made for it),
-   * with how many and when last seen; and, when there are any, the live MCP grants no app
-   * matched, as one line (a key for no app is the owner's own, no app's). Bounded by the
-   * apps, not the grants. A read.
+   * with how many and when last seen; and, when there are any, the live signed-in (MCP)
+   * clients no listed app matched, as one line. A key for no app, or for an app no longer
+   * listed, is the owner's own: no app's, and no signed-in client's. Bounded by the apps and
+   * the vendors the grants name. A read.
    */
   apps(): ConnectedApp[] {
-    const rows = this.#sql.exec<{ vendor: string | null; n: number; verified: number;
-                                  seen: number }>(
-      "SELECT vendor, count(*) AS n, max(vendor_verified) AS verified, max(last_seen) AS seen " +
-      "FROM outside_clients WHERE mode != 'revoked' AND (source = 'mcp' OR vendor IS NOT NULL) " +
-      "GROUP BY vendor")
+    const rows = this.#sql.exec<{ vendor: string | null; mcp: number; n: number;
+                                  verified: number; seen: number }>(
+      "SELECT vendor, source = 'mcp' AS mcp, count(*) AS n, max(vendor_verified) AS verified, " +
+      "max(last_seen) AS seen FROM outside_clients " +
+      "WHERE mode != 'revoked' AND (source = 'mcp' OR vendor IS NOT NULL) GROUP BY vendor, mcp")
       .toArray();
-    const by = new Map(rows.map((row) => [row.vendor, row]));
     const listed: ConnectedApp[] = appList().map((app) => {
-      const row = by.get(app.id);
-      return { id: app.id, name: app.name, connected: row !== undefined,
-               connections: row?.n ?? 0, verified: row !== undefined && row.verified === 1,
-               last_used: row === undefined ? null : iso(row.seen),
+      const mine = rows.filter((row) => row.vendor === app.id);
+      const seen = Math.max(0, ...mine.map((row) => row.seen));
+      return { id: app.id, name: app.name, connected: mine.length > 0,
+               connections: mine.reduce((sum, row) => sum + row.n, 0),
+               verified: mine.some((row) => row.verified === 1),
+               last_used: mine.length === 0 ? null : iso(seen),
                connect_url: connectUrl(app.id) };
     });
-    const other = rows.filter((row) => row.vendor === null
-                                       || !appList().some((app) => app.id === row.vendor));
+    const other = rows.filter((row) => row.mcp === 1 && (row.vendor === null
+                                       || !appList().some((app) => app.id === row.vendor)));
     const others = other.reduce((sum, row) => sum + row.n, 0);
     if (others > 0) {
       listed.push({ id: null, name: "Other apps", connected: true, connections: others,
@@ -421,8 +424,8 @@ export class Grants {
   }
 
   /**
-   * Which of `apps.json`'s vendors a client is, as its sign-in knew it, and whether its CIMD
-   * host verified it; null when its sign-in named none. A read.
+   * Which of `apps.json`'s vendors a client is, as its sign-in or its key's mint named it, and
+   * whether its CIMD host verified it; null when neither named one. A read.
    */
   vendor(client: string): Vendor | null {
     const row = this.#row(client);
@@ -484,6 +487,9 @@ export class Grants {
       }
       if (row !== undefined && row.source !== source) {
         throw new Refusal("refused", "outside client source changed");
+      }
+      if (row !== undefined && vendor !== null) {
+        throw new Refusal("refused", "a client's app is named with its first row, never after");
       }
       const live = row?.owner_set === 1 && row.mode !== "revoked";
       if (mode !== "revoked" && !live && this.#liveSet() >= GRANT_LIMITS.maxOwnerClients) {
