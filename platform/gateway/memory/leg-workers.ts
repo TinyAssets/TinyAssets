@@ -25,7 +25,7 @@ import { source } from "../../contract/src/egress-scope";
 import type { ConnectService } from "../../contract/src/gateway";
 import type { DoorAnswer, DoorLoose, EgressOpened } from "../../contract/src/owner";
 import type { OwnerDoors } from "../../contract/src/owner-doors";
-import { LEASE_LIVED, mintToken } from "../../contract/src/routing-mac";
+import { ROW_LIVED, mintToken } from "../../contract/src/routing-mac";
 import { builtinCatalog } from "../src/catalog";
 import { learnMeter, meteredRecord } from "../src/meter";
 
@@ -125,7 +125,7 @@ export default class Tools extends WorkerEntrypoint<Env> {
     if (new URL(request.url).pathname === "/token") {
       return Response.json({
         host: EGRESS_HOST, path: `/r/${RUN}/${SECRET}/c/${CONNECTION}/v1/messages`,
-        token: mintToken(this.env.ROUTING_KEYRING, "egress", OWNER, LEASE_LIVED).token });
+        token: mintToken(this.env.ROUTING_KEYRING, "egress", OWNER, ROW_LIVED).token });
     }
     const sealed = await this.env.CONNECT.seal(OWNER, CONNECTION, 1, KEY, ANTHROPIC);
     await this.env.OWNER.getByName(OWNER).hold(sealed.blob);

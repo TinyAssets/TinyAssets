@@ -69,7 +69,6 @@ export interface ProtectedKey {
 export interface Claimable {
   readonly device_code: string;
   readonly interval: number;
-  readonly expires_in: number;
 }
 
 /** Where the device is kept, and who holds its link. */
@@ -598,8 +597,7 @@ export class HelperStore extends EventEmitter<{ changed: [] }>
 
   async claim(asked: Claimable): Promise<Device | { said: string }> {
     const answer = await this.ask("claim", { device_code: asked.device_code,
-                                             interval: asked.interval,
-                                             expires_in: asked.expires_in });
+                                             interval: asked.interval });
     const paired = answer["paired"] as Omit<Device, "device_key"> | undefined;
     return answer["ok"] === true && paired !== undefined ? { ...paired, device_key: "" }
       : { said: typeof answer["said"] === "string" ? answer["said"] : "the helper refused it" };
