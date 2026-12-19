@@ -120,13 +120,15 @@ export function storedPath(value: unknown): string {
     throw new Refusal("invalid", "a path holds no NUL character");
   }
   if (LONE_SURROGATE.test(value) || utf8Bytes(value) > MAX_PATH_BYTES) {
-    throw new Refusal("invalid", "a path is well-formed Unicode of at most 4096 bytes");
+    throw new Refusal("invalid",
+                      `a path is well-formed Unicode of at most ${MAX_PATH_BYTES} bytes`);
   }
   const parts = value.split("/").slice(1);
   if (parts.some((part) => part === "" || part === "." || part === ".."
                            || utf8Bytes(part) > MAX_NAME_BYTES)) {
     throw new Refusal("invalid",
-                      "a path has no empty, . or .. component, and names of at most 255 bytes");
+                      "a path has no empty, . or .. component, and names of at most " +
+                      `${MAX_NAME_BYTES} bytes`);
   }
   if (!within(value, WORKSPACE)) {
     throw new Refusal("invalid", "a path is under /workspace");

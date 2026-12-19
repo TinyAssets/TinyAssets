@@ -101,6 +101,14 @@ function immutable(node: ts.Expression): boolean {
       && value.arguments.length === 1) {
     return frozenLiteral(value.arguments[0]!);
   }
+  // A pattern built from text, as a literal one is: no `g` or `y` flag, whose `lastIndex` a
+  // match moves, and its source text, never another pattern, whose flags it would copy.
+  if (ts.isNewExpression(value) && value.expression.getText() === "RegExp") {
+    const [source, flags, ...rest] = value.arguments ?? [];
+    return source !== undefined && rest.length === 0
+      && (ts.isStringLiteralLike(source) || ts.isTemplateExpression(source))
+      && (flags === undefined || (ts.isStringLiteralLike(flags) && !/[gy]/.test(flags.text)));
+  }
   // A symbol is a primitive: a unique key that holds nothing.
   if (ts.isCallExpression(value) && value.expression.getText() === "Symbol") {
     return value.arguments.every(immutable);
