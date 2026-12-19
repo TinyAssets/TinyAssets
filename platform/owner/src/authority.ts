@@ -78,9 +78,9 @@ export interface StandingGrant {
 
 /**
  * One of the owner's AI apps as any of its agents sees it (`agents_list`): an `apps.json`
- * app, whether a live MCP grant names it (`connections` of them, the latest used at
- * `last_used`), whether a CIMD host verified one, and where its connect step is; or
- * (`id` null) the connected clients no app matched.
+ * app, whether a live grant names it, a sign-in's or a key made for it (`connections` of
+ * them, the latest used at `last_used`), whether a CIMD host verified one, and where its
+ * connect step is; or (`id` null) the signed-in clients no app matched.
  */
 export interface ConnectedApp {
   readonly id: string | null;
