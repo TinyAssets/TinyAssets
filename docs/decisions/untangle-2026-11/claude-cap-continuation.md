@@ -102,10 +102,12 @@ differences as data, Direction 2):
    record's error matcher, its answer the segments then the CLI's "API Error" text, said with
    why after it as the app says a failed run's. A segment the runner cut whole (its shape past
    a frame, never a single block's text, which is cut at its string) drops the answer before
-   it, as any answer cut whole does (`answerLost`), and what follows is said to be cut. Claude
-   Code's assistant events now frame as `result`, tool calls among them (their `final_text`
-   is first in the kind order; the block's type is inside a list no matcher reads), which the
-   runner's `quiet` and the app's settle read as they read Gemini's deltas.
+   it, as any answer cut whole does (`answerLost`), and what follows is said to be cut; a tool
+   call cut whole (a long list in its input) is followed by its `tool_use` stop, after which
+   the next answer starts whole. Claude Code's assistant events now frame as `result`, tool
+   calls among them (their `final_text` is first in the kind order; the block's type is
+   inside a list no matcher reads), which the runner's `quiet` and the app's settle read as
+   they read Gemini's deltas.
 
 ## Mutations
 
