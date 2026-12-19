@@ -9,6 +9,7 @@
     "build": "next build",
     "preview": "npm run build && npx --yes serve out -l 4322 --no-clipboard",
     "check:brand": "node --test scripts/brand-parity.test.mjs",
+    "check:links": "node scripts/repo-links.mjs",
     "test": "node --test scripts/*.test.mjs"
   },
   "dependencies": {
