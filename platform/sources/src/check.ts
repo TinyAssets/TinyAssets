@@ -1231,7 +1231,7 @@ function instructionsSpec(check: ReturnType<typeof checker>, value: unknown,
                           argv: Argv): Instructions {
   const what = "cli.definition.instructions";
   const fields = check.keys(value, what, ["file", "shadowed_by", "cite", "read"],
-                           ["max_bytes", "setting", "limit", "argv"]);
+                           ["max_bytes", "said", "setting", "limit", "argv"]);
   if (fields["argv"] !== undefined) {
     const loads = argv(fields["argv"], `${what}.argv`, 4);
     if (loads.join(" ").split("{instructions}").length !== 2) {
@@ -1257,6 +1257,13 @@ function instructionsSpec(check: ReturnType<typeof checker>, value: unknown,
   const max = fields["max_bytes"];
   if (max !== undefined && !whole(max, 1)) {
     check.fail(`${what}.max_bytes is a whole number from 1`);
+  }
+  if ((fields["said"] !== undefined) !== (max !== undefined && fields["limit"] === undefined)) {
+    check.fail(`${what}.said quotes the engine's own words for its max_bytes, where its limit ` +
+               "is the engine's and not the model's (limit)");
+  }
+  if (fields["said"] !== undefined) {
+    check.text(fields["said"], REASON, `${what}.said`);
   }
   if (fields["setting"] !== undefined && runFilePath(fields["setting"]) === null) {
     check.fail(`${what}.setting is a path under {home} or {system}`);
@@ -2145,7 +2152,7 @@ function routersSpec(check: ReturnType<typeof checker>, value: unknown): readonl
  */
 function fallbacksSpec(check: ReturnType<typeof checker>, value: unknown,
                        sealed: Source): Fallbacks {
-  const fields = check.keys(value, "fallbacks", ["path", "most", "cite"]);
+  const fields = check.keys(value, "fallbacks", ["path", "most", "said", "cite", "read"]);
   const most = fields["most"];
   if (!Number.isSafeInteger(most) || (most as number) < 1 || (most as number) > RUN_FALLBACKS) {
     check.fail(`fallbacks.most is a whole number from 1 to ${RUN_FALLBACKS}`);
@@ -2157,7 +2164,9 @@ function fallbacksSpec(check: ReturnType<typeof checker>, value: unknown,
     check.fail("fallbacks.path is a field every API the source speaks lists fallbacks in");
   }
   return Object.freeze({ path: Object.freeze(path), most: most as number,
-                         cite: check.https(fields["cite"], "fallbacks.cite") });
+                         said: check.text(fields["said"], REASON, "fallbacks.said"),
+                         cite: check.https(fields["cite"], "fallbacks.cite"),
+                         read: check.text(fields["read"], DATE, "fallbacks.read") });
 }
 
 /**

@@ -214,15 +214,17 @@ describe("the source records", () => {
     const fallbacks = openrouter["fallbacks"] as Record<string, unknown>;
     // OpenRouter refuses a request whose `models` lists more than 3 with a 400.
     expect(sourceRecord(openrouter).fallbacks).toEqual({
-      path: ["models"], most: 3,
-      cite: "https://openrouter.ai/docs/guides/routing/model-fallbacks" });
+      path: ["models"], most: 3, said: fallbacks["said"],
+      cite: "https://openrouter.ai/docs/guides/routing/model-fallbacks", read: "2026-12-13" });
     // The Messages API lists its own `fallbacks` field; the completions API does not.
     expect(sourceRecord({ ...anthropic, fallbacks: { ...fallbacks, path: ["fallbacks"] } })
       .fallbacks?.path).toEqual(["fallbacks"]);
     for (const bad of [{ path: ["fallbacks"] }, { path: ["route"] }, { path: [] },
                        { path: ["models", "list"] }, { path: "models" },
                        { cite: "http://openrouter.ai/docs" }, { most: 0 }, { most: 2.5 },
-                       { most: "3" }, { most: RUN_FALLBACKS + 1 }, { most: undefined }]) {
+                       { most: "3" }, { most: RUN_FALLBACKS + 1 }, { most: undefined },
+                       { said: undefined }, { said: "" }, { read: undefined },
+                       { read: "13 December" }]) {
       expect(() => sourceRecord({ ...openrouter, fallbacks: { ...fallbacks, ...bad } }),
              JSON.stringify(bad)).toThrow(SourceRecordError);
     }
@@ -1594,6 +1596,11 @@ describe("how the agent's definition reaches an engine", () => {
       delete at(s, "definition.instructions.limit")["cite"]; })],
     ["a limit with no size", cli((s) => {
       delete at(s, "definition.instructions")["max_bytes"]; })],
+    // An engine's own cap quotes the engine's words; a model's cap (its limit) quotes none.
+    ["an engine's own cap without its words", cli((s) => {
+      delete at(s, "definition.instructions")["said"]; }, records.get("codex") as Json)],
+    ["a model's cap with an engine's words", cli((s) => {
+      at(s, "definition.instructions")["said"] = "a cap"; })],
     ["skills by an argv without the skill", cli((s) => {
       at(s, "definition.skills")["argv_each"] = ["--skill"]; }, pi)],
     ["skills by an argv carrying the skill twice", cli((s) => {

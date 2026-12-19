@@ -167,7 +167,8 @@ So the reader takes these two shapes, and nothing more (the coordinator's call):
 ## The founder's steps (keychain mode, after this PR and `untangle/device-signin`)
 
 1. Install the app as `desktop-release.md` says ("The founder's install"); its one Terminal
-   line stays until `untangle/desktop-release-signed`.
+   line stays until `untangle/desktop-release-signed` (corrected: built; from the first
+   Developer ID release a browser download installs it, `desktop-release-signed.md`).
 2. Open TinyAssets, sign in in the browser, choose **Pair**, and approve in the TinyAssets web
    app.
 3. In the window's **Engines**, choose **Install** beside Claude Code, and wait for

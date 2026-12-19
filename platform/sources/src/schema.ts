@@ -176,6 +176,8 @@ export interface Instructions {
   readonly shadowed_by: readonly string[];
   /** The engine's cap on the instructions it reads, whole bytes; absent, none. */
   readonly max_bytes?: number;
+  /** The engine's own words for `max_bytes`, from `cite`, where the cap is the engine's. */
+  readonly said?: string;
   /** Where `max_bytes` comes from, when it is the model's (its context window), not the CLI's. */
   readonly limit?: { readonly why: string; readonly cite: string; readonly read: string };
   /**
@@ -716,7 +718,10 @@ export interface LimitClass {
 export interface Fallbacks {
   readonly path: readonly string[];
   readonly most: number;
+  /** The vendor's own words for `most`, from `cite`, read on `read`. */
+  readonly said: string;
   readonly cite: string;
+  readonly read: string;
 }
 
 /**
