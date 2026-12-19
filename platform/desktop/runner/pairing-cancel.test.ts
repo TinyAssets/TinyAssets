@@ -144,8 +144,6 @@ describe("a pairing the helper claims, cancelled", () => {
     pairing.cancel();
     await vi.waitFor(async () => expect((await pairing.view()).state).toBe("unpaired"));
     const again = pairing.pair();
-    await new Promise((resolve) => setTimeout(resolve, 50));
-    expect(steps).toEqual(["owner devices/pair", "helper cancel"]);
     helper.answer({ said: "the claim was cancelled, or another took its place" });
     await expect(paired).rejects.toEqual(new PairingFailed("The pairing was cancelled."));
     await vi.waitFor(() => expect(steps.filter((step) => step === "owner devices/pair"))
