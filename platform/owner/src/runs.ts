@@ -98,7 +98,7 @@ import { CONVERSATION_ID, randomHex, RUN_ID, SCHEDULE_ID } from "../../contract/
 import { sha256Hex } from "../../contract/src/digest";
 import { whole } from "../../contract/src/checks";
 
-import { bundledSources, providerVendor } from "../../sources/src/catalog";
+import { bundledSources } from "../../sources/src/catalog";
 import {
   placesAt, planProvider, servedRecord, signsIn, tierCovers,
 } from "../../sources/src/served";
@@ -2213,22 +2213,19 @@ export class Runs {
     // (`model-fallbacks.md`): the rest of that connection's that it may pick there (`offered`,
     // `auto`'s order), each a call on which is charged no more than one reserved for the
     // chosen, as many as its source's vendor takes in a request (`most`; none where it names
-    // no list; read by its source's provider over the platform's records, as the runner and
-    // the gateway read it, so a declared endpoint's key gets none), and none its record says
-    // may not share the request with the chosen or another kept (`joins`); none on a plan, or
-    // for a model the agent names, its own choice. The door holds a mate wider than the chosen
-    // only while the owner sets no `run_tokens` (`#reserve`, at each call), so the slots go
-    // first to the mates no wider, then to the wider, and are listed in `auto`'s order: a cap
-    // never leaves a call fewer mates than the narrow ones.
+    // no list), and none its record says may not share the request with the chosen or another
+    // kept (`joins`); none on a plan, or for a model the agent names, its own choice. The door
+    // holds a mate wider than the chosen only while the owner sets no `run_tokens`
+    // (`#reserve`, at each call), so the slots go first to the mates no wider, then to the
+    // wider, and are listed in `auto`'s order: a cap never leaves a call fewer mates than the
+    // narrow ones.
     const fallbacksOf = (chosen: Offered, offered: readonly Offered[]): string[] => {
       if (chosen.connection === null || file.model !== null) {
         return [];
       }
       const key = keys.find((one) => one.connection === chosen.connection)!;
       const record = sources.get(key.source);
-      const provider = record?.upstream?.provider;
-      const most = provider === undefined ? 0
-        : providerVendor(bundledSources(), provider).fallbacks?.most ?? 0;
+      const most = record?.fallbacks?.most ?? 0;
       const modelOf = (id: string) => key.models.find((model) => model.id === id)!;
       const window = modelOf(chosen.model).contextWindow;
       const narrow: Offered[] = [];

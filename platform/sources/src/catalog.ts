@@ -12,7 +12,9 @@ import { SOURCE_ID, utf8Decoder } from "../../contract/src/text.ts";
 
 import { checkedTogether, sourceRecord } from "./check.ts";
 import { RECORDS } from "./records.ts";
-import { type SourceRecord, SourceRecordError, type Sources, type Vendor } from "./schema.ts";
+import {
+  type SourceRecord, SourceRecordError, type Sources, type Vendor, VENDOR_KEYS,
+} from "./schema.ts";
 
 /** `records` as a catalog serves them: each checked whole when it is read. */
 export function catalogOf(records: readonly unknown[]): Sources {
@@ -46,6 +48,18 @@ export function bundledSources(): Sources {
 }
 
 /**
+ * The fields of a source record whose readers take them from the platform's records alone, so
+ * an owner's record carries none: what a key can pay for (`credit`) and which models its
+ * vendor lists it (`listing`), each read by the key's lane from its platform record
+ * (`owner/src/connections.ts`); its routers (`routers`, the reserve's price, `owner/src/egress.ts`
+ * `pricedBy`); and what a vendor states the same for each of its records (`VENDOR_KEYS`: its
+ * fallback list, its limit's reset and class), read by the key's provider (`providerVendor`)
+ * in the pick, the runner and the gateway. A declared endpoint's would be read by nothing.
+ */
+const OWNER_UNREAD: readonly string[] = Object.freeze(["credit", "listing", "routers",
+                                                       ...VENDOR_KEYS]);
+
+/**
  * The owner's own record of source `id` (founder call 5), as its file (`contract/src/paths.ts`
  * `sourceFile`) holds it: held by the same record check and catalog rules as the platform's
  * (`catalogOf` over theirs and it, so its id is none of theirs), and to what an owner's record
@@ -53,7 +67,8 @@ export function bundledSources(): Sources {
  * connected by a pasted key alone (`doors/src/connect.ts`): no OAuth flow serves one, so its
  * `connect` is fixed, and it has no `oauth` block, which no other limit bounds. Refused before
  * the catalog's rules, whose mix-up rule refuses an uncurated client only beside a key
- * exchange. A `SourceRecordError` saying why otherwise, never a record half-read.
+ * exchange; and so is a field only the platform's records are read for (`OWNER_UNREAD`), never
+ * kept unread. A `SourceRecordError` saying why otherwise, never a record half-read.
  */
 export function ownerRecord(id: string, value: unknown): SourceRecord {
   if (!SOURCE_ID.test(id) || !object(value) || value["id"] !== id) {
@@ -64,6 +79,12 @@ export function ownerRecord(id: string, value: unknown): SourceRecord {
       || (Array.isArray(value["connect"]) && value["connect"].includes("oauth"))) {
     throw new SourceRecordError(`source record ${JSON.stringify(id)}: an owner's record ` +
                                 "connects by a pasted key alone, with no oauth");
+  }
+  const unread = OWNER_UNREAD.find((key) => value[key] !== undefined);
+  if (unread !== undefined) {
+    throw new SourceRecordError(`source record ${JSON.stringify(id)}: an owner's record ` +
+                                `carries no ${unread}, which is read from the platform's ` +
+                                "records alone");
   }
   const record = catalogOf([...RECORDS, value]).get(id)!;
   if (record.curated !== false) {
@@ -84,22 +105,19 @@ export function ownerRecord(id: string, value: unknown): SourceRecord {
  * key as one blob of at most `CONNECTION_BLOB_MAX` characters (`gateway/src/keyring.ts`), so
  * as compact JSON it is under 48 KiB in any record that connects; the largest measured, 24
  * models of 16 price tiers filling the blob, is a 48 KB file compact, 121 KB at indent 4 and
- * 223 KB at indent 10, the most `JSON.stringify` writes. The fields not sealed are each
- * bounded by the check: its id (64 characters), name (128), `connect` and `curated` (a
- * pasted key, uncurated: `ownerRecord`), `suggested`, `help_url`, `not_interactive` (16
- * patterns of 200), `credit` (its url, statuses, `none_when` tests, `free` patterns of 200
- * and page), `listing`, `routers` (8 of 32 patterns), `fallbacks`, `limit_reset` and
- * `limit_class`, each URL and cited page at most `URL_MAX` (2,048, the gateway's), and
- * `engines` at most `["pi"]`, the one CLI record that runs a declared key (the catalog's rule),
- * four bytes past the widest measured below.
- * At their widest, every pattern and limit value of `"` and a backslash (two characters each
- * in JSON), the name and the fallbacks' `said` (512, `REASON`'s most) of lone surrogates (six
- * each, `\ud800`) and each number of 25 characters, they are 163,039 bytes compact, and the
- * whole record beside models filling the blob 211,100, a margin of 1.24
- * (`sources/guards/sources-attacks.test.ts` takes it, and refuses one more of each). The
- * unsealed half is exact; the blob's fill is measured, its slack under one `MODEL_RECORD_MAX`
- * (`doors/test/connect.test.ts`), so a record that connects is at most about 213 KB, under
- * the ceiling written compact. A file past it (escaped
+ * 223 KB at indent 10, the most `JSON.stringify` writes. The fields not sealed that an owner's
+ * record may hold are each bounded by the check: its id (64 characters), name (128), `connect`
+ * and `curated` (a pasted key, uncurated: `ownerRecord`), `suggested`, `help_url` at most
+ * `URL_MAX` (2,048, the gateway's), `not_interactive` (16 patterns of 200), and `engines` at
+ * most `["pi"]`, the one CLI record that runs a declared key (the catalog's rule); the rest are
+ * read from the platform's records alone, so an owner's carries none (`OWNER_UNREAD`). At their
+ * widest, every pattern of `"` and a backslash (two characters each in JSON) and the name of
+ * lone surrogates (six each, `\ud800`), they are 9,423 bytes compact, and the whole record
+ * beside models filling the blob 57,471 (`sources/guards/sources-attacks.test.ts` takes it,
+ * and refuses one more of each). The unsealed part is exact; the blob's fill is measured, its
+ * slack under one `MODEL_RECORD_MAX` (`doors/test/connect.test.ts`), so a record that connects
+ * is at most about 60 KB compact, and the ceiling leaves room for one written indented (the
+ * blob's models are 121 KB at indent 4). A file past it (escaped
  * character by character, padded, or indented deeper) is refused naming the limit; the fix
  * is to write it compact. Far under a chunk, so one list of `MAX_LIST` records reads at most
  * 250 MiB, one at a time (`limits-audit.md`). Kept here, with the records, not in

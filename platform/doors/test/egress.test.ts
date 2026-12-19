@@ -1422,12 +1422,19 @@ describe("a run on the owner's own endpoint", () => {
     expect(charged!.cost).toBeGreaterThan(0);
   });
 
-  it("is given none of its record's fallbacks: a declared endpoint's vendor reads none",
-     async () => {
-    const { owner, app } = await declared({
-      ...OWN, models: [MODEL, { ...MODEL, id: "m2", name: "M2" }],
-      fallbacks: { path: ["models"], most: 2, cite: `${ORIGIN_OWN}/v1/fallbacks` } });
-    const sent = await submitted(app, "own-2");
+  it("is given no fallbacks, and its record carries none: a field read from the platform's " +
+     "records alone is refused at connect", async () => {
+    const app = await signInApp({ owner: `user_${crypto.randomUUID().replace(/-/g, "")}` });
+    await own(app, { ...OWN, fallbacks: { path: ["models"], most: 2, said: "it takes two",
+                                          cite: `${ORIGIN_OWN}/v1/models`, read: "2026-12-19" } });
+    const refused = await appPost("connections/key", app.access_token, app.session,
+                                 { source: "my-llm", key: "own-good-x", origin: ORIGIN_OWN });
+    expect(refused.status).toBe(400);
+    expect(await refused.text()).toContain("an owner's record carries no fallbacks, which is " +
+                                          "read from the platform's records alone");
+    const { owner, app: two } = await declared({
+      ...OWN, models: [MODEL, { ...MODEL, id: "m2", name: "M2" }] });
+    const sent = await submitted(two, "own-2");
     expect(sent.status, JSON.stringify(sent.body)).toBe(200);
     const start = (await recorded(owner)).starts.find((each) => each.run === sent.body["run_id"]);
     expect(start).toMatchObject({ engine: "pi", fallbacks: [] });

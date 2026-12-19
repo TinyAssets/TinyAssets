@@ -21,9 +21,16 @@ end to end, on an engine the owner's own record names. The research, in short, i
   custom endpoint as its API plus the model's facts in the agent's own config, read 2026-12-19:
   the same facts the gateway already serves a declared endpoint by (`gateway/src/catalog.ts`
   `declaredProvider`).
-- **Fallbacks.** The pick read a key's `fallbacks.most` from its source record, while the runner
-  and the gateway read it by the key's provider (`providerVendor`): a declared key's own record
-  could have given a list nobody writes.
+- **An owner's record's vendor fields** (found by #6116). An owner's record could carry
+  `fallbacks`, `limit_reset` and `limit_class`, and `credit`, `listing` and `routers` too, but
+  every reader takes them from the platform's records: the vendor facts by the key's provider
+  (`providerVendor` in the runner, the gateway's `forward.ts`), the credit and listing reads and
+  the reserve's routers by the key's platform record (`owner/src/connections.ts`,
+  `owner/src/egress.ts`). The gateway knows a sealed key by its upstream's provider, and a
+  declared one's is `custom`, never its source, so reading the owner's would mean sealing them
+  into the key's blob. Nothing a declared endpoint serves needs them: a fallback list, a limit's
+  reset and class, a free tier and a router are each one vendor's wire facts, cited from its
+  pages.
 
 ## Decisions
 
@@ -44,8 +51,13 @@ end to end, on an engine the owner's own record names. The research, in short, i
    pick reads one catalog (`Ask.sources`, `withOwnerRecords`). No file: no record, so the key runs
    on no engine and the run waits. A file that no longer fits refuses only a run the pick would
    place on that key, in the check's words.
-4. **Fallbacks by provider in the pick too** (the key's source's provider, over the platform's
-   records), as the runner and the gateway read them: a declared key gets none.
+4. **An owner's record carries none of the fields read from the platform's records alone**
+   (`catalog.ts` `OWNER_UNREAD`: `credit`, `listing`, `routers` and `VENDOR_KEYS`): one is
+   refused at the check, saying so, never kept unread (Fact 8). A declared key's run gets no
+   fallbacks. The ceiling's note, its audit row and the widest-record test
+   (`sources-attacks.test.ts`) now measure what an owner's record may hold: 57,471 bytes at its
+   widest beside a full blob. `SOURCE_RECORD_MAX` stays 256 KiB, which leaves room for one
+   written indented.
 5. **The route probe** seals `custom` with its own declared endpoint (`probes.ts`
    `declaredEndpoint`, checked by `ownerRecord`), so the template's pair run runs pi on a
    declared endpoint through the door.
@@ -61,16 +73,13 @@ for what the environment carries); a `<PROVIDER>_MODEL` variable.
 
 ## Untangle
 
-Fixed in scope: the three copies of `"custom"` are one constant; the pick's fallbacks read the
-way the runner and the gateway read them; the pick's records are the admission's one read, as the
-ranking is. The diff adds no shim, alias or special case: the declared provider's difference is
+Fixed in scope: the three copies of `"custom"` are one constant; an owner's record's fields
+that nothing read are refused; the pick's records are the admission's one read, as the ranking
+is. The diff adds no shim, alias or special case: the declared provider's difference is
 `pi.json` data and one environment variable.
 
 ## Owed
 
-- [ ] An owner's record's fields no reader takes from it (`credit`, `listing`, `routers`,
-  `fallbacks`, `limit_reset`, `limit_class`) refused by `ownerRecord`, after #6069
-  (`untangle/custom-source-fields`).
 - [ ] #6096 (`untangle/vendor-limit-move-2`) adds `Runs.held` on `Ask`'s shape: whichever of it
   and this branch merges second passes `sources: read.sources` there and fixes
   `commitments-table.md` decision 3's counts.
