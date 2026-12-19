@@ -26,6 +26,7 @@ import { RENAMED_CAPABILITIES, RUN_CAPABILITIES, type RunCapability } from "./ca
 import { CAN, type Can, canList } from "./can.ts";
 import { DEFAULT_NEEDS } from "./placement.ts";
 import { keyed, object, whole } from "./checks.ts";
+import { TIMER_MOST_MS } from "./deadline.ts";
 import { MODEL_ID } from "./model-record.ts";
 import { MAX_LIST } from "./limits.ts";
 import { ABILITIES_DIR, AGENTS_DIR, nameOf, PUBLISHED, SKILLS_DIR } from "./paths.ts";
@@ -443,16 +444,32 @@ export interface HookMatch {
   readonly tools?: readonly string[];
 }
 
+/**
+ * The most whole seconds a hook's timer may run, its own `timeout_s` or its engine's cut of the
+ * dispatcher (a record's `cut_s`): `TIMER_MOST_MS` in whole seconds, the dispatcher's own timer
+ * and Gemini CLI's (each Node's).
+ */
+export const CUT_MOST_S = (TIMER_MOST_MS - TIMER_MOST_MS % 1000) / 1000;
+
+/**
+ * How long before its engine's cut (a record's `cut_s`, so longer than this) the dispatcher
+ * answers: its start after the engine's timer, and its answer, fit in it.
+ */
+export const CUT_MARGIN_MS = 10_000;
+
 /** One hook: what it runs (an argv, never a shell line), on which calls, for how long. */
 export interface Hook {
   readonly match?: HookMatch;
   readonly run: readonly string[];
-  /** Whole seconds; absent, `HOOK_TIMEOUT_S`. */
+  /**
+   * Whole seconds up to `CUT_MOST_S`, the owner's own setting; absent, none: the hook runs
+   * until it ends, the run ends or its engine's cut of the dispatcher nears (each record's
+   * `cut_s`, the most Node's timer takes, about 24.8 days), where the dispatcher stops it and
+   * fails, so a call it would block is held on every engine. On `session_end` its engine's own
+   * shorter hold ends it first: Codex's 3 s, Claude Code's 60 s.
+   */
   readonly timeout_s?: number;
 }
-
-/** How long a hook with no `timeout_s` runs: the 60 s each record gives its decide hook. */
-export const HOOK_TIMEOUT_S = 60;
 
 /** `hooks.json`: the agent's hooks, by event, every event listed. */
 export interface AgentHooks {
@@ -507,8 +524,9 @@ function hook(entry: unknown, event: HookEvent, name: string, what: string): Hoo
     return arg as string;
   });
   const timeout = entry["timeout_s"];
-  if (timeout !== undefined && !whole(timeout, 1)) {
-    refuse(name, `${what}'s timeout_s is whole seconds from 1`);
+  if (timeout !== undefined && !whole(timeout, 1, CUT_MOST_S)) {
+    refuse(name, `${what}'s timeout_s is whole seconds from 1 to ${CUT_MOST_S}, ` +
+                 "the most Node's timer takes");
   }
   const match = entry["match"];
   if (match !== undefined && !HOOK_EVENTS[event].tool) {
