@@ -91,7 +91,9 @@ What decided the build, each claim about our code read at that commit:
   288 in 77. Review 6140d took it out again: compared only with `1` and `DAYS_KEPT`, no
   measure, it is no cap in place (`days > 31` is not one), so not held either: 287 in 77. The
   kinds 6140d added to the net (a class's instance field, an object literal's field in a
-  function, a module's destructured default) find nothing on today's tree.
+  function, a module's destructured default) find nothing on today's tree, nor do 6140e's
+  scopes (a parameter property, a local enum or class's static, an instance field's record):
+  287 in 77.
 - The audit's intro, the commitments row and the guard's header say the same.
 
 ## Decisions
@@ -160,46 +162,55 @@ What decided the build, each claim about our code read at that commit:
    line owes, all offsets, ratios and units (`job.time / 1000`, `at + 2`, `3 * chain.length`,
    `wait * 2`).
 
-   **Where a value can be held: the binding-kind check (review 6140d).** Rounds 6140c and
-   6140d each found one more place a cap can be held (a local, a const enum's member), so the
-   places are listed from the compiler, not from findings. `ts.SyntaxKind` (TypeScript 6.0.3,
-   396 names) was filtered for every kind that can bind a name or a slot to a value (names
-   ending in Declaration, Assignment, Member, Element, Parameter, Specifier, Signature, Clause,
-   Import, Export, Attribute, Property or Binding: 69), and each was read for whether it holds a
-   runtime value; to those, the two places a value is bound without a declaration (an
-   assignment's target, a function's result). Each holding kind, by who reads it; the
-   fixture line is in `limits.test.ts`' net fixture (`w/src/c.ts`, `w/src/a.ts`) or its
-   audit fixture (`owner/src/c.ts`):
+   **Where a value can be held: the binding check, kind by scope (reviews 6140d, 6140e).**
+   Rounds 6140c to 6140e each found one more place a cap can be held, first by kind (a local,
+   a const enum's member), then by where the kind sits (a parameter property, a local enum, an
+   instance field's record). So the places are listed from the compiler on both axes, not from
+   findings. The kinds: `ts.SyntaxKind` (TypeScript 6.0.3, 396 names) filtered for every kind
+   that can bind a name or a slot to a value (names ending in Declaration, Assignment, Member,
+   Element, Parameter, Specifier, Signature, Clause, Import, Export, Attribute, Property or
+   Binding: 69), each read for whether it holds a runtime value, and the two places a value is
+   bound without a declaration (an assignment's target, a function's result). The scopes: a
+   module's top, a class's body (an instance member or a parameter property; a static goes
+   where its class is), and a function or block.
 
-   | Kind (`SyntaxKind`) | Read by | Fixture |
-   |---|---|---|
-   | `VariableDeclaration`, a module's `const` | the audit | the audit's `UNIT`, `HALF` |
-   | `VariableDeclaration`, a module's `let` or `var` | refused by module-state ("not const") | module-state's own |
-   | `VariableDeclaration`, a local `const` or `let` never assigned again | the net (`holder`) | `most = 4096`, `wide = 64 * 1024` |
-   | `VariableDeclaration`, a local `let` assigned again, by `=`, `+=`, `++` or a destructuring pattern | owed | `grown`, `[a] = [...]`, `({ bytes: b } = next)` unfound |
-   | `VariableDeclaration` in `for`/`catch`, no initializer | none to hold | |
-   | `Parameter`'s default | the net | `max = 1024` |
-   | `BindingElement`'s default, a parameter's, a local's or a module's | the net | `most = 9`, `lim = 333`, `deep = 4096` |
-   | `EnumMember` of a `const enum` | the audit (review 6140d), as a class's static: `Width.Name` | the audit's `Width.Name 128`; the net leaves it |
-   | `EnumMember` of a plain `enum` | refused by module-state ("use a const enum or a union") | module-state's own |
-   | `PropertyDeclaration`, `static readonly` | the audit | the audit's `Q.MOST`; the net leaves `Box.KEPT` |
-   | `PropertyDeclaration`, `static`, not `readonly` | refused by module-state ("shared mutable state") | the audit's `Q.TOLD` unread |
-   | `PropertyDeclaration`, an instance field never assigned again, read in its class | the net | `#most = 512`, `wide = 2048`; `grown` (`+=`) unfound |
-   | `PropertyDeclaration` with no initializer, assigned in the constructor | owed | `Late`'s `this.#max = 999` unfound |
-   | `PropertyAssignment` in a module record | the audit | the audit's `LIMITS.most` |
-   | `PropertyAssignment` in an object literal in a function, read through that literal | the net | `o.most`'s 300 |
-   | `PropertyAssignment` in an object passed to a parameter typed apart from it | owed | `typed`'s 777 unfound |
-   | `ShorthandPropertyAssignment` (`{ max }`) | owed | `pack`'s 55 unfound |
-   | `ArrayLiteralExpression`'s element: a module list's, a local's | the audit (`PAIR.0`); owed | `caps[0]`'s 128 unfound |
-   | `SpreadElement`, `SpreadAssignment` | no name: the spread value's own place | |
-   | `ExportAssignment` (`export default 8192`) | owed | unfound |
-   | a function's, method's, getter's or arrow's result (`ReturnStatement`) | owed | `make`'s 640 unfound |
-   | `ModuleDeclaration` (a namespace) | refused by module-state ("a top-level statement") | |
-   | `ImportSpecifier`, `ImportClause`, `NamespaceImport`, `ExportSpecifier`, `ImportEqualsDeclaration` | an alias: the audit follows it to its constant | the audit's `SOON` |
-   | `JsxAttribute` | none: no TSX in Worker or runner source | |
-   | `TypeParameter`, `PropertySignature`, `MethodSignature`, `IndexSignature`, `CallSignature`, `ConstructSignature`, `TypeAliasDeclaration`, `InterfaceDeclaration`, `NamedTupleMember`, `ImportType` | none: types, no runtime value | |
-   | `FunctionDeclaration`, `MethodDeclaration`, `ClassDeclaration`, `ClassStaticBlockDeclaration` | a function or a class, no number (its result above) | |
-   | `JSDoc*` | none: comments | |
+   The table closes by one rule, not by its rows: the audit reads a module's top, and the net
+   reads every name bound below it (`holder`, `scopeOf`), at each use where the name is read;
+   module-state refuses mutable state at the top. A cell is owed only where the kind holds a
+   value the net cannot follow to its uses. Each cell, with its fixture line in
+   `limits.test.ts`' net fixture (`w/src/c.ts`, `w/src/a.ts`) or its audit fixture
+   (`owner/src/c.ts`); "—" where the kind cannot sit:
+
+   | Kind (`SyntaxKind`) | A module's top | A class's body | A function or block |
+   |---|---|---|---|
+   | `VariableDeclaration`, `const` | the audit (`UNIT`, `HALF`) | — | the net (`most = 4096`, `wide = 64 * 1024`) |
+   | `VariableDeclaration`, `let` or `var` never assigned again | refused by module-state ("not const") | — | the net (`let bytes = 64`) |
+   | `VariableDeclaration`, `let` assigned again (`=`, `+=`, `++`, a pattern, a `for` target) | refused by module-state | — | owed (`grown`, `[a] = [...]`, `({ bytes: b } = next)` unfound) |
+   | `VariableDeclaration` in `for`/`catch`, no initializer | — | — | none to hold |
+   | `Parameter`'s default | — | the net, read in the class: a parameter property (`Fit`'s `max = 64`) | the net (`max = 1024`) |
+   | `Parameter`'s argument at a call | — | the net, read in the class (`new Fit(undefined, 128)`) | the net (`printable(value, 128)`) |
+   | `BindingElement`'s default | the net (`deep = 4096`: the audit reads a plain name only) | — | the net (`most = 9`, `lim = 333`) |
+   | `EnumMember`, `const enum` | the audit (`Width.Name`; the net leaves it) | — | the net (`W.N`'s 128) |
+   | `EnumMember`, plain `enum` | refused by module-state ("use a const enum or a union") | — | the net (`P.Q`'s 96) |
+   | `PropertyDeclaration`, `static readonly` | the audit (`Q.MOST`; the net leaves `Box.KEPT`) | — | the net, a local class's, read where the class is (`K.MOST`'s 256) |
+   | `PropertyDeclaration`, `static`, not `readonly` | refused by module-state (`Q.TOLD` unread) | — | the net, never assigned again (`K.LEAST`'s 3) |
+   | `PropertyDeclaration`, an instance field never assigned again | — | the net (`#most = 512`, `wide = 2048`) | — |
+   | `PropertyDeclaration`, an instance field assigned again or only in the constructor | — | owed (`grown`'s `+=`; `Late`'s `this.#max = 999` unfound) | — |
+   | `PropertyAssignment` in a record a top `const` or a top class's static holds | the audit (`LIMITS.most`; the net leaves `Top.R.most`'s 77) | — | — |
+   | `PropertyAssignment` in an object literal, read through it | owed: at the top, only a call's argument | the net, an instance field's (`#o.most`'s 300) | the net (`o.most`'s 300) |
+   | `PropertyAssignment` in an object passed to a parameter typed apart from it | owed | owed | owed (`typed`'s 777 unfound) |
+   | `ShorthandPropertyAssignment` (`{ max }`) | owed | owed | owed (`pack`'s 55 unfound) |
+   | an `ArrayLiteralExpression`'s element | the audit (`PAIR.0`) | owed | owed (`caps[0]`'s 128 unfound) |
+   | `SpreadElement`, `SpreadAssignment` | no name: the spread value's own cell | | |
+   | `ExportAssignment` (`export default 8192`) | owed (unfound) | — | — |
+   | a function's, method's, getter's or arrow's result | owed | owed | owed (`make`'s 640 unfound) |
+   | `ClassStaticBlockDeclaration` | refused by module-state ("runs at load") | — | its assignments: a field assigned again, owed |
+   | `ModuleDeclaration` (a namespace) | refused by module-state ("a top-level statement") | — | — |
+   | `ImportSpecifier`, `ImportClause`, `NamespaceImport`, `ExportSpecifier`, `ImportEqualsDeclaration` | an alias: the audit follows it to its constant (`SOON`) | — | — |
+   | `JsxAttribute` | none: no TSX in Worker or runner source | | |
+   | `TypeParameter`, `PropertySignature`, `MethodSignature`, `IndexSignature`, `CallSignature`, `ConstructSignature`, `TypeAliasDeclaration`, `InterfaceDeclaration`, `NamedTupleMember`, `ImportType` | none: types, no runtime value | | |
+   | `FunctionDeclaration`, `MethodDeclaration`, `ClassDeclaration` | a function or a class, no number (its result above) | | |
+   | `JSDoc*` | none: comments | | |
 
    A held literal bounds as it would in place (review 6140d): an order counts only with a
    measure on its other side, so `const code = 400; status >= code` is no cap, as
@@ -277,6 +288,11 @@ Then each mutation, run once on the built tree, restored after:
 | (review 6140d) a destructuring pattern not an assignment | fails: the fixture, `a`'s 16 and `b`'s 24 found |
 | (review 6140d) a held literal bounding by any order | fails: the fixture, `code`'s 400 and `o.code`'s 99 found |
 | (review 6140d) a default read only in a function | fails: the fixture, the module's `deep = 4096` unfound |
+| (review 6140e) a parameter property read in its constructor alone | fails: the fixture, `Fit`'s `max = 64` and `new Fit(undefined, 128)` unfound |
+| (review 6140e) an instance field's initializer not read in its class | fails: the fixture, `#o.most`'s 300 unfound |
+| (review 6140e) a static's record read in its class at a module's top | fails: the fixture, `Top.R.most`'s 77 found (the audit's) |
+| (review 6140e) a local enum's member not held | fails: the fixture, `W.N`'s 128 and `P.Q`'s 96 unfound |
+| (review 6140e) a local class's static not held | fails: the fixture, `K.MOST`'s 256 and `K.LEAST`'s 3 unfound |
 
 ## Owed
 
@@ -289,7 +305,7 @@ Then each mutation, run once on the built tree, restored after:
   bound into SQL's `LIMIT ?`; a pattern's text held in a constant before `new RegExp`; the
   binding-kind check's owed kinds: a value held in a `let` assigned again (an accumulator's
   start: `sandbox/runner/core/frames.ts`' `let bytes = 64`, `contract/src/encoded.ts`'
-  `let bytes = 2`), in an instance field assigned in the constructor, in an object passed to a
+  `let bytes = 2`), in an instance field assigned again or only in the constructor, in an object passed to a
   parameter typed apart from it (an options object's `{ max: 64 }`), in a shorthand field, in a
   local array's element, in a default export, or returned by a function), and a
   figure in SQL text a source spells (#6137's `log_capture` triggers, where they land). With

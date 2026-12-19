@@ -33,7 +33,8 @@
  *   TypeScript's checker resolving each call. A literal or a parameter is read where its value
  *   stands, climbed through what carries it (`carries`: `room - 1`, `wide ? max : 8`,
  *   `Math.floor(max / 2)`), and where a name the audit never sees holds it, at each use of
- *   that name (`holder`: a local, an instance field, an object literal's field); never 0 or 1, a hex, octal or binary spelling, an offset or a ratio
+ *   that name (`holder`: any name bound below a module's top, which is the audit's); never
+ *   0 or 1, a hex, octal or binary spelling, an offset or a ratio
  *   of another value (`v.length - 3`), an equality, an exact quantifier, or a comparison with a
  *   code or a position
  *   (`limits-literals-guard.md`, its research). It reads today's tree: the
@@ -665,12 +666,33 @@ function local(declaration: ts.VariableDeclaration): boolean {
   return !(ts.isVariableStatement(statement) && ts.isSourceFile(statement.parent));
 }
 
-/** The body of the function `node` stands in, or its file: where a local name is read. */
+/** Whether `node` is a class's parameter property (`constructor(readonly max = 64)`). */
+const property = (node: ts.Node): node is ts.ParameterDeclaration =>
+  ts.isParameter(node) && ts.isParameterPropertyDeclaration(node, node.parent);
+
+/** Whether `node` is a class's `static` member. */
+const statics = (node: ts.Node): boolean => ts.canHaveModifiers(node)
+  && (ts.getModifiers(node) ?? []).some((each) => each.kind === ts.SyntaxKind.StaticKeyword);
+
+/**
+ * Where the name `node` binds is read: the class, for a parameter property or what an instance
+ * field's initializer holds (`this.max`, `this.#o.most`); else the body of the function it
+ * stands in (a static's class read where the class is), or its file at a module's top.
+ */
 function scopeOf(node: ts.Node): ts.Node {
+  if (property(node)) {
+    return node.parent.parent;
+  }
   let at = node.parent;
   while (!ts.isSourceFile(at)) {
     if (ts.isFunctionLike(at) && "body" in at && at.body !== undefined) {
       return at.body;
+    }
+    if (property(at)) {
+      return at.parent.parent;
+    }
+    if (ts.isPropertyDeclaration(at) && !statics(at)) {
+      return at.parent;
     }
     at = at.parent;
   }
@@ -834,24 +856,32 @@ function literalCaps(files: ReadonlyMap<string, string>): Literal[] {
                 || parent.operator === ts.SyntaxKind.MinusMinusToken));
     });
   /**
-   * The name that holds the value `at` (`climbed`) at each use, where the audit, reading a
-   * module's statements, never sees it: a local `const` or `let`, a class's instance field
-   * (read in its class), or an object literal's field in a function; none assigned again.
-   * Null for any other place (`limits-literals-guard.md` decision 4 lists each).
+   * The name that holds the value `at` (`climbed`), with where its uses are read (`scopeOf`):
+   * any name bound below a module's top, which is the audit's or module-state's: a local
+   * `const` or `let`, a local enum's member, a local class's static, an instance field, an
+   * object literal's field; none assigned again. Null at the top, or for a kind no name holds
+   * (`limits-literals-guard.md` decision 4's binding check, kind by scope).
    */
-  const holder = (at: ts.Node): ts.Identifier | ts.PrivateIdentifier | null => {
+  const holder = (at: ts.Node): { name: ts.Identifier | ts.PrivateIdentifier; scope: ts.Node }
+      | null => {
     const parent = at.parent;
-    const [name, scope] = ts.isVariableDeclaration(parent) && parent.initializer === at
-        && ts.isIdentifier(parent.name) && local(parent) ? [parent.name, scopeOf(parent)]
-      : ts.isPropertyDeclaration(parent) && parent.initializer === at
-        && (ts.isIdentifier(parent.name) || ts.isPrivateIdentifier(parent.name))
-        && (ts.getCombinedModifierFlags(parent) & ts.ModifierFlags.Static) === 0
-        ? [parent.name, parent.parent]
-      : ts.isPropertyAssignment(parent) && parent.initializer === at
-        && ts.isIdentifier(parent.name) && !ts.isSourceFile(scopeOf(parent))
-        ? [parent.name, scopeOf(parent)] : [null, null];
-    const symbol = name === null ? undefined : checker.getSymbolAtLocation(name);
-    return symbol !== undefined && !reassigned(symbol, scope!) ? name : null;
+    const named = (ts.isVariableDeclaration(parent) || ts.isPropertyDeclaration(parent)
+                   || ts.isPropertyAssignment(parent) || ts.isEnumMember(parent))
+      && parent.initializer === at
+      && (ts.isIdentifier(parent.name) || ts.isPrivateIdentifier(parent.name)) ? parent : null;
+    // The module's top is the audit's (a `const`, a class's static, a const enum's member,
+    // a record's field) or module-state's to refuse; anywhere else, the name's uses are read.
+    const scope = named === null ? null
+      : ts.isVariableDeclaration(named) ? (local(named) ? scopeOf(named) : null)
+      : ts.isPropertyDeclaration(named)
+        ? (!statics(named) ? named.parent : ts.isSourceFile(named.parent.parent) ? null
+          : scopeOf(named.parent))
+      : ts.isEnumMember(named) ? (ts.isSourceFile(named.parent.parent) ? null
+        : scopeOf(named.parent))
+      : ts.isSourceFile(scopeOf(named)) ? null : scopeOf(named);
+    const symbol = scope === null ? undefined : checker.getSymbolAtLocation(named!.name);
+    return symbol !== undefined && !reassigned(symbol, scope!)
+      ? { name: named!.name as ts.Identifier | ts.PrivateIdentifier, scope: scope! } : null;
   };
   /** How the argument `at` of a call bounds, or null where it does not. */
   const argument = (at: ts.Node, call: ts.CallExpression | ts.NewExpression): string | null => {
@@ -867,7 +897,7 @@ function literalCaps(files: ReadonlyMap<string, string>): Literal[] {
     const parameter = target?.parameters[index];
     return parameter !== undefined && parameter.dotDotDotToken === undefined
       && ts.isIdentifier(parameter.name)
-      && bound(checker.getSymbolAtLocation(parameter.name), target!.body)
+      && bound(checker.getSymbolAtLocation(parameter.name), scopeOf(parameter))
       ? `binds ${nameOf(target!)}'s bound ${parameter.name.text}` : null;
   };
   /**
@@ -876,11 +906,9 @@ function literalCaps(files: ReadonlyMap<string, string>): Literal[] {
    */
   const bounding = (at: ts.Node, measured = false): boolean => {
     const parent = at.parent;
-    const name = holder(at);
-    if (name !== null) {
-      return bound(checker.getSymbolAtLocation(name),
-                   ts.isPropertyDeclaration(name.parent) ? name.parent.parent : scopeOf(name),
-                   measured);
+    const held = holder(at);
+    if (held !== null) {
+      return bound(checker.getSymbolAtLocation(held.name), held.scope, measured);
     }
     if (ts.isBinaryExpression(parent) && ORDERS.has(parent.operatorToken.kind)) {
       return !measured || measure(parent.left === at ? parent.right : parent.left);
@@ -937,9 +965,9 @@ function literalCaps(files: ReadonlyMap<string, string>): Literal[] {
       return bound(checker.getSymbolAtLocation(parent.name), scopeOf(parent))
         ? `is the default of ${parent.name.text}, a bound` : null;
     }
-    const name = holder(at);
-    if (name !== null) {
-      return bounding(at, true) ? `is held by ${name.text}, a bound` : null;
+    const held = holder(at);
+    if (held !== null) {
+      return bounding(at, true) ? `is held by ${held.name.text}, a bound` : null;
     }
     const quantifier = ts.isTemplateSpan(parent) || joins(parent) ? quantified(at) : null;
     return quantifier === null ? null : `bounds a quantifier ${quantifier[0]}${at.getText()}${
@@ -1854,6 +1882,14 @@ describe("the limits guard", () => {
         "pack('', 55);",
         "export const local = (v: string) => {",
         "  const { lim = 333 } = {} as { lim?: number }; return v.length > lim; };",
+        "export class Fit { constructor(readonly max = 64, private readonly least: number) {}",
+        "  ok(v: string) { return v.length <= this.max && v.length >= this.least; } }",
+        "new Fit(undefined, 128);",
+        "export const fits = (v: string) => { const enum W { N = 128 } enum P { Q = 96 }",
+        "  class K { static readonly MOST = 256; static LEAST = 3; }",
+        "  return v.length <= W.N && v.length < P.Q && v.length < K.MOST && v.length > K.LEAST; };",
+        "export class Held { #o = { most: 300 }; fits(v: string) { return v.length <= this.#o.most; } }",
+        "export class Top { static readonly R = { most: 77 }; fits(v: string) { return v.length <= Top.R.most; } }",
       ].join("\n")],
     ]);
     expect(literalCaps(files).map((each) => `${each.file}:${each.line} ${each.figure} ` +
@@ -1908,6 +1944,13 @@ describe("the limits guard", () => {
       "w/src/c.ts:8 300 is held by most, a bound",
       "w/src/c.ts:13 4096 is the default of deep, a bound",
       "w/src/c.ts:25 333 is the default of lim, a bound",
+      "w/src/c.ts:26 64 is the default of max, a bound",
+      "w/src/c.ts:28 128 binds Fit's bound least",
+      "w/src/c.ts:29 128 is held by N, a bound",
+      "w/src/c.ts:29 96 is held by Q, a bound",
+      "w/src/c.ts:30 256 is held by MOST, a bound",
+      "w/src/c.ts:30 3 is held by LEAST, a bound",
+      "w/src/c.ts:32 300 is held by most, a bound",
       "w/src/checks.ts:15 8 is compared with v.length",
       "w/src/checks.ts:17 99 is compared with v.length",
     ]);
