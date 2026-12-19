@@ -76,9 +76,7 @@ to add it. The gateway already seals one."
   key engine's) at the pinned version, then map provider `custom` on an engine record and take
   the run's engine from the owner's record, read at admission as the ranking is; and decide
   how an owner-declared model id and price rank, since a declared id the ranking names takes
-  its tier and an unnamed one sorts by the price the owner wrote (`untangle/custom-source-run`,
-  done: `custom-source-run.md`; pi maps `custom`, the record is read at admission, the ranking
-  is unchanged).
+  its tier and an unnamed one sorts by the price the owner wrote (`untangle/custom-source-run`).
 - [x] The owner app lists the owner's records beside the platform's, and its key form sends
   `origin`, after `untangle/place-app-2` rebuilds that screen (`untangle/custom-source-app`).
   The form shows the origin and the owner confirms or types it, never filled from the file
