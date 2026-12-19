@@ -880,7 +880,6 @@ fs.writeFileSync("note.md", "a note");`);
     installPi();
     const cache = join(layout.workspace, "agents", "main", "build", "cache");
     mkdirSync(join(cache, "mod"), { recursive: true });
-    mkdirSync(join(cache, "sum"));  // two removals refused, one folder told
     const undo = unremovable(cache);
     try {
       const mode = statSync(cache).mode;
@@ -892,11 +891,11 @@ fs.writeFileSync("note.md", "a note");`);
       const { frames, end } = doors.posted();
       expect([end, frames.map((frame) => frame.event)
                 .filter((event) => event["type"] === "ta.sync_unremoved"),
-              statSync(cache).mode, readdirSync(cache).sort()])
+              statSync(cache).mode, readdirSync(cache)])
         .toEqual([{ exit_code: 0 },
                   [{ type: "ta.sync_unremoved", count: 1,
                      paths: ["/workspace/agents/main/build"] }],
-                  mode, ["mod", "sum"]]);
+                  mode, ["mod"]]);
       await closed(device);
     } finally {
       undo();

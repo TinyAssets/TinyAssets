@@ -325,11 +325,12 @@ mutation, then the tests that failed):
 - [ ] A device run on a real small disk in CI, so the device's told event is held by a test:
   a macOS `hdiutil` image, as `runner/fold.test.ts` makes one, in a job of
   `platform-desktop-macos.yml` (`untangle/device-scratch-disk`).
-- [ ] A sync-in removal in the workspace that is refused (a run made a folder 0555 and the owner
+- [x] A sync-in removal in the workspace that is refused (a run made a folder 0555 and the owner
   deleted its folder) throws, so every later run fails at its sync-in until the user fixes the
   modes by hand (`core/sync.ts` `theirs` and `goneFolder`, each `remove`; main's behaviour, review
   6102d). Its fix: the sync tells the owner which folder it could not remove, leaves it, and
-  carries on, so the run goes on (`untangle/sync-unremovable`).
+  carries on, so the run goes on (`untangle/sync-unremovable`). Done, sync-out's removals with
+  it: `sync-unremovable.md`.
 
 ## Sources (read 2026-12-13; [GNU1], [LL1] 2026-12-19)
 

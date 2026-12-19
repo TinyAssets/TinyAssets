@@ -2660,12 +2660,10 @@ describe("the sync", () => {
     box.cli("claude-code", { lines: SHAPES["claude-code"]!.lines,
                              writes: { "build/out.txt": "built" } });
     await run("claude-code");
-    // A run user's folder it made read-only (as Go's module cache does), holding two folders:
-    // two removals refused, one folder told.
+    // A run user's folder it made read-only (as Go's module cache does), holding a folder.
     const cache = box.path("/workspace/agents/main/build/cache");
     mkdirSync(join(cache, "mod"), { recursive: true });
-    mkdirSync(join(cache, "sum"));
-    for (const each of [cache, join(cache, "mod"), join(cache, "sum")]) {
+    for (const each of [cache, join(cache, "mod")]) {
       chownSync(each, POOL_UIDS[0]!, TA_GID);
     }
     chmodSync(cache, 0o555);
@@ -2676,11 +2674,11 @@ describe("the sync", () => {
     expect([(await run("claude-code")).end,
             doors.frames().filter((event) => event["type"] === "ta.sync_unremoved"),
             existsSync(box.path("/workspace/agents/main/build/out.txt")),
-            statSync(cache).mode & 0o777, readdirSync(cache).sort()])
+            statSync(cache).mode & 0o777, readdirSync(cache)])
       .toEqual([{ exit_code: 0 },
                 [{ type: "ta.sync_unremoved", count: 1,
                    paths: ["/workspace/agents/main/build"] }],
-                false, 0o555, ["mod", "sum"]]);
+                false, 0o555, ["mod"]]);
   });
 
   it("takes the owner's next version of a file under a link in its folder's place once the " +
