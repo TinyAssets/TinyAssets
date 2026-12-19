@@ -54,17 +54,19 @@ The research, with every cite, is the PR body's.
      problem and in its summary as `held`, whenever it meets an owner with a code in
      `survey.ts` `UNSERVED` (`published_app`), imported or excluded alike; `window.sh`'s
      `close` refuses before any job while it stands, in a rehearsal and the window alike, so
-     the window never reaches `routes` past a publisher. (Review 6319079318: an excluded
-     owner skipped `ownerProblems`, so the founder, the likeliest publisher, would have
-     closed the window over their own app's link.) A held owner has no bundle and so no
-     ordinal: the refusal points at the bundle step's `held` counts. `never_admitted` stays
-     out of `UNSERVED`: the old stack never admitted such an owner (`OwnerUnadmitted`), so it
-     serves them nothing to go dark.
+     the window never reaches `routes` past a publisher. (Corrected by
+     `untangle/s6-app-serving-2`, `s6-app-serving-2.md`: the window stops short of `routes` by
+     the checklist's `close`, run by hand before it; no code makes `routes` wait for `close`.)
+     (Review 6319079318: an excluded owner skipped `ownerProblems`, so the founder, the
+     likeliest publisher, would have closed the window over their own app's link.) A held
+     owner has no bundle and so no ordinal: the refusal points at the bundle step's `held`
+     counts. `never_admitted` stays out of `UNSERVED`: the old stack never admitted such an
+     owner (`OwnerUnadmitted`), so it serves them nothing to go dark.
    - An erased or erasing owner is withheld anyway; an excluded owner (the founder's and the
      canary's) starts fresh and is backed up as before, and its published app keeps the close
      shut as any owner's does.
    - The census's words for it say what it means, that the run's close refuses while one is
-     held, and that every run holds it again until `untangle/s6-app-serving-2` serves it and
+     held, and that every run holds it again until `untangle/s6-app-serving-3` serves it and
      stops holding its slug, as `window.sh`'s refusal says too: no rerun lifts it
      (`refusalWords`, which was `limitWords`: it now holds every refusal whose fix is outside
      the import). They first also named "the founder letting that app
@@ -83,14 +85,21 @@ The research, with every cite, is the PR body's.
    the real backup's census count: each app it counts is served before the window on an origin
    of its own, the doors' `/app/<slug>` a redirect there; counting none, nothing can go dark.
    Building a user-content origin for apps nothing shows exist is the work Direction 5 says to
-   weigh first; the gate holds the promise either way.
+   weigh first; the gate holds the promise either way. (Corrected by
+   `untangle/s6-app-serving-2`, `s6-app-serving-2.md`: the real backup's census runs inside
+   the window, after the gate, so that branch moved the row instead; the serving, for each
+   app a census counts, is `untangle/s6-app-serving-3`'s.)
 5. **The `app-serving` row stays owed**, its proof cell saying what holds the promise now. The
    gate cannot be its proof: the importer and its tests leave at the cutover, and the table
    cites only what outlasts it (`commitments-table.md`, the cutover's own checks are not rows).
    So the row moves either to `proven-by-test-only` on S6's serving, which outlasts the
    cutover, or, the census counting none, to the table's "Not rows" as the window's own check.
    Either is `untangle/s6-app-serving-2`'s, and `untangle/window-owed-check`'s refusal
-   (#6071, on main) keeps the window shut until one is done.
+   (#6071, on main) keeps the window shut until one is done. (Corrected by
+   `untangle/s6-app-serving-2`, `s6-app-serving-2.md`: the real backup's census runs inside
+   the window, after that refusal, so it could never count while the row was owed. The row
+   moved to "Not rows" on the window's own check, and the serving of any app a census counts
+   is `untangle/s6-app-serving-3`'s.)
 
 ## Found while building (Fact 17)
 
@@ -98,7 +107,9 @@ The research, with every cite, is the PR body's.
   bindings as well as the commons. Fixed here (decision 2).
 - The renames left old names behind: `shapes-census.md` named `limitWords`, corrected in
   place; Step 20's S6 line in `tasks.md` pointed at Step 5's item 7, now ticked, and names
-  the `untangle/s6-app-serving-2` owed line below instead.
+  the `untangle/s6-app-serving-2` owed line below instead. (Corrected by
+  `untangle/s6-app-serving-2`, `s6-app-serving-2.md`: that line is ticked, and the S6 line
+  names `s6-app-serving-2.md`'s `untangle/s6-app-serving-3` owed line.)
 - The commons' listings go dark at `routes` too: owed below, with their own count and hold.
 
 ## Retro-check (Fact 17)
@@ -107,7 +118,9 @@ The research, with every cite, is the PR body's.
   dropped the bindings.
 - Planned work: `tasks.md` Step 5's item 7 is split, its rest owed on this log's lines below
   (a PR adds no `tasks.md` lines); Step 20's S6 line already says its serving comes before
-  the cutover, which the `untangle/s6-app-serving-2` owed line keeps.
+  the cutover, which the `untangle/s6-app-serving-2` owed line keeps. (Corrected by
+  `untangle/s6-app-serving-2`, `s6-app-serving-2.md`: `s6-app-serving-2.md`'s
+  `untangle/s6-app-serving-3` owed line keeps it now.)
 - Open PRs at main `1eb34e9d2`: #6071, #6070, #6069, #6068 and #6067 edit
   `docs/commitments.md` and `tasks.md` (other rows and lines; #6071 and #6068 also
   `commitments-table.md`'s counts, which this PR leaves as they are: the row stays owed).
@@ -136,7 +149,7 @@ The research, with every cite, is the PR body's.
   which the census then stops holding (`untangle/s6-app-serving-2`, the census's count first).~~
   The postmaster's Worker landed (`untangle/postmaster-worker`, `postmaster-worker.md`); the
   rest is owed anew below, its visitors needing the sender's half.
-- [ ] S6's app serving for each app the real backup's census counts, before the window: on an
+- [x] ~~S6's app serving for each app the real backup's census counts, before the window: on an
   origin of its own (the founder picks the domain), the doors' `/app/<slug>` a redirect there,
   its room on the owner's collections, which its visiting players (other owners) reach only
   through the postmaster's Worker (`postmaster-worker.md`) and the sender's half with its
@@ -145,7 +158,12 @@ The research, with every cite, is the PR body's.
   window's own checks. It also stops holding each slug it serves (the census, the bundle and
   the close hold every binding in `apps.json` again in every run until then); and, if the
   founder wants it, an input that takes their word to let an app go, which the census then
-  stops holding (`untangle/s6-app-serving-2`, the census's count first).
+  stops holding (`untangle/s6-app-serving-2`, the census's count first).~~ Done in part by
+  `untangle/s6-app-serving-2` (`s6-app-serving-2.md`): the real backup's census runs inside
+  the window, after the gate that refused while this row was owed, so the row moved to the
+  table's "Not rows" on the window's own check, which holds the promise whatever that census
+  counts. The serving, for each app a census counts, is owed anew there
+  (`untangle/s6-app-serving-3`).
 - [ ] The commons' listings (`/app/run/<id>`): the census counts them by author and holds each
   owner with one, as `published_app` does, until a package's page answers the link
   (`untangle/s6-listings`).
