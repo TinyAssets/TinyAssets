@@ -39,7 +39,8 @@ import { ANTHROPIC, catalog, gated, type Gated, OPENAI } from "./gateway-support
 import { OPENROUTER_FIRST } from "../../ci/fixtures";
 import { MCP, MUSE, signedIn } from "./ledger-support";
 import {
-  ALL_SCOPES, defineAgent, hashed, inSession, keyPin, later, meteredFallback, OPEN_RECORD,
+  ALL_SCOPES, answeredEnd, defineAgent, hashed, inSession, keyPin, later, meteredFallback,
+  OPEN_RECORD,
   cancelled, openRecord, ownerFile, ownerRun, ownerWaits, recorder, released, runBinding,
   runnerBinding, runnerSandbox, scripted, startOf, TIERS, whileOut,
 } from "./runs-support";
@@ -808,6 +809,55 @@ describe("a run's settle", () => {
       .toMatchObject({ state: "unknown", code: "lost" });
   });
 
+  it("fails a run whose engine ended with no answer read, though it exited 0 (no_answer); a " +
+     "deferred stop stands", async () => {
+    const r = await gated();
+    await defineAgent(r.stub, r.bind(), "main", SIGNED_IN);
+    for (const [why, events] of [["none", [INIT("sess-n")]],
+                                 ["a blank one", [INIT("sess-b"), RESULT(" \n")]]] as const) {
+      const run = await ownerRun(r.stub, r.bind());
+      expect(await r.stub.runEvents(runnerBinding(r, run.start), {
+        frames: frames(...events), end: { exit_code: 0 } }), why)
+        .toEqual({ accepted: events.length, settled: "failed" });
+      expect(await r.stub.agentStatus(r.bind(), { run_id: run.run.run_id }), why)
+        .toMatchObject({ state: "failed", code: "no_answer", error: null, exit_code: 0 });
+    }
+    // Stopped at a call its hook deferred: no reply is its answer, until the card's resume.
+    const deferred = await ownerRun(r.stub, r.bind());
+    await r.stub.runEvents(runnerBinding(r, deferred.start), {
+      frames: frames({ type: "result", stop_reason: "tool_deferred" }), end: { exit_code: 0 } });
+    expect(await r.stub.agentStatus(r.bind(), { run_id: deferred.run.run_id }))
+      .toMatchObject({ state: "succeeded", code: "tool_deferred", result: null });
+  });
+
+  it("keeps an answer the runner cut to a frame as its result, said to be cut", async () => {
+    const r = await gated();
+    await defineAgent(r.stub, r.bind(), "main", SIGNED_IN);
+    // The runner's cut (`sandbox/runner/core/frames.ts`): the event's shape, its text cut.
+    const run = await ownerRun(r.stub, r.bind());
+    await r.stub.runEvents(runnerBinding(r, run.start), {
+      frames: frames({ ...RESULT("all"), ta_cut: { "/result": 100_000 } }),
+      end: { exit_code: 0 } });
+    expect(await r.stub.agentStatus(r.bind(), { run_id: run.run.run_id }))
+      .toMatchObject({ state: "succeeded", result: "all", result_cut: true });
+    // A cut of another field leaves the answer whole.
+    const whole = await ownerRun(r.stub, r.bind());
+    await r.stub.runEvents(runnerBinding(r, whole.start), {
+      frames: frames({ ...RESULT("all done"), ta_cut: { "/usage": 100_000 } }),
+      end: { exit_code: 0 } });
+    expect(await r.stub.agentStatus(r.bind(), { run_id: whole.run.run_id }))
+      .toMatchObject({ state: "succeeded", result: "all done", result_cut: false });
+    // Its final answer cut whole to its head, after an earlier answer: the answer is lost, and
+    // the earlier one never stands for it.
+    const lost = await ownerRun(r.stub, r.bind());
+    await r.stub.runEvents(runnerBinding(r, lost.start), {
+      frames: frames(RESULT("half way"), { type: "result", ta_cut: { "": 300_000 },
+                                           head: "{\"type\":\"result\",\"result\":\"all" }),
+      end: { exit_code: 0 } });
+    expect(await r.stub.agentStatus(r.bind(), { run_id: lost.run.run_id }))
+      .toMatchObject({ state: "failed", code: "no_answer", result_cut: true });
+  });
+
   it("fails on a call the engine gave up on, never one it retried itself and recovered",
      async () => {
     const r = await gated();
@@ -1321,8 +1371,10 @@ describe("the vendor's limit at the egress door (vendor-limit-reset.md)", () => 
       const second = await ownerRun(r.stub, r.bind(), { engine: "pi", pin: keyPin(b, "openai"),
                                                         scopes: [] });
       if (served) {
-        await r.stub.runEvents(runnerBinding(r, second.start), { frames: [],
-                                                                 end: { exit_code: 0 } });
+        await r.stub.runEvents(runnerBinding(r, second.start), { frames: [
+          { seq: 1, at: 1, event: { type: "message_end", message: {
+            role: "assistant", stopReason: "stop", content: [{ type: "text", text: "done" }] } } }],
+          end: { exit_code: 0 } });
       } else {
         await refuse(second.start, b, gpt!.id, "/v1/responses",
                      { state: "failed", limit: "upstream" });
@@ -1337,8 +1389,7 @@ describe("the vendor's limit at the egress door (vendor-limit-reset.md)", () => 
                                                        pin: { source: "claude-code" } });
       expect(third.run, what).toMatchObject({ engine: "claude-code",
                                               credential: "vendor_login" });
-      await r.stub.runEvents(runnerBinding(r, third.start), { frames: [],
-                                                              end: { exit_code: 0 } });
+      await r.stub.runEvents(runnerBinding(r, third.start), answeredEnd());
       expect(await vendorNotices(), what).toEqual(served ? []
         : [expect.stringMatching(/provider was busy/)]);
     }
@@ -1393,7 +1444,7 @@ describe("the vendor's limit at the egress door (vendor-limit-reset.md)", () => 
       expect.stringMatching(/^main, claude-code on its API key: Claude refused a run: its report /),
       expect.stringMatching(/provider was busy/)]);
     expect(await vendorNotices()).not.toContainEqual(
-      expect.stringMatching(/the fire starts no run before the reset/));
+      expect.stringMatching(/fire starts no run before the reset/));
     expect((await r.stub.noticeList(r.bind())).notices
       .filter(({ type }) => type === "vendor_limit").map(({ said }) => said))
       .toEqual([null, null]);
@@ -1436,7 +1487,7 @@ describe("the vendor's limit at the egress door (vendor-limit-reset.md)", () => 
     };
     const told = async () => (await r.stub.noticeList(r.bind())).notices
       .filter(({ type }) => type === "vendor_limit").map(({ detail, said }) => ({ detail, said }));
-    const holds = /^main, pi on its API key: pi refused a run .*the fire starts no run before /;
+    const holds = /^main, pi on its API key: pi refused a run .*fire starts no run before /;
     const unheld = /its report named a limit, .* none of its runs is kept off it/;
     // No refused call of key B on record: its limit holds nothing, and its notice says so.
     await limited(null);
@@ -1492,7 +1543,7 @@ describe("the vendor's limit at the egress door (vendor-limit-reset.md)", () => 
       .filter((notice) => notice.type === "vendor_limit").map(({ detail }) => detail);
     // A holding notice, told by words apart from its limit's kind, which `#letGo` reads as
     // data: rewording either notice changes no notice kept.
-    const holds = /^main, pi on its API key: pi refused a run .*Until its reset, beside this /;
+    const holds = /^main, pi on its API key: pi refused a run .*Until its reset \(beside /;
     // A run of `main` on key A, one call its vendor refused as `spend` says, then pi's report.
     const refused = async (spend: Record<string, unknown>) => {
       const { start } = await ownerRun(r.stub, r.bind());
@@ -1565,7 +1616,7 @@ describe("the vendor's limit at the egress door (vendor-limit-reset.md)", () => 
       end: { exit_code: 1 } });
     // A run served on key A since: no limit of it stands, and no notice.
     const served = await ownerRun(r.stub, r.bind());
-    await r.stub.runEvents(runnerBinding(r, served.start), { frames: [], end: { exit_code: 0 } });
+    await r.stub.runEvents(runnerBinding(r, served.start), answeredEnd());
     const vendorNotices = async () => (await r.stub.noticeList(r.bind())).notices
       .filter(({ type }) => type === "vendor_limit");
     expect(await vendorNotices()).toEqual([]);

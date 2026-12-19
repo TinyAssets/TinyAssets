@@ -1,14 +1,14 @@
 /**
- * The owner's notices: what the owner's work reports that no call fails with, kept in the
- * owner's own object for the owner to read (`OwnerDO.noticeList`), each `add` site naming its
- * type. A notice is a type and a short detail cut to `NOTICE_DETAIL` characters, the
- * platform's own words, and for a refusal (`refused`) the refusal's own words beside it
- * (`said`), cut the same: data the owner is shown apart from the words, since a refusal can
- * quote an agent's own files. A notice a run, a call or a write can tell is kept one a type
- * and detail (`once`, `refused`: an event that recurs) or one a type and subject (`state`: a
- * state that holds), so however often it is told it is one row. Only the newest
- * `NOTICES_KEPT` stay, so a report that repeats can never grow the owner's storage. Each is
- * added in one unit of the object's write gate.
+ * The owner's notices: what the owner's work reports that no call fails with, kept in the owner's
+ * own object for the owner to read (`OwnerDO.noticeList`), each `add` site naming its type. A
+ * notice is a type and a short detail of at most `NOTICE_DETAIL` characters, cut with `CUT_SHORT`
+ * past them, the platform's own words, and for a refusal (`refused`) the refusal's own words beside
+ * it (`said`), cut the same: data the owner is shown apart from the words, since a refusal can
+ * quote an agent's own files. A notice a run, a call or a write can tell is kept one a type and
+ * detail (`once`, `refused`: an event that recurs) or one a type and subject (`state`: a state that
+ * holds), so however often it is told it is one row. Only the newest `NOTICES_KEPT` stay, so a
+ * report that repeats can never grow the owner's storage. Each is added in one unit of the object's
+ * write gate.
  */
 import { HEX64 } from "../../contract/src/ids";
 import { NOTICE_DETAIL } from "../../contract/src/limits";
@@ -19,8 +19,24 @@ import type { Call } from "./door";
 /** The newest notices kept; an older one goes as a new one comes. */
 export const NOTICES_KEPT = 1000;
 
-/** Text cut to what a notice's text column holds. */
-const cut = (text: string) => [...text].slice(0, NOTICE_DETAIL).join("");
+/**
+ * What ends a notice's text that was cut: a cut is never silent, so the owner reads that
+ * words are missing, and every notice puts its essential words first, so a cut loses only
+ * detail (`untangle-2026-11/vendor-limit-held-wait.md` decision 4).
+ */
+export const CUT_SHORT = "… (cut short)";
+
+/**
+ * A subject's words as every notice of it starts, cut or whole: its characters a cut keeps
+ * before `CUT_SHORT`, so a notice kept by its subject is found by them however its detail
+ * was cut.
+ */
+const head = (text: string) =>
+  [...text].slice(0, NOTICE_DETAIL - [...CUT_SHORT].length).join("");
+
+/** Text as a notice's text column holds it: whole within `NOTICE_DETAIL`, else marked cut. */
+const cut = (text: string) =>
+  [...text].length <= NOTICE_DETAIL ? text : `${head(text)}${CUT_SHORT}`;
 
 /**
  * `type`, refused where it is a vendor's limit's: that notice is kept and let go only by
@@ -120,7 +136,7 @@ export class Notices {
     if (detail !== null && !detail.startsWith(subject)) {
       throw new Error(`a ${type} notice's detail does not start with its subject`);
     }
-    const [cutType, cutSubject] = kept(type, subject);
+    const [cutType, cutSubject] = [kept(type, subject)[0], head(subject)];
     const sql = this.#storage.sql;
     const of = "FROM owner_notices WHERE type = ? AND substr(detail, 1, ?) = ?";
     const held = sql.exec<{ detail: string }>(`SELECT detail ${of}`, cutType,
@@ -148,8 +164,8 @@ export class Notices {
     if (!current.startsWith(subject)) {
       throw new Error(`a ${type} notice's version does not start with its subject`);
     }
-    const [cutType, cutSubject] = kept(type, subject);
-    const [, cutCurrent] = kept(type, current);
+    const [cutType, cutSubject, cutCurrent] = [kept(type, subject)[0], head(subject),
+                                                head(current)];
     const of = "FROM owner_notices WHERE type = ? AND substr(detail, 1, ?) = ? AND " +
       "substr(detail, 1, ?) != ?";
     const args = [cutType, [...cutSubject].length, cutSubject, [...cutCurrent].length,
@@ -174,7 +190,7 @@ export class Notices {
     if (detail !== null && !detail.startsWith(subject)) {
       throw new Error(`a ${VENDOR_LIMIT} notice's detail does not start with its subject`);
     }
-    const [cutType, cutSubject] = kept(VENDOR_LIMIT, subject);
+    const [cutType, cutSubject] = [kept(VENDOR_LIMIT, subject)[0], head(subject)];
     const of = "FROM owner_notices WHERE type = ? AND substr(detail, 1, ?) = ?";
     const args = [cutType, [...cutSubject].length, cutSubject] as const;
     const sql = this.#storage.sql;

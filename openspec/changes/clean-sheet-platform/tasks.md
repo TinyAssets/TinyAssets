@@ -919,6 +919,13 @@ platform's tests, and `platform/deploy/` is release-critical (d3 §B2–§B4, §
       - [x] A device run on a real small disk in CI, so its told event is held by a test
         (`untangle/device-scratch-disk`, owed in `device-scratch-clear.md`). Done:
         `scratch-disk.test.ts`, `device-scratch-disk.md`.
+      - [x] A sync removal in the workspace its user is refused (a run's read-only folder) told
+        and left, the run going on (`untangle/sync-unremovable`, owed in
+        `device-scratch-clear.md`). Done: `sync-unremovable.md`.
+        - [ ] A sync write a run's read-only folder refuses told and left, the owner's file
+          taken once it can be: the workspace's, which throws, and a resume's `placeIn` into a
+          session home, which fails the resume, named (`untangle/sync-unwritable`, owed in
+          `sync-unremovable.md`).
     - [ ] The core's `homeDirs` makes a home's `tmp` by `homeTmp`, landing with the image build it
       needs (`untangle/home-tmp-image`, owed in `device-scratch.md`).
     - [ ] The first Developer ID release and the founder's signed install, a write into the app
@@ -1044,8 +1051,12 @@ platform's tests, and `platform/deploy/` is release-critical (d3 §B2–§B4, §
     `untangle/packages`: the format and install by copy, done (`packages.md`); 8, the template
     picker, done (`untangle/template-picker`, `template-picker.md`); "published by any owner",
     one owner's package found and installed by another through the postmaster
-    (`postmaster.md`), owed on its package-directory line (`untangle/package-directory`,
-    through the postmaster's Worker, landed in `untangle/postmaster-worker`).
+    (`postmaster.md`): its publisher's half landed (`untangle/package-directory`,
+    `package-directory.md`); the rest is owed on the line below.
+  - [ ] 9, its rest: one owner's published package installed by another, through the sender's
+    half of the postmaster (a queue ring and an outbox, `postmaster-worker.md`'s Owed line), the
+    copy landing whole, verbatim and the installer's own (`untangle/package-directory-2`,
+    `package-directory.md`).
   - [x] 10. Code mode off by default until H2 passes (§5; `untangle/codemode-off`): the owner's
     switch off by default, `code` withheld and refused saying why (`codemode-off.md`).
   - [ ] 11. Fact 15: each retention an owner setting, off keeping forever, or a ceiling with its
@@ -1104,7 +1115,7 @@ platform's tests, and `platform/deploy/` is release-critical (d3 §B2–§B4, §
     moves to another subscription where one can take it, not only after a run of its agent
     is served (`untangle/vendor-limit-move-2`, `vendor-limit-move.md`).~~ Done by
     `untangle/vendor-limit-move-2` (`vendor-limit-move-2.md`); its live check is owed there.
-    - [ ] A run a schedule's fire wrote waiting is decided at its turn by the fire's rule, so
+    - [x] A run a schedule's fire wrote waiting is decided at its turn by the fire's rule, so
       it never starts on a source at its vendor's limit before the reset
       (`untangle/vendor-limit-held-wait`, `vendor-limit-move-2.md` decision 1).
   - [x] The canary's full run asks for a bash call and a TinyAssets tool call and reads the run's
@@ -1289,6 +1300,9 @@ Measured on the stage as it runs:
   2026-11-10).
 - [ ] MEMORY PR 3b (bodies as streams across RPC) and PR 4 (inbound, sync, the files Worker's
   pool, the AST scan, `file_append`'s `request_id`), on the production baselines (ADR-037).
+- [ ] A final message stopped by the output cap fails the run, as each engine record's data:
+  pi's `stopReason: "length"`, an error matcher's own words, the other engines researched
+  first (`untangle/run-answer-length`; `untangle-2026-11/run-answer.md`).
 
 ### Steps 10 to 15. The window
 

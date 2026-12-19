@@ -214,6 +214,9 @@ export interface OwnerDoors extends Rpc.DurableObjectBranded {
    */
   packageCopy(binding: Binding, request: DoorRequest<"packageCopy">):
     Promise<DoorAnswer<"packageCopy">>;
+  publishedPackages(binding: Binding): Promise<DoorAnswer<"publishedPackages">>;
+  publishedFiles(binding: Binding, request: DoorRequest<"publishedFiles">):
+    Promise<DoorAnswer<"publishedFiles">>;
   /**
    * Send a message to one of the owner's agents: a run of its engine in a new conversation, or in
    * one of yours by conversation_id. A retry with the same client_send_id is the same run. Waits up

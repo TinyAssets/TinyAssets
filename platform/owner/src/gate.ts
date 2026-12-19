@@ -17,10 +17,13 @@
  * refuses, loudly, any statement but a single `SELECT` (nothing after it) and any
  * `transactionSync` outside a unit (Fact 8: a write outside a unit is a crash, not a hope).
  * A unit inside another, and a unit that returns a promise, are refused the same way.
- * A unit that wrote anything is followed, in its own transaction, by `changed`: the owner is
- * marked changed for the nightly manifest (`backup.ts` `mark`). A `quiet` unit is one that
- * changes nothing a manifest holds: the export's and the manifest's own bookkeeping, and a
- * session's renewal; it marks nothing.
+ * A unit that changed a row (a statement's `rowsWritten`) is followed, in its own transaction,
+ * by `changed`: the owner is marked changed for the nightly manifest (`backup.ts` `mark`); one
+ * whose statements changed nothing is not. A `quiet` unit is one that changes nothing a
+ * manifest holds: the export's and the manifest's own bookkeeping, a session's renewal, and
+ * a migration a restore brings forward, which changes no exported table (`owner-do.ts`); it
+ * marks nothing. A changed control record kept in any unit marks the owner at once, itself
+ * (`control-gate.ts` `keepControl`): its triggers ring held runs, which a manifest holds.
  */
 import { slotBusy, slotted, type SlotPool } from "../../contract/src/slots";
 
@@ -73,7 +76,7 @@ export class WriteGate {
   readonly #raw: DurableObjectStorage;
   /** True only while a unit runs: units are synchronous, so nothing else runs meanwhile. */
   #holding = false;
-  /** Whether the unit running has written: only a unit that did is marked `changed`. */
+  /** Whether the unit running changed a row: only a unit that did is marked `changed`. */
   #wrote = false;
   /** Whether the unit running is `quiet`: it writes nothing a manifest holds. */
   #quiet = false;
@@ -88,11 +91,15 @@ export class WriteGate {
     const sql = storage.sql;
     this.#sql = sql;
     const exec = ((query: string, ...bindings: SqlStorageValue[]) => {
-      if (!READ.test(query)) {
-        this.#held();
-        this.#wrote = true;
+      if (READ.test(query)) {
+        return sql.exec(query, ...bindings);
       }
-      return sql.exec(query, ...bindings);
+      this.#held();
+      const cursor = sql.exec(query, ...bindings);
+      // Whole at `exec`, its triggers' rows included, before a RETURNING's rows are read:
+      // SQLite makes all of a statement's changes at its first step, which `exec` takes.
+      this.#wrote ||= cursor.rowsWritten > 0;
+      return cursor;
     }) as SqlStorage["exec"];
     this.storage = Object.freeze({
       sql: Object.freeze({ exec }),
@@ -180,8 +187,8 @@ export class WriteGate {
   };
 
   /**
-   * A unit, as `write` runs it, that marks nothing changed: it writes only the export's or
-   * the manifest's own bookkeeping, or a session's renewal, none of which a manifest holds.
+   * A unit, as `write` runs it, that marks nothing changed: it writes nothing a manifest holds
+   * (the class doc names them).
    */
   readonly quiet: Write = <T>(unit: () => T): Promise<T> => {
     if (this.#holding) {

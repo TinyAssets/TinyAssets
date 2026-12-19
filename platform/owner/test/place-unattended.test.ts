@@ -122,6 +122,20 @@ describe("a run handed to the owner's own AI app's agent", () => {
     expect((await r.stub.runList(r.bind(), {})).runs).toHaveLength(1);
   });
 
+  it("answered by a blank reply is failed for no answer, and posts nothing", async () => {
+    const r = await gated();
+    await defineAgent(r.stub, r.bind(), "main", MAIN);
+    const muse = await ownMuse(r);
+    const run = await scheduled(r, "the morning brief");
+    const [handed] = (await r.stub.mailboxRead(muse.client, { limit: 10 })).messages;
+    await r.stub.roomPost(muse.client, { room_id: handed!.room_id, client_message_id: "blank",
+                                         body: " \n", parent_id: handed!.message_id });
+    await r.stub.mailboxAck(muse.client, { through: handed!.seq });
+    await lanePass(r);
+    expect(await status(r, run)).toMatchObject({ state: "failed", code: "no_answer" });
+    expect((await r.stub.mailboxRead(r.bind(), { limit: 10 })).messages).toEqual([]);
+  });
+
   it("is withdrawn still unread at its due and offered on; an agent that leaves hand-offs " +
      "unread is skipped until it reads its mail", async () => {
     const r = await gated();

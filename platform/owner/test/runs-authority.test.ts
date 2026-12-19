@@ -31,9 +31,9 @@ import { eraseBegun, finished, wipedWhole } from "./erasure-support";
 import { gated, type Gated } from "./gateway-support";
 import { MCP, MUSE, signedIn, dm } from "./ledger-support";
 import {
-  ALL_SCOPES, cancelled, defineAgent, hashed, keyPin, later, meteredFallback, OPEN_RECORD,
-  openRecord, ownerRun, recorder, runBinding, runnerBinding, runnerSandbox, sandboxOf, scripted,
-  startOf, syncOf,
+  ALL_SCOPES, answeredEnd, cancelled, defineAgent, hashed, keyPin, later, meteredFallback,
+  OPEN_RECORD, openRecord, ownerRun, recorder, runBinding, runnerBinding, runnerSandbox,
+  sandboxOf, scripted, startOf, syncOf,
 } from "./runs-support";
 import { OPEN, writeControl } from "../../ci/fixtures";
 import { secretOf, until } from "../../ci/workerd";
@@ -160,7 +160,7 @@ describe("one sandbox an authority", () => {
     expect(await r.stub.agentStatus(r.bind(), { run_id: keyed.run.run_id }))
       .toMatchObject({ state: "running" });
     // The runner's secret settles it.
-    await r.stub.runEvents(runnerBinding(r, keyed.start), { frames: [], end: { exit_code: 0 } });
+    await r.stub.runEvents(runnerBinding(r, keyed.start), answeredEnd());
     expect(await r.stub.agentStatus(r.bind(), { run_id: keyed.run.run_id }))
       .toMatchObject({ state: "succeeded" });
   });
@@ -946,7 +946,7 @@ describe("a run door's wait", () => {
       starts = (await recorder(r.stub)).starts;
     }
     const start = await startOf(r.stub, starts[0]!.run);
-    await r.stub.runEvents(runnerBinding(r, start), { frames: [], end: { exit_code: 0 } });
+    await r.stub.runEvents(runnerBinding(r, start), answeredEnd());
     expect(await asked).toMatchObject({ run_id: start.run, state: "succeeded" });
     expect(Date.now() - began).toBeLessThan(15_000);
   });
