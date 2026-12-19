@@ -52,6 +52,7 @@ import { CARRY_FILE, COMMAND, HOOK_COMMANDS, hookProgram, inboxCode, JOB_FILES, 
 import { READS, STATE_FORMAT } from "./state-format";
 import { authority, Doors, POOL_GIDS, POOL_UIDS, probesBundle, runnerBundle, Sandbox, simulated,
          startDoc, SYNC_UID, TA_GID, TRUST } from "./test/harness";
+import { cutOf } from "./test/cut";
 import { NODE } from "./test/layout";
 import { openMirror } from "./core/sync";
 import { SANDBOX, SYNC_HOME, SYSTEM } from "./sandbox";
@@ -134,9 +135,6 @@ const CLAUDE_USER_LAYER = JSON.stringify(JSON.parse(
 const CLAUDE_EVENTS = (served().get("claude-code")!.cli.definition.hooks as
   { events: Record<string, string> }).events;
 /** What Claude Code does to `event` if the dispatcher fails: blocks a call or a prompt. */
-/** `engine`'s cut of the dispatcher's entry, its record's (`definition.hooks.cut_s`). */
-const cutOf = (engine: string) =>
-  (served().get(engine)!.cli.definition.hooks as { cut_s?: number }).cut_s ?? null;
 const onFailure = (event: string) => ["pre_tool", "prompt"].includes(event) ? "block"
   : "continue";
 /** The agent's hooks' dispatcher's command line on `event`, as a hook file names it. */

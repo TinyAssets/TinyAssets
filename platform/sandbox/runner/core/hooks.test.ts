@@ -19,6 +19,7 @@ import { agentHooks, CUT_MARGIN_MS, type HookEvent } from "../../../contract/src
 import { served } from "../../../sources/src/served";
 import type { Decide } from "../../../sources/src/schema";
 
+import { cutOf } from "../test/cut";
 import { held, WAITS } from "../test/held";
 
 import { hooksFile, runHooks, type RunHooks } from "./engine";
@@ -46,10 +47,6 @@ function script(name: string, body: string): string {
   chmodSync(path, 0o755);
   return `./${name}`;
 }
-
-/** `engine`'s cut of the dispatcher's entry, its record's; null, none. */
-const cutOf = (engine: string) =>
-  (served().get(engine)!.cli.definition.hooks as { cut_s?: number }).cut_s ?? null;
 
 /**
  * The run's file of `event`'s hooks for `hooks.json` text, on `engine`'s tool names and its cut
