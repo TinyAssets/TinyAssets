@@ -649,11 +649,12 @@ method and a private method a row names.
   `.strings`), and the truncations `owner/src/ledger.ts` (a display name's 80),
   `owner/src/runs.ts` (an error's 256), `owner/src/notices.ts` (64),
   `sandbox/runner/core/frames.ts` (128). Until then a new literal cap is the reviewer's to find.
-- [ ] `untangle/inbound-agent-width`: an inbound binding's agent held to an agent id's one
+- [x] `untangle/inbound-agent-width`: an inbound binding's agent held to an agent id's one
   definition (`contract/src/text.ts` `AGENT_ID`) alone, by a rebuild of the exported
   `inbound_bindings` table whose column CHECK names no width of its own
   (`owner/guards/frozen-bounds.test.ts`, `owner/test/admit.test.ts`, `owner/src/inbound.ts`);
-  `INBOUND_AGENT_MAX` and its row gone.
+  `INBOUND_AGENT_MAX` and its row gone. Done (`inbound-agent-width.md`): migration 53 makes the
+  table again with `agent TEXT NOT NULL`, no CHECK on it.
 - [x] ~~`untangle/fallbacks-vendor-limit`: a call's and a start's fallbacks held to the vendor's
   own list limit (its record's `Fallbacks.most`) at the gateway (`gateway/src/forward.ts`,
   `contract/src/gateway.ts:129`), the owner's reserve (`owner/src/egress.ts`) and the sandbox
