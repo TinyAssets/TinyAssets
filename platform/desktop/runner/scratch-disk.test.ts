@@ -23,7 +23,8 @@ import { diskOf, low, markUsed, readIndex } from "../../sandbox/runner/core/scra
 import { DeviceRunner } from "./device.ts";
 import { deviceLayout } from "./layout.ts";
 import { diskImage } from "./test/disk-image.ts";
-import { FakeDoors, installFake, KEY, keyStart, launch, PROGRAM } from "./test/fakes.ts";
+import { FakeDoors, installFake, KEY, keyStart, launch, PROGRAM, SECRET } from "./test/fakes.ts";
+import { runUrls } from "../../contract/src/egress.ts";
 import { HELD } from "./test/standins.ts";
 
 const MIB = 1024 * 1024;
@@ -54,6 +55,24 @@ describe.skipIf(process.platform !== "darwin")(
      "agent's, and tells what went and what could not", async () => {
     const layout = deviceLayout(join(disk(), "data"), join(disk(), "cache"), process.execPath);
     installFake(layout, "pi");
+    // DIAGNOSTIC (to be removed): a run on the image while it has room.
+    const first = `run_${"7".repeat(32)}`;
+    const warm = await DeviceRunner.open({ layout, key: KEY, fetch: doors.fetch,
+                                           program: PROGRAM, reattach: () => undefined,
+                                           install: "proven", capacity: null,
+                                           live: () => undefined, confinement: HELD,
+                                           folders: [] });
+    try {
+      warm.link(true);
+      await warm.frame(launch(keyStart("pi", "openai", { run: first,
+                                                         urls: runUrls(first, SECRET) })));
+      await until("the first run's end posted", () => doors.posted(first).end !== undefined);
+    } finally {
+      await warm.stop();
+    }
+    const roomy = { end: doors.posted(first).end, disk: diskOf(layout.scratch),
+                    failed: doors.posted(first).frames.map((frame) => frame.event)
+                      .filter((event) => String(event["type"]).startsWith("ta.")) };
     /** `agent`'s scratch, made and last used at `at`. */
     const scratch = (agent: string, at: number) => {
       const dir = scratchOf(layout, agent);
@@ -95,9 +114,9 @@ describe.skipIf(process.platform !== "darwin")(
     const posted = doors.posted();
     const events = posted.frames.map((frame) => frame.event);
     // Its end, beside why it failed when it did: read, not guessed.
-    expect({ end: posted.end, failed: events.filter((event) =>
+    expect({ roomy, low: diskOf(layout.scratch), end: posted.end, failed: events.filter((event) =>
       ["ta.runner_error", "ta.refused", "ta.sync_fenced"].includes(String(event["type"]))) })
-      .toEqual({ end: { exit_code: 0 }, failed: [] });
+      .toEqual({ end: { exit_code: 0 }, failed: [], roomy, low: diskOf(layout.scratch) });
     const after = diskOf(layout.scratch);
     const told = events.filter((event) => event["type"] === "ta.scratch_cleared");
     expect(told).toEqual([{ type: "ta.scratch_cleared", place: "device", evicted: ["idle"],
