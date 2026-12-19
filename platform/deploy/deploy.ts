@@ -3833,17 +3833,34 @@ interface Rollback {
   readonly lines: readonly string[];
   /** The Workers it takes back, callers first. */
   readonly back: readonly Rolled[];
+  /** The Workers it leaves on the run's versions (`rollbackAt`), callers first. */
+  readonly left: readonly string[];
+}
+
+/**
+ * Whether the run touched `rolled`, which serves `serving` as Cloudflare has it: anything but
+ * what it served before the run, its version before alone, or, for a Worker the run was to
+ * make first, nothing. The one rule for which Workers a rollback reads past its listing: one
+ * the run never touched it names and leaves, and one the record has serving a version before
+ * that serves nothing is drift. A Worker the account lists no script for (`workers`) serves
+ * nothing, so `rollbackOf` reads no deployments listing of a script the run never made.
+ */
+export function touched(rolled: Rolled, serving: readonly { readonly version: string }[]):
+    boolean {
+  return serving.map((each) => each.version).join(" ") !== (rolled.before?.version ?? "");
 }
 
 /**
  * The rollback of the run `id`'s rollout record (`RolloutRecord`), its Workers taken back to the
  * versions they served before it, in the reverse of its deploy order, each a deployment of that
  * version alone. So, as in the middle of every deploy, the Workers a caller binds are never older
- * than it. What it does at each Worker, `rollbackAt` says, as the deploy's plan did: it stops at
- * the first the run made forward-only that something reaches, and leaves alone one nothing reaches
- * that cannot go back, each named; with none to take back it throws. Each is held to the record
- * first: every version it serves is the one before or one tagged with the run's commit (a split of
- * the two, which a run stopped mid-rollout leaves, included), and anything else (a deploy since)
+ * than it. It reads only the Workers the run touched (`touched`), naming each other: one serving
+ * its version before alone, or one the run was to make first that a failed gate stopped it before.
+ * What it does at each Worker, `rollbackAt` says, as the deploy's plan did: it stops at the first
+ * the run made forward-only that something reaches, and leaves alone one nothing reaches that
+ * cannot go back, each named; with none to take back it throws. Each is held to the record first:
+ * every version it serves is the one before or one tagged with the run's commit (a split of the
+ * two, which a run stopped mid-rollout leaves, included), and anything else (a deploy since)
  * throws, named; so does a record that is not Cloudflare's word: its Workers not this tree's, in
  * its deploy order; its tag before, counts or forward count not Cloudflare's tags; or, for a Worker
  * it takes back, its version before one Cloudflare's deployments listing never has it serving just
@@ -3875,7 +3892,9 @@ async function rollbackOf(run: Run, got: Pick<Values, "cloudflare" | "account">,
   }
   const back: Rolled[] = [];
   const lines: string[] = [];
+  const left: string[] = [];
   const drifted: string[] = [];
+  const scripts = await got.cloudflare.workers(got.account);
   let stop: Stop | null = null;
   for (const rolled of [...record.workers].reverse()) {
     const tags = new Map<string, string | null>();
@@ -3886,12 +3905,13 @@ async function rollbackOf(run: Run, got: Pick<Values, "cloudflare" | "account">,
       return tags.get(version)!;
     };
     const serving = [];
-    for (const each of await got.cloudflare.deployment(got.account, rolled.name)) {
+    for (const each of scripts.includes(rolled.name)
+      ? await got.cloudflare.deployment(got.account, rolled.name) : []) {
       serving.push({ ...each, tag: await tagOf(each.version) });
     }
     const unknown = serving.filter((each) => each.version !== rolled.before?.version
       && taggedAs(each.tag)?.commit !== ours);
-    if (serving.length === 0 || unknown.length > 0) {
+    if ((serving.length === 0 && touched(rolled, serving)) || unknown.length > 0) {
       drifted.push(`${rolled.name} serves ${serving.length === 0 ? "no deployment"
         : versionLine(serving)}, neither its version before the run nor one of commit ${ours}`);
       continue;
@@ -3908,9 +3928,10 @@ async function rollbackOf(run: Run, got: Pick<Values, "cloudflare" | "account">,
         }, and Cloudflare tags its version before ${tagBefore ?? "untagged"} and serves ${
         versionLine(serving)}: nothing is changed`);
     }
-    if (serving.length === 1 && serving[0]!.version === rolled.before?.version) {
-      lines.push(`${rolled.name} serves its version before the run already, ${
-        versionLine(serving)}`);
+    if (!touched(rolled, serving)) {
+      lines.push(`${rolled.name} ${serving.length === 0 ? "was never made: the run stopped " +
+        "before it, so there is nothing to take back" : `serves its version before the run ${
+        "already"}, ${versionLine(serving)}`}`);
       continue;
     }
     // A run stopped at a share of 0% leaves its version beside the one before, serving only a
@@ -3923,6 +3944,7 @@ async function rollbackOf(run: Run, got: Pick<Values, "cloudflare" | "account">,
     const at = rollbackAt(rolled, stop, unserved);
     stop = at.stop;
     if (at.leave !== null) {
+      left.push(rolled.name);
       lines.push(`leave ${rolled.name} on ${versionLine(serving)}: ${at.leave}`);
       continue;
     }
@@ -3966,7 +3988,7 @@ async function rollbackOf(run: Run, got: Pick<Values, "cloudflare" | "account">,
         "Worker serves a version this kit tagged of a commit holding contract/handed.json");
     }
   }
-  return { record, back,
+  return { record, back, left,
            lines: [`the rollout record ${key}: the ${record.workers.length} Workers run ${
              record.run} deployed at ${record.at}, taken back in the reverse of its deploy order`,
                    ...lines] };
@@ -3979,7 +4001,7 @@ async function rollbackOf(run: Run, got: Pick<Values, "cloudflare" | "account">,
  * they stand, which mode `rollback` of the run takes back.
  */
 async function rollBack(run: Run, got: Pick<Values, "cloudflare" | "account">,
-                        { record, back }: Rollback): Promise<string> {
+                        { record, back, left }: Rollback): Promise<string> {
   for (const [at, rolled] of back.entries()) {
     try {
       await got.cloudflare.deploy(got.account, rolled.name, rolled.before!.version);
@@ -3994,9 +4016,11 @@ async function rollBack(run: Run, got: Pick<Values, "cloudflare" | "account">,
         record.run} takes the rest back`);
     }
   }
-  return back.length === 0 ? "every Worker serves its version before the run already"
-    : `read each Worker's deployment back: ${back.map((each) => each.name).join(", ")} ` +
-      "serve their versions before the run";
+  const kept = left.length === 0 ? "" : `; ${left.join(", ")} left on run ${record.run}'s ` +
+    "version, as named";
+  return back.length === 0 ? `no Worker to take back${kept || ": every Worker serves what it " +
+    "served before the run already"}` : `read each Worker's deployment back: ${back.map((each) =>
+      each.name).join(", ")} serve their versions before the run${kept}`;
 }
 
 /**

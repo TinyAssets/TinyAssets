@@ -527,6 +527,10 @@ function world(options: WorldOptions = {}) {
     }
     const deploying = /^\/accounts\/a+\/workers\/scripts\/([a-z-]+)\/deployments(\?per_page=100)?$/
       .exec(path);
+    if (deploying !== null && method === "GET" && !secrets.has(deploying[1]!)) {
+      // A script the account does not hold: Cloudflare's "This Worker does not exist".
+      return json({ success: false, errors: [{ code: 10007 }] }, 404);
+    }
     if (deploying !== null && method === "GET") {
       // The latest alone on the default page, as the kit reads it, or while it lags the one
       // before; every one on the long page.
@@ -960,6 +964,8 @@ function world(options: WorldOptions = {}) {
       const tagged = argv.indexOf("--tag") < 0 ? null : argv[argv.indexOf("--tag") + 1]!;
       let stdout = "";
       if (script !== undefined && (args[0] === "deploy" || args[1] === "upload")) {
+        // Its first version makes the script, which the account then lists.
+        secrets.set(script, secrets.get(script) ?? []);
         const id = version(script, tagged);
         stdout = `${args[0] === "deploy" ? "Current" : "Worker"} Version ID: ${id}\n`;
         if (args[0] === "deploy" && !inert.has("deploy")) {
@@ -3188,7 +3194,8 @@ describe("the rollout record and mode rollback", () => {
     w.events.splice(0);
     const again = await runMode(w, "rollback", ["--yes", "--record", "7001"], RUN);
     expect(deployed(w)).toEqual([]);
-    expect(again.plan.at(-1)).toBe("every Worker serves its version before the run already");
+    expect(again.plan.at(-1)).toBe("no Worker to take back: every Worker serves what it served " +
+                                   "before the run already");
   });
 
   it("refuses, before any change, a rollback to a version no later plan could read",
@@ -3333,6 +3340,12 @@ describe("the rollout record and mode rollback", () => {
     expect(work.plan).toContainEqual(expect.stringMatching(new RegExp(
       `^leave ${NAMES["postmaster"]} on .*: the run deployed it first: no version comes ` +
       "before it; nothing reaches it, so it holds no other Worker to the run's version$")));
+    // Taken back again, it says what it leaves, not that every Worker serves its version before.
+    made.events.splice(0);
+    const again = await runMode(made, "rollback", ["--yes", "--record", "7001"], RUN);
+    expect(deployed(made)).toEqual([]);
+    expect(again.plan.at(-1)).toBe(`no Worker to take back; ${NAMES["postmaster"]} left on run ` +
+                                   "7001's version, as named");
     // The gateway made by the run: the owner and the sandbox bind it, so it stops there.
     const bound = world({ held: true, unheld: ["gateway"] });
     expect((await runMode(bound, "dark", ["--yes"], RUN)).plan).toContain(
@@ -3835,6 +3848,24 @@ describe("the rollout record and mode rollback", () => {
       expect(deployed(after)).toEqual([DOORS]);
       expect(serving(after)).toEqual(Object.fromEntries(WORKERS.map((worker, at) =>
         [NAMES[worker]!, at < DOORS_AT ? `${MADE_ID(at + 1)}@100` : `before-${worker}@100`])));
+    });
+
+    it("takes back the Workers a run touched when a gate fails before it makes one, naming the " +
+       "one it never made", async () => {
+      // The postmaster comes after the doors, so a failed doors gate stops the run before it
+      // makes the postmaster, whose script the account then does not hold.
+      const doors = MADE_ID(DOORS_AT + 1);
+      const w = world({ held: true, unheld: ["postmaster"], logged: fine({ [doors]: [150, 30] }) });
+      waited(w);
+      const stopped = await stopOf(runMode(w, "dark", ["--yes"], RUN));
+      expect(stopped).toContain(`${DOORS} at ${SPLITS[0]}%: ${doors} failed 30 of 180`);
+      expect(stopped).toContain(`${NAMES["postmaster"]} was never made: the run stopped before ` +
+                                "it, so there is nothing to take back");
+      expect(stopped).toContain(`roll ${DOORS} back to before-doors (${BEFORE}) at 100%`);
+      const touched = WORKERS.filter((worker) => worker !== "postmaster");
+      expect(deployed(w)).toEqual([...touched].reverse().map((worker) => NAMES[worker]));
+      expect(serving(w)).toEqual(Object.fromEntries(touched.map((worker) =>
+        [NAMES[worker]!, `before-${worker}@100`])));
     });
 
     it("names the gate's failure and the rollback's when the rollback itself stops, and which " +

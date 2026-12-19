@@ -77,8 +77,17 @@ Researched first (Fact 14); the research is summed up here.
    `unreachedOf` over the configs, and fails closed: a config key, or a key of `triggers` or
    `queues`, that it neither reads (`REACHES`) nor knows to reach nothing (`NO_REACH`, each
    with its reason) fails the facts' load, named, so a new way to reach a Worker (a tail
-   consumer, say) is never read as none (review 6113a). Every Worker with no secret is listed
-   in the held world, and
+   consumer, say) is never read as none (review 6113a). A rollback reads only the Workers the
+   run touched (`deploy.ts` `touched`), naming each other: as first built it read the
+   postmaster's deployments in the run that was to make it first, and a doors gate that failed
+   before that stopped the rollback on its 404, the doors left on the failing version (review
+   6113b). A Worker the account lists no script for (`workers`, its one answer to whether a
+   Worker exists) serves nothing, so no listing of it is read; one the run made first that
+   serves nothing, or one the record holds a version before for that serves nothing, stays
+   drift. The test's fake now lists a script once a version of it is made, and answers a
+   listing of one it does not hold with Cloudflare's 404. When a rollback takes nothing back,
+   it names what it left (review 6113b). Every Worker with no secret is listed in the held
+   world, and
    `platform.json`'s secret order says the postmaster holds none. The apply job's arithmetic
    counts seven Workers; its timeout stays 50.
 7. **Budgets**: one `node ci/budgets.mjs` call, each set of reports after its own
@@ -112,8 +121,10 @@ Each run once, its tests shown failing, restored with `sed` and checked against 
   `env.OWNER` "sees" cases.
 - The postmaster's `NAMED_OBJECTS` entry taken out of its rules: "pins where each Worker's
   rules let it name objects, the postmaster's owners too" and its "allows" case.
-- The rollback treats every Worker as reached (`alone` always false): "leaves a Worker the run
-  made first that nothing reaches, and takes the rest back; one something reaches stops it".
+- The rollback treats every Worker as reached, `rollbackAt`'s `UNREACHED.includes` read
+  always false (first run at 50de4693c on `rollbackOf`'s `alone`, rerun since ce897f869): "a
+  dark run > checks everything before any change, ..." and "leaves a Worker the run made first
+  that nothing reaches, and takes the rest back; one something reaches stops it".
 - `UNREACHED` without the bindings check: the same case, its pin of `UNREACHED`.
 - `rolledLine` keeps the old rule, every first deploy a stop (review 6113a): "a dark run >
   checks everything before any change, ..." and the pinned plan line in "leaves a Worker the
@@ -121,6 +132,12 @@ Each run once, its tests shown failing, restored with `sed` and checked against 
 - `unreachedOf` never throws on a key it does not know (review 6113a): "knows each Worker
   nothing reaches, and fails the facts' load on a way to reach one it does not read".
 - `unreachedOf` without its `workers_dev` read: the same case, its `workers_dev` reach.
+- `rollbackOf` reads every Worker's deployments listing, the account's script listing ignored
+  (review 6113b): "the stages > takes back the Workers a run touched when a gate fails before
+  it makes one, naming the one it never made".
+- `touched` always true: that case and 15 others.
+- `rollBack` ignores the Workers it left (review 6113b): the second rollback in "leaves a
+  Worker the run made first that nothing reaches, ...".
 - `derive` names every figure by the runner's first set of reports: "names, beside each
   figure, the reports its slowest test was in".
 - `notTaken` lets a visitor through: postmaster, "hands back the recipient's refusal
