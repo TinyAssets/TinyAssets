@@ -18,7 +18,7 @@
  * there, and looks at each sandbox on its own.
  */
 import {
-  createExecutionContext, env, runDurableObjectAlarm, runInDurableObject,
+  createExecutionContext, env, evictDurableObject, runDurableObjectAlarm, runInDurableObject,
 } from "cloudflare:test";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -694,6 +694,23 @@ describe("the platform's line", () => {
     expect(await stub(holder).release({ lease_id: LEASE.lease_id }))
       .toEqual({ paused: true });
     await rung(waiter);
+  });
+
+  it("keeps the next wake when the ring queue rejects an alarm notification", async () => {
+    const line = env.LINE.getByName(crypto.randomUUID());
+    const first = owner();
+    await line.wait(first, CEILING);
+    await runInDurableObject(line, (instance) => {
+      const object = instance as unknown as { env: Record<string, unknown> };
+      object.env = { ...object.env, RING: { send: () => Promise.reject(new Error("ring down")) } };
+    });
+    await expect(runDurableObjectAlarm(line)).rejects.toThrow("ring down");
+    expect(await runInDurableObject(line, (_i, state) => state.storage.getAlarm()))
+      .toBeGreaterThan(Date.now());
+    await evictDurableObject(line);
+    await runDurableObjectAlarm(line);
+    await rung(first);
+    await line.leave(first);
   });
 
   it("rings the first in line again, backing off, while no free is seen", async () => {
