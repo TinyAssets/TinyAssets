@@ -248,17 +248,23 @@ describe("the owner export", () => {
 });
 
 describe("a generation", () => {
-  it("writes the capture start in the header when its first page runs later", async () => {
+  it("exports the start and end of a delayed capture in whole milliseconds", async () => {
+    // Past 2³¹ seconds, converting back from seconds puts the start just below and
+    // the end just above the original whole millisecond.
+    const started = 2_147_483_648_002;
+    const ended = started + 15_002;
+    vi.useFakeTimers({ toFake: ["Date"], now: started });
     const o = await owner();
     await drainDue(o.stub);
-    const started = 2_147_483_648_002;
     const gen = await runInDurableObject(o.stub, (_, state) => {
       const { gate, backups } = storesOn(state);
-      return gate.quiet(() => backups.begin(started / 1000));
+      return gate.quiet(() => backups.begin(clock()));
     });
-    vi.useFakeTimers({ toFake: ["Date"], now: started + 15_000 });
+    vi.setSystemTime(ended);
     const resumed = await generate(o.stub);
-    expect(resumed.lines[0]).toMatchObject({ t: "header", gen, at: started });
+    const { lines } = await exportFrom(o, null);
+    expect(lines[0]).toMatchObject({ t: "header", gen, at: started });
+    expect(lines.at(-1)).toEqual({ t: "end", at: ended, seq: resumed.e });
   });
 
   it("ends as the owner at E though the owner writes at every outside call and after " +
