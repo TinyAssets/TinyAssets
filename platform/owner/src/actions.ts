@@ -211,7 +211,10 @@ export function ruleNotes(document: PolicyDocument): RuleNote[] {
  * (`main_agent`), nor at an engine with no such layer; at an engine whose CLI runs it where the
  * agent can change what it does (`alterable`, Codex's login shell) it runs all the same, but is
  * not held; and, mid-run, a dispatcher that cannot start lets the call through where the engine
- * `fails` open (`<engine>.fails_open`). Every engine is named, as for a rule.
+ * `fails` open (`<engine>.fails_open`). A hook that runs on, its own `timeout_s` none, is held
+ * on every engine: the dispatcher stops it and holds the call before its engine's cut
+ * (`definition.hooks.cut_s`), which Codex and Gemini CLI would let through. Every engine is
+ * named, as for a rule.
  */
 export function hookNote(): RuleNote {
   const holds: string[] = [];

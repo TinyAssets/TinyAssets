@@ -233,11 +233,13 @@ no founder choice is left on them:
   definition (`contract/src/text.ts` `AGENT_ID`), as wide as any, by a rebuild of the exported
   `inbound_bindings` table that drops the column's own width.
 - `contract/src/agent-definition.ts` `HOOK_TIMEOUT_S`, 60 s: an owner setting off by default,
-  owed to `untangle/hook-timeout-setting`. A hook with no `timeout_s` runs until its engine's own
-  hook timeout (600 s in Claude Code's and Gemini CLI's records) or the run's end. Not made
-  here: past an engine's timeout the engine ends the dispatcher, whose hook runs in a process
-  group of its own and would outlive it, so the dispatcher must first stop its hooks when it is
-  ended, and how each engine ends a hook is research first (Fact 14).
+  owed to `untangle/hook-timeout-setting`, done there (`hook-timeout-setting.md` decision 1): a
+  hook with no `timeout_s` runs until it ends, the run ends, or the dispatcher answers
+  `CUT_MARGIN_MS` before its engine's cut (each record's `cut_s`); on `session_end` its engine's
+  shorter hold ends it first (Codex's 3 s, Claude Code's 60 s). Not made here: an engine that
+  ends the dispatcher leaves its hooks, each in a process group of its own, so the dispatcher
+  first had to stop its hooks when it is ended, after research on how each engine ends a hook
+  (Fact 14).
 
 ### Value matching, the JSON records and the Summary (review 6319086036)
 
@@ -670,10 +672,13 @@ method and a private method a row names.
   and a start's (`contract/src/sandbox.ts`) hold no count, the first held to the call's own
   list, the second since a runner older than the owner's records would refuse a list its
   vendor now takes; nothing of it is owed.
-- [ ] `untangle/hook-timeout-setting`: a hook's `timeout_s` off by default (`sandbox/runner/core/
+- [x] `untangle/hook-timeout-setting`: a hook's `timeout_s` off by default (`sandbox/runner/core/
   engine.ts` `runHooks`, `core/hooks.ts`), the dispatcher stopping its hooks when its engine
   ends it, after research on how each engine ends a hook past its own timeout;
-  `HOOK_TIMEOUT_S` and its row gone.
+  `HOOK_TIMEOUT_S` and its row gone. Done there (`hook-timeout-setting.md`): each dispatch's
+  watcher stops the hooks' groups once the dispatcher is gone, by any signal, and each
+  dispatcher stops its hooks at its run's end, wherever its engine put it, and before its
+  engine's cut of it (each record's `cut_s`), so a hook with none holds on every engine.
 - [x] ~~`untangle/pairing-life`: a pairing's life its row's, no fixed one (the founder's answer of
   2026-12-19; research section 11 and its review-6069m addendum): the `pair` token minted with
   no expiry of its own and refused once its row is gone (`contract/src/routing-mac.ts`,
