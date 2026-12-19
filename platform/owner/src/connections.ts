@@ -149,7 +149,7 @@ import type { Call, Door, DoorUnits } from "./door";
 import type { Egress } from "./egress";
 import type { Runs } from "./runs";
 import type { Doorbell } from "./wakes";
-import { clock, clockMs, inTime } from "./clock";
+import { clock, clockMs, Deadline, inTime } from "./clock";
 import type { Usable } from "./auto";
 import { placeHeldRung } from "./runs";
 
@@ -1397,10 +1397,10 @@ export class Connections {
    * models and then credit (`#reads`), so a blob a models read brought forward is the one its
    * credit is read with.
    */
-  async run(_now: number, until: number): Promise<void> {
+  async run(_now: number, until: Deadline): Promise<void> {
     await this.#write(() => this.#sweep(clock()));
     for (const id of this.#dueRevokes(clock())) {
-      if (clock() >= until) {
+      if (until.passed()) {
         break;
       }
       const owed = await this.#write(() => this.#owed(id, clock()));
@@ -1430,9 +1430,9 @@ export class Connections {
    * Each due `read`, each bounded by `readMs`, its outcome kept in its connection's row
    * (`LaneRead.kept`) while the connection is still active at the version read.
    */
-  async #reads<R, A>(read: LaneRead<R, A>, until: number): Promise<void> {
+  async #reads<R, A>(read: LaneRead<R, A>, until: Deadline): Promise<void> {
     for (const id of await this.#write(() => this.#dueReads(read.table, clock()))) {
-      if (clock() >= until) {
+      if (until.passed()) {
         break;
       }
       const owed = await this.#write(() => this.#readOwed(read, id, clock()));
