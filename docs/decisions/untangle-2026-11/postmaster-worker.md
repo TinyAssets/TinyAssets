@@ -48,8 +48,9 @@ Researched first (Fact 14); the research is summed up here.
    inbound, device, sandbox), as an account presented there gets. A binding whose caller is
    not its owner reads as a visitor, so a malformed owner under another caller is refused so
    at such a door before its owner is parsed; the recorders say so (`Recorders-Differ: rpc,
-   rv`), their own `visitor` the kind's shape. `Serves` and `#account`'s caller check are gone: a visitor has no origin, so
-   the null-origin path serves it as that owner acting itself, with no grant.
+   rv`), their own `visitor` the kind's shape. `Serves` and `#account`'s caller check are
+   gone: a visitor has no origin, so the null-origin path serves it as that owner acting
+   itself, with no grant.
 4. **The Worker** (`platform/postmaster`, `tinyassets-postmaster`): one `WorkerEntrypoint`,
    `Postmaster.call(sender, recipient, door, ...request)` (`contract/src/postmaster.ts`). It
    builds the visitor binding through the contract's parser, refuses any name that is not a
