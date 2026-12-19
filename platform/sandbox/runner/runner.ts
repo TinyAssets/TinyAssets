@@ -128,7 +128,7 @@ import {
   carryIn, carryOut, type Fetch, fetchSessions, type Held, heldOf, keepSeen, openMirror,
   type ResumeDoor, sessionsIn, sessionsOut, sessionsSeen, synced, stageSessions, stillHashed,
   storeResume, storeSessions, storeSources, reportSync, type StoreSession, SyncClient,
-  SyncFenced, syncIn, syncOut, type SyncReport, tookSessions,
+  SyncFenced, syncIn, syncOut, type SyncReport, tookSessions, type Unremoved, reportUnremoved,
 } from "./core/sync";
 import { sha256Hex, sha256Stream } from "../../contract/src/digest";
 import { CARRY_FILE, CARRY_MAX_BYTES, type CarryAnswer, CODE_SUFFIX, type Command, COMMAND,
@@ -1442,13 +1442,13 @@ async function syncLocked(job: SyncJob | CarryJob): Promise<number> {
         return OK;
       }
       if (job.direction === "in") {
-        await syncIn(client, place, mirror);
+        const left = await syncIn(client, place, mirror);
         const projected = `${SYNC_HOME}/${PROJECTED}${job.agent}.json`;
         const previous = existsSync(projected) ? readJson<string[]>(projected) : [];
         const made = project(WORKSPACE, job.agent, record(job.engine).cli.definition.skills.paths,
                              previous);
         safeWrite(SYNC_HOME, projected, new TextEncoder().encode(JSON.stringify(made)), 0o600);
-        process.stdout.write(JSON.stringify({ ok: true }));
+        process.stdout.write(JSON.stringify(left));
         return OK;
       }
       if (job.direction === "fetch") {
@@ -1688,9 +1688,11 @@ async function runCommand(run: string, recovering: boolean): Promise<number> {
       outbox.push({ type: "ta.recovered" });
     }
     await reportSignins(start, lease);
-    if ((await syncAgent(job("in"), work.poster.lapse)).code === FENCED) {
+    const sunk = await syncAgent(job("in"), work.poster.lapse);
+    if (sunk.code === FENCED) {
       throw new SyncFenced("the sync door fenced the lease");
     }
+    reportUnremoved(outbox, sunk.report as Unremoved | null);
     synced = true;
     const agentDir = agentFolder(SANDBOX.workspace, start.agent);
     if (!existsSync(`${agentDir}/agent.json`)) {

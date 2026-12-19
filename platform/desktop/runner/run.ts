@@ -80,8 +80,8 @@ import {
 } from "../../sandbox/runner/core/spawn.ts";
 import {
   fetchSessions, heldOf, type Mirror, openMirror, type Place, reportSync, type SessionSource,
-  sessionsIn, sessionsOut, stageSessions, storeResume, SyncClient, SyncFenced, syncIn, syncOut,
-  type SyncReport, tookSessions,
+  reportUnremoved, sessionsIn, sessionsOut, stageSessions, storeResume, SyncClient, SyncFenced,
+  syncIn, syncOut, type SyncReport, tookSessions,
 } from "../../sandbox/runner/core/sync.ts";
 
 import { type Confinement, type Reach, runReach } from "./confine.ts";
@@ -710,14 +710,17 @@ export class DeviceRun {
         && isKept(resumePaths(session.rec, each.sid), session.rel)))]);
   }
 
-  /** The owner's files synced in, and the agent's skills projected, under the sync's turn. */
+  /**
+   * The owner's files synced in, what of their removals could not be made here told, and the
+   * agent's skills projected, under the sync's turn.
+   */
   async #syncIn(client: SyncClient, place: Place, rec: Served): Promise<void> {
     const { layout } = this.#place;
     safeDirs("/", layout.sync, 0o700);
     safeDirs("/", layout.workspace, 0o700);
     const mirror = openMirror(this.#mirror());
     try {
-      await syncIn(client, place, mirror);
+      reportUnremoved(this.outbox, await syncIn(client, place, mirror));
     } finally {
       mirror.close();
     }

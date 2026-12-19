@@ -22,7 +22,9 @@
  *   written, removed or fetched through: the owner's file is held, marked (`unread`) with no
  *   bytes, and taken once the disk can hold it. So is a path behind a link or a folder this
  *   user may not search, which the walk never goes past (`entryOf`), until it is the path's
- *   own entry again. The engines' sessions
+ *   own entry again. An entry the owner's files removed that this user may not remove (a run
+ *   made a folder of it read-only) is left as it is, no mode changed, and told (`Left`,
+ *   `ta.sync_unremoved`, at sync-out too); the sync goes on. The engines' sessions
  *   (`/workspace/.sessions/<authority>/<engine>/...`) are never fetched by the feed: a
  *   session path it names is marked changed in the mirror (`unread`), and a resume fetches
  *   its own files (`fetchSessions`, the record's `resume_paths`), only under that engine's
@@ -723,6 +725,70 @@ function same(now: Stats | null, was: Stats | null): boolean {
 }
 
 /**
+ * The owner's removals a sync could not apply here: each path it was applying (a folder or a
+ * file their files no longer hold, or one standing where theirs is), the first `LISTED`, and
+ * how many.
+ */
+export interface Unremoved {
+  readonly unremoved: readonly string[];
+  readonly unremoved_count: number;
+}
+
+/** What a removal's user is refused by: a folder it may not write, or an entry's flag. */
+const REFUSALS: readonly string[] = ["EACCES", "EPERM"];
+
+/**
+ * A sync's one rule for a removal in the workspace (every one of `theirs` and `goneFolder`):
+ * one its user is refused (`REFUSALS`: a run made a folder of the tree read-only, as Go's
+ * module cache does, or it is another user's or flagged immutable) is left as it is, no mode
+ * changed (a run's process may still swap a folder of it for a link, so the workspace is never
+ * walked to free it: `fsafe.ts` `remove`), its error logged, and the owner's path it was
+ * applying named once (`Unremoved`); the sync goes on. Any other error is thrown.
+ */
+class Left {
+  readonly #paths: string[] = [];
+  #count = 0;
+  /** The path last named: a path's refusals come together, in its one `theirs`. */
+  #named: string | null = null;
+
+  /** `at`, under the owner's `path`, removed whole (`remove`): whether it went. */
+  remove(path: string, at: string | Buffer): boolean {
+    return this.#unless(path, () => {
+      remove(at);
+      return true;
+    });
+  }
+
+  /** `at`, under the owner's `path`, removed while it holds nothing (`removeEmpty`). */
+  empty(path: string, at: string): boolean {
+    return this.#unless(path, () => removeEmpty(at));
+  }
+
+  report(): Unremoved {
+    return { unremoved: [...this.#paths], unremoved_count: this.#count };
+  }
+
+  #unless(path: string, removal: () => boolean): boolean {
+    try {
+      return removal();
+    } catch (error) {
+      if (!REFUSALS.includes((error as NodeJS.ErrnoException).code ?? "")) {
+        throw error;
+      }
+      if (this.#named !== path) {
+        this.#named = path;
+        this.#count += 1;
+        if (this.#paths.length < LISTED) {
+          this.#paths.push(path);
+        }
+        console.error(`${path} could not be removed here: ${String(error)}`);
+      }
+      return false;
+    }
+  }
+}
+
+/**
  * The owner's state of a workspace path (`kind`: a file, a folder, or null when gone) into the
  * sandbox, unless the sandbox's file there holds changes not sent: changes sync-out sends
  * (`sends`), bytes other than `sent`'s (the identity the owner's files hold of its bytes;
@@ -747,7 +813,7 @@ function same(now: Stats | null, was: Stats | null): boolean {
  * file, each under it held by its own path; and gone, the hold is let go.
  */
 async function theirs(client: SyncClient, place: Place, mirror: Mirror,
-                      select: () => Selection, path: string, kind: string | null,
+                      select: () => Selection, left: Left, path: string, kind: string | null,
                       sent: Identity | undefined): Promise<void> {
   const entry = entryOf(place, path);
   if (entry === "behind" || (kind === "dir" && entry?.isSymbolicLink() === true)
@@ -774,10 +840,9 @@ async function theirs(client: SyncClient, place: Place, mirror: Mirror,
   const dirMode = readOnly ? 0o2755 : 0o2775;
   if (kind === "dir") {
     if (was !== null) {
-      if (!same(fileStat(local), was)) {
+      if (!same(fileStat(local), was) || !left.remove(path, local)) {
         return;
       }
-      remove(local);
     }
     mirror.drop(path);
     safeDirs(place.local, local, dirMode);
@@ -787,14 +852,13 @@ async function theirs(client: SyncClient, place: Place, mirror: Mirror,
     && lstatSync(local, { throwIfNoEntry: false })?.isDirectory() === true;
   if (kind === null) {
     if (folder) {
-      await goneFolder(place, mirror, select, path);
-    } else if (same(fileStat(local), was)) {
-      remove(local);
+      await goneFolder(place, mirror, select, left, path);
+    } else if (same(fileStat(local), was) && left.remove(path, local)) {
       mirror.dropUnder(path);
     }
     return;
   }
-  if (folder && !await goneFolder(place, mirror, select, path)) {
+  if (folder && !await goneFolder(place, mirror, select, left, path)) {
     mark(mirror, path);
     return;
   }
@@ -823,41 +887,39 @@ async function theirs(client: SyncClient, place: Place, mirror: Mirror,
  * one made since may be missed, so each folder goes only once the walk left it, and only
  * while it holds nothing (`removeEmpty`). A file a run made in it after the walk read past it
  * keeps its folders, and the next sync-out sends it as it sends any new file (the owner's
- * commit makes its folders again).
+ * commit makes its folders again). An entry its user may not remove stays, its row with it
+ * (`Left`).
  */
-async function goneFolder(place: Place, mirror: Mirror, select: () => Selection,
+async function goneFolder(place: Place, mirror: Mirror, select: () => Selection, left: Left,
                           path: string): Promise<boolean> {
   const local = localOf(place, path);
   if (!select().sends(path, true)) {
-    remove(local);
+    left.remove(path, local);
   } else {
     const under = `${path.slice(`${WORKSPACE}/`.length)}/`;
     for (const met of walkTree(local, { skip: (rel, isDir) => select().skip(under + rel,
                                                                             isDir) })) {
       if (met.kind === "unnamed") {
-        remove(met.at);
+        left.remove(path, met.at);
         continue;
       }
       const each = `${path}/${met.rel}`;
-      let gone = true;
+      let gone: boolean;
       if (met.kind === "left") {
-        gone = removeEmpty(met.at);
+        gone = left.empty(path, met.at);
       } else if (met.kind === "passed") {
-        remove(met.at);
+        gone = left.remove(path, met.at);
       } else {
         const stat = fileStat(met.at);
         gone = (stat === null || !await differs(place, each, stat, mirror.get(each)))
-          && same(fileStat(met.at), stat);
-        if (gone) {
-          remove(met.at);
-        }
+          && same(fileStat(met.at), stat) && left.remove(path, met.at);
       }
       if (gone) {
         mirror.dropUnder(each);
       }
     }
   }
-  const went = removeEmpty(local);
+  const went = left.empty(path, local);
   if (went) {
     mirror.dropUnder(path);
   }
@@ -889,7 +951,7 @@ function onFile(place: Pick<Place, "local">, local: string): boolean {
 
 /** A path the owner's files changed (to `kind`, null when gone), as sync-in takes it. */
 async function change(client: SyncClient, place: Place, mirror: Mirror,
-                      select: () => Selection, path: string, kind: string | null):
+                      select: () => Selection, left: Left, path: string, kind: string | null):
     Promise<void> {
   if (inSessions(path)) {
     if (kind !== "dir") {
@@ -897,7 +959,7 @@ async function change(client: SyncClient, place: Place, mirror: Mirror,
     }
     return;
   }
-  await theirs(client, place, mirror, select, path, kind, mirror.get(path));
+  await theirs(client, place, mirror, select, left, path, kind, mirror.get(path));
 }
 
 /**
@@ -905,25 +967,26 @@ async function change(client: SyncClient, place: Place, mirror: Mirror,
  * version the mirror holds is already here (this sandbox's own write, or one it read).
  */
 async function apply(client: SyncClient, place: Place, mirror: Mirror,
-                     select: () => Selection, path: string, kind: string | null,
+                     select: () => Selection, left: Left, path: string, kind: string | null,
                      version: number): Promise<void> {
   if (mirror.get(path)?.version !== version) {
-    await change(client, place, mirror, select, path, kind);
+    await change(client, place, mirror, select, left, path, kind);
   }
 }
 
 /** Every path of the readable tree, by listing, applied as each page comes (a reset). */
 async function listApply(client: SyncClient, place: Place, mirror: Mirror,
-                         select: () => Selection, dir: string): Promise<void> {
+                         select: () => Selection, left: Left, dir: string): Promise<void> {
   let after: string | null = null;
   for (;;) {
     const page: SyncAnswer<"list"> = await client.post("list", {
       dir, limit: MAX_LIST, ...(after === null ? {} : { after }) });
     for (const entry of page.entries as { path: string; kind: string; version: number }[]) {
-      await apply(client, place, mirror, select, entry.path, entry.kind, entry.version);
+      await apply(client, place, mirror, select, left, entry.path, entry.kind,
+                  entry.version);
       mirror.seen(entry.path);
       if (entry.kind === "dir") {
-        await listApply(client, place, mirror, select, entry.path);
+        await listApply(client, place, mirror, select, left, entry.path);
       }
     }
     after = page.next;
@@ -933,22 +996,27 @@ async function listApply(client: SyncClient, place: Place, mirror: Mirror,
   }
 }
 
-/** The owner's files into the sandbox, from the mirror's cursor; the mirror updated. */
-export async function syncIn(client: SyncClient, place: Place, mirror: Mirror): Promise<void> {
+/**
+ * The owner's files into the sandbox, from the mirror's cursor; the mirror updated. What of
+ * the owner's removals its user may not remove is left and returned (`Left`), to be told.
+ */
+export async function syncIn(client: SyncClient, place: Place, mirror: Mirror):
+    Promise<Unremoved> {
   // The sync-ignore is read only where a file is met that may hold changes, as it stands then.
   let selected: Selection | null = null;
   const select = () => selected ??= selection(place, mirror);
+  const left = new Left();
   for (;;) {
     const cursor = mirror.cursor();
     const page = await client.post("changes", { after: cursor, limit: MAX_LIST });
     const changes = page.changes as { path: string; kind: string | null; version: number }[];
     if (page.reset === true) {
       mirror.seenBegin();
-      await listApply(client, place, mirror, select, WORKSPACE);
+      await listApply(client, place, mirror, select, left, WORKSPACE);
       for (let after = "", gone = mirror.unseen(after, PAGE); gone.length > 0;
            gone = mirror.unseen(after, PAGE)) {
         for (const path of gone) {
-          await change(client, place, mirror, select, path, null);
+          await change(client, place, mirror, select, left, path, null);
         }
         after = gone.at(-1)!;
       }
@@ -966,13 +1034,13 @@ export async function syncIn(client: SyncClient, place: Place, mirror: Mirror): 
       for (const [path, { kind, version }] of last) {
         if ((kind === null) === removals
             && (path === WORKSPACE || path.startsWith(`${WORKSPACE}/`))) {
-          await apply(client, place, mirror, select, path, kind, version);
+          await apply(client, place, mirror, select, left, path, kind, version);
         }
       }
     }
     mirror.setCursor(page.cursor);
     if (changes.length < MAX_LIST) {
-      return;
+      return left.report();
     }
   }
 }
@@ -1240,7 +1308,7 @@ export function tookSessions(mirror: Mirror, took: readonly Fetch[], cursor: num
   });
 }
 
-export interface SyncReport {
+export interface SyncReport extends Unremoved {
   readonly committed: number;
   readonly conflicts: readonly string[];
   /**
@@ -1582,6 +1650,7 @@ export async function syncOut(client: SyncClient, place: Place, mirror: Mirror,
   // What the walk offers, made once the sessions are sent (its sync-ignore read then).
   let selected: Selection | null = null;
   const select = () => selected ??= selection(place, mirror);
+  const left = new Left();
   const send = async () => {
     if (batch.length === 0) {
       return;
@@ -1662,8 +1731,9 @@ export async function syncOut(client: SyncClient, place: Place, mirror: Mirror,
     // A workspace file saved beside the owner's newer version takes theirs, where it is still
     // the copy sent; one changed since is a change of its own, sent next time.
     for (const { op, kind } of sentBeside) {
-      await theirs(client, place, mirror, select, op.path, kind, op.op === "remove" ? undefined
-        : { size: op.size!, mtime_ms: op.mtime_ms!, sha256: op.sha256! });
+      await theirs(client, place, mirror, select, left, op.path, kind,
+                   op.op === "remove" ? undefined
+                     : { size: op.size!, mtime_ms: op.mtime_ms!, sha256: op.sha256! });
     }
   };
   /** What a commit says of `op`, but its bytes (inline) or its upload (intent id). */
@@ -1794,7 +1864,7 @@ export async function syncOut(client: SyncClient, place: Place, mirror: Mirror,
         }
       } else if (out === "take") {
         mirror.drop(path);
-        await theirs(client, place, mirror, select, path, "file", undefined);
+        await theirs(client, place, mirror, select, left, path, "file", undefined);
       } else if (out === "remove") {
         await add({ op: "remove", path, base: mirror.get(path)!.version });
       }
@@ -1806,7 +1876,8 @@ export async function syncOut(client: SyncClient, place: Place, mirror: Mirror,
   return { committed, conflicts, refused, skipped, skipped_unlisted: Math.max(0, held - LISTED),
            match_ms: Math.round(matchMs()), unapplied: unapplied.slice(0, LISTED),
            unapplied_count: unapplied.length, list_bytes_past: past, unnamed,
-           unnamed_count: unnamedCount, collided, collided_count: collidedCount };
+           unnamed_count: unnamedCount, collided, collided_count: collidedCount,
+           ...left.report() };
 }
 
 /**
@@ -2011,5 +2082,18 @@ export function reportSync(outbox: Outbox, report: SyncReport | null,
   // `?`) cost the most. Said past `SLOW_MATCH_MS`, which refuses nothing.
   if ((report?.match_ms ?? 0) >= SLOW_MATCH_MS) {
     outbox.push({ type: "ta.sync_ignore_slow", match_ms: report!.match_ms });
+  }
+  reportUnremoved(outbox, report);
+}
+
+/**
+ * What a sync-in or a sync-out could not remove of the owner's removals (`Left`), to the run's
+ * events: the paths, the first `EVENT_PATHS`, and how many; nothing when none. Said at each
+ * sync that tried, so the owner hears of one each time it is tried and left.
+ */
+export function reportUnremoved(outbox: Outbox, report: Unremoved | null): void {
+  if ((report?.unremoved_count ?? 0) > 0) {
+    outbox.push({ type: "ta.sync_unremoved", count: report!.unremoved_count,
+                  paths: report!.unremoved.slice(0, EVENT_PATHS) });
   }
 }

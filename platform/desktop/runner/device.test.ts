@@ -98,6 +98,20 @@ afterEach(async () => {
   rmSync(root, { recursive: true, force: true });
 });
 
+/**
+ * `dir` made a folder this suite's user may not empty, as a run's read-only folder is for the
+ * device's user: read-only, or, for root, whom no mode refuses, immutable (`chattr +i`, refused
+ * `EPERM`). Returned: what undoes it.
+ */
+function unremovable(dir: string): () => void {
+  if (process.getuid!() !== 0) {
+    chmodSync(dir, 0o555);
+    return () => chmodSync(dir, 0o755);
+  }
+  execFileSync("chattr", ["+i", dir]);
+  return () => execFileSync("chattr", ["-i", dir]);
+}
+
 /** pi's start on a key (an OpenAI connection's), as the object launches it at a device. */
 function piStart(over: Partial<StartDoc> = {}): StartDoc {
   return keyStart("pi", "openai", over);
@@ -859,6 +873,34 @@ fs.writeFileSync("note.md", "a note");`);
       .some((call) => call.body.includes("README.md") || call.body.includes(scratch)))
       .toBe(false);
     await closed(device);
+  });
+
+  it("tells a folder gone from the owner's files that it may not remove, leaves it as it was, " +
+     "and the run goes on", async () => {
+    installPi();
+    const cache = join(layout.workspace, "agents", "main", "build", "cache");
+    mkdirSync(join(cache, "mod"), { recursive: true });
+    mkdirSync(join(cache, "sum"));  // two removals refused, one folder told
+    const undo = unremovable(cache);
+    try {
+      const mode = statSync(cache).mode;
+      doors.files.set("/workspace/agents/main/build", { version: 90, text: null });
+      const { device } = await runner();
+      device.link(true);
+      await device.frame(launch(piStart()));
+      await until("the run's end posted", () => doors.posted().end !== undefined);
+      const { frames, end } = doors.posted();
+      expect([end, frames.map((frame) => frame.event)
+                .filter((event) => event["type"] === "ta.sync_unremoved"),
+              statSync(cache).mode, readdirSync(cache).sort()])
+        .toEqual([{ exit_code: 0 },
+                  [{ type: "ta.sync_unremoved", count: 1,
+                     paths: ["/workspace/agents/main/build"] }],
+                  mode, ["mod", "sum"]]);
+      await closed(device);
+    } finally {
+      undo();
+    }
   });
 
   it("runs the scratch's rule before each run at its layout: a live run's agent in use, its " +

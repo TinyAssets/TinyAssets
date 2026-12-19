@@ -1551,7 +1551,7 @@ describe("the names a disk holds as one, in a sync's events", () => {
     reportSync(outbox, { committed: 0, conflicts: [], refused: [], skipped: [],
                          skipped_unlisted: 0, match_ms: 0, unapplied: [], unapplied_count: 0,
                          list_bytes_past: 0, unnamed: [], unnamed_count: 0, collided,
-                         collided_count: count }, 0);
+                         collided_count: count, unremoved: [], unremoved_count: 0 }, 0);
     return outbox.peek().map((frame) => frame.event as { type: string })
       .filter((event) => event.type === "ta.sync_collided");
   };
@@ -1583,11 +1583,48 @@ describe("the removal scan, of the rows the walk did not meet", () => {
 });
 
 describe("a folder gone from the owner's files that its user may not empty", () => {
+  /**
+   * `run`, the body of a module run as the user (`asUser`), `root` its argument: `door(after)`
+   * its feed's answer to a read from `after` (a listing, a reset's, lists nothing), each path a
+   * commit sent in `sent` (each committed), and what it put in `out`, returned.
+   */
+  const asTheUser = (root: string, run: string) => JSON.parse(asUser(HERE, `import {
+  openMirror, reportSync, reportUnremoved, SyncClient, syncIn, syncOut } from "./sync.ts";
+import { Outbox } from "./frames.ts";
+const [root] = process.argv.slice(2);
+const sent = [];
+let door = () => ({ changes: [], reset: false, cursor: 0 });
+let version = 100;
+const send = async (url, init) => {
+  const name = new URL(url).pathname.split("/").at(-1);
+  const asked = JSON.parse(init.body);
+  sent.push(...(asked.ops ?? []).map((op) => op.path));
+  const body = name === "changes" ? door(asked.after)
+    : name === "list" ? { entries: [], next: null }
+    : name === "commit" ? { outcomes: asked.ops.map((op) => ({ path: op.path,
+        outcome: "committed", entry: { version: version += 1 } })) } : null;
+  return body === null ? new Response("{}", { status: 404 })
+    : new Response(JSON.stringify(body), { status: 200 });
+};
+const client = new SyncClient("http://door", send, 1, 2);
+const place = { local: root + "/ws", sessionsIn: root + "/in", sessionsOut: root + "/out",
+                authority: "owner", records: new Map() };
+const mirror = openMirror(":memory:");
+const told = (report, by) => {
+  const events = new Outbox();
+  by(events, report);
+  return events.peek().map((frame) => frame.event)
+    .filter((event) => event.type === "ta.sync_unremoved");
+};
+const out = [];
+${run}
+console.log(JSON.stringify(out));`, [root]).out) as unknown[];
+
   // Sync-in runs as the device's user, not root, in the workspace every run writes; a run's
   // process (the same user) swaps a folder of the tree for a link to the user's own folders
   // the moment a mode in the tree changes, where it was or wherever in the workspace it went.
-  it("fails sync-in loudly, every mode as it was, a run swapping a folder of it for a link",
-     async () => {
+  it("is told and left, every mode as it was, a run swapping a folder of it for a link; the " +
+     "sync goes on, and the next tells nothing", async () => {
     const root = mkdtempSync(join(tmpdir(), "ta-sync-user-"));
     try {
       const local = join(root, "ws");
@@ -1619,29 +1656,89 @@ const watcher = fs.watch(a, () => {
 });
 console.log("watching");`, [local, a, outside]);
       try {
-        const ran = asUser(HERE, `import { openMirror, SyncClient, syncIn } from "./sync.ts";
-const [root] = process.argv.slice(2);
-const send = async (_url, init) => {
-  const changes = JSON.parse(init.body).after < 2
-    ? [{ path: "/workspace/x", kind: null, version: 2 }] : [];
-  return new Response(JSON.stringify({ changes, reset: false, cursor: 2 }), { status: 200 });
-};
-const place = { local: root + "/ws", sessionsIn: root + "/in", sessionsOut: root + "/out",
-                authority: "owner", records: new Map() };
-try {
-  await syncIn(new SyncClient("http://door", send, 1, 2), place, openMirror(":memory:"));
-  console.log("synced");
-} catch (error) {
-  console.log(error.code ?? String(error));
-}`, [root]);
+        const ran = asTheUser(root, `door = (after) => ({ cursor: 2, reset: false,
+  changes: after < 2 ? [{ path: "/workspace/x", kind: null, version: 2 }] : [] });
+const first = await syncIn(client, place, mirror);
+out.push(first, told(first, reportUnremoved), await syncIn(client, place, mirror));`);
         const changed = names.filter((name) =>
           (statSync(join(outside, name)).mode & 0o777) !== 0o555);
         expect(changed).toEqual([]);
-        expect([ran.out.trim(), statSync(a).mode & 0o777, readdirSync(local).sort()])
-          .toEqual(["EACCES", 0o555, [".ta", "x"]]);
+        expect([ran, statSync(a).mode & 0o777, readdirSync(local).sort()])
+          .toEqual([[{ unremoved: ["/workspace/x"], unremoved_count: 1 },
+                     [{ type: "ta.sync_unremoved", count: 1, paths: ["/workspace/x"] }],
+                     { unremoved: [], unremoved_count: 0 }],
+                    0o555, [".ta", "x"]]);
       } finally {
         swapper.kill("SIGKILL");
       }
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("synced, keeps the rows of what is left, so nothing is sent back; is told again at a " +
+     "reset; and the owner's file at its path is told at each sync until it can go there",
+     async () => {
+    const root = mkdtempSync(join(tmpdir(), "ta-sync-user-"));
+    try {
+      const a = join(root, "ws", "docs", "a");
+      mkdirSync(join(a, "node_modules", "x"), { recursive: true });  // never sent (`passed`)
+      writeFileSync(join(a, "f.md"), "synced");
+      writeFileSync(Buffer.concat([Buffer.from(join(a, "/")), Buffer.from([0xff])]),
+                    "a name not UTF-8");
+      giveUser(root);
+      chmodSync(a, 0o555);
+      const f = "/workspace/docs/a/f.md";
+      const ran = asTheUser(root, `const { statSync } = await import("node:fs");
+const stat = statSync(root + "/ws/docs/a/f.md");
+mirror.put("${f}", { version: 1, size: stat.size, mtime_ms: stat.mtimeMs,
+                     sha256: "${sha("synced")}", unread: false });
+const rows = () => [mirror.get("${f}") !== undefined, mirror.get("/workspace/docs")?.unread];
+door = () => ({ cursor: 2, reset: false,
+                changes: [{ path: "/workspace/docs", kind: null, version: 2 }] });
+out.push(await syncIn(client, place, mirror), rows());
+door = (after) => ({ cursor: 3, reset: after < 3, changes: [] });
+out.push(await syncIn(client, place, mirror), rows());
+door = (after) => ({ cursor: 4, reset: false,
+  changes: after < 4 ? [{ path: "/workspace/docs", kind: "file", version: 4 }] : [] });
+out.push(await syncIn(client, place, mirror), rows());
+sent.length = 0;
+const report = await syncOut(client, place, mirror, { lease_id: "l", epoch: 1 }, []);
+out.push([report.committed, report.unremoved, report.unremoved_count], sent,
+         told(report, (events, each) => reportSync(events, each, 0)), rows());`);
+      expect([ran, statSync(a).mode & 0o777, readdirSync(a).length,
+              readFileSync(join(a, "f.md"), "utf8")]).toEqual([[
+        { unremoved: ["/workspace/docs"], unremoved_count: 1 }, [true, null],
+        { unremoved: [f], unremoved_count: 1 }, [true, null],
+        { unremoved: ["/workspace/docs"], unremoved_count: 1 }, [true, true],
+        // Sync-out sends the default sync-ignore alone: nothing of what is left.
+        [1, ["/workspace/docs"], 1], ["/workspace/.ta/sync-ignore"],
+        [{ type: "ta.sync_unremoved", count: 1, paths: ["/workspace/docs"] }], [true, true],
+      ], 0o555, 3, "synced"]);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("where the owner's files make a folder of its file, is told and left, the file's row kept",
+     async () => {
+    const root = mkdtempSync(join(tmpdir(), "ta-sync-user-"));
+    try {
+      const a = join(root, "ws", "docs", "a");
+      mkdirSync(a, { recursive: true });
+      writeFileSync(join(a, "f.md"), "synced");
+      giveUser(root);
+      chmodSync(a, 0o555);
+      const f = "/workspace/docs/a/f.md";
+      const ran = asTheUser(root, `const { statSync } = await import("node:fs");
+const stat = statSync(root + "/ws/docs/a/f.md");
+mirror.put("${f}", { version: 1, size: stat.size, mtime_ms: stat.mtimeMs,
+                     sha256: "${sha("synced")}", unread: false });
+door = (after) => ({ cursor: 2, reset: false,
+                     changes: after < 2 ? [{ path: "${f}", kind: "dir", version: 2 }] : [] });
+out.push(await syncIn(client, place, mirror), mirror.get("${f}")?.version);`);
+      expect([ran, statSync(a).mode & 0o777, readFileSync(join(a, "f.md"), "utf8")])
+        .toEqual([[{ unremoved: [f], unremoved_count: 1 }, 1], 0o555, "synced"]);
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
