@@ -2,7 +2,10 @@
   "factor": 2.75,
   "runner": {
     "calibration_ms": 21.367344000000003,
-    "measured": "CI merge-group runs 49151118460 (#6092 at 469e0fd81), 49156156727 (#6086 at 8a2277c44) and 49158478547 (#6094 at 8197e737e), each run's tests-report-0 to tests-report-15 (platform-tests) and sizes-report-0 to sizes-report-9 (platform-sizes), each test carrying its runner's median round (budgets-remeasure), 2026-12-13"
+    "measured": [
+      "CI merge-group runs 49151118460 (#6092 at 469e0fd81), 49156156727 (#6086 at 8a2277c44) and 49158478547 (#6094 at 8197e737e), each run's tests-report-0 to tests-report-15 (platform-tests) and sizes-report-0 to sizes-report-9 (platform-sizes), each test carrying its runner's median round (budgets-remeasure), 2026-12-13",
+      "A local run of the postmaster workspace at untangle/postmaster-worker on the build host, 2026-12-19, until a merge-group run's reports measure it"
+    ]
   },
   "medium": {
     "ci/guards": {
@@ -89,6 +92,16 @@
       "slowest_ms": 24170,
       "test": "owner/test/codemode.test.ts > code mode's executor spends its compute budget on computing, never on waiting: a long script of tool calls runs on",
       "measured": "CI merge-group runs 49151118460 (#6092 at 469e0fd81), 49156156727 (#6086 at 8a2277c44) and 49158478547 (#6094 at 8197e737e), each run's tests-report-0 to tests-report-15 (platform-tests) and sizes-report-0 to sizes-report-9 (platform-sizes), each test carrying its runner's median round (budgets-remeasure), 2026-12-13"
+    },
+    "postmaster/guards": {
+      "slowest_ms": 1136,
+      "test": "postmaster/guards/isolation.test.ts > postmaster isolation, by its rules finds nothing over the whole import closure",
+      "measured": "A local run of the postmaster workspace at untangle/postmaster-worker on the build host, 2026-12-19, until a merge-group run's reports measure it"
+    },
+    "postmaster/workerd": {
+      "slowest_ms": 106,
+      "test": "postmaster/test/postmaster.test.ts > the postmaster carries one owner's call to another's visitor door, as that owner visiting",
+      "measured": "A local run of the postmaster workspace at untangle/postmaster-worker on the build host, 2026-12-19, until a merge-group run's reports measure it"
     },
     "sandbox/guards": {
       "slowest_ms": 6690,

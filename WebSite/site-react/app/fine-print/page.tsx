@@ -163,10 +163,10 @@ export default function FinePrintPage() {
       <section className="section section--tight">
         <div className="container narrow">
           <p className="note">
-            Canonical surfaces: the site is <span className="ev">tinyassets.io</span>, the endpoint is{" "}
-            <span className="ev">tinyassets.io/mcp</span>, the code is{" "}
-            <span className="ev">github.com/TinyAssets/TinyAssets</span>. Anything else is not us.
-            Terms, privacy and disclosures: <Link href="/legal/">legal</Link>.
+            Canonical surfaces: the site is <span className="ev">{SITE.surfaces.site}</span>, the
+            endpoint is <span className="ev">{SITE.surfaces.endpoint}</span>, the code is{" "}
+            <span className="ev">{SITE.surfaces.code}</span>. Anything else is
+            not us. Terms, privacy and disclosures: <Link href="/legal/">legal</Link>.
           </p>
         </div>
       </section>
