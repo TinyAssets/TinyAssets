@@ -4,7 +4,7 @@ The stage canary's failed full runs (`run_6979d4a2`, `run_c7885e87`) exposed thr
 defects on main, none a regression: a run that answered nothing settled `succeeded`; an event
 past a frame's bound lost every field the record's matchers read; and pi's final message with
 a reasoning block became the JSON of all its blocks as the run's result. This branch fixes the
-three. A final message stopped by the output cap is owed below.
+three. A final message stopped by the output cap is built in `run-answer-length.md`.
 
 ## Research first
 
@@ -115,13 +115,19 @@ three. A final message stopped by the output cap is owed below.
 
 ## Owed
 
-- [ ] A final message stopped by the output cap fails the run, as data in each engine's
+- [x] ~~A final message stopped by the output cap fails the run, as data in each engine's
   record: pi's `message_end` `stopReason: "length"` (pi's text mode exits 1 for it), which
   needs an error matcher's own fixed words (the event carries none), and Claude Code's,
   Codex's and Gemini's truncated answers researched first; and whether pi 1.6.0's `deferred`
   stop reason belongs in pi.json's `deferred`; and whether each CLI exits before its stdout
   drains, which drops a long answer's tail as the test harness's fake CLI did (it fails
-  `no_answer` now) (`untangle/run-answer-length`).
+  `no_answer` now) (`untangle/run-answer-length`).~~ Built in `untangle/run-answer-length`
+  as each record's `finished` word, not an error matcher: a run whose answer its engine never
+  said finished fails `unfinished` (`run-answer-length.md`); pi's `deferred` stop does not
+  belong; Gemini drops its tail at exit. Owed anew there: Claude Code's continued answer
+  (`untangle/claude-cap-continuation`), Gemini's dropped tail (`untangle/cli-stdout-file`)
+  and Gemini's cap stop after text, which its stdout does not tell
+  (`untangle/gemini-cap-signal`).
 - [x] #6096 (`untangle/vendor-limit-move-2`, c475aa79c) merged first; this branch merged it
   and keeps `ending` as the settle's one rule, with #6096's held schedules (`Runs.held`)
   and its notices let go by `#letGo` at a `succeeded` run's settle; its three tests whose

@@ -96,6 +96,9 @@ const DEVICE_ENDED = Object.freeze({
 const RUN_ENDED = Object.freeze({
   no_answer: [w`its engine ended without an answer TinyAssets could read, so it gave you `,
     w`nothing`],
+  unfinished: [w`its engine never said its answer finished: the model's output limit `,
+    w`stopped it, or its output was cut before its end, so what it gave is only the start `,
+    w`of its answer`],
 });
 
 /** A code in plain words: a start's, a wait's, a device's run's or a run's end, else as it came. */
@@ -1085,7 +1088,11 @@ async function agent(name) {
     talk.run = run;
     if (["succeeded", "failed", "unknown"].includes(run.state)
         && !["succeeded", "failed", "unknown"].includes(was)) {
-      talk.said.push(["agent", run.result ?? [w`(`, runWhy(run) ?? w`the run ${run.state}`, w`)`]]);
+      // The answer of a run that did not succeed (failed, or `unknown`: its end not known) is
+      // said with why after it, never as if it were whole.
+      const why = runWhy(run) ?? w`the run ${run.state}`;
+      talk.said.push(["agent", run.result === null ? [w`(`, why, w`)`]
+        : run.state !== "succeeded" ? [run.result, w` (`, why, w`)`] : run.result]);
       showSaid();
     }
     showRun();
