@@ -226,7 +226,7 @@ before its forget, review 6123h).
 
 - [ ] `untangle/pairing-seal-refused`: a key the keychain refuses to seal (locked, its prompt
   refused) strays at a quit. The app holds it for its run and forgets the pairing's record
-  once it holds the device, and the link attaches at once, which ends the claimed row; so a
+  once the keep is done (decision 4), and the link attaches at once, which ends the claimed row; so a
   quit before a seal holds leaves the device's row in "Your computers" (seen in that run, or
   never seen if the quit came before the attach), with nothing on the computer that names it.
   Keeping `pairing.txt` would not help: the doors' end revokes only a device whose claimed
