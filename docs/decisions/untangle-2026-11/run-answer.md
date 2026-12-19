@@ -38,26 +38,40 @@ three. A final message stopped by the output cap is owed below.
 
 1. **A run succeeds only when it answered.** `ending` in `runs.ts` is the one rule at a
    runner's end, for sandbox and device alike, which `events` settles by and `answering` reads
-   ahead: failed when the exit is not 0, an error was read, the owner cancelled, or the run
-   neither answered nor stopped at a deferred call; its code `vendor_limit`, `device_quit`,
+   ahead: failed when the run was stopped before its end (the exit is not 0, the owner
+   cancelled, or its device said TinyAssets quit there), whatever it said before the stop, an
+   error was read, or the run neither answered nor stopped at a deferred call; its code `vendor_limit`, `device_quit`,
    `exit`, `engine_error`, `tool_deferred` or `no_answer` (new), in that order. `answered`
    (a result that is not blank) is the one rule of an answer, read by `ending`, `#answerOf`
    and a hand-off's `replied`, so a blank reply fails `no_answer` there too and nothing blank
    is ever posted. A blank result is no answer because its asker gets nothing; `NO_REPLY` is a
    run's way to say nothing.
-   - A quit device run that exited 0 now fails `device_quit`, as the module header said it did.
+   - A quit device run that exited 0 now fails `device_quit`, as the module header said it did,
+     an answer read before the quit or not (review 6129: the quit first only picked the code
+     of a run that failed otherwise). Every other early stop already fails through the exit: a
+     refusal, a runner error or a sync fence posts exit 1 at both runners, a sandbox stop
+     `KILLED_BY_TERM`, and a hand-off's stop settles it at once, so its reply settles nothing.
+   - A vendor's limit only names a failed run's code: its engine may be served after it, by
+     its own retry or a fallback.
    - A no-answer run ends no vendor limit and lets go no notice: #6096's `#standing` ends
      them for a `succeeded` run alone, and the vendor served no answer.
    - The app words `no_answer` (`doors/app/app.js` `RUN_ENDED`; `view.js` maps no codes).
 2. **The cut keeps the event's shape.** `fitted` cuts the strings over a cap to their first
    `cap` units, the largest cap that fits (binary search), never splitting a surrogate pair,
-   and marks `ta_cut` as each cut string's dotted path to its length before. Keys and short
+   and marks `ta_cut` as each cut string's JSON Pointer (RFC 6901,
+   https://www.rfc-editor.org/rfc/rfc6901, read 2026-12-19; `pointerTo`) to its length before:
+   `~` and `/` in a key are `~0` and `~1`, so a dotted key, a slashed one and an empty one
+   (`/`) each have their own, and `""` is the whole event alone (review 6129: dotted paths
+   read `result.x` as under `result`, and an empty key as the whole event). RFC 9535's
+   normalized JSONPath is as exact, but longer and quote-escaped; a list of segments cannot
+   key a map. Keys and short
    values stay, so the matchers read the type, role, stop, error and a short answer. An event
    whose shape alone is past a frame (a top-level list, or more keys and items than one holds)
    keeps the head form, marked `{"": length}`: rare and loud, and decision 1 fails such a run
    if its answer was in it.
 3. **The owner reads the cut of the answer alone.** `readEvent`'s text says `cut` when a cut
-   path is at or under a path the text was read from (`textAt`'s `from`), and `batch` marks the
+   pointer is at, above or under a pointer the text was read from (`textAt`'s `from`, a
+   record's dotted path made a pointer by the same `pointerTo`), and `batch` marks the
    run's `result_cut` by it, so a shortened answer is never shown as whole.
 4. **A block list's text is its text blocks'** (`textAt`): pi's reasoning and tool calls are
    no answer; a list with none is `""`.

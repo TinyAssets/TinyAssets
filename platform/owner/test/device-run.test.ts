@@ -569,6 +569,19 @@ describe("a device's run whose TinyAssets quit", () => {
     expect(await status(r, quit.run)).toMatchObject({ state: "failed", code: DEVICE_QUIT });
   });
 
+  it("is settled failed for the quit when its device quit it, though its engine answered first " +
+     "and exited 0: what it said before the stop is no answer", async () => {
+    const r = await gated();
+    await defineAgent(r.stub, r.bind(), "main", CLAUDE);
+    const device = await paired(r);
+    const link = await attach(r, device);
+    await report(r, device, link);
+    const { run, start } = await placedAt(r, device, link);
+    await posted(r, device, start, 1, [INIT("sess-q"), { type: "result", result: "I'll check" },
+                                       { type: QUIT_FRAME }], { exit_code: 0 });
+    expect(await status(r, run)).toMatchObject({ state: "failed", code: DEVICE_QUIT });
+  });
+
   it("is settled unknown for the quit once its heartbeat lapses with no end, never away",
      async () => {
     const r = await gated();

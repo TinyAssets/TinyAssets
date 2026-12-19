@@ -173,38 +173,51 @@ function first(matchers: readonly EventMatcher[], event: unknown): EventMatcher 
 }
 
 /**
- * The text at `path` in `event`, and the paths it was read from: a string as it is; a list of
- * blocks, the `text` of each block that has one, joined (a block with none, as pi's reasoning,
- * tool call and image blocks, is no text: pi-ai 1.6.0's `dist/types.d.ts`); anything else as
- * its JSON. Null for none.
+ * `pointer`, a JSON Pointer (RFC 6901: `""` the whole value, each reference token after a `/`),
+ * with `key` as one more token, its `~` and `/` written `~0` and `~1`, so every key, a dotted or
+ * an empty one too, has its own pointer. How the runner names a value it cut (`ta_cut`) and
+ * how a read names the values it read.
+ */
+export function pointerTo(pointer: string, key: string | number): string {
+  return `${pointer}/${String(key).replaceAll("~", "~0").replaceAll("/", "~1")}`;
+}
+
+/**
+ * The text at `path` in `event`, and the pointers it was read from: a string as it is; a list
+ * of blocks, the `text` of each block that has one, joined (a block with none, as pi's
+ * reasoning, tool call and image blocks, is no text: pi-ai 1.6.0's `dist/types.d.ts`); anything
+ * else as its JSON. Null for none.
  */
 function textAt(event: unknown, path: string): { text: string; from: string[] } | null {
   const value = valueAt(event, path);
   if (value === undefined || value === null) {
     return null;
   }
+  const at = path === "" ? "" : path.split(".").reduce(pointerTo, "");
   if (typeof value === "string") {
-    return { text: value, from: [path] };
+    return { text: value, from: [at] };
   }
   if (Array.isArray(value) && value.every((block) => typeof block === "object" && block !== null
                                           && !Array.isArray(block))) {
     const texts = value.flatMap((block: { text?: unknown }, i) => typeof block.text === "string"
-      ? [{ text: block.text, from: path === "" ? `${i}.text` : `${path}.${i}.text` }] : []);
+      ? [{ text: block.text, from: pointerTo(pointerTo(at, i), "text") }] : []);
     return { text: texts.map((each) => each.text).join(""), from: texts.map((each) => each.from) };
   }
-  return { text: JSON.stringify(value), from: [path] };
+  return { text: JSON.stringify(value), from: [at] };
 }
 
 /**
- * Whether the runner cut a value of `event` at or under one of `paths` to fit it in a frame:
- * its `ta_cut`, each cut value's path to its length before (`sandbox/runner/core/frames.ts`
- * `fitted`; `""` the whole event, cut to its head).
+ * Whether the runner cut a value of `event` to fit it in a frame at, above or under one of
+ * `pointers`: its `ta_cut`, each cut value's pointer to its length before
+ * (`sandbox/runner/core/frames.ts` `fitted`; `""`, the whole event's, cut to its head).
  */
-function cutUnder(event: unknown, paths: readonly string[]): boolean {
+function cutUnder(event: unknown, pointers: readonly string[]): boolean {
   const cut = typeof event === "object" && event !== null && !Array.isArray(event)
     ? (event as { ta_cut?: unknown }).ta_cut : undefined;
-  return typeof cut === "object" && cut !== null && Object.keys(cut).some((at) => paths.some(
-    (path) => path === "" || at === "" || at === path || at.startsWith(`${path}.`)));
+  const within = (outer: string, inner: string) =>
+    inner === outer || inner.startsWith(`${outer}/`);
+  return typeof cut === "object" && cut !== null && Object.keys(cut).some((at) => pointers.some(
+    (read) => within(at, read) || within(read, at)));
 }
 
 /**

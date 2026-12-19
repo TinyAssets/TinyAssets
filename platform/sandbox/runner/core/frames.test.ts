@@ -184,7 +184,7 @@ describe("an event past a frame's bound", () => {
     const frame = fitted(7, 1, ended("stop", [{ type: "thinking", thinking: "t".repeat(200_000) },
                                               { type: "text", text: "all done" }]));
     expect(within(frame)).toBe(true);
-    expect(frame.event).toMatchObject({ ta_cut: { "message.content.0.thinking": 200_000 } });
+    expect(frame.event).toMatchObject({ ta_cut: { "/message/content/0/thinking": 200_000 } });
     expect(readEvent(pi, frame.event).text)
       .toEqual({ value: "all done", accumulate: false, cut: false });
   });
@@ -237,6 +237,20 @@ describe("an event past a frame's bound", () => {
                                         ta_cut: { "": JSON.stringify(event).length } });
     expect((frame.event as { head: string }).head)
       .toBe(JSON.stringify(event).slice(0, (frame.event as { head: string }).head.length));
+  });
+
+  it("marks each cut string by its JSON Pointer (RFC 6901), so no key is read as another: a " +
+     "key holding a dot, a slash or a tilde, nor an empty key, which is never the whole event",
+     () => {
+    const claude = bundledSources().get("claude-code")!.cli!.engine.events;
+    const long = "y".repeat(100_000);
+    const frame = fitted(4, 1, { type: "result", result: "ok", "": long, "result.x": long,
+                                 "a/b~c": long });
+    expect(within(frame)).toBe(true);
+    expect((frame.event as { ta_cut: unknown }).ta_cut)
+      .toEqual({ "/": 100_000, "/result.x": 100_000, "/a~1b~0c": 100_000 });
+    expect(readEvent(claude, frame.event).text)
+      .toEqual({ value: "ok", accumulate: false, cut: false });
   });
 
   it("within it is posted as it is, unmarked", () => {

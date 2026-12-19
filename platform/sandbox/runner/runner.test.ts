@@ -3185,7 +3185,7 @@ describe("the posts", () => {
     expect(doors.events().every((post) => JSON.stringify(post.body).length < 65_536)).toBe(true);
     const cut = doors.frames().filter((event) => event["ta_cut"] !== undefined);
     expect(cut.map((event) => event["ta_cut"])).toEqual([
-      { "message.content.0.thinking": 100_000 }, { "message.content.0.thinking": 100_000 }]);
+      { "/message/content/0/thinking": 100_000 }, { "/message/content/0/thinking": 100_000 }]);
     const reads = cut.map((event) => readEvent(sources.get("pi")!.cli!.engine.events, event));
     expect(reads.map((read) => [read.error, read.text?.value ?? null]))
       .toEqual([["529 overloaded", ""], [null, "all done"]]);

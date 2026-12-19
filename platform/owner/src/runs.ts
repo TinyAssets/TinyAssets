@@ -70,8 +70,8 @@
  * no CLI holds.
  *
  * **Settle** (`settle`), once, in a unit: `succeeded` from the runner's end with exit 0, no
- * error event and an answer or a deferred stop (`ending`), or a hand-off's reply that is an
- * answer; `failed` otherwise (`no_answer` for no answer alone; a cancelled run's is
+ * error event, no device quit and an answer or a deferred stop (`ending`), or a hand-off's
+ * reply that is an answer; `failed` otherwise (`no_answer` for no answer alone; a cancelled run's is
  * `cancelled`, whatever failed it after the cancel; a revoked or changed client grant's
  * `revoked`, at once), `unknown` when
  * the runner was lost (its lease lapsed, its own heartbeat lapsed, or a start whose answer
@@ -974,18 +974,22 @@ function answered(result: string | null): result is string {
 }
 
 /**
- * How a run ends at its runner's end, by what its batches read (`batch`): failed when its CLI
- * exited other than 0, its engine reported an error, its owner cancelled it, or it neither
- * answered nor stopped at a deferred call; its code the first that holds of the vendor's
- * limit, its device's quit, the exit, the error, the deferred stop and no answer (`settle`
- * makes a cancelled one's `cancelled`). `events` settles by it, and `answering` reads it ahead.
+ * How a run ends at its runner's end, by what its batches read (`batch`): failed when it was
+ * stopped before its end (its CLI exited other than 0, its owner cancelled it, or its device
+ * said TinyAssets quit there), whatever it said before the stop, when its engine reported an
+ * error, or when it neither answered nor stopped at a deferred call. Its code is the first
+ * that holds of the vendor's limit, its device's quit, the exit, the error, the deferred stop
+ * and no answer (`settle` makes a cancelled one's `cancelled`). A vendor's limit only names a
+ * failed run's code, never fails one: its engine may be served after it, by a retry or a
+ * fallback. `events` settles by it, and `answering` reads it ahead.
  */
 function ending(row: RunRow, exit: number | null, read: ReturnType<typeof batch>):
     { failed: boolean; code: string | null } {
+  const stopped = exit !== 0 || row.cancel_requested === 1 || read.quit;
   const unanswered = !read.deferred && !answered(read.result);
-  const failed = exit !== 0 || read.error !== null || row.cancel_requested === 1 || unanswered;
+  const failed = stopped || read.error !== null || unanswered;
   return { failed, code: failed && read.limited ? VENDOR_LIMIT
-    : failed && read.quit ? DEVICE_QUIT : exit !== 0 ? "exit"
+    : read.quit ? DEVICE_QUIT : exit !== 0 ? "exit"
       : read.error !== null ? "engine_error" : read.deferred ? TOOL_DEFERRED
         : unanswered ? NO_ANSWER : null };
 }

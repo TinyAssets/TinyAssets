@@ -13,7 +13,7 @@
  */
 import { HEARTBEAT_MS, LEASE_TTL_S } from "../../../contract/src/limits";
 import {
-  EVENT_FRAMES_MAX, EVENTS_BODY_MAX, FRAME_UNITS_MAX,
+  EVENT_FRAMES_MAX, EVENTS_BODY_MAX, FRAME_UNITS_MAX, pointerTo,
 } from "../../../contract/src/run-events";
 
 import { failureOf } from "./failure";
@@ -40,9 +40,10 @@ function fits(frame: PostedFrame): boolean {
  * to their first `cap` units, the largest cap that fits, as OpenTelemetry's attribute value
  * limit cuts each string and keeps the rest: every key and short value stays, so the record's
  * matchers read its type, role, stop, error and a short answer, and the long text (reasoning,
- * a tool's output) is what is cut. `ta_cut` maps each cut string's dotted path to its length
- * before. An event whose shape alone is past a frame (a list, or more keys and items than one
- * holds) is its type and the head of its JSON, `ta_cut` mapping `""` to its length.
+ * a tool's output) is what is cut. `ta_cut` maps each cut string's JSON Pointer (RFC 6901,
+ * `pointerTo`) to its length before. An event whose shape alone is past a frame (a list, or
+ * more keys and items than one holds) is its type and the head of its JSON, `ta_cut` mapping
+ * `""`, the whole event's pointer, to its length.
  */
 export function fitted(seq: number, at: number, event: unknown): PostedFrame {
   const whole = { seq, at, event };
@@ -83,12 +84,12 @@ export function fitted(seq: number, at: number, event: unknown): PostedFrame {
 
 /**
  * `value` with each string over `cap` UTF-16 units cut to its first `cap` (one less where that
- * would split a surrogate pair), each cut string's dotted path under `path` and its length
- * before written to `cut`.
+ * would split a surrogate pair), each cut string's pointer under `path` (`pointerTo`) and its
+ * length before written to `cut`.
  */
 function capped(value: unknown, cap: number, path: string, cut: Record<string, number>):
     unknown {
-  const under = (key: string | number) => path === "" ? `${key}` : `${path}.${key}`;
+  const under = (key: string | number) => pointerTo(path, key);
   if (typeof value === "string") {
     if (value.length <= cap) {
       return value;

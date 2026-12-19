@@ -836,13 +836,14 @@ describe("a run's settle", () => {
     // The runner's cut (`sandbox/runner/core/frames.ts`): the event's shape, its text cut.
     const run = await ownerRun(r.stub, r.bind());
     await r.stub.runEvents(runnerBinding(r, run.start), {
-      frames: frames({ ...RESULT("all"), ta_cut: { result: 100_000 } }), end: { exit_code: 0 } });
+      frames: frames({ ...RESULT("all"), ta_cut: { "/result": 100_000 } }),
+      end: { exit_code: 0 } });
     expect(await r.stub.agentStatus(r.bind(), { run_id: run.run.run_id }))
       .toMatchObject({ state: "succeeded", result: "all", result_cut: true });
     // A cut of another field leaves the answer whole.
     const whole = await ownerRun(r.stub, r.bind());
     await r.stub.runEvents(runnerBinding(r, whole.start), {
-      frames: frames({ ...RESULT("all done"), ta_cut: { usage: 100_000 } }),
+      frames: frames({ ...RESULT("all done"), ta_cut: { "/usage": 100_000 } }),
       end: { exit_code: 0 } });
     expect(await r.stub.agentStatus(r.bind(), { run_id: whole.run.run_id }))
       .toMatchObject({ state: "succeeded", result: "all done", result_cut: false });
