@@ -141,9 +141,9 @@ Nothing restarts on its own: the owner presses "Pair this computer" again.
 - **A seal finishing after an Unpair** (a keychain prompt left open) puts the file back to
   what is held now, so no forgotten key outlives its Unpair in the keychain (review
   6102731936). Corrected by `pairing-store-order.md`: the put-back came after Unpair had
-  ended and the window said unpaired, the key on disk meanwhile; a kept file's writes now land
-  in the order asked, so Unpair's forget lands after the seal, and Unpair and the window wait
-  for it.
+  ended and the window said unpaired, the key on disk meanwhile; a kept file's writes now run
+  one at a time in the order asked, so Unpair's forget runs after the seal, and Unpair and the
+  window wait for it.
 - **Unpair revokes at the doors first** (`devices/revoke`, a `caller: owner` door the desktop
   app's first-party token opens), then forgets the key. Forgetting alone would leave a key that
   still opens the link if copied, a row the owner's app shows as paired, and, once PL5 places

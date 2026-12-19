@@ -51,9 +51,9 @@
  *   token), so its key opens nothing and what it runs is settled, then forgets the key. A
  *   computer this account no longer has is forgotten; doors that cannot be reached leave it
  *   paired, and the refusal is the caller's to show. An Unpair (and so a sign-out), a removal
- *   or a pairing not this account's that asks the key's forget resolves once it landed or
- *   failed; an Unpair made while nothing is held returns at once. A draw while unpaired waits
- *   for the last forget asked (`view`).
+ *   or a pairing not this account's that asks the key's forget resolves once its forget landed,
+ *   or rejects with its failure; one made while nothing is held returns at once. A draw while
+ *   unpaired waits for the last forget asked (`view`).
  */
 import { generateKeyPairSync, type KeyObject, sign } from "node:crypto";
 import { EventEmitter } from "node:events";

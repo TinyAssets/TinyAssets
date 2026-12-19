@@ -88,8 +88,8 @@ The research is `ta-work/untangle/pairing-store-order/research.md`.
 ### The cases the lane named
 
 - **Sign-out**: the window's sign-out awaits Unpair. An Unpair that asks a forget resolves
-  once it landed or failed; one made while nothing is held (a forget already pending) returns
-  at once, and the sign-out goes on.
+  once its forget landed, or rejects with its failure; one made while nothing is held (a forget
+  already pending) returns at once. The sign-out goes on only when the Unpair resolves.
 - **A revoke from the doors**: the link's `revoked` forgets as Unpair does; a draw while
   unpaired waits for that forget to land or fail, then says REMOVED.
 - **Replacing a pairing**: the old keychain copy is its own `KeychainStore`'s file, forgotten

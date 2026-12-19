@@ -9,8 +9,9 @@
  * nothing is a cancel: a step after it that fails, the app's own poll's as the helper's, drops
  * nothing and ends nothing. A pairing's record is forgotten only by what it names, and ended
  * otherwise (`untangle-2026-11/pairing-claim-retry.md` decisions 3 and 4). A kept file's writes
- * run one at a time in the order asked, so an Unpair while the key still seals resolves, and a
- * view says unpaired, once its forget landed or failed (`untangle-2026-11/pairing-store-order.md`).
+ * run one at a time in the order asked, so an Unpair while the key still seals resolves once
+ * its forget landed, or rejects with its failure; one made while nothing is held returns at once
+ * (`untangle-2026-11/pairing-store-order.md`).
  */
 import { EventEmitter } from "node:events";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -561,7 +562,7 @@ describe("a kept file's writes", () => {
     expect(readFileSync(file, "utf8")).toBe("4");
   });
 
-  it("land after one asked before them that failed", async () => {
+  it("keeps a keep asked behind a forget that failed", async () => {
     const file = join(folder, "capacity.bin");
     const kept = new Kept(file);
     record.rmFails = true;
