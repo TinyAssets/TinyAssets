@@ -4,14 +4,19 @@
  * walker's order and refusals.
  */
 import { execFileSync } from "node:child_process";
-import { lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync,
-         writeFileSync } from "node:fs";
+import { chmodSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync,
+         statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
+import { asUser } from "../test/as-user";
+
 import { LinkRefused, safePieces, safeRead, safeReadHead, safeWrite, walkFiles } from "./fsafe";
+
+const HERE = dirname(fileURLToPath(import.meta.url));
 
 let t = "";
 let victim = "";
@@ -69,6 +74,25 @@ describe("fsafe's write path", () => {
     }
     const stat = statSync(join(w, "owned"));
     expect([stat.mode & 0o777, stat.uid, stat.gid]).toEqual([0o644, 1234, 4321]);
+  });
+
+  // A sticky folder (1777, as /tmp is) holding root's file: a user makes the temporary file
+  // beside it, and its rename over that file is refused (EPERM).
+  it("lets its temporary file go where its rename is refused, the refusal thrown", () => {
+    const sticky = join(t, "sticky");
+    mkdirSync(sticky);
+    writeFileSync(join(sticky, "f"), "root's");
+    chmodSync(t, 0o755);
+    chmodSync(sticky, 0o1777);
+    const ran = asUser(HERE, `import { safeWrite } from "./fsafe.ts";
+const [dir] = process.argv.slice(2);
+try {
+  safeWrite(dir, dir + "/f", new TextEncoder().encode("theirs"), 0o600);
+} catch (error) {
+  console.log(error.syscall, error.code);
+}`, [sticky]);
+    expect([ran.out, readdirSync(sticky), readFileSync(join(sticky, "f"), "utf8")])
+      .toEqual(["rename EPERM\n", ["f"], "root's"]);
   });
 });
 

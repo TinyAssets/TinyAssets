@@ -1,0 +1,96 @@
+# untangle/fsafe-commit-temp as built (2026-12-19)
+
+The owed line of `sync-unwritable.md`: "`fsafe.ts` `commit` lets its temp file go where its
+rename is refused, so `core/sync.ts` `committed` goes and every `safeWrite` caller gains it; it
+moves the engines' install bundle and the template image, so it lands with the next image
+build". Built from the research (Fact 14, 2026-12-19, read against `main` at `db37ff60d`),
+summed up below with its sources.
+
+## The research, in brief
+
+- **The one write path** (`sandbox/runner/core/fsafe.ts` `safeStream`, of which `safeWrite` is
+  the one-piece case): a temp file (`.ta-<random>`) made beside the path, its pieces appended,
+  then `commit` sets its mode and owner on the descriptor and renames it over the path. Its
+  doc said "a failure, or `abort`, removes what was written", and every failure did but the
+  last: a refused mode or owner went through `failed` (close, `unlinkSync` the temp, throw),
+  and a directory at the path unlinked it by hand before throwing `LinkRefused`, while a
+  refused `renameSync` (`EPERM`: over a file flagged immutable, or over another user's in a
+  sticky folder) threw with the temp left beside the path, one more at each try.
+- **Who worked around it**: #6141 gave the sync its own commit, `core/sync.ts` `committed`
+  (`commit`, and on a throw `abort` then rethrow), for `fetchInto`'s `put` and `placeIn`, which
+  had to spell `safeWrite` out as `safeStream`, `append` and `committed` to reach it. The
+  install's `unpacked` (`core/install.ts`) gets it from its `finally` (`out?.abort()`, `out`
+  still set when `commit` throws). Every other `safeWrite` caller kept the leak: the sync's
+  `keepDefaults` and its state, the session store (`core/session.ts`), the layout's marker
+  (`core/layout.ts`), and the device's (`desktop/runner/run.ts`, `signins.ts`).
+- **Market leaders** (read 2026-12-19): git's `rename_tempfile` (`tempfile.c`, under every
+  lock file's commit) deletes the temp file where its `rename` fails and returns the rename's
+  error (its `errno` saved across the delete) [GIT1]. Syncthing's `performFinish` leaves its
+  temp file "in place for reuse" when its rename fails, as its pulls reuse a temp file's
+  blocks by its name [ST1]; ours is named at random and never reused, so one left is a leak.
+- **The image**: the engines' install bundle (`build/bundle.mjs` `engines`) carries
+  `core/install.ts` and so `fsafe.ts`, and the image's tag is the digest of its build's inputs
+  (`template/image.ts`), so a change to `fsafe.ts` is a new recipe (`home-tmp-image.md`'s
+  research): a paid build on `main`, then a pin PR.
+
+## The design, as built
+
+1. **`commit` lets its temp file go at any failure** (`fsafe.ts`): the mode and owner, the
+   look for a directory at the path and the rename are one `try`, whose `catch` is `failed`
+   (close, unlink the temp, throw the error). The refusal is thrown as it was, by the same
+   error (`syscall` `rename`, its code), so `Left`'s `refusal` reads it as before. Where the
+   unlink itself is refused (a folder made read-only between the open and the rename), that
+   refusal is thrown, as `committed`'s `abort` did, and as a refused mode's was.
+2. **`committed` goes** (`core/sync.ts`): `fetchInto`'s `put` is `out.commit()`, and `placeIn`
+   writes each marker and the copy by `safeWrite`, as before #6141.
+3. **The recipe moves** (`sandbox/guards/template.test.ts` `RECIPE`, from `4efc0280…` to
+   `134771a3…`), and the tree's image tag to `tinyassets-sandbox:s943c50e0d1956d49`. This PR
+   neither builds nor pins it: the next pin does (owed below).
+
+## How it was proved
+
+- `sandbox/runner/core/fsafe-refusals.test.ts` (root suite, the write as uid 65534 by
+  `asUser`): a sticky (1777) folder holding root's file; `safeWrite` over it throws `rename
+  EPERM`, and the folder holds only root's file, as it was. On `main` it fails: the folder
+  also holds `.ta-07e5a3d56fe958a56ca5be6f`.
+- `sandbox/runner/core/sync.test.ts`'s sticky and session tests (#6141's), now held by
+  `fsafe.ts` alone.
+
+The mutation, applied by hand and restored from a copy: `renameSync` back after `commit`'s
+`catch`, as `main` has it (`committed` gone). It failed the new `fsafe-refusals` test and
+`sync.test.ts`'s "over another user's file in a sticky folder, is told and left, no temporary
+file kept" and "its row marked unread and its copy another user's in a sticky folder: a resume
+fails, named, the copy as it was and no temporary file kept" (3 of 73).
+
+## Untangle check
+
+- Found: `commit` let its temp file go at two of its three failures, by two spellings (`failed`,
+  and an unlink by hand), and left it at the third (the rename). Fixed: one `try`, one `failed`.
+- Found: `core/sync.ts` `committed`, a wrapper that existed only for that leak, and
+  `placeIn`'s `safeWrite` spelled out to reach it. Fixed: both gone; `placeIn` calls
+  `safeWrite`.
+- Found: every other `safeWrite` caller left the temp file at a refused rename. Fixed by the
+  same change; none needed an edit.
+- Left: the install's `finally` (`out?.abort()`, `core/install.ts`) also covers a failure while
+  a file streams, before any `commit`, so it stays; at a refused `commit` it now finds the temp
+  gone (`rmSync` `force`).
+- The diff adds no shim, alias, copy of a value, one-caller parameter, test-only hook, optional
+  binding or special case.
+
+## Owed
+
+- [ ] `sandbox-template.yml mode=build` on `main` builds the tree's image (this PR's recipe,
+  `tinyassets-sandbox:s943c50e0d1956d49` at its merge, or the tag of whatever later recipe
+  change rides the same build) and passes its standing checks; then its `passed-json`
+  artifact, byte for byte, as `template/passed.json`'s new entry, the pin in
+  `sandbox/wrangler.jsonc`, and a `deploy/platform.json` `forward.changes` entry naming the
+  sandbox, in `template-pin.md`'s section for it (`land/template-pin-fsafe-commit-temp`). The
+  build runs on `main` alone with the `production` environment's E2B key, and spends: a
+  founder-approved dispatch.
+
+## Sources (read 2026-12-19)
+
+- [GIT1] https://raw.githubusercontent.com/git/git/master/tempfile.c (`rename_tempfile`,
+  `delete_tempfile`)
+- [ST1] https://raw.githubusercontent.com/syncthing/syncthing/main/lib/model/folder_sendrecv.go
+  (`performFinish`)

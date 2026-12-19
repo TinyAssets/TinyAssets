@@ -94,7 +94,9 @@ export function safeDirs(base: string, dir: string, mode: number,
  * random name beside it (`O_EXCL | O_NOFOLLOW`), each piece appended as it comes, then its
  * mode and owner set on the descriptor and renamed over whatever is there (a link at the
  * name is replaced, never written through). What it holds at once is the piece in hand,
- * whatever the file's size; a failure, or `abort`, removes what was written.
+ * whatever the file's size; a failure, its rename refused among them (over a file flagged
+ * immutable, or another user's in a sticky folder), or `abort`, removes what was written, the
+ * failure thrown.
  */
 export function safeStream(base: string, path: string, mode: number,
                            owner?: { uid: number; gid: number }, dirMode = 0o700):
@@ -133,15 +135,14 @@ export function safeStream(base: string, path: string, mode: number,
         if (owner !== undefined) {
           fchownSync(fd, owner.uid, owner.gid);
         }
+        close();
+        if (kind(path) === "dir") {
+          throw new LinkRefused(`${path} is a directory`);
+        }
+        renameSync(temp, path);
       } catch (error) {
         failed(error);
       }
-      close();
-      if (kind(path) === "dir") {
-        unlinkSync(temp);
-        throw new LinkRefused(`${path} is a directory`);
-      }
-      renameSync(temp, path);
     },
     abort() {
       close();
