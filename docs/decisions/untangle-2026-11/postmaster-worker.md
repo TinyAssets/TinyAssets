@@ -43,12 +43,12 @@ Researched first (Fact 14); the research is summed up here.
 2. **The account kind is its owner's own**: `accountBinding` refuses a caller other than its
    owner, so an outside client's binding can no longer name a second owner.
 3. **The owner serves a visitor only at `visitors` doors** (`door-steps.ts`); anywhere else
-   `notTaken` refuses it with the door's own text where it has one (reserved, import,
-   inbound, device, sandbox), else "the account answers its owner's own callers only", the
-   text the old check gave. A binding whose caller is not its owner reads as a visitor, so a
-   malformed owner under another caller is refused so at such a door before its owner is
-   parsed; the recorders say so (`Recorders-Differ: rpc, rv`), their own `visitor` the
-   kind's shape. `Serves` and `#account`'s caller check are gone: a visitor has no origin, so
+   `notTaken` refuses it as the old check did: "the account answers its owner's own callers
+   only" where the door takes the account, else the door's own text (reserved, import,
+   inbound, device, sandbox), as an account presented there gets. A binding whose caller is
+   not its owner reads as a visitor, so a malformed owner under another caller is refused so
+   at such a door before its owner is parsed; the recorders say so (`Recorders-Differ: rpc,
+   rv`), their own `visitor` the kind's shape. `Serves` and `#account`'s caller check are gone: a visitor has no origin, so
    the null-origin path serves it as that owner acting itself, with no grant.
 4. **The Worker** (`platform/postmaster`, `tinyassets-postmaster`): one `WorkerEntrypoint`,
    `Postmaster.call(sender, recipient, door, ...request)` (`contract/src/postmaster.ts`). It
@@ -90,7 +90,8 @@ Each run once, its tests shown failing, restored with `sed` and checked against 
 - The binder guard lets the postmaster's entry name any namespace: its `this.env.SLOTS` and
   `env.OWNER` "sees" cases.
 - `notTaken` lets a visitor through: postmaster, "hands back the recipient's refusal
-  unchanged, at a door no visitor takes".
+  unchanged, at a door no visitor takes"; owner `files.test.ts`, "is admitted through the
+  binding: another owner, a visitor and a nameless object refused".
 - `bindingKind` reads a visitor as the account kind: binding, "visitor takes the binding the
   binder builds ..."; postmaster, two cases.
 - `#account`'s own visitor branch off: nothing, as it was surplus (below), so it is gone.

@@ -236,6 +236,10 @@ function notTaken(presented: BindingKind, takes: readonly BindingKind[], tier: b
   if (presented === "none") {
     return new Refusal("invalid", "invalid owner principal");
   }
+  // Another owner, at a door its owner's account takes; at any other, the door's own answer.
+  if (presented === "visitor" && takes.includes("account")) {
+    return new Refusal("refused", OWN_CALLERS);
+  }
   if (presented === "import" || takes.includes("import")) {
     return new Refusal("refused",
                        presented === "import" ? IMPORT_DOORS_ONLY : IMPORT_PLATFORM_ONLY);
@@ -256,8 +260,7 @@ function notTaken(presented: BindingKind, takes: readonly BindingKind[], tier: b
   if (takes.includes("reserved") && !TOKENS.includes(presented)) {
     return new Refusal("refused", tier ? PLATFORM_TIER_ONLY : PLATFORM_ONLY);
   }
-  // Another owner, at the owner's own doors: the door's own answer above where it has one.
-  return new Refusal("refused", presented === "visitor" ? OWN_CALLERS : SANDBOX_DOORS);
+  return new Refusal("refused", SANDBOX_DOORS);
 }
 
 /**
