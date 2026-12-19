@@ -407,7 +407,7 @@ It never counts as "absent".
   Worker says which, from the same rule (`deploy.ts` `rollbackAt`). The facts fail to load
   on a config key they neither read nor know to reach nothing (`unreachedOf`). A Worker the
   run never touched is named and left (`touched`): one serving its version before alone, or
-  one the run was to make first, a gate having failed before it.
+  one the run was to make first that serves nothing, as before the run.
   What makes a Worker forward-only:
   - the run deployed it first, or whole (`migrate`): there is no version to go back to, or
     Cloudflare rolls back across no Durable Object class change;

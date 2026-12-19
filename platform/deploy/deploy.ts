@@ -3855,7 +3855,8 @@ function touched(rolled: Rolled, serving: readonly { readonly version: string }[
  * versions they served before it, in the reverse of its deploy order, each a deployment of that
  * version alone. So, as in the middle of every deploy, the Workers a caller binds are never older
  * than it. It reads only the Workers the run touched (`touched`), naming each other: one serving
- * its version before alone, or one the run was to make first that a failed gate stopped it before.
+ * its version before alone, or one the run was to make first that serves nothing, as before the
+ * run.
  * What it does at each Worker, `rollbackAt` says, as the deploy's plan did: it stops at the first
  * the run made forward-only that something reaches, and leaves alone one nothing reaches that
  * cannot go back, each named; with none to take back it throws. Each is held to the record first:

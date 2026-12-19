@@ -78,19 +78,18 @@ Researched first (Fact 14); the research is summed up here.
    `queues`, that it neither reads (`REACHES`) nor knows to reach nothing (`NO_REACH`, each
    with its reason) fails the facts' load, named, so a new way to reach a Worker (a tail
    consumer, say) is never read as none (review 6113a). A rollback reads only the Workers the
-   run touched (`deploy.ts` `touched`), naming each other: as first built it read the
-   postmaster's deployments in the run that was to make it first, and a doors gate that failed
-   before that stopped the rollback on its 404, the doors left on the failing version (review
-   6113b). A Worker the account lists no script for (`workers`, its one answer to whether a
-   Worker exists) serves nothing, so no listing of it is read. One that serves nothing and
-   served nothing before the run (the run stopped before making it, or it was deleted since)
-   is named "serves nothing, as before the run" and left; one the record holds a version
-   before for that serves nothing stays drift (review 6113c). The test's fake now lists a script once a version of it is made, and answers a
-   listing of one it does not hold with Cloudflare's 404. When a rollback takes nothing back,
-   it names what it left (review 6113b). Every Worker with no secret is listed in the held
-   world, and
-   `platform.json`'s secret order says the postmaster holds none. The apply job's arithmetic
-   counts seven Workers; its timeout stays 50.
+   run touched (`deploy.ts` `touched`), naming each other: as first built it read the postmaster's
+   deployments in the run that was to make it first, and a doors gate that failed before that
+   stopped the rollback on its 404, the doors left on the failing version (review 6113b). A Worker
+   the account lists no script for (`workers`, its one answer to whether a Worker exists) serves
+   nothing, so no listing of it is read. One that serves nothing and served nothing before the run
+   (the run stopped before making it, or it was deleted since) is named "serves nothing, as before
+   the run" and left; one the record holds a version before for that serves nothing stays drift
+   (review 6113c). The test's fake now lists a script once a version of it is made, and answers a
+   listing of one it does not hold with Cloudflare's 404. When a rollback takes nothing back, it
+   names what it left (review 6113b). Every Worker with no secret is listed in the held world, and
+   `platform.json`'s secret order says the postmaster holds none. The apply job's arithmetic counts
+   seven Workers; its timeout stays 50.
 7. **Budgets**: one `node ci/budgets.mjs` call, each set of reports after its own
    `--measured`: the three merge-group runs main's figures came from (they reproduce main's
    file exactly), and a local report of this branch's postmaster workspace. Each figure names
