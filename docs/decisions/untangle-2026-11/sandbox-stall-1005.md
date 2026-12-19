@@ -107,16 +107,19 @@ more beside two fsync writers: no failure, slowest 1,074 ms); the CI log's pipe 
     about 4% of the time. At about 334 legs a day the window is about four and a half days.
   - **What one decides**: the split did not stop the sandbox's timeouts, of either shape. Both
     shapes lined up with the guards finishing (finding 4; by lateness, findings 2 and 5:
-    `:707`, 63 ms late, fits the wait on Node; `:1005`, 0.9 s, and `:1023`, 10.6 s, are
-    freezes), and the guards ran in the same Vitest run as the workerd tests, whose main Node
-    process the workerd tests can wait on (finding 5). So the split was the fix chosen for
-    both, and any timeout in the window undoes it. Its lateness then says where the next step
-    goes: within 100 ms of its timeout fits a wait on Node (an on-time timer: 9 to 18 ms late
-    in findings 2 and 5), or a freeze that ended before the timer fired, and goes to
-    `untangle/workerd-node-wait`; later is workerd's timer running late, a freeze (perhaps
-    during a wait on Node, as `:1005` may have been), and goes to the runner's memory and CPU
-    steal recorded beside the sandbox and doors legs, which would cover finding 6's freezes
-    too. A hook timeout is read the same way.
+    `:707`, 63 ms late, fits a wait on Node or a freeze that ended in time; `:1005`, 0.9 s,
+    and `:1023`, 10.6 s, are freezes), and the guards ran in the same Vitest run as the
+    workerd tests, whose main Node process those tests then waited on at every call into a
+    test Worker's own object (finding 5; ended since, `workerd-node-wait.md`). So the split
+    was the fix chosen for both, and any timeout in the window undoes it. Its lateness then
+    says where the next step goes. Later than 100 ms past its timeout is workerd's timer
+    running late, a freeze, and goes to the runner's memory and CPU steal recorded beside the
+    sandbox and doors legs, which would cover finding 6's freezes too. Within 100 ms (an
+    on-time timer: 9 to 18 ms late in findings 2 and 5) is a freeze that ended before the
+    timer fired, which goes there too, or a wait on Node outside an own object's call, the
+    one wait on Node still possible (none is known): the test's awaits are read for one, and
+    one found is ended as `workerd-node-wait.md` ended the calls'. A hook timeout is read the
+    same way.
   - **The undo**: `test:workerd` back to `--project workerd --project guards`; `test` back to
     `npm run test:workerd && npm run test:root`; `test:guards` and the `sandbox-guards` leg
     removed; `tests.yml`'s comment back to "split in two"; the struck lines that say the guards

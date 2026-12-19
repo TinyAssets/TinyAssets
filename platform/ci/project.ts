@@ -57,7 +57,7 @@ function extraProblem(name: ProjectName, extra: Extra): string | null {
     : "a workerd project, and it alone, runs in the Workers pool (its pool)";
 }
 
-/** The Workers pool's setup file that keeps its module resolutions in the isolate. */
+/** The Workers pool's setup file that keeps its module resolutions for each run request. */
 export const RESOLVE_ONCE = join(dirname(fileURLToPath(import.meta.url)), "resolve-once.ts");
 
 /** The setup files `project()` puts first: the class check, and in the Workers pool its own. */

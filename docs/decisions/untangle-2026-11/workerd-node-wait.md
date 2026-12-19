@@ -10,11 +10,12 @@ and the published packages read beside it in `untangle/workerd-node-wait/`.
 
 1. **Every call into a test Worker's own Durable Object waits for Node.** The Workers pool
    (`@cloudflare/vitest-plugin` 1.4.9) reaches a test Worker's objects through a wrapper that
-   imports the Worker's main module again at every call (`kEnsureInstance`, to see it change
-   under watch), and Vitest 5.0.5's module runner resolves every import over RPC to its main
-   process (`rpc().resolve`), an evaluated module too; only the fetch after it is answered in
-   the isolate. So a stub call, `runInDurableObject` and `runDurableObjectAlarm` each wait for
-   one answer from Node. The latest plugin (1.11.3) and Vitest (5.1.2) do the same.
+   imports the Worker's main module again at every call (`kEnsureInstance`, which refuses an
+   object whose class changed), and Vitest 5.0.5's module runner resolves every import over
+   RPC to its main process (`rpc().resolve`), an evaluated module too; only the fetch after it
+   is answered in the isolate. So a stub call, `runInDurableObject` and
+   `runDurableObjectAlarm` each wait for one answer from Node. The latest plugin (1.11.3) and
+   Vitest (5.1.2) do the same.
 2. **Bisected by stopping Node in cycles** (1.5 s stopped, 0.7 s running, three runs): calls
    into the test Worker's own object took 1,509 to 1,646 ms, the whole stop; a timer, the fake
    E2B's fetch, KV, an auxiliary Worker's object through the gate and `console.error`, at most
@@ -45,14 +46,25 @@ and the published packages read beside it in `untangle/workerd-node-wait/`.
 
 ## Decided
 
-1. **Each workerd project resolves a module once in its isolate.** `ci/resolve-once.ts`, a
+1. **Each workerd project resolves a module once in a run request.** `ci/resolve-once.ts`, a
    setup file `project()` adds to every workerd project after the class check (`kitSetup`),
-   keeps the module runner's resolutions by id and importer, so after a Worker's first load an
-   own-object call asks Node nothing. A run never changes a module under a worker (Vitest makes
-   a new worker instead, its own words), so one answer holds for the isolate's life. It wraps
+   keeps the module runner's resolutions by id and importer for the run request they were
+   asked in (Vitest's `ctx`, one a test file), so after a Worker's first load an own-object
+   call asks Node nothing. That is the span Vitest keeps its own warm modules for, and the
+   only one a change can reach (Vitest 5.0.5, as published): its worker invalidates modules
+   as a request begins and only then (`chunks/base.CzXt2BO_.js:214-223`), and answers an
+   evaluated module from the isolate within one ("if module is invalidated, the worker will
+   be recreated, so cached is always true in a single worker", `chunks/index.CK-t0WMg.js:782`);
+   a watch rerun waits for the run before it (`chunks/cli-api.De07GUeT.js:12855`, `:13146`),
+   whose pool workers, and so the plugin's Miniflare (its `stop`), are stopped once no task of
+   that run is queued for them (`chunks/index.1TqnEahn.js:5931-5941`). So no isolate outlives a
+   watch change. One serves many files of a run under `isolate: false`, keeping one module
+   runner (`base.CzXt2BO_.js:118`) and evaluating the setup files again for each
+   (`chunks/index.aTZaPVhf.js:8464-8466`): the cache is dropped as each request begins and
+   the transport wrapped once. It wraps
    `vitestOptions.transport.resolveId`, the one call that leaves, not `import`; the mocker keeps
-   the unwrapped resolver. Another Vitest without that field fails every workerd project at
-   setup, naming what to find (Fact 8), never a quiet no-op that leaves the wait. With it, the
+   the unwrapped resolver. Another Vitest without that field, or without `ctx`, fails every
+   workerd project at setup, naming what to find (Fact 8), never a quiet no-op. With it, the
    same cycles leave own-object calls at most 65 ms, and the 15 s stop, landing 1.2 s and
    0.6 s into the file, left all 27 tests passing, the slowest 120 ms.
    Weighed: naming the wait in a timeout's message instead, which needs the same internal field
@@ -64,8 +76,9 @@ and the published packages read beside it in `untangle/workerd-node-wait/`.
    (`ci/test/own-worker.ts`, one object, OWN), and `ci/test/resolve-once.test.ts` reads from the
    worker's RPC to Node what four own-object calls ask of it: nothing. A record, no timer; a
    second case shows the record sees a module new to the isolate asked of Node, so the first
-   cannot pass with the record blind. `timeouts.test.ts` pins the setup files and shows
-   `configProblems` sees a workerd project without it.
+   cannot pass with the record blind; a third, that a new run request asks again, once; a
+   fourth, that evaluating the setup file again leaves one wrap. `timeouts.test.ts` pins the
+   setup files and shows `configProblems` sees a workerd project without it.
 3. **That owner test runs the due pass itself** (`drainDue`, the suite's helper) before its
    door, so the job it reads is the pass's, whichever of it and the runtime's alarm runs it:
    three of three with the change, two of two without.
@@ -81,5 +94,6 @@ and the published packages read beside it in `untangle/workerd-node-wait/`.
 ## Owed
 
 None. Whether `:707` was a wait on Node stays unknown (Found 4) and needs no branch: the wait
-is gone from these calls, so a repeat of that shape is a freeze, which the `live:` window in
-`sandbox-stall-1005.md` already reads by its lateness.
+is gone from own-object calls, so a repeat of that shape is a freeze that ended before its
+timer, or a wait on Node outside such a call, of which none is known. The `live:` window in
+`sandbox-stall-1005.md` routes both by lateness ("What one decides"), this branch no longer.
