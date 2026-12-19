@@ -257,10 +257,9 @@ from a constant. Then each mutation, run once on the built tree, restored by `se
   `sources/src/check.ts` still spells (each on a platform record, as `limits-guard.md`'s
   `untangle/limits-literals` line says: `cli.secret_paths`' count, `argv`'s and
   `check.strings`' counts, `CLIENT_ID`'s width, a `{home}` path's), a route token's width
-  (`doors/src/inbound.ts` `TOKEN`, against what `randomToken` mints), and two caps of
-  `owner/src/files.ts` the net cannot see (`limits-literals-guard.md` decision 4): a fetch's
-  cut tags' 16
-  (`index < 16`) and a sync writer's named agents' 4 (`o.agentsAt(..., 4)`). The rest the net
+  (`doors/src/inbound.ts` `TOKEN`, against what `randomToken` mints). The two caps of the
+  owner's files module the net cannot see are owed in `limits-literals-guard.md` (decision
+  4), not here, where the guard would clear them with the file. The rest the net
   finds, on main 41cc0dc6e 275 in 72 files: `contract/src/acts.ts`,
   `contract/src/agent-definition.ts`, `contract/src/api-rules.ts`, `contract/src/apps.ts`,
   `contract/src/canary.ts`, `contract/src/control.ts`, `contract/src/doors.ts`,

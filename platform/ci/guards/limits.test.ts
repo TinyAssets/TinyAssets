@@ -530,9 +530,16 @@ const CLAMPS: ReadonlySet<string> = new Set(["Math.min", "Math.max"]);
 const ARITHMETIC: ReadonlySet<ts.SyntaxKind> = new Set([
   ts.SyntaxKind.PlusToken, ts.SyntaxKind.MinusToken, ts.SyntaxKind.AsteriskToken]);
 /** A range quantifier, unescaped, with its bounds (`{1,128}`, `{8,}`); `{64}` is a shape. */
-const QUANTIFIER = /(?<!\\)\{(\d+),(\d*)\}/g;
-/** A quantifier a template's next value bounds (`{1,${max}}`). */
-const QUANTIFIER_OPEN = /(?<!\\)\{\d*,?$/;
+const QUANTIFIER = /(?<!\\)\{(\d+|\u{E000}),(\d*|\u{E000})\}/gu;
+/**
+ * Where a pattern's text holds a value a template or a `+` joins in (`{1,${max}}`,
+ * `"{1," + max + "}"`): no figure of its own, the value read where it stands.
+ */
+const HOLE = "\u{E000}";
+/** A quantifier the value joined in next bounds: the text before it ends so. */
+const QUANTIFIER_OPEN = /(?<!\\)\{(?:\d+|\u{E000})?,?$/u;
+/** The text after such a value that closes its quantifier. */
+const QUANTIFIER_CLOSE = /^(?:,(?:\d+|\u{E000})?)?\}/u;
 /** A number spelled in hex, octal or binary: bits, a mode or a code unit, no count. */
 const BITS = /^0[xob]/i;
 
@@ -589,6 +596,46 @@ function unwrapped(node: ts.Node): ts.Node {
     at = at.parent;
   }
   return at;
+}
+
+/** Whether `node` joins two values with `+`. */
+const plus = (node: ts.Node): node is ts.BinaryExpression =>
+  ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.PlusToken;
+
+/**
+ * A text's parts as written: each string's or template part's text, and each value a template
+ * or a `+` joins in between them.
+ */
+function pieces(source: ts.Expression): (string | ts.Expression)[] {
+  if (plus(source)) {
+    return [...pieces(source.left), ...pieces(source.right)];
+  }
+  const at = bare(source);
+  return ts.isStringLiteralLike(at) ? [at.text]
+    : ts.isTemplateExpression(at) ? [at.head.text, ...at.templateSpans.flatMap((span) =>
+      [span.expression, span.literal.text])]
+    : at !== source && plus(at) ? pieces(at) : [source];
+}
+
+/** The text `parts` spell, each value joined in a `HOLE`. */
+const joined = (parts: readonly (string | ts.Expression)[]): string =>
+  parts.map((part) => typeof part === "string" ? part : HOLE).join("");
+
+/**
+ * The quantifier a value (unwrapped) a template or a `+` joins into text bounds, as the text
+ * before and after it spells it (`{1,` and `}`), or null where it bounds none: one rule for
+ * both joins.
+ */
+function quantified(at: ts.Node): readonly [string, string] | null {
+  let root: ts.Node = ts.isTemplateSpan(at.parent) ? at.parent.parent : at;
+  while (ts.isParenthesizedExpression(root.parent) || plus(root.parent)) {
+    root = root.parent;
+  }
+  const parts = root === at ? [] : pieces(root as ts.Expression);
+  const i = parts.indexOf(at as ts.Expression);
+  const open = i < 0 ? null : QUANTIFIER_OPEN.exec(joined(parts.slice(0, i)));
+  const close = i < 0 ? null : QUANTIFIER_CLOSE.exec(joined(parts.slice(i + 1)));
+  return open !== null && close !== null ? [open[0], close[0]] : null;
 }
 
 /** A call's arguments, none where a `new` takes none. */
@@ -673,13 +720,7 @@ function literalCaps(files: ReadonlyMap<string, string>): Literal[] {
         && argumentsOf(parent).includes(at as ts.Expression)) {
       return argument(at, parent) !== null;
     }
-    if (ts.isTemplateSpan(parent) && ts.isTemplateExpression(parent.parent)) {
-      const spans = parent.parent.templateSpans;
-      const i = spans.indexOf(parent);
-      const before = i === 0 ? parent.parent.head.text : spans[i - 1]!.literal.text;
-      return QUANTIFIER_OPEN.test(before) && /^[,}]/.test(parent.literal.text);
-    }
-    return false;
+    return (ts.isTemplateSpan(parent) || plus(parent)) && quantified(at) !== null;
   };
   /** Whether `expression` is a measure: a size, a call's result, or a constant holding one. */
   const measure = (expression: ts.Expression, depth = 0): boolean => {
@@ -720,25 +761,18 @@ function literalCaps(files: ReadonlyMap<string, string>): Literal[] {
       return bound(checker.getSymbolAtLocation(parent.name), within)
         ? `is the default of ${parent.name.text}, a bound` : null;
     }
-    return null;
+    const joins = ts.isTemplateSpan(parent) || plus(parent) ? quantified(at) : null;
+    return joins === null ? null
+      : `bounds a quantifier ${joins[0]}${node.getText()}${joins[1]}`.replaceAll(HOLE, "\u2026");
   };
-  /** The static texts of a pattern: a literal's, or `RegExp`'s first argument's. */
+  /** A pattern's text: a literal's, or `RegExp`'s first argument's, each value joined in a hole. */
   const pattern = (node: ts.Node): string[] => {
     if (ts.isRegularExpressionLiteral(node)) {
       return [node.text];
     }
     const source = (ts.isNewExpression(node) || ts.isCallExpression(node))
       && node.expression.getText() === "RegExp" ? node.arguments?.[0] : undefined;
-    return source === undefined ? [] : texts(source);
-  };
-  /** The static texts of a pattern's source: a string's, a template's, each `+` operand's. */
-  const texts = (source: ts.Expression): string[] => {
-    const at = bare(source);
-    return ts.isStringLiteralLike(at) ? [at.text]
-      : ts.isTemplateExpression(at)
-        ? [at.head.text, ...at.templateSpans.map((span) => span.literal.text)]
-      : ts.isBinaryExpression(at) && at.operatorToken.kind === ts.SyntaxKind.PlusToken
-        ? [...texts(at.left), ...texts(at.right)] : [];
+    return source === undefined ? [] : [joined(pieces(source))];
   };
   const found: Literal[] = [];
   for (const file of [...files.keys()].sort()) {
@@ -760,7 +794,7 @@ function literalCaps(files: ReadonlyMap<string, string>): Literal[] {
         for (const match of text.matchAll(QUANTIFIER)) {
           for (const bound of [match[1]!, match[2]!].filter((each) => Number(each) >= 2)) {
             found.push({ file, line: line(node), figure: bound,
-                         how: `bounds a quantifier ${match[0]}` });
+                         how: `bounds a quantifier ${match[0].replaceAll(HOLE, "\u2026")}` });
           }
         }
       }
@@ -1551,11 +1585,12 @@ describe("the limits guard", () => {
         "export function cut(value: string, room: number): string { return value.slice(0, room); }",
         "export function passes(value: string, most: number) { return printable(value, most, 'x'); }",
         "export const pattern = (max: number) => new RegExp(`^[a-z]{1,${max}}$`, 'u');",
+        "export const joined = (max: number) => new RegExp('^[a-z]{1,' + max + '}$');",
         "export class Clamp { constructor(readonly at: number, high: number) {",
         "  this.at = Math.min(at, high); } }",
       ].join("\n")],
       ["w/src/a.ts", [
-        "import { Clamp, cut, passes, pattern, printable, status } from './checks.ts';",
+        "import { Clamp, cut, joined, passes, pattern, printable, status } from './checks.ts';",
         "const NAME_MAX = 128;",
         "export function a(value: string, items: string[], code: number, c: number) {",
         "  printable(value, NAME_MAX, 'named'); status(404, 'gone'); printable(value, 1, 'x');",
@@ -1581,6 +1616,11 @@ describe("the limits guard", () => {
         "  if (a.length * 2 >= 9 || started + 1 > 5) { return; }",
         "  return new RegExp('^' + name + '-([0-9]{1,2})$');",
         "}",
+        "export function f(v: string, n: number) {",
+        "  joined(32); new RegExp('^[a-z]{1,' + 64 + '}$'); new RegExp(`^[a-z]{1,${48}}$`);",
+        "  return new RegExp('^[a-z]{' + n + ',8}$').test(v) && new RegExp(`{${n},6}`).test(v)",
+        "    && new RegExp('x{1,' + n + 'y}').test(v);",
+        "}",
       ].join("\n")],
     ]);
     expect(literalCaps(files).map((each) => `${each.file}:${each.line} ${each.figure} ` +
@@ -1604,6 +1644,11 @@ describe("the limits guard", () => {
       "w/src/a.ts:23 30_000 is compared with Date.now() - started",
       "w/src/a.ts:24 9 is compared with a.length * 2",
       "w/src/a.ts:25 2 bounds a quantifier {1,2}",
+      "w/src/a.ts:28 32 binds joined's bound max",
+      "w/src/a.ts:28 64 bounds a quantifier {1,64}",
+      "w/src/a.ts:28 48 bounds a quantifier {1,48}",
+      "w/src/a.ts:29 8 bounds a quantifier {…,8}",
+      "w/src/a.ts:29 6 bounds a quantifier {…,6}",
     ]);
   });
 
