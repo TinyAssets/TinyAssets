@@ -11,7 +11,8 @@
  *   (`verification_uri_complete`), where the owner approves it in their own session. It
  *   polls the doors' `DEVICE_TOKEN_PATH` as the contract's `devicePoll` does (§3.5), a poll
  *   with no answer in `POLL_TIMEOUT_S` one that failed, until it is handed the device's key,
- *   or the owner refuses it, or it is gone (withdrawn, or a newer one took its slot).
+ *   or the owner refuses or withdraws it, or it is gone (a newer one took its slot, or it
+ *   was cancelled or erased).
  * - **The pairing asked** has no life of its own at the doors, so the app ends it there
  *   (`DEVICE_CANCEL_PATH`) once it is done with it, by its device code, which it keeps in its
  *   own data from the ask on (the code claims nothing without the key): as its pairing ends,
@@ -185,8 +186,8 @@ interface Paired {
   mine: number | null;
 }
 
-const GONE = "The pairing ended before it was approved: it was withdrawn in TinyAssets, or " +
-  "a newer one took its place. Pair again.";
+const GONE = "The pairing ended before it was approved: a newer one took its place, or it " +
+  "was cancelled. Pair again.";
 
 export class Pairing extends EventEmitter<{ changed: [] }> {
   /** Whether this computer has a keychain, or a helper, to keep a device key in. */
