@@ -1054,13 +1054,15 @@ const captured = (sql: SqlStorage, detail: string) =>
 /**
  * One pass of `PASS_MS` on a held clock, over the object's own storage; the generation's
  * outside calls it begun, in order. Once a call of `moves` lands, the clock is moved `afterMs`
- * from the pass's start; `during` runs as each segment's put begins (its count from 1). A
+ * from the pass's start; `during` runs as each segment's or part's put begins (its kind's
+ * count from 1). A
  * sweep's page `lost` lands, then its answer is lost. With `erases`, the owner's erasure is
  * marked, in a unit of the object's gate, as that call lands.
  */
 async function heldPass(o: Owner, moves: "segment" | "part" | "sweep" | "delete",
                         afterMs: number,
-                        during: (sql: SqlStorage, n: number) => void = () => undefined,
+                        during: (sql: SqlStorage, kind: "segment" | "part",
+                                 n: number) => void = () => undefined,
                         lost = false, erases = false): Promise<string[]> {
   const start = Date.now();
   vi.useFakeTimers({ toFake: ["Date"], now: start });
@@ -1080,11 +1082,13 @@ async function heldPass(o: Owner, moves: "segment" | "part" | "sweep" | "delete"
       const { backups, gate } = storesOn(state, through({
         putManifestSegment: (...args) => {
           begun.push("segment");
-          during(state.storage.sql, begun.filter((each) => each === "segment").length);
+          during(state.storage.sql, "segment",
+                 begun.filter((each) => each === "segment").length);
           return landed("segment", env.FILES.putManifestSegment(...args));
         },
         putManifestPart: (...args) => {
           begun.push("part");
+          during(state.storage.sql, "part", begun.filter((each) => each === "part").length);
           return landed("part", env.FILES.putManifestPart(...args));
         },
         putManifestRoot: (...args) => {
@@ -1121,8 +1125,8 @@ async function heldPass(o: Owner, moves: "segment" | "part" | "sweep" | "delete"
 async function endedWithOneLeft(o: Owner): Promise<string> {
   const { gen } = await generate(o.stub, { onePass: true });
   await sqlIn(o.stub, "INSERT INTO owner_notices (at, type, detail) VALUES (0, 'x', 'a')");
-  const first = await heldPass(o, "part", PASS_MS, (sql, n) => {
-    if (n === 1) {
+  const first = await heldPass(o, "part", PASS_MS, (sql, kind, n) => {
+    if (kind === "segment" && n === 1) {
       captured(sql, "b");
     }
   });
@@ -1223,6 +1227,24 @@ describe("a pass's end, where one step hands the pass to the next", () => {
                   "'x', printf('%.1000c', 'a') FROM n");
     await sqlIn(o.stub, "UPDATE owner_backups SET retry_at = NULL WHERE gen = ?", gen);
     expect(await heldPass(o, "segment", 0, undefined, false, true)).toEqual(["segment"]);
+    expect(await sqlIn(o.stub, "SELECT state, retry_at FROM owner_backups WHERE gen = ?", gen))
+      .toEqual([{ state: "writing", retry_at: null }]);
+  });
+
+  it("ends the lane, no retry set, once the owner's erasure begins as the log written during " +
+     "a burst lands at the pass's end", async () => {
+    const o = await owner();
+    const { gen } = await generate(o.stub, { onePass: true });
+    await sqlIn(o.stub, "UPDATE owner_backups SET retry_at = NULL WHERE gen = ?", gen);
+    // Nothing to ship first; a row written while the burst's first part is out is shipped
+    // after it, and its segment lands at the pass's end as the erasure is marked.
+    const begun = await heldPass(o, "segment", PASS_MS, (sql, kind, n) => {
+      if (kind === "part" && n === 1) {
+        captured(sql, "c");
+      }
+    }, false, true);
+    expect([begun[0], begun.filter((each) => each === "segment").length, begun.at(-1)])
+      .toEqual(["part", 1, "segment"]);
     expect(await sqlIn(o.stub, "SELECT state, retry_at FROM owner_backups WHERE gen = ?", gen))
       .toEqual([{ state: "writing", retry_at: null }]);
   });

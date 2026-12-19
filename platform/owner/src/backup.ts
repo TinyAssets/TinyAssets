@@ -974,7 +974,8 @@ export class Backups {
   /**
    * The generation of `row` carried on until it finishes or the pass does: base bursts, each
    * followed by shipping the log so far. Whether it ended (finished, given up, or halted), so
-   * a pass that did not finish backs off.
+   * a pass that did not finish backs off. A step stopped (`#stop`) goes back to the loop's
+   * top, the one place that answers it, the halt before the pass's end.
    */
   async #carry(row: GenerationRow, until: Deadline): Promise<boolean> {
     const { ns, key } = await this.#parts.space();
@@ -987,9 +988,10 @@ export class Backups {
       await this.#abandon(row, null);  // a generation whose capture is not its own
       return true;
     }
-    while (!until.passed()) {
-      if (this.#parts.halted()) {
-        return true;
+    for (;;) {
+      const stop = this.#stop(until);
+      if (stop !== null) {
+        return stop === "halted";  // an erasure ends the lane; the pass's end backs off
       }
       if (log.state().overflow === 1) {
         await this.#abandon(row, MANIFEST_LOG_OVERFLOW);
@@ -1002,12 +1004,8 @@ export class Backups {
           await this.#abandon(at, MANIFEST_CEILING);
           return true;
         }
-        if (shipped !== null) {
-          return shipped === "halted";  // an erasure ends the lane; the pass's end defers
-        }
-        const stopped = await this.#finish(ns, key, at.gen, until);
-        if (stopped !== null) {
-          return stopped === "halted";
+        if (shipped !== null || await this.#finish(ns, key, at.gen, until) !== null) {
+          continue;  // stopped: the loop's top answers it
         }
         // What it supersedes goes in the same pass.
         await this.#write(() => this.#prune(clock()));
@@ -1022,7 +1020,7 @@ export class Backups {
         return true;
       }
       if (first !== null) {
-        return first === "halted";  // no burst begins
+        continue;  // stopped: no burst begins
       }
       // A burst of whole base pages, its parts put and recorded (`#burst`), in a frame of
       // its own, so nothing of it is live once its log ships.
@@ -1038,7 +1036,6 @@ export class Backups {
         return true;
       }
     }
-    return false;
   }
 
   /**
