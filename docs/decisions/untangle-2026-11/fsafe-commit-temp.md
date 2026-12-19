@@ -44,7 +44,8 @@ summed up below with its sources.
 2. **`committed` goes** (`core/sync.ts`): `fetchInto`'s `put` is `out.commit()`, and `placeIn`
    writes each marker and the copy by `safeWrite`, as before #6141.
 3. **The recipe moves** (`sandbox/guards/template.test.ts` `RECIPE`, from `4efc0280…` to
-   `577c0209…`, with review 6149's fix below), and the tree's image tag with it. This PR
+   whatever the head's last fix leaves, the reviews' fixes below among it), and the tree's
+   image tag with it. This PR
    neither builds nor pins it: the next pin does (owed below).
 
 ## How it was proved
@@ -79,6 +80,12 @@ failed and its close failed too (a close can report a deferred write's failure, 
 its own `try` and the file goes whether or not it succeeds; the file is named kept only where
 the unlink itself is refused. A close that fails cannot be provoked in the root suite, so this
 rests on review; the refused-unlink test above still holds it.
+
+Fixed (review 6149b): `abort` closed with no `try` before its removal, the same shape, so a
+close that threw kept the `.ta-` file and its error replaced the one that ended the write (in
+`install.ts`'s `finally`, an `InstallRefused`). One `closeToDrop` now serves `failed` and
+`abort`: the close's failure is dropped, as the file is let go next. A removal that is refused
+still throws. The design's point 3 named fd4db3eb5's recipe; it names none now.
 
 ## Untangle check
 

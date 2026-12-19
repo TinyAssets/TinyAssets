@@ -115,16 +115,19 @@ export function safeStream(base: string, path: string, mode: number,
       closeSync(fd);
     }
   };
-  // The first failure is thrown. The file goes whether or not its close succeeds (a close can
-  // report a deferred write's failure, which the first failure already stands for); where
-  // letting it go is refused too (its folder made read-only since the open), the file is
-  // kept, and the thrown failure says so.
-  const failed = (error: unknown): never => {
+  // Closed where what was written is let go: a close can report a deferred write's failure,
+  // which stands for nothing once the file goes, so the file goes whether or not it succeeds.
+  const closeToDrop = () => {
     try {
       close();
     } catch {
-      // The first failure is the one thrown.
+      // The file is let go next; what its writes came to no longer matters.
     }
+  };
+  // The first failure is thrown. Where letting the file go is refused too (its folder made
+  // read-only since the open), the file is kept, and the thrown failure says so.
+  const failed = (error: unknown): never => {
+    closeToDrop();
     try {
       unlinkSync(temp);
     } catch (kept) {
@@ -160,7 +163,7 @@ export function safeStream(base: string, path: string, mode: number,
       }
     },
     abort() {
-      close();
+      closeToDrop();
       rmSync(temp, { force: true });
     },
   };
