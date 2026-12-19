@@ -264,6 +264,13 @@ describe("an event past a frame's bound", () => {
     expect(readEvent(pi, tool.event).text).toBeNull();
   });
 
+  it("is read from whatever the VM posts as an event, so a value that is no object is no answer",
+     () => {
+    for (const event of [null, "x", 3, true, [{ type: "message_end" }]]) {
+      expect(readEvent(pi, event), String(event)).toMatchObject({ kind: "event", text: null });
+    }
+  });
+
   it("within it is posted as it is, unmarked", () => {
     const event = ended("stop", [{ type: "text", text: "all done" }]);
     expect(fitted(1, 1, event)).toEqual({ seq: 1, at: 1, event });

@@ -230,9 +230,10 @@ function cutOf(event: unknown): string[] {
  * it unless its own `type` is another. Its answer, if it was one, is lost.
  */
 function answerLost(events: EngineEvents, event: unknown): boolean {
-  const type = (event as { type?: unknown }).type;
+  // `cutOf` holds a key only of an object, so `event` is one before its `type` is read.
   return cutOf(event).includes("") && events.final_text.some((matcher) =>
-    !Object.hasOwn(matcher.match, "type") || matcher.match["type"] === type);
+    !Object.hasOwn(matcher.match, "type")
+      || matcher.match["type"] === (event as { type?: unknown }).type);
 }
 
 /**
