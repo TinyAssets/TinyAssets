@@ -113,7 +113,7 @@ copies it") and ADR-032 decision 2 (traffic between owners goes only through the
    not whole, as `Files.changes`' `reset` holds it), the versions since number at most its
    entries, and no history row since is below the folder (`CHANGED_IN`, a range on the
    history's rowid, plan-tested; the folder's own row is not asked, as a rename or delete of
-   it writes a row for each entry below). Else the folder's entries are read again. So a
+   it writes a row for each entry below, tested). Else the folder's entries are read again. So a
    call reads at most twice the folder's size (N history rows, then N entries), whatever the
    visitor does or when it comes, and the read costs N once, then per page the space row and
    the owner's own writes since its last page (each read once), or N again only past the
@@ -207,8 +207,11 @@ Each run once, its tests shown failing, restored with `sed` and checked against 
     then the owner's writes since, no more than its entries" (added for it), at the 60 writes
     beside.
 29. A held state keeps the version it was read at: the same test, at the second quiet read.
-30. `CHANGED_IN` reads nothing below the folder: each of "refuses the next page after %s",
-    "another folder under its name" (renames of the folder itself) among them.
+30. `CHANGED_IN` reads nothing below the folder: files "find a rename or delete of a folder
+    itself among the rows below it" (added for it, review 6124d), "refuses a page that goes
+    on in a file changed since", and "refuses the next page after" an edit, an edit below a
+    folder and a delete. A rename of the folder in a page's read writes 2 (N + 1) rows, past
+    the bound, so the packages cases reread it there first; the files test holds the range.
 
 ## Untangle
 
