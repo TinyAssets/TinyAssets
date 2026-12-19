@@ -72,10 +72,13 @@ key.
    refused as another file's id is), and `engines` empty (no CLI record runs on a custom key). At their widest, every model pattern and limit
    value of `"` and a backslash (two characters each in JSON), distinct as its index written
    in the two, the name of 128 lone surrogates (six each, `\ud800`, which `TEXT` admits),
+   the fallbacks' `said` of 512 the same (`REASON`'s most; limits-guard's records' schema
+   added it),
    each `at_most` of 25 characters (the most `Number::toString` writes) and the `fallbacks`
    path Anthropic Messages lists (a canonical URL is ASCII and percent-encodes `"`, so it
-   never escapes), they are 159,988 bytes compact (routers 119,905, the name 770), and the
-   whole record beside the blob-filling models is 207,998.
+   never escapes), they are 163,039 bytes compact (routers 119,905, the name 770, the `said`
+   3,072), and the whole record beside the blob-filling models is 211,100 (207,998 before
+   the `said` and `read`).
    `sources/guards/sources-attacks.test.ts` takes it and refuses one more of each count and
    length (reviews 6320507946, 6320640198 and 6320721869 found the earlier counts, about
    100 KB, then 158,358, then 158,741 with each pattern starting with an ASCII tag and

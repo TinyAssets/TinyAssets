@@ -4,6 +4,8 @@
  * `ci/guards/cutover.test.ts` holds it to the tree; the layer table (`imports.ts`) reads the
  * paths it deletes as the cutover layer.
  */
+import { posix } from "node:path";
+
 import manifest from "../../cutover.json" with { type: "json" };
 
 /** The phases, in order: before mode `routes`, the cutover's change, the 14-day hold's end. */
@@ -24,7 +26,10 @@ export const LIVE = Object.freeze(["worker", "route", "bucket", "queue", "secret
  *   path it hands a tool (a test config's setup file);
  * - `move`: a file to `to`, or with `names`, those of it into the file `to`, in before the line
  *   `at` starts (the import of them that `to`'s edit cuts); inside a path the cutover deletes, it
- *   is a carry-out, made before the deletes;
+ *   is a carry-out, made before the deletes. A move of a whole file nothing deletes re-points every
+ *   mention of its path in the files that resolve it (`repointed`): its importers' imports and its
+ *   own, the code and configs that stay, and the living docs whose paths a guard holds (the limits
+ *   audit's Where cells); history under a `keep`, `docs/decisions` among them, is left as written;
  * - `live`: an object of kind `live` by its `name`, which the file `in` names today;
  * - `keep`: a path that stays as it is although it names what goes, and why.
  *
@@ -224,6 +229,69 @@ export function isGone(gone: readonly string[], path: string): boolean {
 }
 
 /**
+ * Each move of `of` of a whole file nothing deletes, from its path to its new one (from the
+ * repository root): the cutover makes it and re-points what names it (`repointed`); the dry run
+ * makes neither (`DryRun`).
+ */
+export function moves(of: Manifest = MANIFEST): Map<string, string> {
+  const done = PHASES.flatMap((phase) => of.phases[phase].entries);
+  const gone = done.flatMap((entry) => "delete" in entry ? [entry.delete] : []);
+  return new Map(done.flatMap((entry) => "move" in entry && entry.names === undefined
+    && !isGone(gone, entry.move) ? [[entry.move, entry.to] as const] : []));
+}
+
+/**
+ * `text`, the file at `path` (from the repository root) once `of`'s moves are made (`moves`; a
+ * moved file at its new path), each mention of a moved path re-pointed as its move re-points
+ * it: each relative specifier (a string literal that starts `./` or `../`: an import's, a
+ * dynamic `import()`'s, a `vi.mock`'s or a constant's) that resolves, from where the file was,
+ * to a moved file, with its extension or without, and each of a moved file's own, from where the
+ * file now is, each spelled as it was (no extension, `.ts` or `.js`); and every other mention of
+ * a moved path, from the repository root or from `platform/`. It refuses a path under a `keep`
+ * (history, `docs/decisions` among them), left as written; and a template literal it cannot
+ * re-point, whose fixed head before `${` resolves, from where the file was, into a moved path,
+ * or any such template of a moved file's own, so the cutover is told rather than left a dead
+ * path.
+ */
+export function repointed(path: string, text: string, of: Manifest = MANIFEST): string {
+  const keep = PHASES.flatMap((phase) => of.phases[phase].entries)
+    .find((entry) => "keep" in entry && isGone([entry.keep], path));
+  if (keep !== undefined && "keep" in keep) {
+    throw new Error(`${path} is under the keep of ${keep.keep}, left as written: a move ` +
+                    "re-points no mention in it");
+  }
+  const moved = moves(of);
+  const was = new Map([...moved].map(([from, to]) => [to, from]));
+  const own = was.has(path);
+  for (const [, head] of text.matchAll(/`(\.\.?\/[^`$\\\n]*)\$\{/g)) {
+    const at = posix.join(posix.dirname(was.get(path) ?? path), head!);
+    const into = [...moved.keys()].find((each) => each.startsWith(at));
+    if (own || into !== undefined) {
+      throw new Error(`${path} holds the template \`${head}\${...}\`, which may name ` +
+                      `${into ?? "a path its move breaks"}: a move re-points no template, so ` +
+                      "name the file whole");
+    }
+  }
+  const imports = text.replace(/(["'`])(\.\.?\/[^"'`$\\\n]*)\1/g,
+                               (literal, quote: string, specifier: string) => {
+    const target = posix.join(posix.dirname(was.get(path) ?? path), specifier);
+    // Spelled as it was: the moved file's new path with the specifier's own extension, or none.
+    const spelled = [[target, (to: string) => to], [`${target}.ts`, (to: string) =>
+      to.replace(/\.ts$/, "")], [target.replace(/\.js$/, ".ts"), (to: string) =>
+      to.replace(/\.ts$/, ".js")]] as const;
+    const hit = spelled.find(([each]) => moved.has(each));
+    if (hit === undefined && !own) {
+      return literal;
+    }
+    const to = posix.relative(posix.dirname(path),
+                              hit === undefined ? target : hit[1](moved.get(hit[0])!));
+    return `${quote}${to.startsWith(".") ? to : `./${to}`}${quote}`;
+  });
+  return [...moved].reduce((out, [from, to]) =>
+    out.replaceAll(from.replace(/^platform\//, ""), to.replace(/^platform\//, "")), imports);
+}
+
+/**
  * The files `source`, a Python module at `from`, imports by name (`import a.b`, `from a.b import
  * c`): each module, or a module it imports from a package, found in `from`'s folder or a
  * folder above it, as the scripts put their own folder or the root on the path.
@@ -285,8 +353,11 @@ export const TEST_FILE = /\.test\.[cm]?[jt]s$|(?:^|\/)tests\/test_[^/]+\.py$/;
  * without what goes, each edited test run as its edit leaves it. An entry marked `anchors` is the
  * cutover's to rewrite: its names stay unapplied, so what its edit still loads, and the source of
  * an anchored named move, which its `to` still loads, stay (`kept`, with all that loads in turn),
- * and a test it cuts is set aside (`setAside`). A move of a file nothing deletes re-points its
- * importers, which no entry can name, and is not made.
+ * and a test it cuts is set aside (`setAside`). A move of a whole file nothing deletes re-points
+ * every mention of its path in the files that resolve it (`repointed`): its importers' imports and
+ * its own, the code and configs that stay, and the living docs whose paths a guard holds (the
+ * limits audit's Where cells); history under a `keep`, `docs/decisions` among them, is left as
+ * written. No entry can name those, and the dry run does not make the move.
  */
 export interface DryRun {
   /** Each carry-out, from and to, made before the deletes. */
