@@ -69,7 +69,7 @@ import {
   CHUNK_BYTES, GC_GRACE_S, LOG_BYTES, MANIFEST_PARTS, SLOT_WAIT_MS,
 } from "../../contract/src/limits";
 import type { ChangeLog } from "./changelog";
-import { clock, clockMs } from "./clock";
+import { clock, clockMs, Deadline } from "./clock";
 import {
   chunkLine, type Cursor, decodeCursor, encodeCursor, encodeLines, endLine, EXPORT_PAGE_BYTES,
   type Lines,
@@ -596,19 +596,19 @@ export class Backups {
 
   /**
    * One pass: the rows of generations no longer kept deleted and any sweep owed made, then the
-   * one due begun or carried on, until the wall clock reaches `until` (ms). One it did not
-   * finish goes on `MANIFEST_CONTINUE_S` later; an R2 call that fails backs the lane off in its
-   * row (`MANIFEST_RETRY_S`); the pass itself completes. One at a time: a pass asked while one
-   * runs (the lane's, or a restore's pin carrying its fresh generation) joins it.
+   * one due begun or carried on, until `until` has passed. One it did not finish goes on
+   * `MANIFEST_CONTINUE_S` later; an R2 call that fails backs the lane off in its row
+   * (`MANIFEST_RETRY_S`); the pass itself completes. One at a time: a pass asked while one runs
+   * (the lane's, or a restore's pin carrying its fresh generation) joins it.
    */
-  run(now: number, until: number): Promise<void> {
+  run(now: number, until: Deadline): Promise<void> {
     this.#pass ??= this.#run(now, until).finally(() => {
       this.#pass = null;
     });
     return this.#pass;
   }
 
-  async #run(now: number, until: number): Promise<void> {
+  async #run(now: number, until: Deadline): Promise<void> {
     try {
       await this.#write(() => this.#prune(clock()));
       if (!await this.#sweep(until)) {
@@ -691,7 +691,7 @@ export class Backups {
    * names what it restores from. Whether the pass goes on: false when it ran out of time or
    * the lane halted, the sweep still owed.
    */
-  async #sweep(until: number): Promise<boolean> {
+  async #sweep(until: Deadline): Promise<boolean> {
     const { sweep: owed, sweep_retry: retry } = this.#sweepState();
     if (owed === 0 || (retry !== null && retry > clock()) || this.#parts.pinned() !== null) {
       return true;
@@ -699,7 +699,7 @@ export class Backups {
     const { ns } = await this.#parts.space();
     let cursor: string | null = null;
     do {
-      if (clock() >= until || this.#parts.halted()) {
+      if (until.passed() || this.#parts.halted()) {
         return false;
       }
       const names = await this.#write(() => this.#parts.pinned() === null
@@ -814,11 +814,11 @@ export class Backups {
    * `SHIP_UNITS` of the pool, now or refused `busy` (the lane goes on after
    * `MANIFEST_BUSY_RETRY_S`); never inside a burst, which holds its parts meanwhile.
    */
-  async #ship(ns: string, key: string, row: GenerationRow, through: number, until: number,
+  async #ship(ns: string, key: string, row: GenerationRow, through: number, until: Deadline,
               cut: number | null = null): Promise<boolean | null> {
     const log = this.#parts.log;
     while (log.state().shipped < through) {
-      if (clock() >= until || this.#parts.halted()) {
+      if (until.passed() || this.#parts.halted()) {
         return false;
       }
       const at = this.#rows().find((each) => each.gen === row.gen)!;
@@ -915,7 +915,7 @@ export class Backups {
    * followed by shipping the log so far. Whether it ended (finished, given up, or halted), so
    * a pass that did not finish backs off.
    */
-  async #carry(row: GenerationRow, until: number): Promise<boolean> {
+  async #carry(row: GenerationRow, until: Deadline): Promise<boolean> {
     const { ns, key } = await this.#parts.space();
     const log = this.#parts.log;
     if (row.schema !== MIGRATIONS.length) {
@@ -929,7 +929,7 @@ export class Backups {
       await this.#abandon(row, null);  // a generation whose capture is not its own
       return true;
     }
-    while (clock() < until) {
+    while (!until.passed()) {
       if (this.#parts.halted()) {
         return true;
       }

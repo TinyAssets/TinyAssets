@@ -37,7 +37,7 @@ import {
 } from "./generation-support";
 import { MUSE } from "./ledger-support";
 import { erasedWhole } from "./erasure-support";
-import { clock } from "../src/clock";
+import { clock, Deadline } from "../src/clock";
 import { markErasing } from "../src/erasure";
 import { drainDue, failure, laneAt, starterSeed, storesOn, through } from "./support";
 import { carried } from "../src/starter-package";
@@ -942,7 +942,7 @@ describe("the sweep of generations no row names", () => {
     const pass = (store: (state: DurableObjectState) => ChunkStore) =>
       runInDurableObject(o.stub, async (_instance: OwnerDO, state) => {
         const { backups } = storesOn(state, store(state));
-        await backups.run(clock(), clock() + 60);
+        await backups.run(clock(), Deadline.afterMs(60_000));
         return { next: backups.next(clock()), now: clock(), ...state.storage.sql.exec<{
           sweep: number; sweep_retry: number | null }>(
           "SELECT sweep, sweep_retry FROM owner_backup_state").one() };
@@ -996,7 +996,7 @@ describe("the sweep of generations no row names", () => {
                                  fresh, clock());
           return { deleted: 0, cursor: "the next page" };
         } }));
-      await backups.run(clock(), clock() + 60);
+      await backups.run(clock(), Deadline.afterMs(60_000));
     });
     expect(pages).toBe(1);
     for (const gen of [pinned.gen, fresh]) {
