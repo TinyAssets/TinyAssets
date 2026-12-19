@@ -632,7 +632,7 @@ method and a private method a row names.
 
 ## Owed
 
-- [ ] `untangle/limits-literals`: name each caller-facing literal cap, in a call, a comparison,
+- [x] ~~`untangle/limits-literals`: name each caller-facing literal cap, in a call, a comparison,
   a parameter's default or a regular expression's quantifier (which the guard reads none of),
   as a module constant, so this guard ties it: an owner's own source record's field bounds in
   `sources/src/check.ts`, which `ownerRecord` (`sources/src/catalog.ts`) runs an owner-written
@@ -651,7 +651,25 @@ method and a private method a row names.
   `sources/src/ranking.ts` (256), the validators' widths (`text`, `printable`, `plain`,
   `.strings`), and the truncations `owner/src/ledger.ts` (a display name's 80),
   `owner/src/runs.ts` (an error's 256), `owner/src/notices.ts` (64),
-  `sandbox/runner/core/frames.ts` (128). Until then a new literal cap is the reviewer's to find.
+  `sandbox/runner/core/frames.ts` (128). Until then a new literal cap is the reviewer's to find.~~
+  Done in part (`limits-literals.md`), this line the one place that says how far, as rules:
+  - no count or width `sources/src/check.ts` holds a field `ownerRecord` admits to is a
+    literal: each is a named constant, or gone where no fact forced it (decision 4); an id's
+    and a model pattern's widths are contract's patterns (`SOURCE_ID`, `MODEL_ID`), owed;
+  - a platform record's caps in it are named where the audit's Not caps table lists
+    `check.ts`, or gone where no fact forced them (decision 4); every other literal count or
+    width in it is owed to `untangle/limits-literals-rest`, done when the guard
+    `untangle/limits-literals-guard` builds finds none there, so `-rest` lands after `-guard`;
+  - the validators' literal `max` defaults are removed (`contract/src/checks.ts` `text`) or
+    named (`contract/src/apps.ts` `text`, `APP_TEXT_MAX`);
+  - an inbound HMAC profile's and proof secret's widths are named
+    (`contract/src/inbound-proof.ts`, `INBOUND_SECRET_LEAST`), and an event's id, identity,
+    challenge and time hold none; a route token's width (`doors/src/inbound.ts` `TOKEN`) is
+    owed.
+
+  The rest is owed anew there, to `untangle/limits-literals-frozen`,
+  `untangle/limits-literals-rest`, `untangle/model-pattern-match` and
+  `untangle/limits-literals-guard`.
 - [x] `untangle/inbound-agent-width`: an inbound binding's agent held to an agent id's one
   definition (`contract/src/text.ts` `AGENT_ID`) alone, by a rebuild of the exported
   `inbound_bindings` table whose column CHECK names no width of its own

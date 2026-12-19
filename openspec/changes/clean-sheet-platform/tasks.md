@@ -1057,7 +1057,8 @@ platform's tests, and `platform/deploy/` is release-critical (d3 §B2–§B4, §
     number in Worker and runner source and every number in the JSON they import, the records'
     and the contract's, to `limits-audit.md`, each named at its figure, each row's class to
     Fact 15's kinds, or to a branch an unticked owed line owes its fix (`untangle/limits-guard`,
-    done: `limits-guard.md`); the rest owed in that log's Owed.
+    done: `limits-guard.md`); `untangle/limits-literals` done in part, as far as its line in
+    `limits-guard.md` says (`limits-literals.md`); the rest owed in those logs' Owed.
   - [x] 12. A run past the tier's sandboxes or E2B's ceiling waits with a clear message. Merged
     into PL1 (`untangle/place-shapes`, done: `place-shapes.md`).
   - [x] 13. An unreadable control record served from the last good copy, only the writes that
