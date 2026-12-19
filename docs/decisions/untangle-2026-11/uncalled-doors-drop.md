@@ -60,8 +60,9 @@ The whole research, with file and line for each claim:
    client" still required the deleted forget. The requirement is now "A revoke ends only by the
    owner's set or the revoked bound": the owner's `set` keeps the revoke's time as its fence,
    the bound's forget moves the owner-wide fence, the fence holds after either, and the binder's
-   forget is an API key's alone. Its scenarios: the owner lets a revoked MCP client back (`set`)
-   and the revoked bound forgets the oldest MCP revoke, in place of the owner's forget. The test
+   forget is an API key's alone. Its scenarios: "A grant revoked and granted again" (`set`) now
+   refuses an unknown sign-in time too, and the revoked bound forgets the oldest MCP revoke,
+   raising the fence to at least its time, in place of the owner's forget. The test
    describe carries the new title. Two pre-existing errors in the requirement above it went in
    the same edit (Fact 17): a set row is kept while it stands, not "until the owner's own act
    forgets it", and the revoked set rows are bounded apart, the oldest forgotten, where the spec
@@ -124,4 +125,5 @@ Each run once on this branch, restored with `sed`, the file's hash compared befo
 
 ## Owed
 
-None. The `limits` row stays owed on `limits-guard.md`'s two open lines.
+None. The `limits` row stays owed on `limits-guard.md`'s two open cap lines, beside
+`untangle/limits-literals`.

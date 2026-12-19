@@ -482,7 +482,7 @@ The object SHALL admit each call from an outside client against that client's gr
 
 #### Scenario: A grant revoked and granted again
 - **WHEN** the owner revokes a client's grant and then grants it `full` again
-- **THEN** a call from a credential signed in before the revoke is refused, and one signed in after it is admitted
+- **THEN** a call from a credential signed in before the revoke, or with no known sign-in time, is refused, and one signed in after it is admitted
 
 #### Scenario: A scoped client at a collection door
 - **WHEN** a client scoped to `read_collections` writes a board row through the owner's account
@@ -570,7 +570,7 @@ A grant row an agent is registered from, or that stamped work or a held registra
 - **THEN** a new client is admitted `full`, the least recently seen free row is gone, and the revoked row is kept
 
 ### Requirement: A revoke ends only by the owner's set or the revoked bound
-A revoked API key's row nothing holds MAY be forgotten when the binder reports the directory deleted the key, without a session; the binder's forget SHALL apply to API keys only. An MCP client's revoke SHALL end in only two ways, never by time: the owner sets its grant again in its session, a widening receipted, which keeps the revoke's time on the row as its fence; or the revoked bound forgets its row as the oldest revoke past it, which moves an owner-wide fence to that revoke's time. After either, the fence SHALL hold: a call from a credential signed in before the revoke, or with no known sign-in time, SHALL be refused, and an MCP client with no row SHALL be recorded only from a sign-in known to be after the fence.
+A revoked API key's row nothing holds MAY be forgotten when the binder reports the directory deleted the key, without a session; the binder's forget SHALL apply to API keys only. An MCP client's revoke SHALL end in only two ways, never by time: the owner sets its grant again in its session, a widening receipted, which keeps the revoke's time on the row as its fence; or the revoked bound forgets its row as the oldest revoke past it, which, for an MCP client's row, raises the owner-wide fence to at least that revoke's time; the fence never lowers. After either, the fence SHALL hold: a call from a credential signed in before the revoke, or with no known sign-in time, SHALL be refused, and an MCP client with no row SHALL be recorded only from a sign-in known to be after the fence.
 
 #### Scenario: The binder forgets an old MCP revoke
 - **WHEN** an MCP client signed in a month ago is revoked, and the binder asks to forget its row without a session
@@ -580,13 +580,9 @@ A revoked API key's row nothing holds MAY be forgotten when the binder reports t
 - **WHEN** the owner's live set rows are at their bound and the owner grants a different client
 - **THEN** the grant is refused, naming revoking one as the way to make room, a revoke still lands, and a revoked row never holds a live row's place
 
-#### Scenario: The owner lets a revoked MCP client back
-- **WHEN** the owner, in its session, sets a revoked MCP client's grant again
-- **THEN** a call from a credential signed in before the revoke, or with no known sign-in time, is refused, and a call from a sign-in after it is admitted
-
 #### Scenario: The revoked bound forgets the oldest MCP revoke
-- **WHEN** the owner's revoked set rows pass their bound
-- **THEN** the oldest revoked row nothing holds is gone and every other row is kept, the owner-wide fence moves to that revoke's time, a call from a credential signed in before it, or with no known sign-in time, is refused, and a call from a sign-in after it is recorded `full`
+- **WHEN** the owner's revoked set rows pass their bound, and the oldest revoked row nothing holds is an MCP client's
+- **THEN** that row is gone and every other row is kept, the owner-wide fence is raised to at least that revoke's time, a call from a credential signed in before it, or with no known sign-in time, is refused, and a call from a sign-in after it is recorded `full`
 
 #### Scenario: A revoked key the directory deleted
 - **WHEN** the binder reports that an API key whose grant is revoked has been deleted
