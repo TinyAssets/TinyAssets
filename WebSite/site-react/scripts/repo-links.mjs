@@ -1,9 +1,9 @@
 /**
- * The check holds the site's own builders' output to the tree. It reads each text through the
- * encodings a script, a stylesheet and a parser decode (`spellings`), and refuses what markup
- * holds that it does not read (another reference, script form or encoding) rather than decoding
- * it. The site links into this repository only with the strings `lib/site.ts` makes, and each of
- * those names a path of main the tree holds (`git ls-files --cached`).
+ * The check holds the site's own builders' output to the tree. It reads each text through
+ * script escapes, CSS escapes and the references `ENTITY` reads (`spellings`), and refuses what
+ * markup holds that it does not read (another reference, script form or encoding) rather than
+ * decoding it. The site links into this repository only with the strings `lib/site.ts` makes,
+ * and each of those names a path of main the tree holds (`git ls-files --cached`).
  *
  * The builder: every string of `SITE` that names the repository is allowed, and only those. Each
  * is the repository's URL (or that URL without its scheme), after nothing or `git clone `,
@@ -19,8 +19,9 @@
  * space and a line feed, a space or the file's end. Each opener stands right before the string,
  * so where it delimits nothing, the value starts with it and does not reach GitHub. Whatever is
  * left must not name the repository, a GitHub host or a route that names a path in any of the
- * spellings the check reads (`spellings`: script escapes, CSS escapes and references decoded in
- * any order and to any depth, up to a bound past which the text fails as too deeply encoded): it
+ * spellings the check reads (`spellings`: script escapes, CSS escapes and the references `ENTITY`
+ * reads, decoded in any order in each region no decoding reads across, up to `ROUNDS` deep, past
+ * which the text fails as too deeply encoded; `&#46` with no `;` and `&period;` are not read): it
  * fails as a string the builder did not make. So the check reads no URL: it knows the builder's
  * strings and refuses any other. A script's literal naming one that the script joins more onto
  * (`joinedAfter`, as a classic script and as a module) fails as built in the browser, and a
@@ -293,34 +294,53 @@ const DECODINGS = [(text) => text.replace(ESCAPE, escape),
                    (text) => text.replace(CSS_ESCAPE, cssEscape),
                    (text) => text.replace(ENTITY, entity)];
 /**
- * The most texts `spellings` reads one text as, a bound on its work: a text that decodes to more
- * fails as too deeply encoded rather than being read in part. Today's export's deepest file:
- * `site-spec-links.md` decision 3.
+ * Where a text parts into regions that no decoding reads across: after a quote, a backtick, a
+ * bracket, a comma, `+`, `!` or `|`. None starts or continues an escape, a reference or `%xx`,
+ * each is itself after a backslash, and no needle, `MOVES` or `SCRIPT_TAG` holds one. So every
+ * decoding of a text is its regions' decodings side by side, and a needle in it lies in one
+ * region's. Whitespace parts nothing: a needle is read across a dropped tab, CR or LF.
  */
-const SPELLINGS = 32;
+const REGION = /(?<=["'`()[\],+!|])/;
 /**
- * `text` (named `where` in a failure) as the check reads a name, host or route in it: the text
- * and every text one of `DECODINGS` makes of one in the set, until none makes a new one. So each
- * encoding is read after any other, at any depth, as a script, a stylesheet and a parser read one
- * another's text (a style a bundle sets, `\\72 aw`, is a script's string and then CSS; markup a
- * script writes, `&amp;#46;`, is parsed twice in an `srcdoc`). Each then with tabs, CRs and LFs
- * dropped (the URL standard drops them anywhere), `%xx` decoded, NFKC-normalized, the
- * default-ignorable characters UTS 46 maps to nothing dropped, the ideographic full stops it maps
- * to `.` made dots, and lowercased. A reference outside `ENTITY` is not decoded: markup may hold
- * none (`UNREAD`), and one a script writes is outside the rule (decision 3).
+ * The most rounds of decoding `spellings` reads one region through, a bound on its work: a region
+ * still decoding to new text after them fails as too deeply encoded rather than being read in
+ * part. Today's export's deepest region takes 2 rounds, and a page showing a Windows path as JSON
+ * in a code block 4 (decision 3).
  */
-export function spellings(text, where) {
-  const texts = new Set([text]);
-  for (const each of texts) {
-    for (const decode of DECODINGS) {
-      texts.add(decode(each));
+const ROUNDS = 8;
+/** A region and every text `DECODINGS` makes of it, round by round, until none is new. */
+function decodings(region, where) {
+  const texts = new Set([region]);
+  let frontier = [region];
+  for (let round = 1; ; round += 1) {
+    frontier = frontier.flatMap((each) => DECODINGS.map((decode) => decode(each)))
+      .filter((each) => !texts.has(each) && texts.add(each));
+    if (frontier.length === 0) {
+      return texts;
     }
-    if (texts.size > SPELLINGS) {
-      throw new Error(`${where}: it is too deeply encoded for the check to read: it decodes to ` +
-                      `more than ${SPELLINGS} texts`);
+    if (round > ROUNDS) {
+      throw new Error(`${where}: it is too deeply encoded for the check to read: …` +
+                      `${region.slice(0, 60)}… still decodes after ${ROUNDS} rounds`);
     }
   }
-  return [...new Set([...texts].map((each) => each.replace(/[\t\r\n]/g, "")
+}
+/**
+ * `text` (named `where` in a failure) as the check reads a name, host or route in it: each of its
+ * regions (`REGION`) and every text one of `DECODINGS` makes of one already read, until none
+ * makes a new one (`ROUNDS` at most). So the three decodings are read in any order and nested to
+ * any depth up to the bound, as a script, a stylesheet and a parser read one another's text (a
+ * style a bundle sets, `\\72 aw`, is a script's string and then CSS; markup a script writes,
+ * `&amp;#46;`, is parsed twice in an `srcdoc`), and parts of a file encoded apart do not multiply.
+ * Each then with tabs, CRs and LFs dropped (the URL standard drops them anywhere), `%xx` decoded,
+ * NFKC-normalized, the default-ignorable characters UTS 46 maps to nothing dropped, the
+ * ideographic full stops it maps to `.` made dots, and lowercased. References are only those
+ * `ENTITY` reads: a numeric one with no `;` (`&#46`) and any other named one (`&period;`) is not
+ * decoded; markup may hold none (`UNREAD`), and one a script writes is outside the rule
+ * (decision 3).
+ */
+export function spellings(text, where) {
+  const texts = text.split(REGION).flatMap((region) => [...decodings(region, where)]);
+  return [...new Set(texts.map((each) => each.replace(/[\t\r\n]/g, "")
     .replace(/(?:%[\da-f]{2})+/gi, decoded)
     .normalize("NFKC").replace(/\p{Default_Ignorable_Code_Point}/gu, "")
     .replace(/[。｡]/g, ".").toLowerCase()))];

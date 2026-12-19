@@ -475,11 +475,26 @@ test("finds the repository, GitHub or a tree route in each spelling the check re
   assert.ok(spelled("git\\\fhub.com").includes("github.com"));
   // A code point past the last is U+FFFD, not a failure to read.
   assert.ok(spelled("\\u{110000}&#1114112;").includes("\ufffd\ufffd"));
-  // Past the bound a text fails as too deeply encoded rather than being read in part: seven
-  // depths of escapes beside seven of references make 49 texts.
+  // Past the bound a region fails as too deeply encoded rather than being read in part: five
+  // depths of escapes beside seven of references in one region take twelve rounds.
   const deep = `${"\\".repeat(16)}b &${"amp;".repeat(6)}lt;`;
   assert.throws(() => spellings(deep, "deep.js"), /^Error: deep\.js: it is too deeply encoded/);
   assert.throws(() => fails(`x="${deep}"`, BUNDLE), /a\.js: it is too deeply encoded/);
+  // Review 6078zh: parts of a file encoded apart do not multiply. A page tells Windows users
+  // where the config lives and shows it as JSON, so its markup and its payload hold one, two,
+  // four and eight backslashes: honest, and read.
+  const prose = "%APPDATA%\\Claude\\claude_desktop_config.json";
+  const config = '{"command": "C:\\\\Users\\\\you\\\\AppData\\\\Roaming\\\\npm\\\\npx.cmd"}';
+  const shown = (text) => text.replace(/&/g, "&amp;").replace(/"/g, "&quot;");
+  const developers = `<p>Edit <code>${shown(prose)}</code></p>` +
+    `<pre><code>${shown(config)}</code></pre>` +
+    pushed(row(0, ["$", "p", null, { children: ["Edit ", prose] }]) +
+           row(1, ["$", "pre", null, { children: config }]));
+  assert.equal((developers.match(/(?<!\\)\\{8}(?!\\)/g) ?? []).length, 6);
+  assert.deepEqual(fails(developers, "developers/index.html"), []);
+  // Six parts, each at its own depth, read as each part's texts, not their 64 combinations.
+  const apart = [1, 2, 4, 8, 16, 32].map((count) => `${"\\".repeat(count)}n`).join(",");
+  assert.ok(spelled(apart).length < 64, String(spelled(apart).length));
   // Each way a script spells a link, in a bundle and a page's script, and a stylesheet's.
   const gone = "https://git\\hub.com/Tiny\\Assets/Tiny\\Assets/tre\\e/main/gone";
   const continued = "https://git\\\nhub.com/Tiny\\\nAssets/Tiny\\\nAssets/tre\\\ne/main/gone";
@@ -610,11 +625,11 @@ test("names each file's problem", () => {
     [BUNDLE, 'x="".concat(d,"/tree/main/openspec")+p'],
     ["llms.txt", `- Source: ${URL}\n- Old: github.com/TinyAssets/Old\n`],
   ];
-  // Each needle outside the allowed strings, in the text as spelled (an LF dropped, lowercased).
+  // Each needle outside the allowed strings, in its region as spelled (an LF dropped, lowercased).
   assert.deepEqual(problems(files, allowed, REPO), [
-    `index.html: …/a><a href="https://github.com/tinyassets/tinyassets/tree/ma…: ${UNMADE}`,
-    `index.html: …"https://github.com/tinyassets/tinyassets/tree/main/gone">y<…: ${UNMADE}`,
-    `index.html: …nyassets/tinyassets/tree/main/gone">y</a>…: ${UNMADE}`,
+    `index.html: …https://github.com/tinyassets/tinyassets/tree/ma…: ${UNMADE}`,
+    `index.html: …https://github.com/tinyassets/tinyassets/tree/main/gone"…: ${UNMADE}`,
+    `index.html: …nyassets/tinyassets/tree/main/gone"…: ${UNMADE}`,
     `${BUNDLE}: /tree/main/openspec: ${BUILT}`,
     `llms.txt: …- source:  - old: github.com/tinyassets/old…: ${UNMADE}`,
   ]);

@@ -111,19 +111,29 @@ refuses while one is owed. Research first (Fact 14), at `32c9b7f2e`.
      (`owner/name`), a GitHub host (`github.com`, `www.github.com`, `raw.githubusercontent.com`,
      standing as a host) or a route that names a path (one of those six words, with a `/` or `\`
      after it and no letter, digit, `_` or `-` before it). Each is looked for in each spelling the
-     check reads (`spellings`): the text, and every text that one level of a decoding makes of
-     one already read, until none makes a new one. The decodings are three: script and JSON
-     escapes, each read as a script reads it (a code point, a control, a line continuation, and any
-     other character as itself: `\h` is `h`); CSS's escapes, as a stylesheet reads them (`\67 ` is
-     `g`); and references (`&amp;`, `&lt;`, `&gt;`, `&quot;`, `&apos;` and every `;`-closed
-     numeric one, past the last code point as U+FFFD). So the order and depth they nest in does
-     not matter: a style a bundle sets is a script's string and then CSS (`\\72 aw` is `raw`),
-     and markup a script writes into an `srcdoc` is parsed twice (`&amp;#46;` is `.`). A text
-     decoding to more than 32 texts fails as too deeply encoded rather than being read in part;
-     today's export reads its deepest file as 14, in four rounds. Each text read is then taken with
-     tabs, CRs and LFs dropped, `%xx` decoded, NFKC, default-ignorable characters dropped,
-     ideographic full stops made dots, and lowercased. These are not every spelling a browser
-     reads: another reference (`&period;`) is not decoded, which markup may not hold (below) and a
+     check reads (`spellings`). A text parts into regions after each quote, backtick, bracket,
+     comma, `+`, `!` or `|`: none starts or continues an escape, a reference or `%xx`, each is
+     itself after a backslash, and no needle, `MOVES` or script tag holds one, so every decoding
+     of a text is its regions' side by side and a needle lies in one region. Whitespace parts
+     nothing, so a needle is read across a dropped tab, CR or LF. Each region is read as itself
+     and every text that one level of a decoding makes of one already read, round by round, until
+     none makes a new one. The decodings are three: script and JSON escapes, each read as a script
+     reads it (a code point, a control, a line continuation, and any other character as itself:
+     `\h` is `h`); CSS's escapes, as a stylesheet reads them (`\67 ` is `g`); and the references
+     `ENTITY` reads (`&amp;`, `&lt;`, `&gt;`, `&quot;`, `&apos;` and every `;`-closed numeric
+     one, past the last code point as U+FFFD). So the order they nest in does not matter: a style
+     a bundle sets is a script's string and then CSS (`\\72 aw` is `raw`), and markup a script
+     writes into an `srcdoc` is parsed twice (`&amp;#46;` is `.`). The bound is on depth, not on
+     how many texts a file makes: a region still decoding to new text after 8 rounds fails as too
+     deeply encoded rather than being read in part. Parts of a file encoded apart do not
+     multiply. Counting whole-file texts did: a page showing a Windows path in prose and as JSON
+     in a code block holds one, two, four and eight backslashes in its markup and payload, and
+     read whole it made 62 texts (review 6078zh). Read by region, its deepest region takes 4
+     rounds and 14 texts. Today's export's deepest region takes 2 rounds, and its largest 7 texts.
+     Each text read is then taken with tabs, CRs and LFs dropped, `%xx` decoded, NFKC,
+     default-ignorable characters dropped, ideographic full stops made dots, and lowercased.
+     These are not every spelling a browser reads: a numeric reference with no `;` (`&#46`) and
+     any other named one (`&period;`) is not decoded, which markup may not hold (below) and a
      script may write (where the rule ends). What is found fails as named "outside lib/site.ts's
      strings". So the check reads no URL: a dot segment, whitespace, an entity, `%xx`, a
      backslash, a port or a user, a quote of another kind, an owner split across texts or a route
@@ -203,7 +213,8 @@ refuses while one is owed. Research first (Fact 14), at `32c9b7f2e`.
      text, and one declaration, `sitemap.xml`'s UTF-8. Its cost: a new kind of file is named in
      `KINDS` first.
    - **Today's export:** 114 files hold 297 allowed strings between a pair, and nothing else
-     names the repository, GitHub or a tree route (992 findings with no string allowed); no
+     names the repository, GitHub or a tree route (with no string allowed, 55 files fail with 491
+     findings, each named by a snippet of its region, the same files as before regions); no
      literal naming one is joined after. Of the 297: 147 between plain quotes (135 of `SITE`'s
      strings, 10 of the layout bundle's parts after the URL, core-js's 2), 92 between `\"`, 54
      between `\\\"`, 2 between `>` and `<` (the fine print's surface and the clone command) and
@@ -220,11 +231,13 @@ refuses while one is owed. Research first (Fact 14), at `32c9b7f2e`.
      - a route client code fetches is not in the export;
      - a `<base>`, handler, `srcdoc`, `innerHTML`, `javascript:` or `data:` URL a script makes in
        the browser is not refused, as markup's are (React DOM's own code holds them): the check
-       reads what the script's text spells (`spellings`, so a reference it writes is read at any
-       depth) and fails a literal it joins onto (`joinedAfter`), but not what the made element
-       then resolves or runs (a relative link under a `<base>` it sets, a script in an `srcdoc`);
-     - a reference outside the ones `spellings` decodes (`&period;`, `&sol;`), written by a script
-       into `innerHTML` or an `srcdoc`, is not decoded: markup itself may hold none (`UNREAD`);
+       reads what the script's text spells (`spellings`, so a reference `ENTITY` reads that it
+       writes is read, nested up to the bound) and fails a literal it joins onto (`joinedAfter`),
+       but not what the made element then resolves or runs (a relative link under a `<base>` it
+       sets, a script in an `srcdoc`);
+     - a reference `ENTITY` does not read, written by a script into `innerHTML` or an `srcdoc`, is
+       not decoded: a numeric one with no `;` (`github&#46com`, which HTML decodes) and any other
+       named one (`&period;`, `&sol;`); markup itself may hold none (`UNREAD`);
      - a link a script reads from the page and builds on (`a.href + "/x"`, or an element a
        script names by its `id`) is not read: the check reads a script's literals, not what it
        takes from the document;
@@ -236,7 +249,9 @@ refuses while one is owed. Research first (Fact 14), at `32c9b7f2e`.
      every run of up to four backslashes before a quote on each side); so must every ASCII character
      and five others as either side. Reviews 6322497658's and 6322825977's cases, every earlier
      round's refused link, each decoding alone and nested under each other (review 6078zg's
-     bundle style and `srcdoc` literals among them) and a text past the bound, every join, each of
+     bundle style and `srcdoc` literals among them), a region past the bound, review 6078zh's
+     developers page passing and six parts at six depths reading as fewer texts than their 64
+     combinations, every join, each of
      `MOVES` and of `UNREAD` in each markup kind and spelling (and none in a bundle, payload or
      prose), each script form the build writes and each it does not (reviews 6078zd's to 6078zg's
      among them: a `src` naming a folder, a `.js.html`, a missing file or another spelling of a
@@ -244,8 +259,9 @@ refuses while one is owed. Research first (Fact 14), at `32c9b7f2e`.
      encoding (UTF-16 with no byte order mark, LE and BE, among them), core-js and the builder's
      grammar each have a case. Each change to `PAIRS` (each character added to a side, each removed,
      the quote replaced) fails a test (662 of 662), as did each of the check's mutations at
-     3548b6b5e (156 of 156) and does each of review 6078zg's rules removed or widened (7 of 7: the
-     `src` hold, each decoding, the bound, the NUL rule, and the NUL rule taking images).
+     3548b6b5e (156 of 156) and does each of the rules since removed or widened (11 of 11: no
+     regions, regions also at whitespace, at `;` or at `:`, no round bound, the `src` hold, each
+     decoding, the NUL rule, and the NUL rule taking images).
    - **Where it runs:**
      - in the `site` job on every PR (decision 4), on today's tree, after the site's tests;
      - in the dry run's checks job after the manifest is applied (`git rm`/`git mv`, so the
