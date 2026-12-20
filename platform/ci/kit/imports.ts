@@ -23,10 +23,15 @@
  * one of Node's own, is held in both its spellings (`https` and `node:https`). Absolute
  * specifiers, dynamic `import()`,
  * `require` and type imports by path are refused. The rules hold over the import closure: each
- * module a source reaches by a relative specifier, however deep, is checked as the
- * workspace's own source is, a module outside every Worker's `src/` on the way read from disk.
+ * module a source reaches by a path (a relative specifier, or one that names a workspace by
+ * its package, `@tinyassets/contract/src/x`, held where the layer table holds it), however
+ * deep, is checked as the workspace's own source is, a module outside every Worker's `src/` on
+ * the way read from disk.
  * A job (`job`, a workspace run in Node rather than deployed) is held the same way from its
- * own folder.
+ * own folder. A workspace names, too, the files its closure never holds (`unreached`), each
+ * with its reason: a source anywhere in the closure that imports one, every way the walk reads
+ * an import, is refused by the path the import resolves to, however it is spelled: a plane's
+ * contract names none of the bindings it is the contract of (`postmaster-isolation-files.md`).
  *
  * Tripwires for our own code (a split spelling such as `env["GATEWAY_" + "KEYRING"]` is not
  * seen), not proof against deliberate evasion.
@@ -170,12 +175,30 @@ export interface ImportRules {
   readonly called: string;
   /** The names no source may use. */
   readonly banned: readonly BannedName[];
+  /** The modules its whole import closure never holds. */
+  readonly unreached?: readonly UnreachedModule[];
 }
 
-/** `specifier` from the source at `path`, as a path from `platform/` without its extension. */
+/** A module a workspace's import closure never holds, and why. */
+export interface UnreachedModule {
+  /** Its file, from `platform/` (`contract/src/files.ts`). */
+  readonly path: string;
+  /** Why the workspace never reaches it, as a problem says it. */
+  readonly reason: string;
+}
+
+/** A script's extension, which an import may leave off. */
+const EXTENSION = /\.(?:[cm]?[jt]s|tsx|jsx)$/;
+
+/**
+ * `specifier` from the source at `path`, as a path from `platform/` without its extension: a
+ * relative one from `path`, and one that names a workspace by its package where it lands
+ * (`workspaceNamed`, as the layer table holds it).
+ */
 export function resolved(path: string, specifier: string): string {
-  return posix.normalize(posix.join(posix.dirname(path), specifier))
-    .replace(/\.(?:[cm]?[jt]s|tsx|jsx)$/, "");
+  const named = workspaceNamed(specifier);
+  return (named === null ? posix.normalize(posix.join(posix.dirname(path), specifier))
+    : posix.relative("platform", named)).replace(EXTENSION, "");
 }
 
 /**
@@ -259,16 +282,30 @@ export function isolationProblems(rules: ImportRules, path: string, source: stri
     ts.forEachChild(node, (child) => visit(child, typed));
   };
   visit(file);
+  for (const specifier of pathImports(path, source)) {
+    for (const module of rules.unreached ?? []) {
+      if (resolved(path, specifier) === module.path.replace(EXTENSION, "")) {
+        problems.push(`${path}: imports ${module.path}, which ${rules.called} never reaches: ` +
+                      module.reason);
+      }
+    }
+  }
   return problems;
 }
 
 /**
- * The relative specifiers `source` reaches: imports and re-exports, a type imported by path
+ * The specifiers `source` reaches that name a path, a relative one or one that names a
+ * workspace by its package (`workspaceNamed`): imports and re-exports, a type imported by path
  * (`import("…").T`), `import()` and `require()` of a literal, and `/// <reference path>`.
  */
-function relativeImports(path: string, source: string): string[] {
+function pathImports(path: string, source: string): string[] {
   return specifiers(path, source).filter((specifier): specifier is string =>
-    specifier !== null && specifier.startsWith("."));
+    specifier !== null && (specifier.startsWith(".") || workspaceNamed(specifier) !== null));
+}
+
+/** Of `pathImports`, the relative ones. */
+function relativeImports(path: string, source: string): string[] {
+  return pathImports(path, source).filter((specifier) => specifier.startsWith("."));
 }
 
 /** A module outside every Worker's `src/` (a test's helper, a guard), read from disk. */
@@ -279,7 +316,7 @@ function onDisk(path: string): string | undefined {
 }
 
 /**
- * Every source `worker`'s own reach by relative specifiers (`relativeImports`), however
+ * Every source `worker`'s own reach by paths (`pathImports`), however
  * deep, with its own: what its bundle holds of ours, and any module outside a Worker's `src/`
  * on the way. A data file (`.json`) is checked by its import's path alone, and one in a
  * Worker's `src/` is in the closure, so another Worker's is seen.
@@ -302,8 +339,8 @@ export function reach(rules: ImportRules): Map<string, string> {
 }
 
 /**
- * The packages `entry` (a script, from `platform/`) needs installed: what its reach by relative
- * specifiers names that is neither relative nor Node's own, and `<computed in path>` for each
+ * The packages `entry` (a script, from `platform/`) needs installed: what its reach by paths
+ * (`pathImports`) names that is neither relative nor Node's own, and `<computed in path>` for each
  * file there that computes one, which could name any. A script a job runs before `npm ci`
  * needs none.
  */
@@ -324,7 +361,7 @@ export function packagesOf(entry: string): string[] {
 /** The extensions a script is imported without (`resolved` drops them), as a bundler tries. */
 const SCRIPTS = Object.freeze([".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs"]);
 
-/** `queue`'s files and every module they reach by relative specifiers, from `all` or disk. */
+/** `queue`'s files and every module they reach by paths (`pathImports`), from `all` or disk. */
 export function walk(all: ReadonlyMap<string, string>, queue: string[]): Map<string, string> {
   const reached = new Map<string, string>();
   while (queue.length) {
@@ -334,7 +371,7 @@ export function walk(all: ReadonlyMap<string, string>, queue: string[]): Map<str
       continue;
     }
     reached.set(path, source);
-    for (const specifier of relativeImports(path, source)) {
+    for (const specifier of pathImports(path, source)) {
       const at = resolved(path, specifier);
       if (/\.[^/.]+$/.test(at) && workerOf(at) !== null
           && (all.has(at) || existsSync(join(PLATFORM, at)))) {
@@ -345,6 +382,12 @@ export function walk(all: ReadonlyMap<string, string>, queue: string[]): Map<str
     }
   }
   return reached;
+}
+
+/** Each module `rules` says the closure never holds that is no file, which no import is. */
+export function unreachedProblems(rules: ImportRules): string[] {
+  return (rules.unreached ?? []).filter((module) => !isFile(join(PLATFORM, module.path)))
+    .map((module) => `${module.path}, which ${rules.called} never reaches, is no file`);
 }
 
 export interface IsolationTests {
@@ -364,6 +407,7 @@ export function isolationTests(rules: ImportRules, tests: IsolationTests): void 
     it("finds nothing over the whole import closure", () => {
       const sources = reach(rules);
       expect(sources.size).toBeGreaterThan(0);
+      expect(unreachedProblems(rules)).toEqual([]);
       expect([...sources].flatMap(([path, source]) => isolationProblems(rules, path, source)))
         .toEqual([]);
     });
