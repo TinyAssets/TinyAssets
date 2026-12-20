@@ -61,13 +61,22 @@ Each claim about our code read at main 4fc1107c6; each outside fact cited under 
 - **`forward.ts`, a metered call's `content-length` of 1 to 15 digits.** The value is then
   held to `EGRESS_BODY_MAX`, so the digits' width is a copy: a longer run of digits is a
   number past it (refused the same) or one written with leading zeros, which RFC 9110 §8.6
-  allows (`1*DIGIT`). It goes; the shape is digits.
+  allows (`1*DIGIT`). It goes; the shape is digits. Its twin, the doors' sandbox egress
+  `LENGTH` (doors/src/egress.ts, `{1,15}` too, past `EGRESS_BODY_MAX` refused 413), is the
+  doors' slice's: #6166 writes it as digits alone (`untangle/limits-literals-doors` at
+  21f3a51a3).
 - **`meter.ts`, `segments.length > 2`.** The path split at the model's mark: the mark at most
   once, a list's arity, written as the marks' count.
 - **`oauth.ts` `CODE`'s 2,048.** An authorization code is the provider's, of no size RFC 6749
   fixes (§4.1.2: the server "SHOULD document the size of any value it issues"; Appendix A.11,
   `1*VSCHAR`). It reaches the gateway from the doors' callback, a URL the doors already bound,
-  and is sent once to the source's token endpoint. No fact forces 2,048: it goes.
+  and is sent once to the source's token endpoint. No fact forces 2,048: it goes. Its twin is
+  the doors' connect `CODE` (doors/src/connect.ts, 2,048 too, read at the callback and at
+  `connections/oauth/finish`), which refuses first, so the gateway's going is safe but takes
+  no wider code from a user until the doors' goes too. That file is owed on
+  `limits-literals.md`'s `untangle/limits-literals-doors` line (after #6163's split): the
+  doors keep their width until the gateway's is gone, and whichever of #6166 and this PR
+  lands second drops it (#6166 at 21f3a51a3 already writes it with no width).
 - **`oauth.ts` `VERIFIER`'s 43 to 128.** RFC 7636 §4.1: a code verifier is 43 to 128
   unreserved characters. The owner's lane mints it (`connections.ts`, 32 random bytes, 43
   characters), so no user is refused: protocol, `VERIFIER_LEAST` and `VERIFIER_MOST`.
@@ -116,7 +125,9 @@ Each with a test that failed first and passes after (Mutations):
 - `TOOL_MATCHER`'s server and tool widths (`acts.ts`): a server's name of any width, and a
   rule's tool matcher of any width, are taken.
 - a metered call's `content-length` digits (`forward.ts`): the declared length alone bounds it.
-- an authorization code's width (`oauth.ts`): a code of any width is exchanged.
+- an authorization code's width (`oauth.ts`): the gateway exchanges a code of any width. End
+  to end, from the provider to the gateway, that holds once the doors' twin (connect.ts's
+  `CODE`, the doors' line) goes too, which whichever of #6166 and this PR lands second does.
 - a sign-in URL's free value's width (`signin.ts`): any width the URL's holds.
 - `markers.dirs`' 500 (`check.ts`): `homePath`'s width alone.
 
@@ -186,19 +197,26 @@ the tree of 94dc56768.
 | M12 | the audit's `JWT_PART_LEAST` entry renamed | the same |
 | M13 | `HTTP_ERROR_MOST` off its Not caps entry | the same |
 
-The meter's change is a name for the marks' count (`inPath`), behaviour unchanged; the four
-pattern parts build the same sources as before (checked by string equality), and every
-rewritten pattern matched as its literal did on 27,846 strings at and past each edge.
+The meter's change is a name for the marks' count (`inPath`), behaviour unchanged. The 16
+rewritten patterns' sources differ from the literals they replace (`HOST`, `DOTTED`,
+`SEGMENT`, `RESUME_SEGMENT`, `SHARED_PATH` among them): equal in the language they match,
+which the run shows, each matching as its literal did on 27,846 strings at and past each
+edge. String equality compared only the four split in the build (`HOST`, `DOTTED`,
+`RESUME_SEGMENT`, `SHARED_PATH`, each one template of named parts) with the concatenations
+the run had checked.
 
 ## Owed
 
 - [ ] `untangle/tool-matcher-linear`: an owner's tool matcher (`contract/src/acts.ts`
   `toolPatterns`) matched in linear time, as `model-pattern-match.md` made a model pattern's:
-  each `*` a backtracking `.*` today, in the engine's hook matcher and the runner's dispatcher,
-  so 8 stars against a 60-character name took 36 s (research above).
-- [ ] `untangle/agent-ref-cost`: the owner-bound guard (`owner/guards/owner-bound.test.ts`)
-  counts an outside agent's row and an agent card's ref at `CLIENT_REF_CHARS`, the most the
-  binder hands, not 64 bytes, and its term names the width. The owner's ledger's own copy of
+  each `*` a backtracking `.*` today, in the engine's hook matcher, the runner's dispatcher
+  and the owner's `owner/src/actions.ts` `decideTool`, which compiles each `actTools` pattern
+  into a `RegExp` on every hook decide inside the owner's Durable Object: 8 stars against a
+  60-character name took 36 s (research above), CPU the owner's object spends.
+- [ ] `untangle/owner-bound-widths` (#6168): the owner-bound guard
+  (`owner/guards/owner-bound.test.ts`) counts an outside agent's row and an agent card's ref
+  at its true width, the most the binder hands, not 64 bytes; whichever of #6168 and this PR
+  lands second makes that term read `F.CLIENT_REF_CHARS`. The owner's ledger's own copy of
   the width is the owner slice's, on its line in `limits-literals.md`.
 
 ## Sources
