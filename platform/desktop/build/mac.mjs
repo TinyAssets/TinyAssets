@@ -1,19 +1,29 @@
 // The packaged Mac app's settings, as data (`docs/decisions/untangle-2026-11/
 // desktop-release.md`): its name, bundle id and icon, Electron's fuses as `package.mjs` flips
 // them and the package check reads them back (`test/packaged.mjs`), and each kind of signature
-// `sign-app.mjs` makes. It loads only the repository's own code, which loads only `node:`
-// modules, so the signing job, which installs nothing, reads it.
+// `sign-app.mjs` and `sign-install.mjs` make. It loads only the repository's own code, which
+// loads only `node:` modules, so the signing jobs, which install nothing, read it.
 import { APP_NODE } from "../app/runner-bundle.ts";
-import { RUNTIME_ENTITLEMENTS } from "../install/system.ts";
+import { APP_BUNDLE_ID, RUNTIME_ENTITLEMENTS } from "../install/system.ts";
 
 /** The app's name: its bundle's (`TinyAssets.app`), its menu's and its windows'. */
 export const PRODUCT = "TinyAssets";
 
 /**
- * The app's bundle id: its own, not the iOS app's (`io.tinyassets.app`). The keychain grants
- * the app's items to it, with the Team ID, once the app is Developer ID-signed.
+ * The app's bundle id (`install/system.ts` `APP_BUNDLE_ID`, which a Developer ID install's
+ * helper serves alone). The keychain grants the app's items to it, with the Team ID, once the
+ * app is Developer ID-signed.
  */
-export const BUNDLE_ID = "io.tinyassets.desktop";
+export const BUNDLE_ID = APP_BUNDLE_ID;
+
+/**
+ * The signing job's record of how it signed a Mac's code (`sign-app.mjs`), beside the code:
+ * its kind and Team ID, which the release's build writes into the manifest
+ * (`install/build-release.mjs`).
+ */
+export function SIGNED_RECORD(system) {
+  return `signing-${system}.json`;
+}
 
 /** The app's icon, by its path from the repository's root. */
 export const ICON = "assets/brand/tinyassets-app.icns";
@@ -66,6 +76,9 @@ export const OWN_ENTITLEMENTS = Object.freeze({ [`Contents/${APP_NODE}`]: RUNTIM
  * (`spctl --assess`) says of the app, or null where Gatekeeper accepts nothing so signed. Every
  * kind signs with the hardened runtime and V8's JIT. A kind with secrets signs with the
  * certificate they hold and has the app notarized and its ticket stapled (`sign-app.mjs`).
+ * The Mac's installer package (`sign-install.mjs`) is signed by the kind's `installer`
+ * identity, from the same certificate's secrets, or not at all (null), and assessed by
+ * Gatekeeper as `installAssessed` says (`device-install-macos-signed.md`).
  */
 export const SIGNING = Object.freeze({
   // The package check's, on every pull request, which holds no secret. Ad-hoc code has no Team
@@ -80,6 +93,8 @@ export const SIGNING = Object.freeze({
     environment: null,
     secrets: null,
     assessed: null,
+    installer: null,
+    installAssessed: null,
   }),
   // The release's: the founder's Developer ID Application certificate, the only one in the
   // keychain the signer makes for it, and Apple's notarization by the App Store Connect key the
@@ -99,5 +114,9 @@ export const SIGNING = Object.freeze({
       notaryIssuer: "APP_STORE_CONNECT_API_ISSUER_ID",
     }),
     assessed: /^source=Notarized Developer ID$/m,
+    // The founder's Developer ID Installer certificate, exported with the Application one into
+    // the same `.p12` (`docs/host-actions.md`).
+    installer: "Developer ID Installer",
+    installAssessed: /^source=Notarized Developer ID$/m,
   }),
 });

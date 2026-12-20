@@ -57,7 +57,7 @@ export function madeRelease(o: Made): void {
   const version = String(o.version);
   ran(o.platform, "desktop/install/build-release.mjs",
       ["--version", version, "--trusted-root", standInRoot(o.platform, o.keys, o.env),
-       "--base", o.base, "--node-base", o.nodeBase, "--out", o.out], o.env);
+       "--base", o.base, "--node-base", o.nodeBase, "--out", o.out, "--dev"], o.env);
   for (const system of APP_SYSTEMS) {
     writeFileSync(join(o.out, appFile(system)), `the desktop app for ${system}, a stand-in\n`);
   }

@@ -1,13 +1,19 @@
-// The packaged Mac app (`package.mjs`) signed and zipped, as a release ships it
-// (`docs/decisions/untangle-2026-11/desktop-release.md`, `desktop-release-signed.md`): every
-// piece of its code signed from the inside out by Apple's `codesign`, with the hardened runtime
-// and the entitlements of the signature's kind (`mac.mjs` `SIGNING`), but the code that has its
-// own (`OWN_ENTITLEMENTS`: the pinned Node, `device-node.md`), the whole then verified strictly
-// and its kind read back from the signature. A kind with secrets (Developer ID) signs with the
-// certificate they hold, from a keychain made for the run and deleted after it, then has the
-// app notarized by Apple (`notarytool`), its ticket stapled and Gatekeeper's assessment read.
-// The app is zipped by `ditto`, which keeps the frameworks' links and so their seals, under the
-// name the release gives it (`release.ts` `appFile`), only once all of that holds.
+// The packaged Mac app (`package.mjs`) and the protected install's service bundle
+// (`service.mjs`) signed and zipped, as a release ships them
+// (`docs/decisions/untangle-2026-11/desktop-release.md`, `desktop-release-signed.md`,
+// `device-install-macos-signed.md`): every piece of their code signed from the inside out by
+// Apple's `codesign`, with the hardened runtime and the entitlements of the signature's kind
+// (`mac.mjs` `SIGNING`) in the app, but the code that has its own (`OWN_ENTITLEMENTS`: the
+// pinned Node, `device-node.md`), and none in the service bundle, which runs no JavaScript; each
+// bundle then verified strictly and its kind read back from the signature. A kind with secrets
+// (Developer ID) signs with the certificate they hold, from a keychain made for the run and
+// deleted after it, then has each bundle notarized by Apple (`notarytool`), its ticket stapled
+// and Gatekeeper's assessment read. Only once all of that holds is each written out: the app
+// zipped by `ditto`, which keeps the frameworks' links and so their seals, under the name the
+// release gives it (`release.ts` `appFile`); the app's own signed Node copied out as the
+// protected install's runtime, and the service bundle zipped (`macFiles`); and the record of
+// the kind and the Team ID the signature names (`SIGNED_RECORD`), which the release's build
+// writes into its manifest.
 //
 // It loads only `node:` modules and the repository's own code, so the job that signs installs
 // nothing (`ci/guards/release-signing.test.ts`): once a certificate is in its keychain, no
@@ -18,21 +24,23 @@
 //   node desktop/build/sign-app.mjs --kind developer-id --system darwin-arm64 \
 //     --packaged <dir> --out <dir>
 //
-// signs `<packaged>/TinyAssets.app` in place and writes its zip into `<out>`, reading the kind's
-// secrets from the environment by the names `SIGNING` gives them.
+// signs `<packaged>/TinyAssets.app` and `<packaged>/TinyAssets Helper.app` in place and writes
+// what the release takes of them into `<out>`, reading the kind's secrets from the environment
+// by the names `SIGNING` gives them.
 import { spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import {
-  closeSync, lstatSync, mkdirSync, mkdtempSync, openSync, readdirSync, readSync, realpathSync,
-  rmSync, writeFileSync,
+  chmodSync, closeSync, copyFileSync, lstatSync, mkdirSync, mkdtempSync, openSync, readdirSync,
+  readSync, realpathSync, rmSync, writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { extname, join, relative, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 
-import { APP_SYSTEMS, appFile } from "../install/release.ts";
-import { entitlementsPlist } from "../install/system.ts";
-import { OWN_ENTITLEMENTS, PRODUCT, SIGNING } from "./mac.mjs";
+import { APP_NODE } from "../app/runner-bundle.ts";
+import { APP_SYSTEMS, appFile, macFiles } from "../install/release.ts";
+import { entitlementsPlist, SERVICE, SERVICE_TOOL, TEAM_ID } from "../install/system.ts";
+import { OWN_ENTITLEMENTS, PRODUCT, SIGNED_RECORD, SIGNING } from "./mac.mjs";
 
 /** The first four bytes of a Mach-O file, thin or fat, either byte order. */
 const MACH_O = new Set(["feedface", "cefaedfe", "feedfacf", "cffaedfe", "cafebabe", "bebafeca"]);
@@ -83,7 +91,7 @@ function rank(path) {
  * `argv` run, its output; a failure throws, naming the command by its first two words and saying
  * what it said, never its arguments, which may hold a password.
  */
-function ran(argv) {
+export function ran(argv) {
   const done = spawnSync(argv[0], argv.slice(1), { encoding: "utf8" });
   if (done.status !== 0) {
     throw new Error(`${argv.slice(0, 2).join(" ")} failed: ${(done.stderr ?? "").trim()
@@ -94,17 +102,16 @@ function ran(argv) {
 
 /**
  * The secrets `kind` names, by their role, read from `env`; a refusal naming each one that is
- * not set or, held as a file, is not base64.
+ * not set or, held as a file, is not base64, saying what then is not done (`what`).
  */
-function secretsOf(kind, signing, env) {
+export function secretsOf(kind, signing, env, what = "the app is not signed") {
   const value = (name) => (env[name] ?? "").replace(/\s+/g, "");
   const unfit = Object.entries(signing.secrets).flatMap(([role, name]) =>
     value(name) === "" ? [`${name} is not set`]
       : FILES.includes(role) && !BASE64.test(value(name)) ? [`${name} is not base64`] : []);
   if (unfit.length > 0) {
     throw new Error(`a ${kind} signature reads its secrets from the ${signing.environment} ` +
-                    `environment (docs/host-actions.md), so the app is not signed: ${
-                      unfit.join("; ")}`);
+                    `environment (docs/host-actions.md), so ${what}: ${unfit.join("; ")}`);
   }
   return Object.fromEntries(Object.entries(signing.secrets).map(([role, name]) =>
     [role, FILES.includes(role) ? value(name) : env[name].trim()]));
@@ -112,11 +119,11 @@ function secretsOf(kind, signing, env) {
 
 /**
  * `sign(keychain)` run with a keychain made in `work` for it alone, holding the certificate
- * (for `codesign` alone) under a password nobody keeps, and on the user's search list, where
- * `codesign` builds the certificate's chain; afterwards the list is as it was and the keychain
+ * (for `tool` alone) under a password nobody keeps, and on the user's search list, where the
+ * tool builds the certificate's chain; afterwards the list is as it was and the keychain
  * deleted, whatever happened.
  */
-function withKeychain(work, secrets, sign) {
+export function withKeychain(work, secrets, sign, tool = "/usr/bin/codesign") {
   const keychain = join(work, "signing.keychain-db");
   const password = randomBytes(32).toString("hex");
   const p12 = join(work, "certificate.p12");
@@ -128,7 +135,7 @@ function withKeychain(work, secrets, sign) {
     ran(["security", "set-keychain-settings", "-lut", "21600", keychain]);
     ran(["security", "unlock-keychain", "-p", password, keychain]);
     ran(["security", "import", p12, "-k", keychain, "-P", secrets.password, "-f", "pkcs12",
-         "-T", "/usr/bin/codesign"]);
+         "-T", tool]);
     ran(["security", "set-key-partition-list", "-S", "apple-tool:,apple:,codesign:", "-s",
          "-k", password, keychain]);
     ran(["security", "list-keychains", "-d", "user", "-s", keychain, ...listed]);
@@ -143,17 +150,22 @@ function withKeychain(work, secrets, sign) {
 }
 
 /**
- * `app` notarized by Apple with the App Store Connect key in `secrets` (its `.p8` written in
- * `work`), the notary's log always said, a verdict other than `Accepted` refused, and the ticket
- * stapled to the app and validated. `notarytool` documents no exit status for a verdict, so the
- * verdict is read from its JSON.
+ * `path` (a bundle, or a flat installer package) notarized by Apple with the App Store Connect
+ * key in `secrets` (its `.p8` written in `work`), the notary's log always said, a verdict other
+ * than `Accepted` refused, and the ticket stapled to it and validated. `notarytool` documents no
+ * exit status for a verdict, so the verdict is read from its JSON. A bundle goes up zipped; a
+ * package as it is, which the notary takes as it is.
  */
-function notarize(app, work, secrets) {
+export function notarize(path, work, secrets) {
   const key = join(work, `AuthKey_${secrets.notaryKeyId}.p8`);
   writeFileSync(key, Buffer.from(secrets.notaryKey, "base64"), { mode: 0o600 });
   const auth = ["--key", key, "--key-id", secrets.notaryKeyId, "--issuer", secrets.notaryIssuer];
-  const upload = join(work, "notarize.zip");
-  ran(["ditto", "-c", "-k", "--keepParent", app, upload]);
+  let upload = path;
+  if (extname(path) !== ".pkg") {
+    upload = join(work, "notarize.zip");
+    rmSync(upload, { force: true });
+    ran(["ditto", "-c", "-k", "--keepParent", path, upload]);
+  }
   const submitted = spawnSync("xcrun", ["notarytool", "submit", upload, ...auth, "--wait",
                                         "--output-format", "json"], { encoding: "utf8" });
   /** What the submit said of its failure: its JSON's message, its stderr, or its status. */
@@ -173,13 +185,44 @@ function notarize(app, work, secrets) {
   console.log(`the notary's log of ${verdict.id}:\n${log}`);
   if (submitted.status !== 0 || verdict.status !== "Accepted") {
     throw new Error(`the notary's verdict is ${verdict.status} (${verdict.message}), status ` +
-                    `${submitted.status}, so the app is not released: ${log}`);
+                    `${submitted.status}, so it is not released: ${log}`);
   }
-  ran(["xcrun", "stapler", "staple", app]);
-  ran(["xcrun", "stapler", "validate", app]);
+  ran(["xcrun", "stapler", "staple", path]);
+  ran(["xcrun", "stapler", "validate", path]);
 }
 
-/** The app in `packaged` signed as `kind` says, with its secrets from `env`, zipped into `out`. */
+/**
+ * Gatekeeper's assessment of `path` as `type` (`execute`, or `install` for a package), refused
+ * unless it says what `pattern` matches: so an assessment turned off, which accepts anything,
+ * is refused too.
+ */
+export function assessedAs(path, type, pattern, kind) {
+  const said = ran(["spctl", "--assess", "--type", type, "--verbose=4", path]).stderr;
+  if (!pattern.test(said)) {
+    throw new Error(`Gatekeeper does not assess ${path} as ${kind}: spctl says ${said.trim()}`);
+  }
+}
+
+/**
+ * The Team ID `codesign --display` says of the app (`TeamIdentifier=`), which a Developer ID
+ * signature must name; ad hoc's, null.
+ */
+function teamOf(kind, shown) {
+  if (kind !== "developer-id") {
+    return null;
+  }
+  const team = /^TeamIdentifier=(.*)$/m.exec(shown)?.[1]?.trim() ?? "";
+  if (!TEAM_ID.test(team)) {
+    throw new Error(`the app's Developer ID signature names no Team ID: codesign says ${
+      shown.trim()}`);
+  }
+  return team;
+}
+
+/**
+ * The app and the service bundle in `packaged` signed as `kind` says, with its secrets from
+ * `env`, and what the release takes of them written into `out`.
+ */
 export function signApp({ kind, system, packaged, out, env }) {
   const signing = Object.hasOwn(SIGNING, kind) ? SIGNING[kind] : undefined;
   if (signing === undefined) {
@@ -190,6 +233,7 @@ export function signApp({ kind, system, packaged, out, env }) {
   }
   const secrets = signing.secrets === null ? null : secretsOf(kind, signing, env);
   const app = join(packaged, `${PRODUCT}.app`);
+  const service = join(packaged, SERVICE.bundle);
   const work = mkdtempSync(join(tmpdir(), "ta-sign-"));
   let shown;
   try {
@@ -202,45 +246,64 @@ export function signApp({ kind, system, packaged, out, env }) {
     const kinds = plist("kind", signing.entitlements);
     const own = Object.fromEntries(Object.entries(OWN_ENTITLEMENTS).map(([path, keys], at) =>
       [path, plist(`own-${at}`, keys)]));
-    const found = code(app).sort((a, b) => rank(b) - rank(a));
-    const missing = Object.keys(own).filter((path) => !found.includes(join(app, path)));
+    // Each bundle's code in signing order, with each piece's entitlements, or none.
+    const bundles = [
+      { bundle: app, entitled: (path) => own[relative(app, path)] ?? kinds,
+        needed: Object.keys(own) },
+      { bundle: service, entitled: () => null, needed: [SERVICE_TOOL] },
+    ].map((one) => ({ ...one, found: code(one.bundle).sort((a, b) => rank(b) - rank(a)) }));
+    const missing = bundles.flatMap(({ bundle, needed, found }) =>
+      needed.filter((path) => !found.includes(join(bundle, path)))
+        .map((path) => join(bundle, path)));
     if (missing.length > 0) {
-      throw new Error(`the app holds no code at ${missing.join(", ")}, which mac.mjs signs`);
+      throw new Error(`no code is at ${missing.join(", ")}, which mac.mjs signs`);
     }
     /** Every piece signed, its identity looked for in `keychain` alone if one is given. */
     const sign = (keychain) => {
-      for (const path of [...found, app]) {
-        ran(["codesign", "--sign", signing.identity,
-             ...keychain === null ? [] : ["--keychain", keychain], "--force",
-             "--options", "runtime", signing.timestamp ? "--timestamp" : "--timestamp=none",
-             "--entitlements", own[relative(app, path)] ?? kinds, path]);
-      }
-      ran(["codesign", "--verify", "--deep", "--strict", "--verbose=2", app]);
-      shown = ran(["codesign", "--display", "--verbose=2", app]).stderr;
-      if (!signing.says.test(shown)) {
-        throw new Error(`the app's signature is not ${kind}: codesign says ${shown.trim()}`);
+      for (const { bundle, entitled, found } of bundles) {
+        for (const path of [...found, bundle]) {
+          const entitlements = entitled(path);
+          ran(["codesign", "--sign", signing.identity,
+               ...keychain === null ? [] : ["--keychain", keychain], "--force",
+               "--options", "runtime", signing.timestamp ? "--timestamp" : "--timestamp=none",
+               ...entitlements === null ? [] : ["--entitlements", entitlements], path]);
+        }
+        ran(["codesign", "--verify", "--deep", "--strict", "--verbose=2", bundle]);
+        const said = ran(["codesign", "--display", "--verbose=2", bundle]).stderr;
+        if (!signing.says.test(said)) {
+          throw new Error(`${bundle}'s signature is not ${kind}: codesign says ${said.trim()}`);
+        }
+        shown ??= said;
       }
     };
     if (secrets === null) {
       sign(null);
     } else {
       withKeychain(work, secrets, sign);
-      notarize(app, work, secrets);
+      for (const { bundle } of bundles) {
+        notarize(bundle, work, secrets);
+      }
     }
     if (signing.assessed !== null) {
-      const said = ran(["spctl", "--assess", "--type", "execute", "--verbose=4", app]).stderr;
-      if (!signing.assessed.test(said)) {
-        throw new Error(`Gatekeeper does not assess the app as ${kind}: spctl says ${
-          said.trim()}`);
+      for (const { bundle } of bundles) {
+        assessedAs(bundle, "execute", signing.assessed, kind);
       }
     }
   } finally {
     rmSync(work, { recursive: true, force: true });
   }
+  const team = teamOf(kind, shown);
   mkdirSync(out, { recursive: true });
   const zip = join(out, appFile(system));
   ran(["ditto", "-c", "-k", "--keepParent", app, zip]);
-  return { zip, shown };
+  // The protected install's runtime is the app's own Node, signed and notarized with it: a
+  // Mach-O's signature is in the file, so the copy holds it (`device-install-macos-signed.md`).
+  const files = macFiles(system);
+  copyFileSync(join(app, "Contents", APP_NODE), join(out, files.runtime));
+  chmodSync(join(out, files.runtime), 0o755);
+  ran(["ditto", "-c", "-k", "--keepParent", service, join(out, files.service)]);
+  writeFileSync(join(out, SIGNED_RECORD(system)), `${JSON.stringify({ kind, team })}\n`);
+  return { zip, shown, team };
 }
 
 if (process.argv[1] !== undefined

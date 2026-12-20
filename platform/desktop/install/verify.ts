@@ -35,9 +35,10 @@ import { toSignedEntity, toTrustMaterial, Verifier } from "@sigstore/verify";
 import { sha256Hex } from "../../contract/src/digest.ts";
 
 import {
-  type Release, RELEASE_BUNDLE, RELEASE_BUNDLE_MAX, RELEASE_JSON, RELEASE_JSON_MAX, releaseOf,
-  releaseTag, REPOSITORY,
+  fetchedOn, type Release, RELEASE_BUNDLE, RELEASE_BUNDLE_MAX, RELEASE_JSON, RELEASE_JSON_MAX,
+  releaseOf, releaseTag, REPOSITORY,
 } from "./release.ts";
+import { nodeSystem } from "./runtime.ts";
 
 /** The workflow that builds and attests every release, by its path in the repository. */
 export const RELEASE_WORKFLOW = ".github/workflows/platform-desktop-release.yml";
@@ -177,7 +178,7 @@ export interface Staged {
   readonly release: Release;
   readonly json: Uint8Array;
   readonly bundle: Uint8Array;
-  /** Each of the release's own files, by its name under this folder. */
+  /** Each of the release's own files fetched on this system, by its name under this folder. */
   readonly dir: string;
 }
 
@@ -200,6 +201,8 @@ export interface FetchOptions {
   /** A folder of root's alone, empty, which the release's files are written into. */
   readonly staging: string;
   readonly get?: typeof fetch;
+  /** The system it is fetched for (`nodeSystem`): another Mac's code is not fetched. */
+  readonly system?: string;
   /** Each fetch's deadline: `RELEASE_FETCH_MS` from its start, unless a test names its own. */
   readonly deadline?: () => AbortSignal;
 }
@@ -253,8 +256,8 @@ async function fetched(get: typeof fetch, url: string, most: number,
 /**
  * The release at `base`, fetched as release `version`: its manifest's attestation verified
  * against `trustedRoot`, the release it names the one it was fetched as, never older than the
- * one installed, and each of its own files fetched into `staging` and checked against its size
- * and SHA-256. Every fetch is bounded: the manifest and its attestation by small fixed sizes,
+ * one installed, and each of its own files for this system (`fetchedOn`) fetched into `staging`
+ * and checked against its size and SHA-256. Every fetch is bounded: the manifest and its attestation by small fixed sizes,
  * each file by the size the attested manifest gives it, and each by a deadline. Anything else
  * throws, and nothing is installed.
  */
@@ -274,6 +277,9 @@ export async function fetchRelease(o: FetchOptions): Promise<Staged> {
       "which is installed");
   }
   for (const [name, asset] of Object.entries(release.files)) {
+    if (!fetchedOn(name, o.system ?? nodeSystem())) {
+      continue;
+    }
     const bytes = await fetched(get, `${o.base}/${name}`, asset.size, deadline());
     if (bytes.length !== asset.size || sha256Hex(bytes) !== asset.sha256) {
       throw new Error(`${name} is not the file release ${release.version} names`);
