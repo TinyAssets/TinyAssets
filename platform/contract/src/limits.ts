@@ -2,7 +2,7 @@
  * The size and time limits more than one Worker holds a request to: each written once, here,
  * and read by every side (the owner's object, the doors, the gateway, the files Worker, the
  * sandbox Worker and the runner). Each is a technical ceiling with its reason beside it
- * (`limits-audit.md`).
+ * (`limits-audit.md`). The lease's life and heartbeat are `lease.ts`'s.
  *
  * And, in their own section below, the bounds the owner's frozen migrations spell
  * (`owner/src/schema.ts`): frozen with that SQL text.
@@ -44,13 +44,6 @@ export const MAX_SYNC_OPS = 1000;
 export const MAX_LIST = 1000;
 /** An upload intent's id: this many random bytes, as hex. */
 export const INTENT_ID_BYTES = 16;
-/** A sandbox lease's life without a renewal; a run's heartbeat lapses as soon. */
-export const LEASE_TTL_S = 60;
-/**
- * A runner's heartbeat: the lease's renewal cadence, a post at least every 20 s (the runner's
- * `Poster`), well inside the lease's TTL.
- */
-export const HEARTBEAT_MS = 20_000;
 /**
  * A sync door's body: two chunks' base64 (the files plane's most a call,
  * `BATCH_BYTES`), or the object's read of them, with room for the request's own fields.

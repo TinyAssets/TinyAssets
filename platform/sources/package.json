@@ -2,6 +2,7 @@
   "name": "@tinyassets/sources",
   "private": true,
   "type": "module",
+  "sideEffects": false,
   "scripts": {
     "test": "vitest run --tags-filter=!large"
   },

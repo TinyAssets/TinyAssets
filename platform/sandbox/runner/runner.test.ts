@@ -29,7 +29,7 @@ import { served } from "../../sources/src/served";
 import { runEnv } from "../../sources/src/run-env";
 import { FOLDERS_ENV } from "../../contract/src/device";
 import { EGRESS_ORIGIN, runUrls, sandboxEnv } from "../../contract/src/egress";
-import { HEARTBEAT_MS, LEASE_TTL_S } from "../../contract/src/limits";
+import { HEARTBEAT_MS, LEASE_TTL_S } from "../../contract/src/lease";
 import { answerAfter, NO_ANSWER, readEvent } from "../../contract/src/run-events";
 import { AUTOMATON_STATES, LIST_BYTES } from "../../contract/src/sync-ignore";
 import { sha256Hex } from "../../contract/src/digest";

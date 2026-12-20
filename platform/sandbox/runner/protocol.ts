@@ -27,7 +27,7 @@
  * and a sandbox whose runner outlived it would be refused by name at its next start while
  * anything lives on it, or for good once rebooted (`control.ts` `#speaking`).
  */
-import { LEASE_TTL_S } from "../../contract/src/limits";
+import { LEASE_TTL_S } from "../../contract/src/lease";
 
 import runnerSpeaks from "./runner-speaks.json" with { type: "json" };
 import speaks from "./speaks.json" with { type: "json" };

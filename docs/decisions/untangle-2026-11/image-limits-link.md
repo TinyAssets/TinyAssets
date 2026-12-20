@@ -70,12 +70,92 @@ same link holds for every module the install's imports reach, not `limits.ts` al
    `LEASE_TTL_S`, the lease's life that it renews (the two change together: the heartbeat
    is "well inside the lease's TTL"), so no other limit rides along. Measured on a prototype:
    the install's bytes no longer move with either addition above, and do with a new heartbeat.
-   Costs: every reader of the two (13 sources, 5 tests and helpers) imports them from `lease.ts`; every
-   bundle of the contract (the runner's, the probes', the hooks', the Workers' through wrangler)
-   may leave out modules nothing reads, the same behaviour since none does anything on import
+   Costs: every reader of the two (13 sources, 5 tests and helpers) imports them from
+   `lease.ts`; every bundle of the contract (the runner's, the probes', the hooks', the
+   Workers' through wrangler) may leave out modules nothing reads, the same behaviour since
+   none does anything on import
    (no top-level statement but imports, exports and declarations in either `src/` at
    4fc1107c6), held by a guard (`ci/guards/side-effects.test.ts`) so a module that does
    something on import fails rather than being left out unseen. The install's own bytes move
    once (the recipe and the pin with them), and the pair moves as with any runner change.
    Checked against the owed line: a limit added to `limits.ts` that the install never reads
    leaves the recipe and its pin alone; one it reads (the lease's) moves them.
+
+## Problems found (untangle step 2), with the fix above each
+
+- **The contract's and the sources' packages say their modules do nothing on import**
+  (`"sideEffects": false`), and `ci/guards/side-effects.test.ts` holds each `src/` to it.
+  - The install carried `refusal.ts`'s whole table, `text.ts`'s and `ids.ts`'s `RegExp`s and
+    `schema.ts`'s `VENDOR_KEYS`, none read: a new refusal code moved the image.
+  - `engines.ts` said the image's tag follows the install's code and its records alone, and
+    `template.test.ts` held that for the records only; nothing held it for the contract.
+- **The lease's life and heartbeat are `contract/src/lease.ts`'s.**
+  - `spawn.ts`'s one read of a limit took in `limits.ts` whole, its 24 arithmetic exports
+    with it: Found 5.
+- **The template test's copy of the tree holds `contract/package.json`**, an input of the
+  install's build now; without it the copy's tag is not the tree's.
+
+## As built
+
+- `platform/contract/package.json`, `platform/sources/package.json`: `"sideEffects": false`.
+- `platform/contract/src/lease.ts`: `LEASE_TTL_S` and `HEARTBEAT_MS`, gone from `limits.ts`;
+  every reader imports them from it (`sandbox/src/control.ts`, `slots.ts`; the runner's
+  `users.ts`, `protocol.ts`, `runner.ts`, `core/spawn.ts`, `core/frames.ts`; the desktop
+  runner's `run.ts`, `device.ts`; the owner's `files.ts`, `runs.ts`, `signins.ts`,
+  `launch.ts`; and their tests). The limits audit's rows tie them through those files'
+  imports, unchanged.
+- `platform/ci/guards/side-effects.test.ts`: a workspace that says `"sideEffects": false`
+  runs nothing on import in its `src/`, each top-level statement an import, an export or a
+  declaration; the contract and the sources are such workspaces.
+- `platform/sandbox/guards/template.test.ts`: the install's bundle carries what it reads of
+  the contract and nothing else of a module its imports reach (an unread arithmetic limit in
+  `limits.ts` and an unread frozen table in `refusal.ts` leave its bytes as they were; a new
+  heartbeat moves them), checked on the install's bytes, which the tag and the recipe take
+  whole (the case beside it holds that a change to the install moves the tag); `RECIPE`
+  moves.
+
+### What moved, at 4fc1107c6 and at this branch's build commit
+
+| bundle | bytes before | bytes after |
+|---|---|---|
+| the install (`install-engines.mjs`, in the image) | 45,148 (`80901b2d…`) | 28,879 (`a6c49693…`) |
+| the runner (the pair) | 1,694,315 (`cb672457…`) | 1,270,838 (`5634fae9…`) |
+| the probes (the pair) | 6,744,067 (`8d22950b…`) | 6,378,250 (`e10b21e3…`) |
+| the hooks (in the runner) | 134,619 (`e116f35b…`) | 28,501 (`826b15b8…`) |
+
+`RECIPE` moves from `1f104491…` to
+`2076ea02a335e9ebd051f573c7193cf4bfe752d0e5565280454b8156b5c32fe7`, and the tree's tag from
+`s5a015cb6e45fe005` to `s66326cee9b9e04fb`. The pin is `s5b3331b3841fc566`, #6150's image:
+the base's own recipe (#6153's) waits on the build `limits-literals-rest.md` owes. After
+this change an unread `CLIENT_WAIT_MS / 3` in `limits.ts` or `Object.freeze({ a: 1 })` in
+`refusal.ts` leaves the tag `s66326cee9b9e04fb`; a 19 s heartbeat makes it `s519c4ec39c28d90e`.
+
+## Mutations
+
+Each applied alone on the staged tree, its test run, then restored from the index.
+
+| mutation | result |
+|---|---|
+| `contract/package.json` without `"sideEffects": false` | fails: template "carries what it reads of the contract…" (`limits.ts` case) and side-effects "runs nothing on import in its src/" |
+| `limits.ts` re-exports `HEARTBEAT_MS` and `spawn.ts` reads it there (the old path) | fails: template "carries what it reads…" (`limits.ts` case) |
+| `spawn.ts` `KILL_GRACE_MS = 20_000`, the lease unread | fails: template "carries what it reads…" (a new heartbeat moves nothing) |
+| `lease.ts` runs `globalThis.leaseLoaded = true` on import | fails: side-effects "runs nothing on import in its src/" (`lease.ts:10`) |
+
+## Left, with reasons
+
+- What an included module holds rides with it: `sources/src/run-env.ts`'s `CODE_LOADING_ENV`
+  (a frozen list the install does not read) beside the `RUN_BASICS` it does, and `lease.ts`
+  itself. A change to the code-loading list moves the image. Splitting `run-env.ts` by what
+  one bundle reads would tie the sources' module layout to the image's install, a needless
+  link; the list changes seldom. Decided to keep it.
+- `contract/guards/handed.test.ts` "every reference to a method in SENDS…" timed out once in
+  the whole contract run on the shared host (28 s against 18 s), and passed alone in 4.6 s:
+  load, not this change, which touches no file it reads but `limits.ts`' imports.
+
+## Owed
+
+- [ ] Its image built and pinned: the install's bundle moves, so `RECIPE` moves (to
+  `2076ea02…`); it rides `limits-literals-rest.md`'s owed build on `main`, which takes the tag
+  of whatever later recipe change rides the same founder-approved dispatch, then its
+  `passed-json` artifact, the pin in `sandbox/wrangler.jsonc` and the forward change in
+  `template-pin.md`'s section for it (`land/template-pin-limits-literals`).

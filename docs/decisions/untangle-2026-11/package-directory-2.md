@@ -362,6 +362,11 @@ Mutations, one a fix, each run once and restored:
   unit (decision 5): with the first sender of a visitor write, S6's visiting players
   (`untangle/s6-app-serving-3`, for an app a census counts: `s6-app-serving-2.md`) or S4's
   group rooms (`tasks.md` Step 20), whichever lands first.
-- [ ] The image's install takes in `contract/src/limits.ts` and keeps each derived export, so
+- [x] ~~The image's install takes in `contract/src/limits.ts` and keeps each derived export, so
   a new derived limit moves the image's recipe and its pin (Found 5): the install reads only
-  what it needs, researched first; on branch `untangle/image-limits-link`.
+  what it needs, researched first; on branch `untangle/image-limits-link`.~~ Done
+  (`image-limits-link.md`): the contract's and the sources' packages declare their modules
+  free of side effects, held by `ci/guards/side-effects.test.ts`, so the bundler leaves out a
+  module the install does not read; the lease's two limits are `contract/src/lease.ts`'s, the
+  install's one read of a limit. An unread limit in `limits.ts` moves no install byte
+  (`template.test.ts`); this change's own recipe move rides the owed build there.

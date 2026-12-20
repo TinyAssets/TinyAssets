@@ -16,8 +16,9 @@ import {
 } from "../../contract/src/socket-shape";
 import { AGENT_DISABLED, AGENT_FILES, agentPath } from "../../contract/src/agent-definition";
 import { AGENT_CHANGED } from "../src/launch";
+import { LEASE_TTL_S } from "../../contract/src/lease";
 import {
-  ERROR_BYTES, GRANT_ID_CHARS, INLINE_BYTES, LEASE_TTL_S, RUN_WAIT_MS,
+  ERROR_BYTES, GRANT_ID_CHARS, INLINE_BYTES, RUN_WAIT_MS,
 } from "../../contract/src/limits";
 import { SAID_BESIDE } from "../src/notices";
 import { SIGNIN_REQUIRED } from "../../contract/src/sandbox";

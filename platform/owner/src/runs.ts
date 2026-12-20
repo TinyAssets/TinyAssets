@@ -127,8 +127,9 @@ import {
 import { AGENTS_DIR, RANKING, WORKSPACE } from "../../contract/src/paths";
 import type { RunCapability } from "../../contract/src/capabilities";
 import { AUTHORITY_CHANGED, may, OWNER, type StandingGrant, type Stamped } from "./authority";
+import { LEASE_TTL_S } from "../../contract/src/lease";
 import {
-  CONVERSATIONS_KEPT, ERROR_BYTES, INPUT_BYTES, LEASE_TTL_S, MAX_LIST, PLACE_BYTES, QUEUE_BYTES,
+  CONVERSATIONS_KEPT, ERROR_BYTES, INPUT_BYTES, MAX_LIST, PLACE_BYTES, QUEUE_BYTES,
   QUEUE_ROWS, RESULT_BYTES, RUN_WAIT_MS, SCHEDULE_ERROR_CHARS,
 } from "../../contract/src/limits";
 import { type Candidate, type Plan, ranked, type Usable } from "./auto";
