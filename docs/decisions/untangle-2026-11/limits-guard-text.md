@@ -32,8 +32,9 @@ TypeScript 6.0.3, the ci workspace's version.
   the parameters a function puts into a refusal's text, to a fixpoint and across imports,
   found two figures:
   - `1 to 200` is `NAME_UNITS` (`model-record.ts`), a true copy.
-  - `at most 64` is a server name's width. It is `acts.ts`' `TOOL_MATCHER` `{1,64}`, which
-    #6171 removes. It matched `SOURCE_ID_CHARS` by coincidence.
+  - `at most 64` is a server name's width. It is `acts.ts`' `TOOL_MATCHER` `{1,64}`, a
+    literal the guard could not tie, owed on `untangle/limits-literals-rest` (#6171). It matched
+    `SOURCE_ID_CHARS` by coincidence.
 - **A constant only another module reads matches by coincidence.** Widening the source rule by
   one import found 9 figures. Eight are coincidences:
   - a 32-byte key against `KID_MAX`;
@@ -153,11 +154,17 @@ The caps found are each named or removed, below.
      - `sandbox-time.ts`' 31 is `DAYS_READ` (page).
      - `files.ts`' `UPLOAD_LARGER`, now built from `CHUNK_BYTES`, is listed as shown: a
        template the guard cannot work out.
+     - `acts.ts`' server name width is `SERVER_NAME_UNITS` (64), which `TOOL_MATCHER` is built
+       from, its row's class `none (owed to \`untangle/limits-literals-rest\`)`: that line
+       reads each engine's bound on a server's name, and removes the constant, and the
+       refusal's text from it, or ties it.
    - Removed:
      - `ledger.ts`' `LIMIT 2` asked whether a second mail segment exists. It now asks so
        (`EXISTS ... segment != ?`), which needs no count; `segment` is the table's key.
-   - The copied figures are written from their constants. `agent-definition.ts`' `64` is
-     dropped: no constant of that module holds a server name's width once #6171 lands.
+   - The copied figures are written from their constants, `agent-definition.ts`' server
+     name refusal from `SERVER_NAME_UNITS`: while the check holds a name to 64, its refusal
+     says so (review 6183, Fact 8; a first head dropped the figure, which left the refusal
+     naming only rules such a name keeps).
 
 ## Untangle check
 
