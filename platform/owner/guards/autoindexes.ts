@@ -19,7 +19,7 @@ export const AUTOINDEXES: readonly string[] = Object.freeze([
   "sqlite_autoindex_ledger_readers_1",
   "sqlite_autoindex_ledger_recipients_1",
   "sqlite_autoindex_ledger_wakes_1",
-  "sqlite_autoindex_message_bodies_1",
+  "sqlite_autoindex_message_bodies_1", "sqlite_autoindex_outbox_1",
   "sqlite_autoindex_outside_agents_1", "sqlite_autoindex_outside_agents_2",
   "sqlite_autoindex_outside_clients_1",
   "sqlite_autoindex_owner_keys_1", "sqlite_autoindex_owner_keys_2",

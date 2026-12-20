@@ -240,7 +240,7 @@ describe("binder guard", () => {
   it("pins where each Worker's rules let it name objects, the postmaster's owners too", () => {
     expect([...NAMED_OBJECTS]).toEqual([
       [CODEMODE_ENTRY, ["this.env.CODEMODE"]],
-      [POSTMASTER_ENTRY, ["this.env.OWNER"]],
+      [POSTMASTER_ENTRY, ["env.OWNER"]],
       ["sandbox/src/index.ts", ["this.env.SANDBOXES", "this.env.SLOTS"]],
       ["sandbox/src/control.ts", ["this.env.SANDBOXES", "this.env.SLOTS"]]]);
   });
@@ -306,12 +306,12 @@ describe("binder guard", () => {
      "class H { env: any; f(n: string) { return this.env.SLOTS.getByName(n); } }"],
     // The postmaster names the owner objects in its entry alone, and nothing else there.
     ["postmaster/src/deliver.ts",
+     "export const f = (env: any, n: string) => env.OWNER.getByName(n);"],
+    [POSTMASTER_ENTRY, "export const f = (e: any, n: string) => e.OWNER.getByName(n);"],
+    [POSTMASTER_ENTRY,
      "class H { env: any; f(n: string) { return this.env.OWNER.getByName(n); } }"],
-    [POSTMASTER_ENTRY, "export const f = (env: any) => env.OWNER.getByName('bob');"],
-    [POSTMASTER_ENTRY,
-     "class H { env: any; f(n: string) { return this.env.SLOTS.getByName(n); } }"],
-    [POSTMASTER_ENTRY,
-     "class H { env: any; f(n: string) { return this.env.OWNER.idFromName(n); } }"],
+    [POSTMASTER_ENTRY, "export const f = (env: any, n: string) => env.SLOTS.getByName(n);"],
+    [POSTMASTER_ENTRY, "export const f = (env: any, n: string) => env.OWNER.idFromName(n);"],
   ])("sees, in %s, %s", (fileName, source) => {
     expect(binderProblems(fileName, source)).not.toEqual([]);
   });
@@ -319,8 +319,7 @@ describe("binder guard", () => {
   it.each([
     [CODEMODE_ENTRY,
      "class H { env: any; f(n: string) { return this.env.CODEMODE.getByName(n); } }"],
-    [POSTMASTER_ENTRY,
-     "class H { env: any; f(n: string) { return this.env.OWNER.getByName(n); } }"],
+    [POSTMASTER_ENTRY, "export const f = (env: any, n: string) => env.OWNER.getByName(n);"],
     // The binder's functions that name an owner's object.
     ["doors/src/binder.ts", "function bound(env: any, k: any, b: any) {" +
      " return { binding: built(k, b), stub: env.OWNER.getByName(b.owner) }; }"],

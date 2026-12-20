@@ -28,7 +28,8 @@ import { refusalOf } from "../../contract/src/refusal";
 import { bindPlatformFor, type Bound } from "./binder";
 import { NOT_CONFIGURED, now } from "./config";
 import type { DoorsEnv } from "./env";
-import { deleteKey, deleteRoute, putOwner } from "./directory";
+import { putOwner } from "../../contract/src/owner-record";
+import { deleteKey, deleteRoute } from "./directory";
 import { revokeAll } from "./revoke";
 import { upstreamOf } from "./upstream";
 

@@ -48,7 +48,17 @@ export const UID_LAST = 399_999;
  */
 export const MOUNT_OPTIONS = "ro,norecovery,nosuid,nodev,loop,nouuid";
 
-const ARCHIVE = /^tinyassets-data-\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}Z\.tar\.gz$/;
+const ARCHIVE = /^tinyassets-data-(\d{4})-(\d{2})-(\d{2})T(\d{2})-(\d{2})-(\d{2})Z\.tar\.gz$/;
+
+/** When the backup was taken (ms, UTC): its archive's own stamp, which `manifestOf` holds. */
+export function backupTime(manifest: Manifest): number {
+  const stamp = ARCHIVE.exec(manifest.archive);
+  if (stamp === null) {
+    throw new Error("the manifest's archive carries no stamp");
+  }
+  const [, year, month, day, hour, minute, second] = stamp.map(Number);
+  return Date.UTC(year!, month! - 1, day!, hour!, minute!, second!);
+}
 
 /** The work folder's layout. */
 export function layout(work: string) {
@@ -139,6 +149,19 @@ export function openStore(path: string | Buffer): DatabaseSync {
     throw new Error("a store is a regular file");
   }
   return new DatabaseSync(storeUri(path), { readOnly: true });
+}
+
+/**
+ * Whether `error` is what SQLite throws for a store it will not open or read (corrupt, not a
+ * store, unreadable), not a bug's.
+ */
+export function storeRefused(error: unknown): boolean {
+  return (error as { code?: unknown }).code === "ERR_SQLITE_ERROR";
+}
+
+/** Whether `error` is the file system's (it carries a string `code`), not a bug's. */
+export function systemError(error: unknown): boolean {
+  return typeof (error as { code?: unknown }).code === "string";
 }
 
 /** `name` as an SQL identifier. */
