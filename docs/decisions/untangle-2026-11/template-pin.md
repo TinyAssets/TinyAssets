@@ -271,7 +271,7 @@ so the image's tag moved. `sandbox-template.yml mode=build` on main 33580e163 (r
 `door-probe` (440 ms, its forwarded leg 269 ms), three logins, the `egress` sandbox's `edge`,
 `hold` and `held` (`held_ms` 765), and all thirteen route probes, each ok with
 `mcp: "answered"`. The pair is
-`tinyassets-sandbox:s5a015cb6e45fe005-rea28b46e7ff4f5bc-pc3bbeebb1ea8a95d7`. `passed.json` is
+`tinyassets-sandbox:s5a015cb6e45fe005-rea28b46e7ff4f5bc-p3bbeebb1ea8a95d7`. `passed.json` is
 that run's `passed-json` artifact byte for byte; `sandbox/wrangler.jsonc` pins the tag;
 `platform.json` `forward.changes` gains its eleventh entry, the eighth naming the sandbox
 (`-f8`).
@@ -280,5 +280,5 @@ that run's `passed-json` artifact byte for byte; `sandbox/wrangler.jsonc` pins t
   sandbox at 100% at once, marked `-f8`; the canary's full run then ends `completed`. Done
   (run 50588253237 on main 1adc1be5b: the pair
   `tinyassets-sandbox:s5a015cb6e45fe005-r84790c460cfde88e-p584d2f81833db988`, its runner
-  moved since the pin's pair, passed its standing checks; the sandbox served at 100% at once as
-  `-f8`, and the canary's full run 50591739866 passed).
+  and probes both moved since the pin's pair, passed its standing checks; the sandbox served
+  at 100% at once as `-f8`, and the canary's full run 50591739866 passed).
