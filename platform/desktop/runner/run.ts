@@ -44,7 +44,7 @@ import {
 import { sha256Hex } from "../../contract/src/digest.ts";
 import { EGRESS_ORIGIN, decideDoor } from "../../contract/src/egress.ts";
 import { RUN_ID } from "../../contract/src/ids.ts";
-import { HEARTBEAT_MS } from "../../contract/src/limits.ts";
+import { HEARTBEAT_MS } from "../../contract/src/lease.ts";
 import { CODE_LOADING_ENV } from "../../sources/src/run-env.ts";
 import type { Decide, DefinitionHooks } from "../../sources/src/schema.ts";
 import { placesAt, type Served, served, tierCovers } from "../../sources/src/served.ts";

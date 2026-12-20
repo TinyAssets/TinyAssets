@@ -186,9 +186,14 @@ const REFUSED_SUFFIXES: readonly string[] = Object.freeze([
 export const DNS_LABEL =
   new RegExp(`^(?=.{1,${DNS_LABEL_MAX}}$)[a-z0-9_](?:[a-z0-9_-]*[a-z0-9_])?$`);
 
-/** `outsideHost`'s rule in words, built from `REFUSED_SUFFIXES`, for a refusal to say why. */
-export const OUTSIDE_HOST_WORDS = "a public host name (no IP address, no single label, and " +
-  `none at or under ${REFUSED_SUFFIXES.slice(0, -1).join(", ")} or ${REFUSED_SUFFIXES.at(-1)})`;
+/**
+ * `outsideHost`'s rule in words, built from `REFUSED_SUFFIXES` when a refusal says why: a
+ * call, which no module runs at load (`ci/kit/module-state.ts`).
+ */
+export function outsideHostWords(): string {
+  return "a public host name (no IP address, no single label, and none at or under " +
+    `${REFUSED_SUFFIXES.slice(0, -1).join(", ")} or ${REFUSED_SUFFIXES.at(-1)})`;
+}
 
 /**
  * Whether `host` is one an outside URL may name: no single label and none of
