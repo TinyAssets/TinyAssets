@@ -223,6 +223,33 @@ describe("rule 0", () => {
     }
   });
 
+  it("drops what the old code left beside its own files, by each writer's exact name: the " +
+     "consents store set aside, the old visible locks and a session's resume lock", () => {
+    // `platform_state_move.py`: the center's old consents store renamed `.premigration`, the
+    // store's own rule (it drops whole).
+    expect(ruleOf(CENTER, ".effector_consents.db.premigration")?.kind).toBe("store");
+    // `branch_tasks.py`, `auto_ship_ledger.py` (until 1871d58cf), `subscriptions.py` and
+    // `bid/execution_log.py` (until e09750aab): `<center>/<file>.lock`, empty.
+    for (const name of ["branch_tasks.json.lock", "auto_ship_attempts.jsonl.lock",
+                        "subscriptions.json.lock", "bid_execution_log.json.lock"]) {
+      expect(ruleOf(CENTER, name)?.kind, name).toBe("drop");
+      expect([ruleOf(ROOT, name), ruleOf(SESSIONS, name)], name).toEqual([null, null]);
+    }
+    // `agent_sessions.py` (until cea945a5f): `<32 hex>.lock` beside its record, in a sessions
+    // folder alone.
+    expect(ruleOf(SESSIONS, `${"b".repeat(32)}.lock`)?.kind).toBe("drop");
+    for (const name of [`${"b".repeat(31)}.lock`, `${"B".repeat(32)}.lock`,
+                        `${"b".repeat(33)}.lock`, `${"b".repeat(32)}.lock.tmp`]) {
+      expect(ruleOf(SESSIONS, name), name).toBeNull();
+    }
+    expect(ruleOf(CENTER, `${"b".repeat(32)}.lock`)).toBeNull();
+    // Nothing else of that writer's shapes: a copy of a copy, a lock's lock, another case.
+    for (const name of [".effector_consents.db.premigration.1", "branch_tasks.json.lock.tmp",
+                        "Branch_tasks.json.lock", ".effector_consents.db.Premigration"]) {
+      expect(ruleOf(CENTER, name), name).toBeNull();
+    }
+  });
+
   it("takes a store's backup under its stem, a tag and a stamp for the platform's " +
      "(`memory/episodic.py`), and no owner's name built on a bare stem", () => {
     // `{source.stem}.episodic-neutral.{stamp}.bak` beside the root's `episodic.db`.

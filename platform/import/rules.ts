@@ -594,6 +594,11 @@ export const CENTER: Level = level(
     [".usage_ledger.db", store("drop", "the old usage ledger")],
     [".authoring.db", store("archive", "drafts and their versions: " + MEMORY)],
     [".effector_consents.db", store("drop", "old consents: the new policy decides")],
+    // `storage/platform_state_move.py` `_move_one`: the center's own consents store, renamed
+    // with `SUPERSEDED_SUFFIX` when consents moved out of the center; none was carried forward.
+    [".effector_consents.db.premigration", store("drop", "the consents store the old stack " +
+                                                 "set aside and stopped reading: old consents, " +
+                                                 "as the store's own")],
     ["rules.db", LEGACY_RULES],
     ["steering.db", store("drop", "mid-turn messages, emptied at every turn's end")],
     // A center's own main and runs stores (`conversation_custody.py`, research §1: a
@@ -626,6 +631,12 @@ export const CENTER: Level = level(
              "(`DEFAULT_IGNORES`) as anywhere in the workspace")),
   named(".wiki_write_back_destination_markers.db .external_write_receipts.db .idempotency.db",
         store("drop", RUNTIME)),
+  // The four locks' names before they were dotted (1871d58cf, e09750aab): `branch_tasks.py`,
+  // `auto_ship_ledger.py`, `subscriptions.py`, `bid/execution_log.py` `_lock_path`. Each
+  // `flock`ed, never removed, and left in place by the rename.
+  named("branch_tasks.json.lock auto_ship_attempts.jsonl.lock subscriptions.json.lock " +
+        "bid_execution_log.json.lock", drop("a lock the old daemon took beside its record " +
+                                            "before the name was dotted: empty")),
 );
 
 /** Python's temporary names' minted part (`tempfile._RandomNameSequence`): eight of these. */
@@ -654,6 +665,9 @@ const MINTED_IN: ReadonlyMap<Level, readonly (readonly [RegExp, EntryRule])[]> =
     // beside the records, then renamed over one; a stop between the two leaves it.
     [mkstemp(".record-", ".tmp"), drop("a session record's write a stop cut short: a " +
                                        "temporary of what drops")],
+    // `agent_sessions.py`, until `cea945a5f`: `_record_path(...).with_suffix(".lock")`, the
+    // `flock` that kept two turns from resuming one native session at once; never removed.
+    [/^[0-9a-f]{32}\.lock$/, drop("a session record's resume lock: empty")],
   ]],
   [SHARED, [
     // `cutover_control.py` `_write`: `mkstemp(prefix=".cutover-")` beside

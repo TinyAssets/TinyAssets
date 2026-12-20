@@ -363,11 +363,16 @@ At the review of `b3e4042e0` (112 tests), 6, each caught:
   `shared_rows` `.published/.runs.db/branch_versions` reads archive 3, platform 0, withheld 0,
   orphan 0; `ready: false` on `pending_work: 1` (that backup's live box) and
   `unknown_entry: 22`. The table's `place` lines are on the host, out of CI's sight.
-- [ ] Each refused entry placed, by `untangle/census-host-read`'s means: in the next `reh2`
+- [x] Each refused entry placed, by `untangle/census-host-read`'s means: in the next `reh2`
   census, each `#` entry's shape in `described` says enough to settle it (a rule, or the
   window's decision log, as `census-ready.md`'s line for the 22 says) with no read of its
   `place` line on the host; one it does not is named here, by its shape, with what the shape
-  lacked (live: the operator's dispatch).
+  lacked (live: the operator's dispatch). Done: run 50574054820's `described` settled 18 by
+  rules (`census-settle.md` decisions 1 to 3) and told the shared root's folder under a name
+  an owner's rule gives for the commons wiki (`index.md` and `log.md` at its top). Its other
+  3, shared folders holding no file, it gave all but what made each, which the repo cannot
+  tell either; a host read adds only their names (`census-settle.md`, "The shared root's
+  four").
 - [x] At the image root, `.run-file-custody` and `.platform` drop whole as runtime
   (`DATA_ROOT_RUNTIME`): research whether either holds an owner's upload (`<id>.body`, the
   move's `blob_targets`) or what they set (`.platform/cc-<ulid>/`), and archive or refuse

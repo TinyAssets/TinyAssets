@@ -297,12 +297,12 @@ describe("rule 0", () => {
      "carries a name no platform name begins", () => {
     const f = fresh();
     const center = join(f.tree(BOB), "main");
-    // `storage/__init__.py` `_legacy_backup_path`, moved with its log; and
-    // `platform_state_move.py`'s superseded consents store.
+    // `storage/__init__.py` `_legacy_backup_path`, moved with its log; and a copy of
+    // `platform_state_move.py`'s superseded consents store under a suffix of its own.
     const legacy = ".workflow.db.legacy-20261102T030405Z";
     makeStore(join(center, legacy), "CREATE TABLE notes (x)", {});
     writeFileSync(join(center, `${legacy}-wal`), "pages");
-    makeStore(join(center, ".effector_consents.db.premigration"), "CREATE TABLE c (x)", {});
+    makeStore(join(center, ".effector_consents.db.premigration.bak-1"), "CREATE TABLE c (x)", {});
     writeFileSync(join(center, "notes.md"), "the owner's notes");
     // `memory/episodic.py`: a backup under the root store's stem, a tag and a stamp.
     makeStore(join(f.tree(BOB), "episodic.episodic-neutral.20261102T030405Z.bak"),
@@ -736,6 +736,35 @@ describe("rule 0", () => {
     expect(Object.keys(report["described"] as object).map((key) => key.split(", a file")[0]))
       .toEqual(["unknown_entry sessions/#: another name, dotted, extension .tmp",
                 "unknown_entry sessions/#: another name, extension .json"]);
+  });
+
+  it("drops what the old code left beside its own files in a center and its sessions folder " +
+     "and refuses a name one step off each", () => {
+    const f = fresh();
+    const center = join(f.tree(ALICE), "novel");
+    const sessions = join(f.tree(ALICE), ".agent-sessions", "novel");
+    // `platform_state_move.py`: the center's consents store set aside, one table.
+    makeStore(join(center, ".effector_consents.db.premigration"),
+              "CREATE TABLE effector_consents (x)", {});
+    // The four visible locks before 1871d58cf and e09750aab, and `agent_sessions.py`'s resume
+    // lock before cea945a5f: empty.
+    for (const name of ["branch_tasks.json.lock", "auto_ship_attempts.jsonl.lock",
+                        "subscriptions.json.lock", "bid_execution_log.json.lock"]) {
+      writeFileSync(join(center, name), "");
+    }
+    writeFileSync(join(sessions, `${sha("thread 1").slice(0, 32)}.lock`), "");
+    const { report, ready, fleet } = census(f.copy, TIERS);
+    expect([report["problems"], ready]).toEqual([{}, true]);
+    const alice = fleet.owners.find((owner) => owner.principal === ALICE)!;
+    expect(alice.tree.carried.filter((item) => /premigration|\.lock$/.test(item.path)))
+      .toEqual([]);
+    // One step off each: a lock of the lock, another suffix, 31 hex.
+    writeFileSync(join(center, "branch_tasks.json.lock.lock"), "");
+    writeFileSync(join(center, "auto_ship_attempts.jsonl.lock-1"), "");
+    writeFileSync(join(sessions, `${sha("thread 2").slice(0, 31)}.lock`), "");
+    const again = census(f.copy, TIERS);
+    expect(again.report["problems"]).toEqual({ unknown_entry: 3 });
+    expect(unknownEntries(again.report)).toEqual({ "center/#": 2, "sessions/#": 1 });
   });
 
   it("drops the temporaries the old code's writes at the data root and in the broker's state " +

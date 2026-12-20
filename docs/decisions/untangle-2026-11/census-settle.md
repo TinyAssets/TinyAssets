@@ -98,3 +98,111 @@ read only) and its full history (`git log -S`, the repository unshallowed for it
   settled there stays refused, and a refusal at the shared root is the fleet's, so the run is
   not `ready` while one stands (`checklist.md`: "Until then the census refuses its owner").
   No file is named the window's decision log; this file is where these are recorded.
+
+## Decisions
+
+1. **The consents store set aside is the store's own rule** (`rules.ts` `CENTER`,
+   `.effector_consents.db.premigration`, `store("drop")`), from its one writer: old consents
+   the old stack itself stopped reading, dropped as `.effector_consents.db` is. An exact name,
+   as `ROOT`'s `.tinyassets.db.prebudgetrepair.bak` is: the suffix has one writer and one store,
+   so no family. Settles the 4 `center/#` made from `.effector_consents.db`.
+2. **The four locks' names before they were dotted drop at a center's top** (`CENTER`,
+   `branch_tasks.json.lock`, `auto_ship_attempts.jsonl.lock`, `subscriptions.json.lock`,
+   `bid_execution_log.json.lock`), from their writers before 1871d58cf and e09750aab: empty
+   locks, as their dotted names (`PLATFORM_NAMES`) drop. Settles the 12 `center/#` made from
+   `auto_ship_attempts.jsonl` and `branch_tasks.json`; the other two are the same writers'
+   class, ruled on discovery (Fact 17), though `reh2` holds none.
+3. **A session record's resume lock drops in a sessions folder** (`SESSIONS` `MINTED_IN`,
+   `<32 hex>.lock`), from `agent_sessions.py` before cea945a5f, beside the records
+   (`<32 hex>.json`) the same family already drops. Settles the 2 `sessions/#`.
+4. **The shared root's 4 are not settled here.** None is a platform file a rule can name from
+   its writer, and no recorded decision settles them (Research: decision 8 refuses a name no
+   rule gives at the shared root; `census-ready-2.md` leaves the commons wiki to a read of
+   whose each page is; `rules.ts` holds no default for an unnamed entry). Each is recorded
+   below by count and kind, with the question it leaves, owed in `census-ready.md`.
+
+## The shared root's four, by count and kind
+
+- **1, the commons wiki** (a name an owner's rule gives; a folder of 1489 files in 32 folders,
+  1 MiB to 1 GiB, `index.md` and `log.md` at its top). The old stack's global wiki, which the
+  move kept in place for the commons. Its pages name no author; the last writer of each is in
+  the `commons_writers` rows the move put in each writer's image (`.storage_accounting.db`,
+  which `ROOT` drops whole), and a page with none was charged to the platform. Open: what the
+  import does with it. The choices the code allows: archive each page to its last writer read
+  from every image's `commons_writers` (the shape `census-ready-2.md` decision 5 gave the
+  commons' branch versions, by `rowid` there and by `rel_path` here), with a page no record
+  names refused or dropped; archive it whole to one owner; or drop it (kept in the final
+  backup, as `.published/.tinyassets.db`, the commons' definitions, is). Fact 9 bears on all
+  three: the pages are what owners' agents wrote.
+- **3, folders holding no file** (two dotted names no rule gives, one empty and one holding 3
+  empty folders; one of a center id's characters holding 1 empty folder; 0 bytes each). What
+  the move left of a folder it could not place (`unknown_dir`, every file unlinked), or a
+  folder made since and emptied: the repo cannot tell which, and their names may be owners'.
+  Nothing in them is a file. Open: whether the shared root takes a folder that holds no file,
+  whatever its name, as the move's leftover (a rule by shape, `hollow`'s for an unnamed folder,
+  so a file there later is still refused), which decision 8 and `rules.ts` refuse as written.
+
+## Proof
+
+Tests first, run against main's `rules.ts` before the rules: both new tests failed (the census
+refused all 6 entries, `unknown_entry: 6`; `ruleOf` gave the consents copy no rule). Then the
+rules: `npm run test -w import`, 11 files, 278 tests pass.
+
+- `guards/census.test.ts` "drops what the old code left beside its own files in a center and
+  its sessions folder, and refuses a name one step off each": a center holding the consents
+  copy (a store of the `effector_consents` table) and the four old locks, empty, and a sessions
+  folder holding a resume lock beside its record: `ready`, no problem, none carried. Then a
+  lock of a lock, another suffix and 31 hex: 3 `unknown_entry` (`center/#: 2`,
+  `sessions/#: 1`).
+- `guards/rules.test.ts` "drops what the old code left beside its own files, by each writer's
+  exact name ...": each name's rule where its writer wrote it and nowhere else; a resume lock
+  of 31, 33 or capital hex, or with `.tmp` after, has none; nor does a copy of the consents copy,
+  a lock's temporary or another case.
+- "refuses a copy the old code made of a store under any suffix" holds a copy of the consents
+  copy (`.premigration.bak-1`) where it held the consents copy: refused still, as decision 12
+  says of a suffix no rule names.
+
+## Mutations
+
+Each run against `guards/rules.test.ts` and `guards/census.test.ts` (90 tests), then restored
+(the diff checked unchanged after); each failed a test:
+
+| Mutation | Failed |
+|---|---|
+| No consents copy rule | 2 |
+| The consents copy a `drop`, not its store's rule | 1 |
+| No old visible locks | 2 |
+| Only the two locks `reh2` held (no `bid_execution_log.json.lock`) | 2 |
+| No resume lock rule | 2 |
+| A resume lock of 31 or 32 hex | 2 |
+| A resume lock of any case | 1 |
+| A resume lock unanchored at its end | 1 |
+
+## Untangle check
+
+- Each rule sits where its kind is ruled: the consents copy beside the consents store in
+  `CENTER`, the old locks in `CENTER` beside the rules the centers' writers' names take, the
+  resume lock in `SESSIONS` `MINTED_IN` beside its record's family. No second list: the names
+  the census may print are still `rules.ts`'s own, and `published` now holds the five exact
+  names, which are the platform's.
+- No default: each rule is an exact name or a minted family by its writer's grammar; the shared
+  root's 4 are left refused rather than taken by shape.
+- A stale test changed, not kept: the suffix test's consents copy is now ruled, so it holds a
+  copy of that copy, the shape it was there to refuse.
+- No special case, shim, fallback or test-only hook added.
+
+## Checked and left
+
+- `describe.ts` needs no word for these: each shape named its writer's base and suffix family
+  or its generic shape, which is what settled it.
+- The derived-name sweep (`census-ready.md`, "Derived names") covered the `.lock` and
+  `.premigration` suffixes as families of a platform name, refused by design; these rules are
+  its settling, not a gap in it. `census-host-read.md`'s research of the sessions folder's
+  history missed the resume lock; it is corrected here, not there.
+- The dotted locks' rule (`PLATFORM_NAMES`) and the old names' stay apart: one is
+  `classify`'s platform list, the other names history's writers.
+
+## Owed
+
+None of its own. `census-ready.md` owes the census that shows the 18 gone and the shared
+root's 4, with their question.

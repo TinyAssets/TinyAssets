@@ -426,10 +426,21 @@ Each run against `guards/census.test.ts` and `guards/rules.test.ts`, then restor
   owner may have chosen, only a platform rule's (`described`, `census-host-read.md`), and
   `checklist.md` settles each from the log. The old code's four minted temporaries no rule
   named are ruled in `rules.ts` (`census-host-read.md` decision 4).
-- [ ] The 22 `#` entries of run 50562970643 settled from the `described` of `reh2`'s next
+- [x] ~~The 22 `#` entries of run 50562970643 settled from the `described` of `reh2`'s next
   census: a platform file by a rule in `rules.ts` from the old code that writes its shape,
   anything else in the window's decision log by count and kind (live: the operator, after the
-  next `reh2` census once `untangle/census-host-read` merges; `checklist.md`).
+  next `reh2` census once `untangle/census-host-read` merges; `checklist.md`).~~ That census
+  ran as Actions run 50574054820 (main `69db7df54`), `unknown_entry: 22`. Its 18 at a center's
+  top and in a sessions folder are platform files, each ruled from its writer in
+  `untangle/census-settle` (`census-settle.md` decisions 1 to 3). The shared root's 4 are no
+  platform file and no recorded decision settles them: recorded there by count and kind
+  ("The shared root's four"), owed below.
+- [ ] Re-run `census` on `reh2` once `untangle/census-settle` merges: its `described` holds no
+  `center/#` and no `sessions/#` (live: the operator's dispatch).
+- [ ] The shared root's 4 `#` entries of run 50574054820 settled: what the import does with the
+  commons wiki's pages, and whether the shared root takes a folder holding no file whatever
+  its name (`census-settle.md`, "The shared root's four"; live: the founder's or the
+  coordinator's call, then its rule and a census).
 - [x] ~~Founder call: what the import does with entries an owner or their agent named at a
   center's or the image root's top, which no public rule can name and `rules.ts` forbids a
   default for, and whether an owner's entry that happens to carry a platform rule's name may
