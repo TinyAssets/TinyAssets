@@ -1,5 +1,5 @@
 /** Text and byte rules every Worker reads. */
-import { AGENT_ID_CHARS } from "./limits.ts";
+import { AGENT_ID_CHARS, PRINCIPAL_CHARS } from "./limits.ts";
 import { Refusal } from "./refusal.ts";
 
 /** Characters Python's `str.isprintable()` refuses: other, and separators but the space. */
@@ -141,10 +141,10 @@ export function name(value: unknown, what: string): string {
   return printable(value, 256, what);
 }
 
-/** An owner or caller: trimmed, 1 to 512 printable characters. */
+/** An owner or caller: trimmed, 1 to `PRINCIPAL_CHARS` printable characters. */
 export function principal(value: unknown): string {
   if (typeof value !== "string" || !value.trim() || value !== value.trim()
-      || codePoints(value) > 512 || !isPrintable(value)) {
+      || codePoints(value) > PRINCIPAL_CHARS || !isPrintable(value)) {
     throw new Refusal("invalid", "invalid owner principal");
   }
   return value;

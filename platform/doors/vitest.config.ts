@@ -46,7 +46,9 @@ export default defineConfig({
       // the owner Worker bundled from its real entry as a deploy bundles it, with every binding
       // its config gives it (its FILES, GATEWAY and CODEMODE_VM the real Workers' beside it,
       // its ERASURES the config's queue, which the doors' own entry consumes, a message a batch
-      // and at once). The gate forwards every call unchanged until a test arms it, through
+      // and at once, and its POSTMASTER the ring the real postmaster Worker consumes, as its
+      // config says, reaching the owner Worker's objects as a deploy binds them, past the
+      // gate). The gate forwards every call unchanged until a test arms it, through
       // OWNER_GATE (bound to the test Worker alone), to hold, refuse or answer one owner's
       // door, and records what crossed by owner (`test/gates.ts` disarms it after each test).
       // The owner's SANDBOX is the owner suite's fake sandbox Worker
@@ -81,6 +83,7 @@ export default defineConfig({
                             { bindings: { GATEWAY_KEYRING: KEYRING },
                               outboundService: fakeConfig(FAKE_PROVIDERS).name }),
             await auxiliary(join(PLATFORM, "codemode"), {}),
+            await auxiliary(join(PLATFORM, "postmaster"), {}),
             fake(FAKE_PROVIDERS),
             fake(FAKE_SANDBOX),
             await auxiliary(join(PLATFORM, "files"), { bindings: { FILES_KEYRING: KEYRING } }),

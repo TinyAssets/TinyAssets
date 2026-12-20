@@ -628,6 +628,15 @@ export const CENTER: Level = level(
         store("drop", RUNTIME)),
 );
 
+/** Python's temporary names' minted part (`tempfile._RandomNameSequence`): eight of these. */
+export const PYTHON_TEMPORARY = "[a-z0-9_]{8}";
+
+/** The names `tempfile.mkstemp(prefix=..., suffix=...)` makes, and no other. */
+function mkstemp(prefix: string, suffix = ""): RegExp {
+  const literal = (text: string) => text.replace(/[.*+?^${}()|[\]\\-]/g, "\\$&");
+  return new RegExp(`^${literal(prefix)}${PYTHON_TEMPORARY}${literal(suffix)}$`);
+}
+
 /**
  * The names a level's own code mints, each family by its exact pattern (the minted part's
  * own grammar), never a looser one.
@@ -641,6 +650,23 @@ const MINTED_IN: ReadonlyMap<Level, readonly (readonly [RegExp, EntryRule])[]> =
     // only readers of these remain: records earlier code left.
     [/^[0-9a-f]{32}\.json$/, drop("which engine session a thread resumed: an engine's " +
                                   "session is never carried (Fact 8)")],
+    // `agent_sessions.save`, until `cea945a5f`: `mkstemp(prefix=".record-", suffix=".tmp")`
+    // beside the records, then renamed over one; a stop between the two leaves it.
+    [mkstemp(".record-", ".tmp"), drop("a session record's write a stop cut short: a " +
+                                       "temporary of what drops")],
+  ]],
+  [SHARED, [
+    // `cutover_control.py` `_write`: `mkstemp(prefix=".cutover-")` beside
+    // `.ordinary-admission.json`; `restore_recovery.py` `write_layout`:
+    // `mkstemp(prefix=".platform-layout-")` beside `.layout.json`. Both records drop.
+    [mkstemp(".cutover-"), drop("the admission record's write a stop cut short: a temporary " +
+                                "of what drops")],
+    [mkstemp(".platform-layout-"), drop("the layout record's write a stop cut short: a " +
+                                        "temporary of what drops")],
+  ]],
+  [BROKER_STATE, [
+    // `broker/fence.py`: `mkstemp(prefix=".fence.")` beside `fence.json`, which drops.
+    [mkstemp(".fence."), drop("the fence's write a stop cut short: a temporary of what drops")],
   ]],
   [IMAGE_CUSTODY, [
     // `run_files.py` `_ID` (`uuid4().hex`) and `run_file_capture.py`: `<file_id>.body`.
@@ -650,9 +676,9 @@ const MINTED_IN: ReadonlyMap<Level, readonly (readonly [RegExp, EntryRule])[]> =
   ]],
   [CENTER, [
     // `providers/definition.py` `_write`: `mkstemp(prefix=".provdef-", suffix=".json.tmp")`
-    // beside `provider_definitions.json`, its eight characters Python's temporary names'.
-    [/^\.provdef-[a-z0-9_]{8}\.json\.tmp$/, drop("the provider definitions' write a stop cut " +
-                                                 "short: a temporary of what drops")],
+    // beside `provider_definitions.json`.
+    [mkstemp(".provdef-", ".json.tmp"), drop("the provider definitions' write a stop cut " +
+                                             "short: a temporary of what drops")],
   ]],
 ]);
 
@@ -742,26 +768,36 @@ const stemOf = (name: string): string => {
 };
 
 /**
+ * A name made from one of the platform's (`fromPlatform`): that name, or the stem the `stem`
+ * row built on, and what follows it (empty when the name is the platform's own), any leading
+ * dot read off first.
+ */
+export interface Derived {
+  readonly base: string;
+  readonly suffix: string;
+}
+
+/**
  * Whether `name` is a name `holds` takes, or made from one: read with and without each leading
  * dot (`DERIVED.dot`), it is a stem in `stems`, then `.` and the `stem` row (`DERIVED.stem`),
  * or it begins with a name holding a `.`, then `.` or `-`, where that name is one `holds`
  * takes or one the `stem` row makes (an episodic backup's `-journal`). The one derivation
  * every test of a platform name goes through, and closed under itself: a prefix of a prefix
  * is a prefix of the name, every leading dot is read off before the other rows, and the
- * `stem` row is closed under its own shapes.
+ * `stem` row is closed under its own shapes. What it found, or null.
  */
 function fromPlatform(name: string, holds: (base: string) => boolean,
-                      stems: ReadonlySet<string>): boolean {
+                      stems: ReadonlySet<string>): Derived | null {
   if (holds(name)) {
-    return true;
+    return { base: name, suffix: "" };
   }
-  const stemmed = (form: string): boolean => {
+  const stemIn = (form: string): string | null => {
     for (let end = form.indexOf(".", 1); end > 0; end = form.indexOf(".", end + 1)) {
       if (stems.has(form.slice(0, end)) && DERIVED.stem.test(form.slice(end + 1))) {
-        return true;
+        return form.slice(0, end);
       }
     }
-    return false;
+    return null;
   };
   const forms = [name];
   for (let form = DERIVED.dot.exec(name)?.[1]; form !== undefined;
@@ -771,16 +807,22 @@ function fromPlatform(name: string, holds: (base: string) => boolean,
   for (const form of forms) {
     for (let end = 1; end < form.length; end++) {
       const base = form.slice(0, end);
-      if ((form[end] === "." || form[end] === "-") && base.includes(".")
-          && (holds(base) || stemmed(base))) {
-        return true;
+      if ((form[end] === "." || form[end] === "-") && base.includes(".")) {
+        if (holds(base)) {
+          return { base, suffix: form.slice(end) };
+        }
+        const stem = stemIn(base);
+        if (stem !== null) {
+          return { base: stem, suffix: form.slice(stem.length) };
+        }
       }
     }
-    if (stemmed(form)) {
-      return true;
+    const stem = stemIn(form);
+    if (stem !== null) {
+      return { base: stem, suffix: form.slice(stem.length) };
     }
   }
-  return false;
+  return null;
 }
 
 /** The stems of the names a level's rules give the platform (`fromPlatform`), once each. */
@@ -804,19 +846,39 @@ function stemsAt(at: Level): ReadonlySet<string> {
 export function platformNamed(at: Level, name: string): boolean {
   const rule = ruleOf(at, name);
   return rule !== null ? platforms(rule)
-    : fromPlatform(name, (base) => platforms(ruleOf(at, base)), stemsAt(at));
+    : fromPlatform(name, (base) => platforms(ruleOf(at, base)), stemsAt(at)) !== null;
 }
 
-/** Every name the platform's own rules give, at every level and in every folder one walks. */
-function namesOf(at: Level): string[] {
+const LEVELS: readonly Level[] = [SHARED, ACCOUNT, ROOT, CENTER, SESSIONS];
+
+/** Each rule of every level, by its name, and of every folder one walks. */
+function rulesOf(at: Level): (readonly [string, EntryRule])[] {
   return Object.entries(at).flatMap(([name, rule]) => [
-    ...platforms(rule) ? [name] : [],
-    ...rule.kind === "dir" ? namesOf(rule.entries) : [],
+    [name, rule] as const, ...rule.kind === "dir" ? rulesOf(rule.entries) : [],
   ]);
 }
+const RULES = LEVELS.flatMap(rulesOf);
+/** Every name the platform's own rules give, at every level and in every folder one walks. */
 const PUBLISHED_NAMES: ReadonlySet<string> =
-  new Set([SHARED, ACCOUNT, ROOT, CENTER, SESSIONS].flatMap(namesOf));
+  new Set(RULES.flatMap(([name, rule]) => platforms(rule) ? [name] : []));
 const PUBLISHED_STEMS: ReadonlySet<string> = new Set([...PUBLISHED_NAMES].map(stemOf));
+/** Every name a `user` rule gives somewhere and no platform rule gives anywhere. */
+const OWNER_RULED: ReadonlySet<string> =
+  new Set(RULES.flatMap(([name, rule]) => platforms(rule) || PUBLISHED_NAMES.has(name) ? []
+    : [name]));
+
+/**
+ * Whether `name` is one only a `user` rule gives, at some level: a name an owner or their agent
+ * may have chosen, so what the census prints says that much of it and never the name.
+ */
+export function ownerRuled(name: string): boolean {
+  return OWNER_RULED.has(name);
+}
+
+/** Every store a rule names with a rule for each table, by its name. */
+export const TABLED_STORES: readonly (readonly [string, ReadonlySet<string>])[] = Object.freeze(
+  RULES.flatMap(([name, rule]) => rule.kind === "store" && typeof rule.tables !== "string"
+    ? [[name, new Set(Object.keys(rule.tables))] as const] : []));
 
 /**
  * Whether a rule for the platform's own entries (any but `user`, whose names are the ones an
@@ -849,9 +911,18 @@ const OWNED_AT: ReadonlySet<Level> = new Set([ROOT, CENTER]);
  * erasure's read) is not misled.
  */
 export function ownerNamed(at: Level, name: string): UserRule | null {
-  return OWNED_AT.has(at) && ruleOf(at, name) === null
-    && !fromPlatform(name, (base) => published(base) || platforms(ruleOf(at, base)),
-                     PUBLISHED_STEMS) ? OWNER_NAMED : null;
+  return OWNED_AT.has(at) && ruleOf(at, name) === null && madeFrom(at, name) === null
+    ? OWNER_NAMED : null;
+}
+
+/**
+ * The platform name `name` is made from (`fromPlatform`): one a platform rule gives anywhere
+ * (`published`), or one `at`'s own rules give the platform (null: a folder no level's rules
+ * hold, a `hollow` one's), or null.
+ */
+export function madeFrom(at: Level | null, name: string): Derived | null {
+  return fromPlatform(name, (base) => published(base)
+    || (at !== null && platforms(ruleOf(at, base))), PUBLISHED_STEMS);
 }
 
 /** A table's use under `rule`, or `null` when the rule names no such table. */
