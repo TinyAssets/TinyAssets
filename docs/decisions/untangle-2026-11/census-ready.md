@@ -470,8 +470,9 @@ Each run against `guards/census.test.ts` and `guards/rules.test.ts`, then restor
   `ready: true` end to end once the `#` entries are settled (live: the operator's runs; a box
   that never sleeps without the window's stop waits for the founder's window).~~ The `#`
   entries are settled: run 50597833880 above met no `unknown_entry`. The rest is owed below.
-- [ ] The proof run: `clean` `reh2` (done, run 50599055013); dispatch
-  `install-host-services.yml` with `run_backup` until its `drain read:` lines list no work
-  kind; then `census` on a new run, which shows `ready: true` end to end (live: the
-  operator's runs; a box that never sleeps without the window's stop waits for the founder's
-  window).
+- [ ] The proof run: `clean` `reh2` ran as Actions run 50599055013 (main `d7f5de1df`), green:
+  "the run's copy is unmounted and deleted", "the run's import host (Droplet 631763058) is
+  destroyed". Owed: dispatch `install-host-services.yml` with `run_backup` until its
+  `drain read:` lines list no work kind; then `census` on a new run, which shows
+  `ready: true` end to end (live: the operator's runs; a box that never sleeps without the
+  window's stop waits for the founder's window).
