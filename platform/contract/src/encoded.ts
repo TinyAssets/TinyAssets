@@ -60,13 +60,13 @@ function unitBytes(text: string, i: number, c: number): number {
     return 1;
   }
   if (c < 0x800) {
-    return 2;
+    return UTF8_BYTES.below800;
   }
   if (c >= 0xd800 && c <= 0xdfff) {
     // A pair is one 4-byte character; a lone surrogate is written as `\udxxx`.
-    return c <= 0xdbff && paired(text, i) ? 4 : 6;
+    return c <= 0xdbff && paired(text, i) ? UTF8_BYTES.pair : 6;
   }
-  return 3;
+  return UTF8_BYTES.bmp;
 }
 
 /**

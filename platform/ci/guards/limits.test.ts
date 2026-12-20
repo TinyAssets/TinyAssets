@@ -806,7 +806,11 @@ function nameOf(at: ts.SignatureDeclaration): string {
 }
 
 /**
- * Every literal cap in `files` (by path from `platform/`, Worker and runner source): a number
+ * The net over `files` (by path from `platform/`, Worker and runner source), as a read: each
+ * call reads the places in the files it is handed that no call read yet, in path order, and
+ * gives every literal cap in `files` the places read so far bound, with each pattern's
+ * quantifier bound (the tree test reads a workspace a test, each under a third of its budget,
+ * `limits-guard-values.md`). A literal cap: a number
  * literal of 2 or more, written in decimal, whose value bounds a measure of what it is set
  * against. The net reads backwards from each place a value bounds (`limits-literals-guard.md`,
  * its research of review 6140f): an order (`<`, `<=`, `>`, `>=`) with a measure (a `.length`,
@@ -840,7 +844,8 @@ function nameOf(at: ts.SignatureDeclaration): string {
  * cut's end and a clamp, the library's own parameter (a radix, a buffer's size, a timer).
  * And a range quantifier's bound spelled in a pattern (`{1,128}`, `{8,}`).
  */
-function literalCaps(files: ReadonlyMap<string, string>): Literal[] {
+function literalCaps(files: ReadonlyMap<string, string>):
+    (read: ReadonlySet<string>) => Literal[] {
   const program = programOf(files);
   const checker = program.getTypeChecker();
   /** Whether each source file the checker reaches is one of `files`, as `ours` finds it once. */
@@ -1478,6 +1483,10 @@ function literalCaps(files: ReadonlyMap<string, string>): Literal[] {
   type Call = readonly [ts.Node, readonly (ts.Expression | undefined)[]];
   /** Each function's calls, as `callers` finds them once. */
   const calling = new Map<ts.Node, readonly Call[]>();
+  /** A library's call a function is handed to: the call, the argument, the arguments bound. */
+  type Back = readonly [ts.CallExpression | ts.NewExpression, number, number];
+  /** Each function's library calls it is handed to, as `callers` finds them. */
+  const calledBack = new Map<ts.Node, readonly Back[]>();
   /**
    * Each call in `files` of the function `at`, with the arguments it binds `at`'s parameters to
    * (none for a tagged template's text): each call by a name it may be called by (its own, its
@@ -1487,8 +1496,9 @@ function literalCaps(files: ReadonlyMap<string, string>): Literal[] {
    * a type's signature, no declaration (`limits-guard-values.md`): a parameter it is passed to
    * (`run(fn)` calling `fn(128)`), a member it is given as (`givenAs`: `o.agentsAt(epoch, 4)`),
    * a name or a field `=` gives it, each call of a function returning it, `.call`, `.apply` and
-   * `.bind`, and a tagged template. A function met again within its own read reads none there,
-   * as `heirs` reads a class.
+   * `.bind`, and a tagged template; and each call of a library's function it is handed to
+   * (`calledBack`). A function met again within its own read reads none there, as `heirs`
+   * reads a class.
    */
   const callers = (at: ts.SignatureDeclaration): readonly Call[] => {
     if (calling.has(at)) {
@@ -1503,6 +1513,7 @@ function literalCaps(files: ReadonlyMap<string, string>): Literal[] {
     const fresh: ts.Node[] = [];
     const places: (readonly [ts.Node, readonly ts.Expression[]])[] = [];
     const found = new Map<ts.Node, readonly (ts.Expression | undefined)[]>();
+    const backs: Back[] = [];
     const hold = (each: ts.Node, before: readonly ts.Expression[]): void => {
       if (!known.has(each)) {
         known.set(each, before);
@@ -1532,9 +1543,12 @@ function literalCaps(files: ReadonlyMap<string, string>): Literal[] {
           && parent.expression === slot) {
         found.set(parent, [...before, ...given]);
       } else if (index >= 0 && !given.slice(0, index).some(ts.isSpreadElement)) {
-        const parameter = declared(parent as ts.CallExpression)?.parameters[index];
+        const called = declared(parent as ts.CallExpression);
+        const parameter = called?.parameters[index];
         if (parameter !== undefined && parameter.dotDotDotToken === undefined) {
           hold(parameter, before);
+        } else if (called === null) {
+          backs.push([parent as ts.CallExpression, index, before.length]);
         }
       } else if (ts.isPropertyAccessExpression(parent) && FORWARDS.has(parent.name.text)
                  && ts.isCallExpression(parent.parent) && parent.parent.expression === parent) {
@@ -1627,6 +1641,7 @@ function literalCaps(files: ReadonlyMap<string, string>): Literal[] {
       }
     }
     calling.set(at, [...found]);
+    calledBack.set(at, backs);
     return calling.get(at)!;
   };
   /**
@@ -1667,6 +1682,9 @@ function literalCaps(files: ReadonlyMap<string, string>): Literal[] {
       typings.set(at, counted);
       typed(at).forEach((each) => declaration(each, counted));
     }
+    if (!audits(at)) {
+      given(at).steps.forEach((each) => value(each, counted));
+    }
     if (ts.isParameter(at)) {
       if (!parameters.has(at)) {
         parameters.add(at);
@@ -1688,9 +1706,6 @@ function literalCaps(files: ReadonlyMap<string, string>): Literal[] {
       }
     } else {
       const values = heldBy(at);
-      if (!audits(at)) {
-        given(at).steps.forEach((each) => value(each, counted));
-      }
       for (const each of values) {
         read(each, counted && !values.some((other) => other !== each && ts.isExpression(other)
                                                     && measure(other)));
@@ -1753,33 +1768,57 @@ function literalCaps(files: ReadonlyMap<string, string>): Literal[] {
   };
   /** Whether each declaration holds a measure, as `measured` finds it once. */
   const measuring = new Map<ts.Node, boolean>();
+  /** The declarations `measured` is reading, outermost first. */
+  const open: ts.Node[] = [];
+  /** The outermost open declaration the read in progress met again (`open`'s index). */
+  let reopened = Infinity;
   /**
    * Whether the declaration `held` holds a measure: a name's value is one (its initializer, or
    * a value an assignment gives it, a running name's change too: `bytes += chunk.length`); a
    * parameter's default or an argument a caller passes it is one (`passed`); or the library
    * calls it back with an index of the list it is called on (`INDEXES`: `index < 16` cuts the
-   * list as `slice(0, 16)` does). A counter (`i++`, `at += 1`) is given no measure. A
-   * declaration met again within its own read holds none there.
+   * list as `slice(0, 16)` does), told by the library's own name for the parameter of the
+   * function it is handed (`calledBack`), written in place or not. A counter (`i++`,
+   * `at += 1`) is given no measure. A declaration met again within its own read holds none
+   * there, a least fixpoint: a measure found is kept, and none is kept only where the read met
+   * no declaration still open below it, so no answer depends on the order of the reads.
    */
   const measured = (held: ts.Node): boolean => {
-    if (!measuring.has(held)) {
-      measuring.set(held, false);
-      const fn = held.parent;
-      const back = ts.isParameter(held) && (ts.isArrowFunction(fn) || ts.isFunctionExpression(fn))
-        ? checker.getContextualType(fn)?.getCallSignatures()[0]
-          ?.parameters[fn.parameters.indexOf(held)]?.valueDeclaration : undefined;
-      measuring.set(held, ts.isVariableDeclaration(held)
-        ? [held.initializer, ...given(held).values].some((each) => each !== undefined
-          && ts.isExpression(each) && measure(each))
-        : ts.isParameter(held) && ((back !== undefined && !ours(back.getSourceFile())
-                                    && INDEXES.has(label(back) ?? ""))
-          || [held.initializer, ...passed(held)].some((each) => each !== undefined
-            && measure(each))));
+    const known = measuring.get(held);
+    if (known !== undefined) {
+      return known;
     }
-    return measuring.get(held)!;
+    if (open.includes(held)) {
+      reopened = Math.min(reopened, open.indexOf(held));
+      return false;
+    }
+    const outer = reopened;
+    reopened = Infinity;
+    open.push(held);
+    const fn = held.parent;
+    const found = ts.isVariableDeclaration(held)
+      ? [held.initializer, ...given(held).values].some((each) => each !== undefined
+        && ts.isExpression(each) && measure(each))
+      : ts.isParameter(held) && ([held.initializer, ...passed(held)].some((each) =>
+        each !== undefined && measure(each))
+        || (calledBack.get(fn) ?? []).some(([call, index, bound]) => {
+          const slot = checker.getResolvedSignature(call)?.parameters[index];
+          const library = slot?.valueDeclaration;
+          const name = slot === undefined || library === undefined
+            || ours(library.getSourceFile()) ? undefined
+            : checker.getTypeOfSymbolAtLocation(slot, call).getCallSignatures()[0]
+              ?.parameters[(fn as ts.SignatureDeclaration).parameters.indexOf(held) - bound]?.name;
+          return INDEXES.has(name ?? "");
+        }));
+    open.pop();
+    if (found || reopened >= open.length) {
+      measuring.set(held, found);
+    }
+    reopened = Math.min(outer, reopened >= open.length ? Infinity : reopened);
+    return found;
   };
-  // The places a value bounds, each operand read down from there.
-  for (const [, source] of sources) {
+  /** The places a value bounds in `source`, each operand read down from there. */
+  const placesIn = (source: ts.SourceFile): void => {
     const visit = (node: ts.Node): void => {
       if (ts.isBinaryExpression(node) && ORDERS.has(node.operatorToken.kind)) {
         value(node.left, measure(node.right));
@@ -1805,7 +1844,7 @@ function literalCaps(files: ReadonlyMap<string, string>): Literal[] {
       ts.forEachChild(node, visit);
     };
     visit(source);
-  }
+  };
   /** How the cap `node` bounds, where its value (`climbed`) stands. */
   const describe = (node: ts.Node): string => {
     const at = climbed(node);
@@ -1886,30 +1925,50 @@ function literalCaps(files: ReadonlyMap<string, string>): Literal[] {
       && node.expression.getText() === "RegExp" ? node.arguments?.[0] : undefined;
     return source === undefined ? [] : [joined(pieces(source))];
   };
-  const found: Literal[] = [];
-  for (const [file, source] of sources) {
+  /**
+   * Each file's number literals of 2 or more in decimal, with no minus before them, and each
+   * pattern's quantifier bound, walked once in order: a read keeps the literals the caps hold.
+   */
+  const marks = sources.map(([file, source]) => {
     const line = (node: ts.Node) =>
       source.getLineAndCharacterOfPosition(node.getStart(source)).line + 1;
+    const marked: (ts.NumericLiteral | Literal)[] = [];
     const visit = (node: ts.Node): void => {
       const figure = ts.isNumericLiteral(node) ? node.getText(source) : "";
-      if (caps.has(node) && !BITS.test(figure) && Number(figure.replaceAll("_", "")) >= 2
+      if (ts.isNumericLiteral(node) && !BITS.test(figure)
+          && Number(figure.replaceAll("_", "")) >= 2
           && !(ts.isPrefixUnaryExpression(node.parent)
                && node.parent.operator === ts.SyntaxKind.MinusToken)) {
-        found.push({ file, line: line(node), figure, how: describe(node) });
+        marked.push(node);
       }
       for (const text of pattern(node)) {
         for (const match of text.matchAll(QUANTIFIER)) {
           for (const bound of [match[1]!, match[2]!].filter((each) => Number(each) >= 2)) {
-            found.push({ file, line: line(node), figure: bound,
-                         how: `bounds a quantifier ${match[0].replaceAll(HOLE, "\u2026")}` });
+            marked.push({ file, line: line(node), figure: bound,
+                          how: `bounds a quantifier ${match[0].replaceAll(HOLE, "\u2026")}` });
           }
         }
       }
       ts.forEachChild(node, visit);
     };
     visit(source);
-  }
-  return found;
+    return [file, source, line, marked] as const;
+  });
+  /** The files whose places a read read. */
+  const placed = new Set<string>();
+  return (read) => {
+    for (const [file, source] of sources) {
+      if (read.has(file) && !placed.has(file)) {
+        placed.add(file);
+        placesIn(source);
+      }
+    }
+    return marks.flatMap(([file, source, line, marked]) => marked.flatMap((each) =>
+      !("kind" in each) ? [each]
+      : caps.has(each) ? [{ file, line: line(each), figure: each.getText(source),
+                            how: describe(each) }]
+      : []));
+  };
 }
 
 /**
@@ -2677,11 +2736,26 @@ describe("the limits guard", () => {
     ]);
   });
 
+  // The net over Worker and runner source, built by the first test that reads it and read a
+  // workspace a test, in path order, then whole: no test nears its budget
+  // (`limits-guard-values.md`). A workspace's test leaves a stale excuse to the whole's.
+  const tree = sources();
+  let net: ((read: ReadonlySet<string>) => Literal[]) | undefined;
+  const treeCaps = (read: ReadonlySet<string>) => (net ??= literalCaps(tree))(read);
+  for (const workspace of [...new Set([...tree.keys()].map((file) => file.split("/")[0]!))]
+    .sort()) {
+    it(`finds no literal cap the places in ${workspace}'s source bound but those named, or ` +
+       "owed by file on an unticked owed line of a branch that owes literals", () => {
+      const read = [...tree.keys()].filter((file) => file.startsWith(`${workspace}/`));
+      expect(unnamedCaps(treeCaps(new Set(read)), owedBranches(decisions()), new Set(),
+                         LITERALS)).toEqual([]);
+    });
+  }
+
   it("finds no literal cap in Worker and runner source but those named, or owed by file on " +
      "an unticked owed line of a branch that owes literals", () => {
-    const files = sources();
-    expect(unnamedCaps(literalCaps(files), owedBranches(decisions()), new Set(files.keys()),
-                       LITERALS))
+    expect(unnamedCaps(treeCaps(new Set(tree.keys())), owedBranches(decisions()),
+                       new Set(tree.keys()), LITERALS))
       .toEqual([]);
   });
 
@@ -2917,10 +2991,19 @@ describe("the limits guard", () => {
         "  let n = 0; for (; n < 3; n += 356) { v.trim(); } };",
         "export const added = (v: string, w: number) => {",
         "  let x = 0; x = 2 + x; x = x + w; return v.length > x || v.length > (x += 358); };",
+        "const scan = (s: string, at = 0) => { for (; at < s.length; at += 360) { s.trim(); } };",
+        "export const unpacked = (o: { at: number }, s: string) => {",
+        "  let { at } = o; while (at < s.length) { at += 362; } };",
+        "const firstTags = (_: string, index: number) => index < 364;",
+        "export const firsts2 = (tags: string[]) => tags.filter(firstTags);",
+        "function firstTwo(_: string, index: number) { return index < 366; }",
+        "export const firsts3 = (tags: string[]) => tags.filter(firstTwo);",
+        "const f2 = (n: number): boolean => n > 0 && g2(n - 1);",
+        "const g2 = (m: number): boolean => m < 368 || f2(m); f2('x'.length);",
       ].join("\n")],
     ]);
-    expect(literalCaps(files).map((each) => `${each.file}:${each.line} ${each.figure} ` +
-                                    each.how)).toEqual([
+    expect(literalCaps(files)(new Set(files.keys())).map((each) =>
+      `${each.file}:${each.line} ${each.figure} ${each.how}`)).toEqual([
       "w/src/a.ts:5 128 binds printable's bound max",
       "w/src/a.ts:6 80 binds cut's bound room",
       "w/src/a.ts:6 64 binds passes's bound most",
@@ -3065,6 +3148,11 @@ describe("the limits guard", () => {
       "w/src/f.ts:50 354 steps left, a bound",
       "w/src/f.ts:53 2 steps x, a bound",
       "w/src/f.ts:53 358 steps x, a bound",
+      "w/src/f.ts:54 360 steps at, a bound",
+      "w/src/f.ts:56 362 steps at, a bound",
+      "w/src/f.ts:57 364 is compared with index",
+      "w/src/f.ts:59 366 is compared with index",
+      "w/src/f.ts:62 368 is compared with m",
     ]);
   });
 
@@ -3076,7 +3164,11 @@ describe("the limits guard", () => {
       ["w/src/b.ts", "export const b = (v: string) => v.slice(0, 64);"],
       ["w/src/limits.ts", "export const WIDE_MAX = 300;"],
     ]);
-    const found = literalCaps(files);
+    const found = literalCaps(files)(new Set(files.keys()));
+    // A read in parts reads only the places in the files it is handed; the next, the rest.
+    const read = literalCaps(files);
+    expect(read(new Set(["w/src/b.ts"]))).toEqual([found[1]]);
+    expect(read(new Set(files.keys()))).toEqual(found);
     const sourced = new Set(files.keys());
     const owing = (lines: readonly string[]) => owedBranches([lines.join("\n")]);
     // The first branch names `w/src/a.ts`, which holds a cap; each names a file that is no source.
