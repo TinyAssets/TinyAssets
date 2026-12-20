@@ -24,7 +24,10 @@
  * module a source reaches by a relative specifier, however deep, is checked as the
  * workspace's own source is, a module outside every Worker's `src/` on the way read from disk.
  * A job (`job`, a workspace run in Node rather than deployed) is held the same way from its
- * own folder.
+ * own folder. A workspace names, too, the modules its closure never holds (`unreached`), each
+ * with its reason: a source anywhere in the closure that imports one, every way the walk reads
+ * an import, is refused by the path the import resolves to, however it is spelled: a plane's
+ * contract names none of the bindings it is the contract of (`postmaster-isolation-files.md`).
  *
  * Tripwires for our own code (a split spelling such as `env["GATEWAY_" + "KEYRING"]` is not
  * seen), not proof against deliberate evasion.
@@ -168,12 +171,24 @@ export interface ImportRules {
   readonly called: string;
   /** The names no source may use. */
   readonly banned: readonly BannedName[];
+  /** The modules its whole import closure never holds. */
+  readonly unreached?: readonly UnreachedModule[];
 }
+
+/** A module a workspace's import closure never holds, and why. */
+export interface UnreachedModule {
+  /** Its file, from `platform/` (`contract/src/files.ts`). */
+  readonly path: string;
+  /** Why the workspace never reaches it, as a problem says it. */
+  readonly reason: string;
+}
+
+/** A script's extension, which an import may leave off. */
+const EXTENSION = /\.(?:[cm]?[jt]s|tsx|jsx)$/;
 
 /** `specifier` from the source at `path`, as a path from `platform/` without its extension. */
 export function resolved(path: string, specifier: string): string {
-  return posix.normalize(posix.join(posix.dirname(path), specifier))
-    .replace(/\.(?:[cm]?[jt]s|tsx|jsx)$/, "");
+  return posix.normalize(posix.join(posix.dirname(path), specifier)).replace(EXTENSION, "");
 }
 
 /**
@@ -257,6 +272,14 @@ export function isolationProblems(rules: ImportRules, path: string, source: stri
     ts.forEachChild(node, (child) => visit(child, typed));
   };
   visit(file);
+  for (const specifier of relativeImports(path, source)) {
+    for (const module of rules.unreached ?? []) {
+      if (resolved(path, specifier) === module.path.replace(EXTENSION, "")) {
+        problems.push(`${path}: imports ${module.path}, which ${rules.called} never reaches: ` +
+                      module.reason);
+      }
+    }
+  }
   return problems;
 }
 
@@ -362,6 +385,8 @@ export function isolationTests(rules: ImportRules, tests: IsolationTests): void 
     it("finds nothing over the whole import closure", () => {
       const sources = reach(rules);
       expect(sources.size).toBeGreaterThan(0);
+      expect((rules.unreached ?? []).map((module) => module.path)
+        .filter((path) => !existsSync(join(PLATFORM, path)))).toEqual([]);
       expect([...sources].flatMap(([path, source]) => isolationProblems(rules, path, source)))
         .toEqual([]);
     });

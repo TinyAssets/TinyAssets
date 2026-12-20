@@ -1,8 +1,8 @@
 /**
  * The gateway's source keeps its key in one place and reaches no owner (research §1.4): its
- * banned names (`rules.ts`), held over its whole import closure by the platform's isolation
- * checker (`ci/kit/imports.ts`). What it may import is the layer table's
- * (`ci/kit/layers.ts`, `ci/guards/isolation.test.ts`).
+ * banned names and the modules it never reaches (`rules.ts`), held over its whole import
+ * closure by the platform's isolation checker (`ci/kit/imports.ts`). What it may import is
+ * the layer table's (`ci/kit/layers.ts`, `ci/guards/isolation.test.ts`).
  */
 import { describe, expect, it } from "vitest";
 
@@ -30,6 +30,10 @@ isolationTests(IMPORTS, {
     ["an absolute specifier", "import { x } from '/platform/owner/src/owner-do';"],
     ["a URL specifier", "import { x } from 'https://example.com/x.js';"],
     ["a type import by path", "export type T = import('../../owner/src/owner-do').OwnerDO;"],
+    ["the owner object's doors",
+     "import type { OwnerDoors } from '../../contract/src/owner-doors';"],
+    ["the owner object's door types",
+     "import type { DoorTypes } from '../../contract/src/owner';"],
   ],
   allows: [
     ["pi-ai, the runtime module and sibling sources", "gateway/src/probe.ts", [
