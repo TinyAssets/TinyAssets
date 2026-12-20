@@ -267,6 +267,12 @@ export const AGENT_ID_CHARS = 128;
  * the owner's verified token.
  */
 export const GRANT_ID_CHARS = 128;
+/**
+ * An owner's or a caller's principal, in code points (`text.ts` `principal`): every door and
+ * Worker that names an owner reads it so, and an outbox's message keeps its recipient
+ * (`owner/src/outbox.ts`), a name the owner gives.
+ */
+export const PRINCIPAL_CHARS = 512;
 /** The longest path an egress request names, as its row keeps it: visible ASCII. */
 export const EGRESS_PATH_MAX = 2048;
 /** An API key's name, in code points (`owner/src/keys.ts`; the doors say the same). */
