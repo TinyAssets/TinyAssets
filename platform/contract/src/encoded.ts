@@ -11,6 +11,8 @@
  * serialized to be measured, so a page never holds the copy it is measuring.
  */
 
+import { UTF8_BYTES } from "./text.ts";
+
 /**
  * The most UTF-8 bytes of JSON one answer's text holds: the strictest documented client
  * default, a technical ceiling. Claude Code keeps a tool's text result inline only up to
@@ -140,8 +142,12 @@ export function fitted(text: string, room: number): { text: string; bytes: numbe
       break;
     }
     used += cost;
-    bytes += pair ? 4 : c < 0x80 ? 1 : c < 0x800 ? 2 : 3;
-    i += pair ? 2 : 1;
+    bytes += pair ? UTF8_BYTES.pair : c < 0x80 ? 1 : c < 0x800 ? UTF8_BYTES.below800
+      : UTF8_BYTES.bmp;
+    i++;
+    if (pair) {
+      i++;
+    }
   }
   return { text: text.slice(0, i), bytes };
 }

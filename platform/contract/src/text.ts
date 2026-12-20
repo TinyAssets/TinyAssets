@@ -14,6 +14,12 @@ export function codePoints(value: string): number {
   return count;
 }
 
+/**
+ * UTF-8's widths past ASCII's one byte: a character below U+0800 takes two bytes, the rest of
+ * the BMP three (a lone surrogate too, written as U+FFFD), a surrogate pair's character four.
+ */
+export const UTF8_BYTES = Object.freeze({ below800: 2, bmp: 3, pair: 4 });
+
 /** Below this many UTF-16 units, a count by hand is the fastest (measured in Node 22). */
 const COUNTED_UNITS = 4096;
 /** The window a longer text is encoded through, a piece at a time, and let go. */
@@ -37,19 +43,19 @@ export function utf8Bytes(text: string): number {
       if (c < 0x80) {
         bytes += 1;
       } else if (c < 0x800) {
-        bytes += 2;
+        bytes += UTF8_BYTES.below800;
       } else if (c >= 0xd800 && c <= 0xdbff && i + 1 < text.length
                  && (text.charCodeAt(i + 1) & 0xfc00) === 0xdc00) {
-        bytes += 4;
+        bytes += UTF8_BYTES.pair;
         i++;
       } else {
-        bytes += 3;
+        bytes += UTF8_BYTES.bmp;
       }
     }
     return bytes;
   }
   const encoder = new TextEncoder();
-  const window = new Uint8Array(Math.min(WINDOW_BYTES, 3 * text.length));
+  const window = new Uint8Array(Math.min(WINDOW_BYTES, UTF8_BYTES.bmp * text.length));
   let bytes = 0;
   for (let rest = text; rest.length > 0;) {
     const { read, written } = encoder.encodeInto(rest, window);
