@@ -19,6 +19,19 @@ function streamOf(text: string): ReadableStream<Uint8Array> {
   return new Response(text).body!;
 }
 
+describe("the query a call may carry", () => {
+  it("takes a whole number or a version of any width, the vendor answering past its own", () => {
+    const anthropic = apiRules("anthropic-messages")!.query;
+    expect(anthropic["limit"]!.test("1000")).toBe(true);
+    expect(anthropic["limit"]!.test("100000")).toBe(true);
+    expect(anthropic["limit"]!.test("10a")).toBe(false);
+    const responses = apiRules("openai-responses")!.query;
+    expect(responses["client_version"]!.test("0.128.0")).toBe(true);
+    expect(responses["client_version"]!.test("1.2345678.0")).toBe(true);
+    expect(responses["client_version"]!.test("1.2")).toBe(false);
+  });
+});
+
 describe("the free calls", () => {
   it("cites a page and the day it was read for every free call", () => {
     expect(supportedApis()).toContain("anthropic-messages");

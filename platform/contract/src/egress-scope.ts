@@ -19,6 +19,7 @@
  */
 import { type ApiRules, apiRules, declaredApi, freeCall } from "./api-rules.ts";
 import { keyed, list, object, shape, text, valueAtPath } from "./checks.ts";
+import { DNS_LABEL_MAX } from "./limits.ts";
 import { Refusal } from "./refusal.ts";
 import { checkedRecord, type ModelRecord } from "./model-record.ts";
 
@@ -120,11 +121,15 @@ export interface Source {
   readonly key_exchange?: KeyExchange;
 }
 
+/** A provider's or an API's id, a header's name and an auth scheme, in characters. */
+const ID_CHARS = 64;
+const HEADER_CHARS = 64;
+const SCHEME_CHARS = 32;
 /** A pi-ai provider's or API's id. */
-export const ID = /^[a-z0-9][a-z0-9-]{0,63}$/;
+export const ID = new RegExp(`^(?=.{1,${ID_CHARS}}$)[a-z0-9][a-z0-9-]*$`);
 /** A header's name, lower case, as a record names one. */
-export const HEADER = /^[a-z0-9][a-z0-9-]{0,63}$/;
-const SCHEME = /^(?:[A-Za-z][A-Za-z0-9-]{0,31})?$/;
+export const HEADER = new RegExp(`^(?=.{1,${HEADER_CHARS}}$)[a-z0-9][a-z0-9-]*$`);
+const SCHEME = new RegExp(`^(?:(?=.{1,${SCHEME_CHARS}}$)[A-Za-z][A-Za-z0-9-]*)?$`);
 /** Visible ASCII: a secret is sent in a header, so it never holds a space, CR or LF. */
 export const TOKEN = /^[\x21-\x7e]+$/;
 const SCOPE = /^[\x20-\x7e]*$/;
@@ -147,6 +152,14 @@ const APIS_MAX = 8;
  * no field of a record, sealed or not, grows without bound.
  */
 export const URL_MAX = 2048;
+/** An endpoint's path, and a metered call's, in characters. */
+const API_PATH_MAX = 512;
+/** An OAuth client's id, in characters. */
+const CLIENT_ID_MAX = 512;
+/** A key of a path through a JSON body or answer, in characters. */
+const KEY_MAX = 64;
+/** The keys a metered call's model or output field is nested under. */
+const FIELD_KEYS_MAX = 4;
 
 /** Whether `host` (as the URL parser gives it) is an IP literal rather than a name. */
 function ipLiteral(host: string): boolean {
@@ -165,6 +178,13 @@ function ipLiteral(host: string): boolean {
 const REFUSED_SUFFIXES: readonly string[] = Object.freeze([
   "localhost", "local", "internal", "arpa",
 ]);
+
+/**
+ * A DNS label, as an egress destination and a callback name one: `DNS_LABEL_MAX` at most,
+ * underscores allowed, hyphens interior.
+ */
+export const DNS_LABEL =
+  new RegExp(`^(?=.{1,${DNS_LABEL_MAX}}$)[a-z0-9_](?:[a-z0-9_-]*[a-z0-9_])?$`);
 
 /** `outsideHost`'s rule in words, built from `REFUSED_SUFFIXES`, for a refusal to say why. */
 export const OUTSIDE_HOST_WORDS = "a public host name (no IP address, no single label, and " +
@@ -233,7 +253,7 @@ export function endpoint(value: unknown): Endpoint {
   return Object.freeze({
     origin: origin(fields["origin"]),
     paths: Object.freeze(list(fields["paths"], 1, PATHS_MAX, (path) => {
-      const checked = text(path, PATH, 512);
+      const checked = text(path, PATH, API_PATH_MAX);
       if (checked.includes("*") && !checked.endsWith("/*")) {
         throw new Refusal("invalid_source");
       }
@@ -368,7 +388,7 @@ export function oauthClient(fields: Record<string, unknown>): OAuthClient {
   const revocation = fields["revocation_endpoint"];
   const resource = fields["resource"];
   return {
-    client_id: text(fields["client_id"], TOKEN, 512),
+    client_id: text(fields["client_id"], TOKEN, CLIENT_ID_MAX),
     client_auth: clientAuth(fields["client_auth"]),
     token_endpoint: httpsUrl(fields["token_endpoint"]).href,
     ...(revocation === undefined ? {} : { revocation_endpoint: httpsUrl(revocation).href }),
@@ -572,7 +592,7 @@ export interface CreditRead {
   readonly none_when: readonly NoCredit[];
 }
 
-const PATH_KEY = /^[A-Za-z0-9_-]{1,64}$/;
+const PATH_KEY = new RegExp(`^[A-Za-z0-9_-]{1,${KEY_MAX}}$`);
 const PATH_MAX = 8;
 const NO_CREDIT_MAX = 8;
 
@@ -754,10 +774,10 @@ export interface Meter {
   readonly output_field: readonly string[];
 }
 
-const FIELD = /^[A-Za-z0-9_]{1,64}$/;
+const FIELD = /^[A-Za-z0-9_]+$/;
 
 function field(value: unknown): readonly string[] {
-  return Object.freeze(list(value, 1, 4, (key) => text(key, FIELD, 64)));
+  return Object.freeze(list(value, 1, FIELD_KEYS_MAX, (key) => text(key, FIELD, KEY_MAX)));
 }
 
 function meterOf(value: unknown): Meter | null {
@@ -769,7 +789,7 @@ function meterOf(value: unknown): Meter | null {
   if (typeof method !== "string" || !METHODS.includes(method)) {
     throw new Refusal("invalid_source");
   }
-  const path = text(fields["path"], /^\/[\x21-\x7e]{0,511}$/, 512);
+  const path = text(fields["path"], /^\/[\x21-\x7e]*$/, API_PATH_MAX);
   const holes = path.split("{model}").length - 1;
   const named = fields["model_field"] === null ? null : field(fields["model_field"]);
   if (holes > 1 || (holes === 1) === (named !== null)) {

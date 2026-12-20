@@ -73,7 +73,7 @@ import {
 import { navigation } from "../../contract/src/navigation";
 import { sourceFile } from "../../contract/src/paths";
 import { checkDestination } from "../../contract/src/policy-document";
-import { SOURCE_ID } from "../../contract/src/text";
+import { SOURCE_ID, SOURCE_ID_CHARS } from "../../contract/src/text";
 import type { Verified } from "../../contract/src/gateway";
 import {
   type GatewayCode, isGatewayCode, Refusal, REFUSALS, refusalOf,
@@ -305,8 +305,8 @@ async function connectConnector(context: ConnectContext) {
   }
   const host = new URL(sealing.upstream.base_url).hostname;
   if (!SOURCE_ID.test(host)) {
-    throw new Refusal("invalid", "the url's host is at most 64 characters, as a connection's " +
-                                  "source is");
+    throw new Refusal("invalid", `the url's host is at most ${SOURCE_ID_CHARS} characters, as a ` +
+                                  "connection's source is");
   }
   const name = body["display_name"] ?? host;
   if (typeof name !== "string") {

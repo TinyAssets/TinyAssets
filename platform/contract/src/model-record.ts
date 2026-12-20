@@ -70,18 +70,26 @@ export interface ModelRecord {
 /** pi-ai's thinking levels a map may name (`MODEL_THINKING_LEVELS`). */
 const LEVELS: readonly string[] = Object.freeze(["off", "minimal", "low", "medium", "high",
                                                  "xhigh", "max"]);
+/** A model's id and name at most: characters, and a name's UTF-16 units too. */
+export const NAME_UNITS = 200;
 /** The one rule for a model's id and name, the owner's object's and the gateway's alike. */
-export const MODEL_ID = /^[\x21-\x7e]{1,200}$/;
-/** A name: 1 to 200 characters, none a control character, and at most 200 UTF-16 units. */
-const NAME = /^[^\p{Cc}]{1,200}$/u;
-const NAME_UNITS = 200;
+export const MODEL_ID = new RegExp(`^[\\x21-\\x7e]{1,${NAME_UNITS}}$`);
+/** A name: 1 to `NAME_UNITS` characters, none a control character, and as many UTF-16 units. */
+const NAME = new RegExp(`^[^\\p{Cc}]{1,${NAME_UNITS}}$`, "u");
 /** Dollars per million tokens. */
 const PRICE_MAX = 1_000_000;
 /** A context window, an output limit and a tier's threshold, in tokens. */
 const TOKENS_MAX = 100_000_000;
-/** A provider's value for a thinking level: a word it takes. */
-const LEVEL_VALUE = /^[\x21-\x7e]{1,64}$/;
+/**
+ * A provider's value for a thinking level: a word it takes, no width of its own, as the
+ * record's (`MODEL_RECORD_MAX`, the connection's sealed blob) bounds it.
+ */
+const LEVEL_VALUE = /^[\x21-\x7e]+$/;
 const TIERS_MAX = 16;
+/** The top of a JPEG encoder's quality scale, which a resize's `jpegQuality` is on. */
+const JPEG_QUALITY_MAX = 100;
+/** What a model takes in, each once. */
+const INPUTS: readonly unknown[] = Object.freeze(["text", "image"]);
 
 function price(value: unknown): number {
   if (typeof value !== "number" || !Number.isFinite(value) || value < 0 || value > PRICE_MAX) {
@@ -167,7 +175,7 @@ function inputLimits(value: unknown): NonNullable<ModelRecord["inputLimits"]> {
       ...(resize === undefined ? {} : { resize: Object.freeze({
         ...integers(only(resize, ["maxWidth", "maxHeight", "maxBytes"]),
                     ["maxWidth", "maxHeight", "maxBytes"]),
-        ...integers(only(resize, ["jpegQuality"]), ["jpegQuality"], 100),
+        ...integers(only(resize, ["jpegQuality"]), ["jpegQuality"], JPEG_QUALITY_MAX),
       }) }),
     }) }),
   });
@@ -185,9 +193,8 @@ export function checkedRecord(value: unknown): ModelRecord {
     throw new Refusal("invalid_source");
   }
   const input = fields["input"];
-  if (!Array.isArray(input) || input.length < 1 || input.length > 2
-      || new Set(input).size !== input.length
-      || input.some((kind) => kind !== "text" && kind !== "image")) {
+  if (!Array.isArray(input) || input.length < 1 || new Set(input).size !== input.length
+      || input.some((kind) => !INPUTS.includes(kind))) {
     throw new Refusal("invalid_source");
   }
   return Object.freeze({

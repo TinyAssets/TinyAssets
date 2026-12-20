@@ -6,10 +6,11 @@
 import { canonical } from "./canonical.ts";
 import { sha256Hex } from "./digest.ts";
 import { Refusal } from "./refusal.ts";
-import { codePoints, isPrintable } from "./text.ts";
+import { codePoints, isPrintable, NAME_CHARS } from "./text.ts";
 import { ARGUMENTS_CHARS } from "./limits.ts";
 import { type RingRequest, ringRequest } from "./gateway.ts";
 import { hand } from "./handed.ts";
+import { SUBSCRIPTION_HEX } from "./ids.ts";
 import type { WakeKind } from "./wake-records.ts";
 
 /** What a wake says changed: mail to the agent, a room's rows, or the board's. */
@@ -53,7 +54,7 @@ export function follows(args: unknown): Follows {
   const { board = false, rooms = [] } = args as { board?: unknown; rooms?: unknown };
   if (typeof board !== "boolean" || !Array.isArray(rooms)
       || !rooms.every((room) => typeof room === "string" && room.startsWith(ROOM_PREFIX)
-                      && codePoints(room) <= 256 && isPrintable(room))
+                      && codePoints(room) <= NAME_CHARS && isPrintable(room))
       || new Set(rooms).size !== rooms.length) {
     throw new Refusal("invalid",
                       "board is true or false, and rooms are room collections, each once");
@@ -68,7 +69,8 @@ export function follows(args: unknown): Follows {
  */
 export function subscriptionId(principal: string, url: string, name: string,
                                args: unknown): string {
-  return "sub_" + sha256Hex(canonical([principal, url, name, args])).slice(0, 32);
+  return "sub_"
+    + sha256Hex(canonical([principal, url, name, args])).slice(0, SUBSCRIPTION_HEX);
 }
 
 /** The wake's one line, for a kind whose body is text: the change and where to read it. */
