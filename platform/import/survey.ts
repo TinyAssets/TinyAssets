@@ -127,11 +127,11 @@ export interface Archived {
   readonly size: number;
   readonly tables: readonly TableCount[];
   /**
-   * Whose rows of a shared store's tables are kept (`StoreRule` `owner`): those whose
-   * `column` is one of `actors`, each the owner's by `attributeOwned`; null for an owner's
-   * own store, every row kept.
+   * Whose rows of a shared store's table are kept (`StoreRule` `owner`): those whose `rowid`
+   * is in `rows`, each the owner's by `attributeOwned`; null for an owner's own store, every
+   * row kept.
    */
-  readonly owner: { readonly column: string; readonly actors: readonly string[] } | null;
+  readonly owner: { readonly rows: readonly number[] } | null;
 }
 
 /** A store's tables, as the census counts them: where its rule is, and each table. */
@@ -708,79 +708,116 @@ function fleetStores(shared: string, problems: Problem[], stores: StoreCount[]) 
 }
 
 /**
- * Each owned shared table's rows given out (`RowOwner`), once every owner's image is read:
- * an imported owner's archived to them at `.records/shared/<store>` (`owner`, so the bundle
- * copies theirs alone), the platform's own and a withheld owner's counted apart, and each
- * actor no imported owner answers to refused (`orphan_row`, by its digest, placed on the
- * host). The store's count in `stores` becomes what the bundles copy, and what drops.
+ * The old stack's record of which universe was whose (`universe_owner.py`), as the owner-box
+ * move carried it into each image's main stores: at its root and in each listed center. Only
+ * a record naming the image's own owner counts; a founder's home was theirs before its record
+ * was written (`backfill_from_founder_home`), so it holds from the start (`since` null).
  */
-function attributeOwned(owned: readonly OwnedStore[], owners: readonly Owner[],
-                        facts: ErasureFacts, problems: Problem[], stores: StoreCount[]):
-  { rows: Record<string, SharedRows>; orphans: number } {
-  const live = owners.filter((owner) => owner.erasure === null);
-  const byPrincipal = new Map(live.map((owner) => [owner.principal, owner]));
-  const withheld = new Set(owners.filter((owner) => owner.erasure !== null)
-    .map((owner) => owner.principal));
-  const byCenter = new Map<string, Owner[]>();
-  for (const owner of live) {
-    for (const center of owner.centers) {
-      byCenter.set(center.name, [...(byCenter.get(center.name) ?? []), owner]);
+interface Binding {
+  readonly universe: string;
+  readonly owner: Owner;
+  readonly since: number | null;
+}
+
+function imageBindings(root: string, owner: Owner): Binding[] {
+  const found: Binding[] = [];
+  const stores = [join(root, ".tinyassets.db")];
+  const isFile = (path: string) => lstatExists(path) && lstatSync(path).isFile();
+  if (isFile(join(root, ".centers.db"))) {
+    for (const row of rows(join(root, ".centers.db"), "centers")) {
+      const center = String(row["center"]);
+      if (CENTER_NAME.test(center)) {
+        stores.push(join(root, center, ".tinyassets.db"));
+      }
     }
   }
-  // `account_for_actor`: a person is their own account; `universe:<id>` is its owner's.
-  const ownerOf = (actor: string): Owner | null => {
-    const text = actor.trim();
-    if (text.startsWith("universe:")) {
-      const holders = byCenter.get(text.slice("universe:".length)) ?? [];
-      return holders.length === 1 ? holders[0]! : null;
+  for (const path of stores.filter(isFile)) {
+    for (const row of rows(path, "universe_owner")) {
+      if (String(row["owner_id"]) === owner.principal) {
+        found.push({ universe: String(row["universe_id"]), owner,
+                     since: row["source"] === "founder_home" ? null
+                       : Number(row["bound_at"]) * 1000 });
+      }
     }
-    return byPrincipal.get(text) ?? null;
+  }
+  return found;
+}
+
+/**
+ * Each owned shared table's rows given out (`RowOwner`), once every image is read, row by
+ * row as the old stack charged them: a principal to that imported owner; `universe:<id>` to
+ * the one owner whose record of it (`Binding`) held when the row was written, an imported
+ * owner's archived and a withheld owner's withheld. An imported owner's rows are archived to
+ * them at `.records/shared/<store>` (`owner`, by `rowid`, so the bundle copies exactly
+ * these); the platform's own and a withheld owner's are counted apart; each actor that
+ * reaches no one is refused (`orphan_row`, by its digest, placed on the host). The store's
+ * count in `stores` becomes what the bundles copy, and what drops.
+ */
+function attributeOwned(owned: readonly OwnedStore[], owners: readonly Owner[],
+                        bindings: readonly Binding[], facts: ErasureFacts, problems: Problem[],
+                        stores: StoreCount[]):
+  { rows: Record<string, SharedRows>; orphans: number } {
+  const byPrincipal = new Map(owners.filter((owner) => owner.erasure === null)
+    .map((owner) => [owner.principal, owner]));
+  const withheld = new Set(owners.filter((owner) => owner.erasure !== null)
+    .map((owner) => owner.principal));
+  // `account_for_actor`: a person is their own account; `universe:<id>` is its owner's, by
+  // the record that held at `when` (ms); none, or two owners' records, is no one's.
+  const ownerOf = (actor: string, when: number): Owner | null => {
+    if (!actor.startsWith("universe:")) {
+      return byPrincipal.get(actor) ?? null;
+    }
+    const universe = actor.slice("universe:".length);
+    const holders = new Set(bindings.filter((binding) => binding.universe === universe
+      && (binding.since === null || binding.since <= when)).map((binding) => binding.owner));
+    return holders.size === 1 ? [...holders][0]! : null;
   };
-  const rows: Record<string, SharedRows> = {};
+  const counted: Record<string, SharedRows> = {};
   let orphans = 0;
   for (const store of owned) {
-    const { column, platform } = store.owner;
+    const { column, at, platform } = store.owner;
     const db = openStore(store.path);
     try {
       for (const table of store.tables.filter((t) => t.use === "archive")) {
-        const at = `shared/${store.name}/${table.table}`;
+        const where = `shared/${store.name}/${table.table}`;
         const count = { archive: 0, platform: 0, withheld: 0, orphan: 0 };
-        const actors = new Map<Owner, string[]>();
+        const given = new Map<Owner, number[]>();
+        const refused = new Set<string>();
         const own = platform === null ? "0" : `${quoted(platform.column)} = ?`;
-        const groups = db.prepare(`SELECT ${quoted(column)} AS actor, ${own} AS own, ` +
-                                  `COUNT(*) AS n FROM ${quoted(table.table)} GROUP BY 1, 2 ` +
-                                  "ORDER BY 1, 2")
+        const found = db.prepare(`SELECT rowid AS id, ${quoted(column)} AS actor, ` +
+                                 `${quoted(at)} AS at, ${own} AS own FROM ` +
+                                 `${quoted(table.table)} ORDER BY rowid`)
           .all(...(platform === null ? [] : [platform.value]));
-        for (const group of groups) {
-          const actor = String(group["actor"] ?? "");
-          const n = Number(group["n"]);
-          const owner = ownerOf(actor);
-          if (owner !== null) {
-            count.archive += n;
-            const mine = actors.get(owner) ?? [];
-            actors.set(owner, mine.includes(actor) ? mine : [...mine, actor]);
-          } else if (withheld.has(actor.trim()) || names(facts, actor)) {
-            count.withheld += n;
-          } else if (platform !== null && actor === platform.actor && Number(group["own"]) === 1) {
-            count.platform += n;
+        for (const row of found) {
+          const actor = String(row["actor"] ?? "");
+          const text = actor.trim();
+          const owner = ownerOf(text, Date.parse(String(row["at"] ?? "")));
+          if (owner !== null && owner.erasure === null) {
+            count.archive += 1;
+            given.set(owner, [...(given.get(owner) ?? []), Number(row["id"])]);
+          } else if (owner !== null || withheld.has(text) || names(facts, actor)) {
+            count.withheld += 1;
+          } else if (platform !== null && actor === platform.actor && Number(row["own"]) === 1) {
+            count.platform += 1;
           } else {
-            count.orphan += n;
-            problems.push({ code: "orphan_row", at: `${at}/${hidden(actor)}`, place: store.path });
+            count.orphan += 1;
+            if (!refused.has(actor)) {
+              refused.add(actor);
+              problems.push({ code: "orphan_row", at: `${where}/${hidden(actor)}`,
+                              place: store.path });
+            }
           }
         }
-        for (const [owner, mine] of actors) {
-          const sql = `SELECT COUNT(*) AS n FROM ${quoted(table.table)} WHERE ` +
-            `${quoted(column)} IN (${mine.map(() => "?").join(", ")})`;
+        for (const [owner, rowids] of given) {
           owner.tree.archived.push({
             path: `${IMPORTED}/${RECORDS}/shared/${store.name}`, source: store.path, whole: false,
-            size: lstatSync(store.path).size,
-            tables: [{ ...table, rows: Number(db.prepare(sql).get(...mine)!["n"]) }],
-            owner: { column, actors: mine },
+            size: lstatSync(store.path).size, tables: [{ ...table, rows: rowids.length }],
+            owner: { rows: rowids },
           });
         }
-        rows[at] = count;
+        counted[where] = count;
         orphans += count.orphan;
-        const index = stores.findIndex((counted) => counted.at === `shared/${store.name}`);
+        const index = stores.findIndex((each) => each.at === `shared/${store.name}`);
         stores[index] = {
           at: `shared/${store.name}`,
           tables: [...stores[index]!.tables.filter((t) => t.table !== table.table),
@@ -792,7 +829,7 @@ function attributeOwned(owned: readonly OwnedStore[], owners: readonly Owner[],
       db.close();
     }
   }
-  return { rows, orphans };
+  return { rows: counted, orphans };
 }
 
 /**
@@ -1018,8 +1055,18 @@ export function survey(copy: Copy): Fleet {
     }
     return surveyVolume(owner, copy, pins.get(volume?.uid ?? -1) ?? null, matcher);
   });
-  // The owned shared stores' rows, once every owner's centers are read.
-  const shared = attributeOwned(owned, owners, facts, problems, stores);
+  // The owned shared stores' rows, once every image's ownership records are read: a withheld
+  // owner's too, whose image is read for its tombstones already, so their universes are not
+  // given to an owner who made a center of the same name since.
+  const bindings = owners.flatMap((owner) => {
+    const uid = owner.volume?.uid;
+    if (uid === undefined || !pins.has(uid)) {
+      return [];
+    }
+    const mounted = copy.volume(uid);
+    return "problem" in mounted ? [] : imageBindings(mounted.root, owner);
+  });
+  const shared = attributeOwned(owned, owners, bindings, facts, problems, stores);
   orphans.shared_rows = shared.orphans;
   for (const pin of copy.manifest.snapshots) {
     if (!owners.some((owner) => owner.uid === pin.uid)) {

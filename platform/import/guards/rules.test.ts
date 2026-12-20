@@ -48,6 +48,14 @@ describe("rule 0", () => {
     }
   });
 
+  it("keeps each upload's record (name, type, digest) wherever its run store is, beside the " +
+     "upload the image's custody carries", () => {
+    for (const level of [ROOT, CENTER]) {
+      const runs = level[".runs.db"]!;
+      expect(runs.kind === "store" && tableUse(runs, "run_file_objects")).toBe("archive");
+    }
+  });
+
   it("carries live only the admission, tier, tombstones, policy and collections", () => {
     const carried = [SHARED, ACCOUNT, ROOT, CENTER, SESSIONS].flatMap((level) => rules(level))
       .flatMap(([name, rule]) => rule.kind === "store" && typeof rule.tables === "object"

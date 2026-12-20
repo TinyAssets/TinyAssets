@@ -97,6 +97,23 @@ export function branchVersion(id: string, publisher: string, branch = `bd-${id}`
           null, "active", null, null, null, 86400, 1];
 }
 
+/**
+ * The old stack's record that `universe` is `owner`'s (`universe_owner.py`), written into the
+ * main store in `dir` (an image root or a center) as the owner-box move carried it, bound at
+ * `at` (an ISO time).
+ */
+export function bindUniverse(dir: string, universe: string, owner: string, at: string,
+                             source = "creation"): void {
+  mkdirSync(dir, { recursive: true });
+  const db = new DatabaseSync(join(dir, ".tinyassets.db"));
+  db.exec("CREATE TABLE IF NOT EXISTS universe_owner (universe_id TEXT PRIMARY KEY, " +
+          "owner_id TEXT NOT NULL, bound_at REAL NOT NULL, source TEXT NOT NULL " +
+          "CHECK (source IN ('creation', 'founder_home')))");
+  db.prepare("INSERT INTO universe_owner VALUES (?, ?, ?, ?)")
+    .run(universe, owner, Date.parse(at) / 1000, source);
+  db.close();
+}
+
 /** A store made at `path` from DDL and rows. */
 export function makeStore(path: string, sql: string,
                           rows: Readonly<Record<string, readonly unknown[][]>> = {},

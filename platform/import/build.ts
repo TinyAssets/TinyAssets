@@ -209,8 +209,8 @@ function tablesCopy(archived: Archived, to: string): void {
       if (owner === null) {
         db.exec(copy);
       } else {
-        db.prepare(`${copy} WHERE ${quoted(owner.column)} IN ` +
-                   `(${owner.actors.map(() => "?").join(", ")})`).run(...owner.actors);
+        db.prepare(`${copy} WHERE rowid IN (SELECT value FROM json_each(?))`)
+          .run(JSON.stringify(owner.rows));
       }
     }
     db.exec("DETACH DATABASE src");

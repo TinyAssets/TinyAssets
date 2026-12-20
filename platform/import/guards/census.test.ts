@@ -25,7 +25,8 @@ import { ERASURE_SOURCES } from "../erasure";
 import { TAR_MEMBER_MAX } from "../tar";
 import { newTree, walkUser } from "../survey";
 import {
-  ALICE, BAD_NAME, BOB, BRANCH_VERSIONS, branchVersion, deletionJob, DORA, ERASED, ERASING,
+  ALICE, BAD_NAME, bindUniverse, BOB, BRANCH_VERSIONS, branchVersion, deletionJob, DORA, ERASED,
+  ERASING,
   type Fixture, fixture, FOUNDER, keyOf, makeStore, NEWBIE, NEWBIE_UID, sha, sparse, unmergedStore,
 } from "./fixture";
 
@@ -58,6 +59,10 @@ function state(root: string): string[] {
   walk(Buffer.from(root));
   return found;
 }
+
+/** Before and after the commons' versions were published (`branchVersion`). */
+const BEFORE = "2026-08-01T00:00:00Z";
+const AFTER = "2026-10-01T00:00:00Z";
 
 describe("the census", () => {
   it("counts the backup copy exactly, ready to import", () => {
@@ -442,17 +447,27 @@ describe("rule 0", () => {
   });
 
   it("archives each owner's own rows of the commons' copy of their published branch versions " +
-     "to them alone, by their principal or a center of theirs, as the old stack charged them, " +
-     "and counts apart the platform's own and an erased owner's", () => {
+     "to them alone, by their principal or a universe the old stack recorded as theirs when " +
+     "it published, and counts apart the platform's own and a withheld owner's", () => {
     const f = fresh();
+    // The old stack's ownership records, as the move carried them into each image.
+    bindUniverse(f.tree(ALICE), "novel", ALICE, BEFORE);
+    // An image's copy of a record naming another owner is that owner's, never the image's.
+    bindUniverse(f.tree(BOB), "novel", ALICE, BEFORE);
+    // A founder's home, backfilled after its versions (`backfill_from_founder_home`).
+    bindUniverse(f.tree(ALICE), "old", ALICE, AFTER, "founder_home");
+    bindUniverse(join(f.tree(BOB), "main"), "main", BOB, BEFORE);
+    bindUniverse(f.tree(DORA), "diary", DORA, BEFORE);
     makeStore(join(f.work, "data", "_data", ".published", ".runs.db"), BRANCH_VERSIONS, {
       branch_versions: [
         branchVersion("v1", ALICE), branchVersion("v2", ALICE), branchVersion("v3", BOB),
-        // `account_for_actor`: a universe acting as itself is its owner's.
+        // `account_for_actor`: a universe acting as itself is its owner's (`owner_of`).
         branchVersion("v4", "universe:novel"), branchVersion("v5", "universe:old"),
         branchVersion("v6", "universe:main"),
-        // Withheld, as the owner is: a tombstoned principal, an erased admission.
+        // Withheld, as the owner is: a tombstoned principal, an erased admission, and a
+        // universe of an owner whose erasure is not through.
         branchVersion("v7", "user_gone"), branchVersion("v8", ERASED),
+        branchVersion("v10", "universe:diary"),
         // `selector_dispatch.py`: the platform's default selector, published by the platform.
         branchVersion("v9", "platform", "platform_default_selector_v1_20260521"),
       ],
@@ -462,51 +477,49 @@ describe("rule 0", () => {
     expect(ready).toBe(true);
     expect(report["stores"])
       .toMatchObject({ "shared/.published/.runs.db/branch_versions archive": 6,
-                       "shared/.published/.runs.db/branch_versions drop": 3 });
+                       "shared/.published/.runs.db/branch_versions drop": 4 });
     expect(report["shared_rows"]).toEqual({
       "shared/.published/.runs.db/branch_versions":
-        { archive: 6, platform: 1, withheld: 2, orphan: 0 },
+        { archive: 6, platform: 1, withheld: 3, orphan: 0 },
     });
     const path = `${IMPORTED}/.records/shared/.published/.runs.db`;
     const records = (principal: string) => fleet.owners
       .find((owner) => owner.principal === principal)!.tree.archived
       .filter((item) => item.path === path)
-      .map((item) => ({ path: item.path, owner: item.owner, tables: item.tables }));
+      .map((item) => ({ rows: item.owner!.rows.length, tables: item.tables }));
     expect(records(ALICE)).toEqual([{
-      path, owner: { column: "publisher", actors: ["universe:novel", "universe:old", ALICE] },
-      tables: [{ table: "branch_versions", use: "archive", rows: 4 }],
+      rows: 4, tables: [{ table: "branch_versions", use: "archive", rows: 4 }],
     }]);
     expect(records(BOB)).toEqual([{
-      path, owner: { column: "publisher", actors: ["universe:main", BOB] },
-      tables: [{ table: "branch_versions", use: "archive", rows: 2 }],
+      rows: 2, tables: [{ table: "branch_versions", use: "archive", rows: 2 }],
     }]);
     expect(records(FOUNDER)).toEqual([]);
   });
 
   it("refuses each row of a shared store it can give no imported owner, by its actor's digest " +
      "on the host alone: the host's, the platform's beyond its selector, an empty one, an " +
-     "unknown principal, a center no one holds or two do", () => {
+     "unknown principal, a universe no record names, one two owners' records name, and one " +
+     "recorded only after it published", () => {
     const f = fresh();
-    // The founder lists a center `main` too, so `universe:main` names two owners' centers.
-    mkdirSync(join(f.tree(FOUNDER), "main"));
-    const centers = new DatabaseSync(join(f.tree(FOUNDER), ".centers.db"));
-    centers.prepare("INSERT INTO centers (center) VALUES ('main')").run();
-    centers.close();
+    bindUniverse(join(f.tree(BOB), "main"), "main", BOB, BEFORE);
+    bindUniverse(f.tree(FOUNDER), "main", FOUNDER, BEFORE);
+    // A center Bob made after the move under the name of a universe whose owner is gone.
+    bindUniverse(f.tree(BOB), "u-gone", BOB, AFTER);
     const actors = ["host", "system", "", "user_stranger", "universe:nowhere", "universe:main",
-                    "platform"];
+                    "platform", "universe:u-gone"];
     makeStore(join(f.work, "data", "_data", ".published", ".runs.db"), BRANCH_VERSIONS, {
       branch_versions: [...actors.map((actor, n) => branchVersion(`v${n}`, actor)),
                         branchVersion("v9", "host")],
     });
     const { report, ready, table } = census(f.copy, TIERS);
     expect(ready).toBe(false);
-    expect(report["problems"]).toEqual({ orphan_row: 7 });
+    expect(report["problems"]).toEqual({ orphan_row: 8 });
     expect(report["owners"]).toMatchObject({
-      orphan_rows: { admission: 0, plans: 0, volumes: 0, apps: 0, shared_rows: 8 },
+      orphan_rows: { admission: 0, plans: 0, volumes: 0, apps: 0, shared_rows: 9 },
     });
     expect(report["shared_rows"]).toEqual({
       "shared/.published/.runs.db/branch_versions":
-        { archive: 0, platform: 0, withheld: 0, orphan: 8 },
+        { archive: 0, platform: 0, withheld: 0, orphan: 9 },
     });
     expect(report["stores"])
       .toMatchObject({ "shared/.published/.runs.db/branch_versions archive": 0 });
@@ -516,6 +529,33 @@ describe("rule 0", () => {
       expect(table).toContain(`fleet\tplace ${at}\t"data/_data/.published/.runs.db"\n`);
       expect(JSON.stringify(report)).not.toContain(sha(actor).slice(0, 12));
     }
+  });
+
+  it("carries each upload in an image's run-file custody verbatim as the owner's, drops the " +
+     "store's own lock, index and an interrupted write, and refuses anything else there and " +
+     "any file in the image's old platform folder", () => {
+    const f = fresh();
+    const custody = join(f.tree(ALICE), ".run-file-custody");
+    const upload = `${sha("upload").slice(0, 32)}.body`;
+    mkdirSync(custody);
+    writeFileSync(join(custody, upload), "the owner's upload");
+    writeFileSync(join(custody, ".blob-root.lock"), "");
+    writeFileSync(join(custody, ".blob-index.json"), "{}");
+    writeFileSync(join(custody, `.blob-tmp-${sha("tmp").slice(0, 32)}`), "half");
+    mkdirSync(join(f.tree(ALICE), ".platform", "owners", "7"), { recursive: true });
+    let { report, ready, fleet } = census(f.copy, TIERS);
+    expect(report["problems"]).toEqual({});
+    expect(ready).toBe(true);
+    const alice = fleet.owners.find((owner) => owner.principal === ALICE)!;
+    expect(alice.tree.carried.filter((item) => item.path.includes(".run-file-custody"))
+      .map((item) => [item.path, item.size]))
+      .toEqual([[`${IMPORTED}/.run-file-custody/${upload}`, "the owner's upload".length]]);
+    writeFileSync(join(custody, "notes.txt"), "?");
+    writeFileSync(join(f.tree(ALICE), ".platform", "owners", "7", "status.json"), "{}");
+    ({ report, ready } = census(f.copy, TIERS));
+    expect(ready).toBe(false);
+    expect(report["unknown_entries"]).toEqual({ "root/.run-file-custody/#": 1,
+                                                "root/.platform/status.json": 1 });
   });
 
   it("refuses a name a platform rule gives where no rule places it, naming it, and a name that " +

@@ -60,6 +60,29 @@ code that writes each name, read here at main `bd964b4b5` (`tinyassets/`, read o
   `DEFAULT_SELECTOR_BRANCH_DEF_ID`); the parameter's default is `""`. A center's name in an
   image is the universe's id: the move made each image's centers list from the universes it
   admitted (`Centers(tree).create`).
+- **Whose a universe was** (at the review of `67fe67557`). `account_for_actor` charges
+  `universe:<id>` by the ownership record (`universe_owner.py` `owner_of`: `universe_owner`,
+  `universe_id`, `owner_id`, `bound_at`, `source`), not by who holds a folder of that name. A
+  center's name is the caller's (`Centers.create` takes any `[A-Za-z0-9_-]{1,128}`,
+  `api/universe.py` a `supplied_id`), so after the move an owner can make a center named for
+  another owner's universe. The record is written once and never rebound (`record_creation`,
+  `OwnershipConflict`), and the move carried each row of it into its owner's image by its
+  universe (`box_layout_migration.py`: `universe_owner`, `centers=("universe_id",)`); `reh2`'s
+  images hold 6 such rows for 6 centers (`root/.tinyassets.db/universe_owner`). A record made
+  in an image since is `creation`, bound after the move, so after every row the commons holds
+  (its rows are the move's copies). A founder's home was recorded only when the table was
+  made (`backfill_from_founder_home`, `founder_home`), after versions published from it. The
+  broker's own record of admitted centers (`center_admissions`) is not in `reh2`'s copy.
+- **What an image's run-file custody holds** (at the same review). The box keeps each upload
+  or captured file at `.run-file-custody/<file_id>.body` (`run_file_capture.py`
+  `_physical_store`; `run_files.py` `_ID`, `uuid4().hex`), beside the blob store's
+  `.blob-root.lock`, `.blob-index.json` and `.blob-tmp-<32 hex>` writes (`blob_proof.py`); the
+  move sent each body to its owner's image (`blob_targets`). Its record, `run_file_objects`
+  (name, media type, SHA-256, size, owner, universe), was dropped with the runs. `reh2`'s
+  images hold 3 such records. Nothing in the import placed an upload. An image's `.platform`
+  has no writer in the box: `command_center_layout.py`'s `.platform/cc-<ulid>/` is a design
+  no code carries out, the CLI homes and vaults the move dropped or removed, and it sent no
+  `.platform` file to an owner (`classify`).
 - **The broker's outbound proxy.** `outbound_connections.py` `broker_dispatch_config` keeps
   each grant's egress proxy state and `audit.jsonl` at `.outbound-proxy/<sha256 of the grant>/`
   beside the ledger, `.broker/outbound.db`.
@@ -111,9 +134,12 @@ code that writes each name, read here at main `bd964b4b5` (`tinyassets/`, read o
 5. **`.published/.runs.db`'s `branch_versions` is archived to each owner, their rows alone, as
    the old stack charged them**: a new rule shape, `owned(table, RowOwner, why)`, a shared
    store whose rows each name an actor (`publisher`). Once every image is read, the survey
-   gives each distinct actor out (`attributeOwned`): to the imported owner whose principal it
-   is, or whose centers list holds `universe:<id>`'s center (one owner only); the builder
-   copies exactly those actors' rows (`tablesCopy`, `WHERE "publisher" IN (...)`), at
+   gives each row out (`attributeOwned`): to the imported owner whose principal it names,
+   or, for `universe:<id>`, to the one owner whose image's ownership record of `<id>` held when
+   the row was published (`bound_at` at or before `published_at`, or a founder's home), read
+   from every pinned image, a withheld owner's too, never from center names. A withheld
+   owner's universe is withheld; two owners' records, or none, refuse it. The builder copies
+   exactly those rows (`tablesCopy`, by `rowid`), at
    `imported/.records/shared/.published/.runs.db`, listed in the README. The store's
    `archive` count in the report is the sum of those rows, what the bundles copy (the
    exclusion list's owners aside, as for any store of theirs); its `drop` count is the next
@@ -126,7 +152,8 @@ code that writes each name, read here at main `bd964b4b5` (`tinyassets/`, read o
 
    Every other row is refused, never dropped: one `orphan_row` per actor, by its digest, its
    place the store, on the host alone (`host`, `system`, `""`, the platform beyond its
-   selector, a principal no identity holds, a center no imported owner or two hold), counted
+   selector, a principal no identity holds, a universe no record or two owners' records
+   name, or one recorded only after it published), counted
    in `orphan_rows` `shared_rows` and `shared_rows` `orphan`. Rejected: a named drop for the
    host's and the empty actor's rows. Nothing in the code shows them the platform's own data
    rather than a person's (a host call carries the operator's subject), so they are read on
@@ -143,7 +170,13 @@ code that writes each name, read here at main `bd964b4b5` (`tinyassets/`, read o
    writes it on a `place <at>` line, from the run's work folder, as JSON text or `hex:` and its
    bytes (`census.ts` `placeIn`). `checklist.md` says how to read them on the import host and
    how each is settled. The `#` entries stay refused by their digest until then.
-10. **No owner data is dropped unread here.** Every store with an owner's rows is archived
+10. **An image's uploads are carried, verbatim** (`IMAGE_CUSTODY`): each `<file_id>.body` is
+    the owner's (a minted `user` rule), at `imported/.run-file-custody/`, and its record,
+    `run_file_objects`, is archived with the run store (`RUNS`), so the name, type and digest
+    of each are kept. The store's lock, index and interrupted writes drop; anything else
+    there is refused. An image's `.platform` is `hollow`: folders only. Both leave
+    `DATA_ROOT_RUNTIME`, which dropped them whole on main.
+11. **No owner data is dropped unread here.** Every store with an owner's rows is archived
     (`knowledge.db`, `story.db`, the legacy six, both `rules.db`, `.published/.runs.db`); what
     drops is runtime, credentials, the commons' catalogue, the platform's own selector, a
     withheld owner's rows, or folders the move emptied, each counted.
@@ -185,6 +218,25 @@ against that head. Then the code: 11 files, 272 tests pass.
 - `bundle.test.ts` "... as many as the census counts": the bundles' rows, `universe:` rows
   among them, sum to the census's `archive` count.
 
+At the review of `67fe67557`, tests first again: 5 failed against that head. Then the code:
+11 files, 274 tests pass.
+
+- `census.test.ts` "archives each owner's own rows ... by their principal or a universe the
+  old stack recorded as theirs when it published ...": `universe:<id>` rows reach the owner
+  whose image's `universe_owner` record held at `published_at`, a founder's home bound since
+  among them; a record in another owner's image naming the first counts as the first's; a
+  withheld owner's universe is withheld; rows counted by `rowid`.
+- "refuses each row of a shared store ...": now also a universe whose only record is dated
+  after its row, and two owners' records of one universe: 8 `orphan_row` for 9 rows.
+- "carries each upload in an image's run-file custody as the owner's ...": the upload alone
+  carried, its size counted; the lock, index and an interrupted write dropped; a stray file in
+  the custody and a file in the image's `.platform` each refused and placed.
+- `bundle.test.ts` "... never a withheld owner's universe to an owner who made a center of
+  its name since": Bob's center `diary`, made after Dora's universe `diary` published, takes
+  none of its rows.
+- `rules.test.ts` "keeps each upload's record ... wherever its run store is": `run_file_objects`
+  archived at the root and a center's top.
+
 ## Mutations
 
 Each run against `guards/census.test.ts`, `guards/rules.test.ts` and
@@ -212,6 +264,21 @@ At the review of `b04e6de69` (110 tests), each caught:
   `.platform` or `.agent-sessions` dropped whole: 1 each. The custody dropped whole: 1;
   without its lock: 2. `SHARED` filled from every data root runtime name: 1.
 
+At the review of `67fe67557` (112 tests), 21, each caught:
+
+- `tablesCopy` keeping every row: 1 fails. No time check on a universe's record: 2. A
+  founder's home bound only from its record's time: 1. Two owners' records given to the
+  first: 1. Withheld owners' records not read: 2. A withheld owner's universe archived to
+  them: 2. A record naming another owner counted as the image's owner's: survived the first
+  run; the attribution test now puts such a record in Bob's image, and it fails 1. Centers'
+  records not read: 3. `universe:` rows by principal alone: 2.
+- An orphan actor counted, never refused: 1 fails. Withheld rows not read as withheld: 2. The
+  platform's rows by actor alone: 1. An owner's archive listing every row: 2. The store's
+  count left whole: 3.
+- The image custody dropped whole: 1 fails. An upload dropped: 1. An upload's name loosened
+  to any name: 1. The custody without its index: 1; without its interrupted writes: 1. The
+  image's `.platform` dropped whole: 1. `run_file_objects` dropped: 1.
+
 ## Untangle check
 
 - One list, two levels: `MOVE_REGENERATED` is the move's own list, part of `ROOT`'s
@@ -220,8 +287,10 @@ At the review of `b04e6de69` (110 tests), each caught:
   two rules.
 - One rule kind for every folder the move emptied (`hollow`), not a list of each one's
   expected leftovers; `visitLevel` reads it in one branch (`hollowFiles`).
-- One attribution: `attributeOwned` reads the actor as `account_for_actor` did, once every
-  image is read, and gives the builder the same actors the census counted, so the two cannot
+- One attribution: `attributeOwned` reads each row's actor as `account_for_actor` did, a
+  universe by the old stack's own `universe_owner` record at the row's time (`imageBindings`,
+  every pinned image, withheld owners' too), never by a folder's name, once every image is
+  read; it gives the builder the very rows (`rowid`) the census counted, so the two cannot
   disagree. The platform's own rows are data on the rule (`RowOwner` `platform`), not a
   branch in the code.
 - One rule each, shared: `LEGACY_DOMAIN` (root and center), `LEGACY_RULES` (center and
@@ -243,9 +312,12 @@ At the review of `b04e6de69` (110 tests), each caught:
   are the commons' pages, ruled only at the root as the owner's. Whether any exists, and whose
   each page is, is read on the host first; ruling them blind could carry one owner's page to
   another or drop it.
-- At the image root, `.run-file-custody` (where the move put each owner's uploads,
-  `blob_targets`) and `.platform` still drop whole as runtime, as before this PR; whether
-  either holds what the owner uploaded or set is owed below, not ruled blind here.
+- Where an upload lands: by its id, not its name, as the old store kept it; the archived
+  record names each. Restoring names in the tree would need a choice between two uploads of
+  one name, which the record does not make.
+- The image root's other runtime names (`.executors`, `.owner-boxd`, `.scoped-reset-*`,
+  `ledger.json`, the locks) still drop whole as before this PR; none was reported, and none
+  holds an upload.
 - `.broker/.outbound-proxy`'s `audit.jsonl` the move kept as the broker's (`classify`:
   `broker`); it drops here with the grants it audits, as every outbound grant does.
 - `pending_work: 1`: the window's order already handles it (Research); only a run whose backup
@@ -256,7 +328,8 @@ At the review of `b04e6de69` (110 tests), each caught:
 - [ ] Re-run `census` on `reh2` once this merges (live: the operator's dispatch): the 23 named
   entries are gone from `unknown_entries`, and its table holds a `place` line for each refused
   entry. The host read of the `#` entries that follows is `census-ready.md`'s owed line.
-- [ ] At the image root, `.run-file-custody` and `.platform` drop whole as runtime
+- [x] At the image root, `.run-file-custody` and `.platform` drop whole as runtime
   (`DATA_ROOT_RUNTIME`): research whether either holds an owner's upload (`<id>.body`, the
   move's `blob_targets`) or what they set (`.platform/cc-<ulid>/`), and archive or refuse
-  what does (`untangle/census-image-custody`).
+  what does (`untangle/census-image-custody`). Done in this PR at the review of `67fe67557`
+  (decision 10): the uploads carried with their records, `.platform` hollow.

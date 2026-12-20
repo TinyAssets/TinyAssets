@@ -31,7 +31,8 @@ import { noticeOf } from "../policy";
 import { survey } from "../survey";
 import { TarWriter, TAR_MEMBER_MAX } from "../tar";
 import {
-  ALICE, BAD_DIR, BAD_NAME, bigBytes, BOB, BRANCH_VERSIONS, branchVersion, DORA, ERASED, ERASING,
+  ALICE, BAD_DIR, BAD_NAME, bigBytes, bindUniverse, BOB, BRANCH_VERSIONS, branchVersion, DORA,
+  ERASED, ERASING,
   type Fixture, fixture, FOUNDER, keyOf, makeStore, NEWBIE, sha, sparse,
 } from "./fixture";
 
@@ -254,13 +255,25 @@ describe("the bundle builder", () => {
   });
 
   it("archives each owner's rows of the commons' published versions, theirs alone, listed in " +
-     "the README, as many as the census counts", () => {
+     "the README, as many as the census counts, and never a withheld owner's universe to an " +
+     "owner who made a center of its name since", () => {
     const { f, out, options } = setup();
+    const before = "2026-08-01T00:00:00Z";
+    bindUniverse(f.tree(ALICE), "novel", ALICE, before);
+    bindUniverse(join(f.tree(BOB), "main"), "main", BOB, before);
+    // Dora's universe, her erasure not through; Bob made a center of its name after the move.
+    bindUniverse(f.tree(DORA), "diary", DORA, before);
+    mkdirSync(join(f.tree(BOB), "diary"));
+    const centers = new DatabaseSync(join(f.tree(BOB), ".centers.db"));
+    centers.prepare("INSERT INTO centers (center) VALUES ('diary')").run();
+    centers.close();
+    bindUniverse(f.tree(BOB), "diary", BOB, "2026-10-01T00:00:00Z");
     makeStore(join(f.work, "data", "_data", ".published", ".runs.db"), BRANCH_VERSIONS, {
       branch_versions: [branchVersion("v1", ALICE), branchVersion("v2", BOB),
                         branchVersion("v3", ALICE), branchVersion("v4", "user_gone"),
                         branchVersion("v5", "universe:novel"),
-                        branchVersion("v6", "universe:main")],
+                        branchVersion("v6", "universe:main"),
+                        branchVersion("v7", "universe:diary")],
     });
     const counted = census(f.copy, TIERS).report["stores"] as Record<string, number>;
     buildBundles(f.copy, options);

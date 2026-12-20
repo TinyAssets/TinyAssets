@@ -50,13 +50,16 @@ export interface StoreRule {
 /**
  * Whose a shared store's row is: the actor its `column` names, read as the old stack charged
  * it (`storage_accounting.py` `account_for_actor`): a principal is their own, and
- * `universe:<id>` is the owner whose image lists that center. The platform's own rows are
- * the ones whose `column` is `platform.actor` and whose `platform.column` is
- * `platform.value`, dropped and counted. A row of a withheld owner (any erasure fact names
- * them) is withheld as they are; any other is refused (`orphan_row`), never dropped unread.
+ * `universe:<id>` is the owner the old stack's ownership record named (`universe_owner.py`
+ * `owner_of`) when the row was written (`at`), as the move carried that record into their
+ * image. The platform's own rows are the ones whose `column` is `platform.actor` and whose
+ * `platform.column` is `platform.value`, dropped and counted. A row of a withheld owner (any
+ * erasure fact names them) is withheld as they are; any other is refused (`orphan_row`),
+ * never dropped unread.
  */
 export interface RowOwner {
   readonly column: string;
+  readonly at: string;
   readonly platform: { readonly actor: string; readonly column: string;
                        readonly value: string } | null;
 }
@@ -180,8 +183,8 @@ const MOVE_REGENERATED = ".runtime .workspace-staging .custody.lock .agent-turn-
  * there they are ruled one by one (`SHARED_OWN`) or refused.
  */
 const DATA_ROOT_RUNTIME = `${MOVE_REGENERATED} .owner-boxd .scoped-reset-journal ` +
-  ".scoped-reset-staging .locks .layout.json .layout.lock .run-file-custody .executors " +
-  ".node_registry.json ledger.json .platform .cutover-shared";
+  ".scoped-reset-staging .locks .layout.json .layout.lock .executors .node_registry.json " +
+  "ledger.json .cutover-shared";
 
 /** The outbound connections' ledger (`ConnectionLedger`): connections, grants, the vault. */
 const OUTBOUND = store("drop", CREDENTIALS);
@@ -273,9 +276,12 @@ const RUNS = store(uses({
   archive: "branch_versions branch_schedules branch_subscriptions teammate_messages handoff " +
            "handoff_transition outcome_event outcome_evidence outcome_evidence_transition " +
            "outcome_artifact outcome_artifact_source attribution_credit attribution_edge " +
-           "conformance_pack handoff_artifacts",
+           "conformance_pack handoff_artifacts " +
+           // Each upload's name, type, digest and size, beside the upload the image's custody
+           // carries (`IMAGE_CUSTODY`): what says which `<file_id>.body` is which file.
+           "run_file_objects",
   drop: "runs run_events run_cancels run_terminal_outbox run_judgments run_receipts " +
-        "run_file_operations run_file_allocations run_file_objects run_file_bindings " +
+        "run_file_operations run_file_allocations run_file_bindings " +
         "run_file_cleanup run_input_admissions run_lineage run_child_attachments " +
         "node_edit_audit branch_versions_migrations workspace_push_intents " +
         "scheduler_delivered_events contribution_events conversation_run_admissions " +
@@ -393,6 +399,7 @@ const SHARED_OWN: Level = level([
     [".runs.db", owned("branch_versions", {
       // `branch_versions.py` `publish_branch_version`: the version is charged to its publisher.
       column: "publisher",
+      at: "published_at",
       // `selector_dispatch.py`: the platform's default selector, which it publishes itself.
       platform: { actor: "platform", column: "branch_def_id",
                   value: "platform_default_selector_v1_20260521" },
@@ -504,8 +511,24 @@ export const SESSIONS: Level = level([
  */
 const BOX_HOME = ".cache .config .local .npm .npmrc .gitconfig .git-credentials .pki";
 
+/**
+ * The owner box's run-file custody (`run_file_capture.py` `_physical_store`, `blob_proof.py`):
+ * each upload or captured file as `<file_id>.body`, which the move took into its owner's
+ * image (`blob_targets`), carried verbatim (Fact 9; minted, `MINTED_IN`), beside the store's
+ * own lock, index and interrupted writes. Its record is `run_file_objects` (`RUNS`).
+ */
+const IMAGE_CUSTODY: Level = level([
+  [".blob-root.lock", drop("the blob store's lock (`blob_proof.py` `_LOCK_NAME`)")],
+  [".blob-index.json", drop("the blob store's index of paths and digests " +
+                            "(`_INDEX_NAME`), which `run_file_objects` keeps")],
+]);
+
 /** The image root: its own entries and stores; each center is matched by name (`CENTER`). */
 export const ROOT: Level = level(ROOT_STORES, [
+  [".run-file-custody", dir(IMAGE_CUSTODY, "the owner's uploads, each carried as theirs")],
+  // No code of the box writes it, and the move sent none of its files to an owner
+  // (`classify`: agent homes and vault files dropped, any other refused).
+  [".platform", hollow("the old platform folder: no file of the owner's is there")],
   [".agent-home", drop("the engine CLIs' HOME: sign-ins and caches (research §2)")],
   [".agents", drop("the rollback engine's log (`rollback.py` `_append_rollback_log`: " +
                    "`<data root>/.agents/rollback.log`): run internals, as branches drop")],
@@ -618,6 +641,12 @@ const MINTED_IN: ReadonlyMap<Level, readonly (readonly [RegExp, EntryRule])[]> =
     // only readers of these remain: records earlier code left.
     [/^[0-9a-f]{32}\.json$/, drop("which engine session a thread resumed: an engine's " +
                                   "session is never carried (Fact 8)")],
+  ]],
+  [IMAGE_CUSTODY, [
+    // `run_files.py` `_ID` (`uuid4().hex`) and `run_file_capture.py`: `<file_id>.body`.
+    [/^[0-9a-f]{32}\.body$/, user("an upload or captured file, verbatim (Fact 9)")],
+    // `blob_proof.py`: `_TEMP_PREFIX` and `secrets.token_hex(16)`, a write a stop cut short.
+    [/^\.blob-tmp-[0-9a-f]{32}$/, drop("a blob write a stop cut short: never published")],
   ]],
   [CENTER, [
     // `providers/definition.py` `_write`: `mkstemp(prefix=".provdef-", suffix=".json.tmp")`

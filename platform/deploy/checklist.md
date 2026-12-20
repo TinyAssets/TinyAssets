@@ -859,10 +859,11 @@ An `orphan_row` at `shared/<store>/<table>/#<digest>` is the same read: rows of 
 whose rows are each an owner's (`rules.ts` `RowOwner`) that name an actor no imported owner
 answers to (`shared_rows` counts them). Its `place` is the store; the digest is the first 12
 hex of the SHA-256 of the actor column's value (`publisher` in `.published/.runs.db`), so a
-read-only `GROUP BY` of that column on the host finds it. The actor read as the old stack
-charged it (a person, or `universe:<center>` of exactly one imported owner) is ruled in
-`survey.ts` `attributeOwned` and the census runs again; anything else goes in the decision log
-by its count, and the window does not open while one is refused.
+read-only `GROUP BY` of that column on the host finds it. A `universe:<id>` row is refused
+when no image's `universe_owner` record of `<id>` held when it was published, or two owners'
+did: read those records in the images. An actor the old stack charged in a way the census does
+not read yet is ruled in `survey.ts` `attributeOwned` and the census runs again; anything else
+goes in the decision log by its count, and the window does not open while one is refused.
 
 | `production` secret | What it is | Scope |
 |---|---|---|
