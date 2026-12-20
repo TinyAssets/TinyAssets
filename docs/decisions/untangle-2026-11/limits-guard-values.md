@@ -113,9 +113,13 @@ the compiler probed on TypeScript 6.0.3, the ci workspace's:
 - The guard's header, `literalCaps`' comment and the fixture test's name say the same; the
   reads, calls and binding tables of `limits-literals-guard.md` are corrected where a row said
   owed for what is read. The commitments table's `limits` row drops this line.
-- Time: the net on the tree takes 8.10 s of CPU against main's net's 8.26 s on the same tree
-  (earlier runs of each 7.3 to 8.6 s), the same: `ours` is cached per file, and `changes`
-  indexes the changing calls by their target's name once.
+- Time: warm, the two nets interleaved in one process on the tree, this one takes 3.9 to 7.4 s
+  of CPU against main's 3.3 to 6.4 s (least to least, about a fifth more); the tree test on
+  this host 6.1 to 12.6 s against main's 5.2 to 11.3 s, under its medium class's timeout (2.75
+  times the ci guards' slowest, 4,943 ms on CI's runner; 17 s on this host). `ours` is cached
+  per file, `changes` indexes the changing calls by their target's name once, and `measured`
+  reads each declaration once. One run of the whole ci workspace on this host, under load,
+  timed the tree test out at 17 s; the next two passed.
 
 ## Caps found
 
@@ -172,7 +176,13 @@ read. With both reads the 4 is found; #6173 names it (`AGENTS_SHOWN + 1`) either
 - Surplus: none added; the probes and their scripts are deleted.
 - Special cases: none. `INDEXES` and `ADDS` are the library's own names and positions, each
   with its reason; no call site, file or figure is listed.
-- Retro-check (Fact 17): below, under Mutations' note.
+- Retro-check (Fact 17): the 16 open PRs changing Worker or runner source at d7f5de1df (#6177,
+  #6176, #6173, #6171, #6169, #6167, #6166, #6117, #6112, #6110, #6109, #6108, #6107, #6106,
+  #6105, #6034), each tree read by main's net and this one: no PR's change gives this net a cap
+  main's does not, and #6173, #6171 and #6169 each name the caps it finds in their files (its 3
+  in `owner/src/files.ts`, its 19 in `sources/src/check.ts`, the sync's step), so none is left
+  once they land. Built work the reads change: `text.ts`, `encoded.ts`, `sync-ignore.ts` and
+  `bodies.ts`, here.
 - The diff adds no shim, alias, copy of a value, one-caller parameter, test-only hook or
   optional binding.
 

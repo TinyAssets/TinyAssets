@@ -1749,28 +1749,34 @@ function literalCaps(files: ReadonlyMap<string, string>): Literal[] {
     }
     const held = ts.isIdentifier(at) ? checker.getSymbolAtLocation(at)?.valueDeclaration
       : undefined;
-    return held !== undefined && depth < 8 && measured(held, depth + 1);
+    return held !== undefined && depth < 8 && measured(held);
   };
+  /** Whether each declaration holds a measure, as `measured` finds it once. */
+  const measuring = new Map<ts.Node, boolean>();
   /**
    * Whether the declaration `held` holds a measure: a name's value is one (its initializer, or
    * a value an assignment gives it, a running name's change too: `bytes += chunk.length`); a
    * parameter's default or an argument a caller passes it is one (`passed`); or the library
    * calls it back with an index of the list it is called on (`INDEXES`: `index < 16` cuts the
-   * list as `slice(0, 16)` does). A counter (`i++`, `at += 1`) is given no measure.
+   * list as `slice(0, 16)` does). A counter (`i++`, `at += 1`) is given no measure. A
+   * declaration met again within its own read holds none there.
    */
-  const measured = (held: ts.Node, depth: number): boolean => {
-    if (ts.isVariableDeclaration(held)) {
-      return [held.initializer, ...given(held).values].some((each) => each !== undefined
-        && ts.isExpression(each) && measure(each, depth));
+  const measured = (held: ts.Node): boolean => {
+    if (!measuring.has(held)) {
+      measuring.set(held, false);
+      const fn = held.parent;
+      const back = ts.isParameter(held) && (ts.isArrowFunction(fn) || ts.isFunctionExpression(fn))
+        ? checker.getContextualType(fn)?.getCallSignatures()[0]
+          ?.parameters[fn.parameters.indexOf(held)]?.valueDeclaration : undefined;
+      measuring.set(held, ts.isVariableDeclaration(held)
+        ? [held.initializer, ...given(held).values].some((each) => each !== undefined
+          && ts.isExpression(each) && measure(each))
+        : ts.isParameter(held) && ((back !== undefined && !ours(back.getSourceFile())
+                                    && INDEXES.has(label(back) ?? ""))
+          || [held.initializer, ...passed(held)].some((each) => each !== undefined
+            && measure(each))));
     }
-    const fn = held.parent;
-    const back = ts.isParameter(held) && (ts.isArrowFunction(fn) || ts.isFunctionExpression(fn))
-      ? checker.getContextualType(fn)?.getCallSignatures()[0]
-        ?.parameters[fn.parameters.indexOf(held)]?.valueDeclaration : undefined;
-    return ts.isParameter(held) && ((back !== undefined && !ours(back.getSourceFile())
-                                     && INDEXES.has(label(back) ?? ""))
-      || [held.initializer, ...passed(held)].some((each) => each !== undefined
-        && measure(each, depth)));
+    return measuring.get(held)!;
   };
   // The places a value bounds, each operand read down from there.
   for (const [, source] of sources) {
