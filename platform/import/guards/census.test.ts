@@ -25,8 +25,9 @@ import { ERASURE_SOURCES } from "../erasure";
 import { TAR_MEMBER_MAX } from "../tar";
 import { newTree, walkUser } from "../survey";
 import {
-  ALICE, BAD_NAME, BOB, deletionJob, DORA, ERASED, ERASING, type Fixture, fixture, FOUNDER, keyOf,
-  makeStore, NEWBIE, NEWBIE_UID, sha, sparse, unmergedStore,
+  ALICE, BAD_NAME, bindUniverse, BOB, BRANCH_VERSIONS, branchVersion, deletionJob, DORA, ERASED,
+  ERASING,
+  type Fixture, fixture, FOUNDER, keyOf, makeStore, NEWBIE, NEWBIE_UID, sha, sparse, unmergedStore,
 } from "./fixture";
 
 const made: Fixture[] = [];
@@ -59,6 +60,10 @@ function state(root: string): string[] {
   return found;
 }
 
+/** Before and after the commons' versions were published (`branchVersion`). */
+const BEFORE = "2026-08-01T00:00:00Z";
+const AFTER = "2026-10-01T00:00:00Z";
+
 describe("the census", () => {
   it("counts the backup copy exactly, ready to import", () => {
     const f = fresh();
@@ -71,7 +76,7 @@ describe("the census", () => {
       admission: { admitted: 14, suspended: 1, erased: 1 },
       tier: { free: 2, paid: 2 }, with_customer: 2, with_subscription: 2, not_authkit: 0,
       with_volume: 6, no_volume: 0, never_ran: 1, centers: 4, retired_centers: 1, orphan_accounts: 0,
-      orphan_rows: { admission: 0, plans: 0, volumes: 0, apps: 0 },
+      orphan_rows: { admission: 0, plans: 0, volumes: 0, apps: 0, shared_rows: 0 },
     });
     // user_gone by principal; user_gone2 (erased admission) and user_gone3 by digest alone.
     expect(report["tombstones"]).toEqual({ by_principal: 1, digest_only: 2 });
@@ -355,6 +360,216 @@ describe("rule 0", () => {
                                     ignored_trees: before.ignored_trees + 3 });
   });
 
+  it("drops what the owner-box move left in the shared root: the data root's runtime folders, " +
+     "each center's emptied sessions and sidecars, and the commons' package copies", () => {
+    const f = fresh();
+    const shared = join(f.work, "data", "_data");
+    const put = (path: string, text = "x") => {
+      mkdirSync(join(shared, path, ".."), { recursive: true });
+      writeFileSync(join(shared, path), text);
+    };
+    // The folders the move emptied file by file and left (`_publish_cutover`), as run
+    // 50547805271's census found them, some still holding what was written since.
+    for (const folder of [".agent-sessions/gone", ".agent-turn-runners", ".delivery-locks",
+                          ".platform/owners", ".run-execution-locks", ".run-file-operation-locks",
+                          ".universe-sidecars/gone", ".universe-tool-slots"]) {
+      mkdirSync(join(shared, folder), { recursive: true });
+    }
+    mkdirSync(join(shared, ".executors", "codex", ".codex"), { recursive: true });
+    put(`.consumer_liveness/${sha("token")}.lock`);
+    put(`.owner_tree/${sha("tree")}/member.lock`);
+    put(".run-file-custody/.blob-root.lock", "");
+    put(`.broker/.outbound-proxy/${sha("grant")}/audit.jsonl`, "{}\n");
+    // The published blobs the move kept in place, and the commons' copy of their records.
+    put(`.command-center-packages/blobs/${sha("package")}.json`, "{}");
+    makeStore(join(shared, ".published", ".command-center-packages", "packages.db"),
+              "CREATE TABLE blobs (digest TEXT PRIMARY KEY, body BLOB);" +
+              "CREATE TABLE package_versions (package_id TEXT, version INTEGER);",
+              { blobs: [[sha("package"), "{}"]], package_versions: [["p1", 1]] });
+    const { report, ready } = census(f.copy, TIERS);
+    expect(report["problems"]).toEqual({});
+    expect(ready).toBe(true);
+  });
+
+  it("refuses a file in a shared folder the move emptied, an upload left in the shared " +
+     "run-file custody, and a data root name the move did not regenerate, each placed on the " +
+     "host: the move moved or unlinked every file it could place, and refused the rest", () => {
+    const f = fresh();
+    const shared = join(f.work, "data", "_data");
+    const files = [`.run-file-custody/${sha("upload")}.body`, ".executors/codex/.codex/config.toml",
+                   ".platform/cc-01hx/assignment.json", ".platform/owners/7/agent-home/notes.md",
+                   ".agent-sessions/gone/agent-activities.db",
+                   ".universe-sidecars/gone/.effector_consents.db",
+                   // An operator reset's staged home: the move refused it (`unattributed`).
+                   ".scoped-reset-staging/op1/home/notes.md"];
+    for (const path of files) {
+      mkdirSync(join(shared, path, ".."), { recursive: true });
+      writeFileSync(join(shared, path), "x");
+    }
+    writeFileSync(join(shared, ".run-file-custody", ".blob-root.lock"), "");
+    const { report, ready, table } = census(f.copy, TIERS);
+    expect(ready).toBe(false);
+    expect(report["problems"]).toEqual({ unknown_entry: 7 });
+    expect(report["unknown_entries"]).toEqual({
+      "shared/.run-file-custody/#": 1, "shared/.executors/#": 1, "shared/.platform/#": 2,
+      "shared/.agent-sessions/agent-activities.db": 1,
+      "shared/.universe-sidecars/.effector_consents.db": 1, "shared/.scoped-reset-staging": 1,
+    });
+    for (const path of files.slice(0, -1)) {
+      expect(table).toContain(`\t${JSON.stringify(`data/_data/${path}`)}\n`);
+    }
+  });
+
+  it("archives the legacy domain stores and the old rules where a center or its sessions kept " +
+     "them, and drops a center's run checkpoints and outbound ledger unread", () => {
+    const f = fresh();
+    const novel = join(f.tree(ALICE), "novel");
+    makeStore(join(novel, "knowledge.db"), "CREATE TABLE entities (id TEXT PRIMARY KEY);",
+              { entities: [["e1"], ["e2"]] });
+    makeStore(join(novel, "story.db"), "CREATE TABLE extracted_facts (id TEXT PRIMARY KEY);",
+              { extracted_facts: [["f1"]] });
+    makeStore(join(novel, "checkpoints.db"), "CREATE TABLE checkpoints (id TEXT PRIMARY KEY);");
+    makeStore(join(novel, "outbound.db"), "CREATE TABLE outbound_connections (id TEXT);");
+    makeStore(join(f.tree(ALICE), ".agent-sessions", "novel", "rules.db"),
+              "CREATE TABLE rules (id TEXT PRIMARY KEY);", { rules: [["r1"]] });
+    const { report, ready, fleet } = census(f.copy, TIERS);
+    expect(report["problems"]).toEqual({});
+    expect(ready).toBe(true);
+    expect(report["stores"]).toMatchObject({
+      "center/knowledge.db/* archive": 2, "center/story.db/* archive": 1,
+      "sessions/rules.db/* archive": 1, "center/checkpoints.db drop, not read": 1,
+      "center/outbound.db drop, not read": 1,
+    });
+    const alice = fleet.owners.find((owner) => owner.principal === ALICE)!;
+    expect(alice.tree.archived.map((item) => item.path)).toEqual(expect.arrayContaining([
+      `${IMPORTED}/novel/.records/knowledge.db`, `${IMPORTED}/novel/.records/story.db`,
+      `${IMPORTED}/novel/.records/sessions/rules.db`]));
+  });
+
+  it("archives each owner's own rows of the commons' copy of their published branch versions " +
+     "to them alone, by their principal or a universe the old stack recorded as theirs when " +
+     "it published, and counts apart the platform's own and a withheld or erased owner's, " +
+     "a universe that outlived its erased owner's among them", () => {
+    const f = fresh();
+    // The old stack's ownership records, as the move carried them into each image.
+    bindUniverse(f.tree(ALICE), "novel", ALICE, BEFORE);
+    // A record naming another owner counts for no one, neither the image's owner nor the
+    // owner it names: `novel` is Alice's by her own image's record alone.
+    bindUniverse(f.tree(BOB), "novel", ALICE, BEFORE);
+    // A universe that outlived its owner's erasure: `account_deletion` rewrote its record to
+    // `deleted:` and the first 16 hex of their tombstone's digest, which names no one.
+    bindUniverse(f.tree(BOB), "kept", `deleted:${keyOf("user_gone")}`, BEFORE);
+    // A founder's home, backfilled after its versions (`backfill_from_founder_home`).
+    bindUniverse(f.tree(ALICE), "old", ALICE, AFTER, "founder_home");
+    bindUniverse(join(f.tree(BOB), "main"), "main", BOB, BEFORE);
+    bindUniverse(f.tree(DORA), "diary", DORA, BEFORE);
+    makeStore(join(f.work, "data", "_data", ".published", ".runs.db"), BRANCH_VERSIONS, {
+      branch_versions: [
+        branchVersion("v1", ALICE), branchVersion("v2", ALICE), branchVersion("v3", BOB),
+        // `account_for_actor`: a universe acting as itself is its owner's (`owner_of`).
+        branchVersion("v4", "universe:novel"), branchVersion("v5", "universe:old"),
+        branchVersion("v6", "universe:main"),
+        // Withheld, as the owner is: a tombstoned principal, an erased admission, and a
+        // universe of an owner whose erasure is not through.
+        branchVersion("v7", "user_gone"), branchVersion("v8", ERASED),
+        branchVersion("v10", "universe:diary"),
+        // And a universe of an owner erased before the move, which outlived them.
+        branchVersion("v11", "universe:kept"),
+        // `selector_dispatch.py`: the platform's default selector, published by the platform.
+        branchVersion("v9", "platform", "platform_default_selector_v1_20260521"),
+      ],
+    });
+    const { report, ready, fleet } = census(f.copy, TIERS);
+    expect(report["problems"]).toEqual({});
+    expect(ready).toBe(true);
+    expect(report["stores"])
+      .toMatchObject({ "shared/.published/.runs.db/branch_versions archive": 6,
+                       "shared/.published/.runs.db/branch_versions drop": 5 });
+    expect(report["shared_rows"]).toEqual({
+      "shared/.published/.runs.db/branch_versions":
+        { archive: 6, platform: 1, withheld: 4, orphan: 0 },
+    });
+    const path = `${IMPORTED}/.records/shared/.published/.runs.db`;
+    const records = (principal: string) => fleet.owners
+      .find((owner) => owner.principal === principal)!.tree.archived
+      .filter((item) => item.path === path)
+      .map((item) => ({ rows: item.owner!.rows.length, tables: item.tables }));
+    expect(records(ALICE)).toEqual([{
+      rows: 4, tables: [{ table: "branch_versions", use: "archive", rows: 4 }],
+    }]);
+    expect(records(BOB)).toEqual([{
+      rows: 2, tables: [{ table: "branch_versions", use: "archive", rows: 2 }],
+    }]);
+    expect(records(FOUNDER)).toEqual([]);
+  });
+
+  it("refuses each row of a shared store it can give no imported owner, by its actor's digest " +
+     "on the host alone: the host's, the platform's beyond its selector, an empty one, an " +
+     "unknown principal, a universe no record names, one two owners' records name, one " +
+     "recorded only after it published, one whose only record sits in another owner's " +
+     "image, and one recorded to an erased person no tombstone names", () => {
+    const f = fresh();
+    bindUniverse(join(f.tree(BOB), "main"), "main", BOB, BEFORE);
+    bindUniverse(f.tree(FOUNDER), "main", FOUNDER, BEFORE);
+    // A center Bob made after the move under the name of a universe whose owner is gone.
+    bindUniverse(f.tree(BOB), "u-gone", BOB, AFTER);
+    // Bob's universe, recorded only in the founder's image: no one's, not Bob's.
+    bindUniverse(f.tree(FOUNDER), "lent", BOB, BEFORE);
+    // An erased person's fingerprint that no tombstone has: a live principal could be named so.
+    bindUniverse(f.tree(BOB), "faked", "deleted:0123456789abcdef", BEFORE);
+    const actors = ["host", "system", "", "user_stranger", "universe:nowhere", "universe:main",
+                    "platform", "universe:u-gone", "universe:lent", "universe:faked"];
+    makeStore(join(f.work, "data", "_data", ".published", ".runs.db"), BRANCH_VERSIONS, {
+      branch_versions: [...actors.map((actor, n) => branchVersion(`v${n}`, actor)),
+                        branchVersion("v99", "host")],
+    });
+    const { report, ready, table } = census(f.copy, TIERS);
+    expect(ready).toBe(false);
+    expect(report["problems"]).toEqual({ orphan_row: 10 });
+    expect(report["owners"]).toMatchObject({
+      orphan_rows: { admission: 0, plans: 0, volumes: 0, apps: 0, shared_rows: 11 },
+    });
+    expect(report["shared_rows"]).toEqual({
+      "shared/.published/.runs.db/branch_versions":
+        { archive: 0, platform: 0, withheld: 0, orphan: 11 },
+    });
+    expect(report["stores"])
+      .toMatchObject({ "shared/.published/.runs.db/branch_versions archive": 0 });
+    for (const actor of actors) {
+      const at = `shared/.published/.runs.db/branch_versions/#${sha(actor).slice(0, 12)}`;
+      expect(table).toContain(`fleet\tproblem orphan_row\t${at}\n`);
+      expect(table).toContain(`fleet\tplace ${at}\t"data/_data/.published/.runs.db"\n`);
+      expect(JSON.stringify(report)).not.toContain(sha(actor).slice(0, 12));
+    }
+  });
+
+  it("carries each upload in an image's run-file custody verbatim as the owner's, drops the " +
+     "store's own lock, index and an interrupted write, and refuses anything else there and " +
+     "any file in the image's old platform folder", () => {
+    const f = fresh();
+    const custody = join(f.tree(ALICE), ".run-file-custody");
+    const upload = `${sha("upload").slice(0, 32)}.body`;
+    mkdirSync(custody);
+    writeFileSync(join(custody, upload), "the owner's upload");
+    writeFileSync(join(custody, ".blob-root.lock"), "");
+    writeFileSync(join(custody, ".blob-index.json"), "{}");
+    writeFileSync(join(custody, `.blob-tmp-${sha("tmp").slice(0, 32)}`), "half");
+    mkdirSync(join(f.tree(ALICE), ".platform", "owners", "7"), { recursive: true });
+    let { report, ready, fleet } = census(f.copy, TIERS);
+    expect(report["problems"]).toEqual({});
+    expect(ready).toBe(true);
+    const alice = fleet.owners.find((owner) => owner.principal === ALICE)!;
+    expect(alice.tree.carried.filter((item) => item.path.includes(".run-file-custody"))
+      .map((item) => [item.path, item.size]))
+      .toEqual([[`${IMPORTED}/.run-file-custody/${upload}`, "the owner's upload".length]]);
+    writeFileSync(join(custody, "notes.txt"), "?");
+    writeFileSync(join(f.tree(ALICE), ".platform", "owners", "7", "status.json"), "{}");
+    ({ report, ready } = census(f.copy, TIERS));
+    expect(ready).toBe(false);
+    expect(report["unknown_entries"]).toEqual({ "root/.run-file-custody/#": 1,
+                                                "root/.platform/status.json": 1 });
+  });
+
   it("refuses a name a platform rule gives where no rule places it, naming it, and a name that " +
      "is not UTF-8 by its digest on the host alone; lets out only each level's count", () => {
     const f = fresh();
@@ -373,6 +588,38 @@ describe("rule 0", () => {
     const digest = sha(BAD_NAME).slice(0, 12);
     expect(table).toContain(`${keyOf(BOB)}\tproblem unknown_entry\tcenter/#${digest}`);
     expect(JSON.stringify(report)).not.toContain(digest);
+  });
+
+  it("names where each refused entry and each unknown center is in the copy, in the table on " +
+     "the host alone, so the operator reads each one there", () => {
+    const f = fresh();
+    const main = join(f.tree(BOB), "main");
+    writeFileSync(Buffer.concat([Buffer.from(`${main}/`), BAD_NAME]), "odd");
+    writeFileSync(join(main, ".subscription_state.db-wal"), "an orphan log");
+    mkdirSync(join(f.tree(BOB), "drafts"));
+    writeFileSync(join(f.tree(BOB), "drafts", "status.json"), "{}");
+    mkdirSync(join(f.work, "data", "_data", "old universe"));
+    const { report, table } = census(f.copy, TIERS);
+    expect(report["problems"]).toEqual({ unknown_entry: 3, unknown_center: 1 });
+    const bob = keyOf(BOB);
+    const bad = Buffer.concat([Buffer.from("mnt/300002/main/"), BAD_NAME]).toString("hex");
+    const places: [string, string][] = [
+      [`center/#${sha(BAD_NAME).slice(0, 12)}`, `hex:${bad}`],
+      [`center/#${sha(".subscription_state.db-wal").slice(0, 12)}`,
+       '"mnt/300002/main/.subscription_state.db-wal"'],
+      [`root/#${sha("drafts").slice(0, 12)}`, '"mnt/300002/drafts"'],
+    ];
+    for (const [at, place] of places) {
+      expect(table).toContain(`${bob}\tproblem ${at.startsWith("root") ? "unknown_center"
+        : "unknown_entry"}\t${at}\n`);
+      expect(table).toContain(`${bob}\tplace ${at}\t${place}\n`);
+    }
+    expect(table).toContain(`fleet\tplace shared/#${sha("old universe").slice(0, 12)}\t` +
+                            '"data/_data/old universe"\n');
+    // The report says none of it: no place, no name, no digest.
+    for (const text of ["mnt/", "_data", "drafts", "old universe", "subscription_state"]) {
+      expect(JSON.stringify(report)).not.toContain(text);
+    }
   });
 
   it("drops the locks and older session records the old code leaves in a sessions folder, " +

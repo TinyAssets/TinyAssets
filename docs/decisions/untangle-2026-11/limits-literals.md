@@ -145,7 +145,9 @@ What decided the build, each claim about our code read at that commit:
    sweep of `check.ts` finds no other bare count on a field `ownerRecord` admits.
 5. **`ranking.ts`'s 256 waits on its matcher.** A model pattern is matched by a backtracking
    `RegExp` of `.*`s (`sources/src/ranking.ts`), so the width is the only thing bounding its
-   cost; it is decided once the match is linear (`untangle/model-pattern-match`).
+   cost; it is decided once the match is linear (`untangle/model-pattern-match`). Corrected
+   there (`model-pattern-match.md`): the width bounded nothing, an 18-character pattern taking
+   29 s, so with the match linear the 256 went.
 6. **The module-state rule takes a pattern built from text** (`ci/kit/module-state.ts`). It
    took a literal pattern without `g` or `y` and refused `new RegExp`, so building a pattern
    from its width would have needed an exemption a pattern. A `new RegExp` of a string or
@@ -217,13 +219,19 @@ from a constant. Then each mutation, run once on the built tree, restored by `se
   `limits-literals-guard.md` (review 6140): the limits guard reads each source path an
   open line of this branch names as a file it owes, and fails one that holds no literal
   cap, so the place the widths go is named in words, owed anew:
-- [ ] `untangle/limits-literals-frozen`: name, as frozen bounds in the contract's limits
+- [x] ~~`untangle/limits-literals-frozen`: name, as frozen bounds in the contract's limits
   module, held by `owner/guards/frozen-bounds.test.ts` (`SPELLED`, `SHARED` shrinking), the
   widths the owner's frozen SQL also spells: `contract/src/run-events.ts` (a session id's
   256), `owner/src/runs.ts` (an error's 256), `owner/src/notices.ts` (64),
   `owner/src/relay.ts` and `owner/src/tickets.ts` (a grant id's 128), `owner/src/files.ts`
   (a lease holder's 128), `owner/src/connections.ts` (a connection's name, 128), and any
-  other `SHARED` then shows; each with its row, or removed where no fact forces it.
+  other `SHARED` then shows; each with its row, or removed where no fact forces it.~~ Done in
+  part (`limits-literals-frozen.md`): a session id's, a schedule's last error's, a grant id's,
+  a connection's name's and an agent id's widths named, each a frozen bound with its row; a
+  notice's type's and a lease holder's code caps removed (the object's own names, which only
+  their columns bound); an E2B sandbox's id, which `SHARED` then showed, and a model's 256,
+  each a width in a file the rest's line names, owed anew in that log to
+  `untangle/limits-literals-rest`.
 - [x] ~~`untangle/limits-literals-rest`: name, or remove where no fact forces it, the rest of
   the line: `owner/src/export.ts` (128), `contract/src/binding.ts` and `owner/src/ledger.ts`
   (512, one twin of the other), `contract/src/device.ts` (32),
@@ -326,8 +334,11 @@ from a constant. Then each mutation, run once on the built tree, restored by `se
   `sandbox/src/e2b.ts`, `sources/src/signin.ts`. Done when the guard's "finds no literal cap
   in Worker and runner source" passes with this line ticked and its branch out of `LITERALS`
   (`ci/guards/limits.test.ts`); the guard, not this list, says what is left.
-- [ ] `untangle/model-pattern-match`: a model pattern matched in linear time, no backtracking
-  `RegExp` of `.*`s (`sources/src/ranking.ts`), then its 256 removed or given its reason.
+- [x] ~~`untangle/model-pattern-match`: a model pattern matched in linear time, no backtracking
+  `RegExp` of `.*`s (`sources/src/ranking.ts`), then its 256 removed or given its reason.~~
+  Done (`model-pattern-match.md`): `matcher` takes each part between `*`s at its first place
+  after the one before, reading the id once; the 256 is removed, a pattern's width its file's
+  (`ADMITTED_FILE_BYTES`), and the branch is out of the guard's `LITERALS`.
 - [x] ~~`untangle/limits-literals-guard`: research first (Fact 14) on the limits guard reading
   the literal positions (a call, a comparison, a default, a quantifier: its net and the numbers
   it ignores), then the guard failing an unnamed literal cap in any file, so a new one is no

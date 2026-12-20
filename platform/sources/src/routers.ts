@@ -16,7 +16,7 @@
  */
 import type { ModelRecord } from "../../contract/src/model-record";
 
-import { matcher } from "./ranking";
+import { matchesAny } from "./ranking";
 import type { SourceRecord } from "./schema";
 
 /**
@@ -38,12 +38,9 @@ export interface PricedBy {
   readonly models: readonly ModelRecord[];
 }
 
-const matches = (patterns: readonly string[], id: string) =>
-  patterns.some((pattern) => matcher(pattern)(id));
-
 /** The router `record` names `id` as, if any. */
 const routerOf = (record: SourceRecord | undefined, id: string) =>
-  record?.routers?.find((entry) => matches(entry.models, id));
+  record?.routers?.find((entry) => matchesAny(entry.models, id));
 
 /** Whether the catalog prices `model` at nothing, every rate and tier. */
 function zero({ cost }: ModelRecord): boolean {
@@ -63,11 +60,11 @@ export function pricedBy(record: SourceRecord | undefined, models: readonly Mode
   const { id } = model;
   const router = routerOf(record, id);
   if (router !== undefined) {
-    const to = models.filter((entry) => matches(router.to, entry.id));
+    const to = models.filter((entry) => matchesAny(router.to, entry.id));
     return to.length === 0 ? null
       : Object.freeze({ routed: !to.every(zero), models: Object.freeze(to) });
   }
-  if (record?.routers !== undefined && zero(model) && !matches(record.credit?.free ?? [], id)) {
+  if (record?.routers !== undefined && zero(model) && !matchesAny(record.credit?.free, id)) {
     return null;
   }
   return Object.freeze({ routed: false, models: Object.freeze([model]) });
