@@ -28,8 +28,9 @@ Done first, as its own step (Fact 14), at `e59a6f55f`, before any code changed.
   the id itself from the content it then checks: `#inline` (`inlineId(bytes)`, then `INSERT …
   inline` of `buffer(bytes)`, an `ArrayBuffer` slice) for `writeSmall`; `#fromIntent`
   (`chunkedId(intent.size, intent.chunks)`, then the content row and its chunk rows) for a
-  file's commit and a placed body's adoption. Those two `INSERT`s are the only writers of
-  `file_contents`. No id is ever handed in, and none comes from the old stack's data.
+  file's commit and a placed body's adoption. Those two `INSERT`s are the files plane's only
+  writers of `file_contents` (a restore loads the table too; the census runs none). No id is
+  ever handed in, and none comes from the old stack's data.
 - `sqlite.ts` binds each `ArrayBuffer` as `new Uint8Array(value)`.
 
 ### What #6160 changed in it, and #6156 and #6152 before it
@@ -75,13 +76,13 @@ Node's SQLite binds a view of an empty `ArrayBuffer` as NULL: the buffer has no 
 | `new Uint8Array(0)` | blob |
 | a zero-length view into a larger buffer | blob |
 
-The runtime binds every one of those as an empty blob: a probe in workerd (an owner test, not
-kept) bound `new ArrayBuffer(0)`, an empty slice and `new Uint8Array(0)` (each `blob`), and
-wrote two empty files through `fileWrite` and read the second back. So the owner's live files
-plane is sound; the census's own storage is not what the runtime is. The first empty file's
-content row is stored with `inline` NULL (its `CHECK (inline IS NULL OR length(inline) = size)`
-admits that), and the second empty file's `#known` finds that row holding no bytes where it
-holds empty bytes: `same` is false, and it throws. The id is right; the row under it was
+The runtime binds the three forms it was probed with as an empty blob: a probe in workerd (an
+owner test, not kept) bound `new ArrayBuffer(0)`, an empty slice and `new Uint8Array(0)` (each
+`blob`), and wrote two empty files through `fileWrite` and read the second back. So the owner's
+live files plane is sound; the census's own storage is not what the runtime is. The first empty
+file's content row is stored with `inline` NULL (its `CHECK (inline IS NULL OR length(inline) =
+size)` admits that), and the second empty file's `#known` finds that row holding no bytes where
+it holds empty bytes: `same` is false, and it throws. The id is right; the row under it was
 stored wrong.
 
 The census on `0b0ae9129` measured only owners with no refused entry and reached its counts,
@@ -126,7 +127,7 @@ fix, by `git checkout`):
 |---|---|---|---|
 | `sqlite.ts` `bound`: an empty `ArrayBuffer` bound as a new empty view | binds `new Uint8Array(value)` for every `ArrayBuffer` | the census guard fails: `a content id names other stored content` | passes, the census guard file's 71 tests |
 | `bound`: empty bytes in any form, a view too | an empty `ArrayBuffer` alone (`e34a9d4ae`'s), every view passed through | `guards/sqlite.test.ts` fails at `Buffer.alloc(0)`, stored NULL; the census guard passes | both pass, 72 tests |
-| the same | no empty case at all (`e59a6f55f`'s) | both fail: the census guard `a content id names other stored content`, the storage guard at every empty form | both pass, 72 tests |
+| the same | no empty case at all (`e59a6f55f`'s) | both fail: the census guard `a content id names other stored content`, the storage guard at each empty form but the view into a larger buffer | both pass, 72 tests |
 
 ## Owed
 
@@ -136,9 +137,10 @@ counts it was to read, is owed anew there, waiting on `untangle/census-content-i
 
 ## Gates
 
-On the branch's head over `e59a6f55f`, from `platform/` after `npm ci`: the import
-workspace's tests (11 files, 285 tests), `npm run test -w ci` (26 files, 564 tests, 2 skipped
-by their own guards), `tsc --noEmit`, `python3 scripts/commitments.py`, and the 100-column
-check on every added line. The diff touches no owner or contract file, so their suites and the
-sandbox recipe were not run. Again at the review's fix: the import workspace (12 files, 286
-tests), `npm run test -w ci` (564, 2 skipped), `tsc --noEmit` and `commitments.py`.
+On the branch's head over `e59a6f55f`, from `platform/` after `npm ci`: the import workspace's
+tests (11 files, 285 tests), `npm run test -w ci` (26 files, 564 tests, 2 skipped by their own
+guards), `tsc --noEmit`, `python3 scripts/commitments.py`, and the 100-column check on every
+added line. The diff touches no owner or contract file, so their suites and the sandbox recipe
+were not run. Again at the review's fix: the import workspace (12 files, 286 tests), `npm run
+test -w ci` (564, 2 skipped), `tsc --noEmit`, `commitments.py` and the 100-column check (again with
+review 6170c's nits).
