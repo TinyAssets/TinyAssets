@@ -60,6 +60,15 @@ export function macFiles(system: (typeof APP_SYSTEMS)[number]):
   return { runtime: `runtime-${system}`, service: `TinyAssets-Helper-${system}.zip` };
 }
 
+/**
+ * The signing job's record of how it signed a Mac's code (`build/sign-app.mjs`), beside the
+ * code: its kind and Team ID, which the release's build writes into the manifest
+ * (`build-release.mjs`). Never a release's own file.
+ */
+export function signedRecord(system: (typeof APP_SYSTEMS)[number]): string {
+  return `signing-${system}.json`;
+}
+
 /** Whether the release's file `name` is fetched on `system`: another Mac's code is not. */
 export function fetchedOn(name: string, system: string): boolean {
   return !APP_SYSTEMS.some((mac) => mac !== system
@@ -196,6 +205,26 @@ export function macSigning(release: Release, system: (typeof APP_SYSTEMS)[number
                       kinds[1] ?? "none"}`);
   }
   return { kind: kinds[0], team: kinds[0] === "developer-id" ? release.team! : null, files };
+}
+
+/**
+ * How `release` signs the protected install on `system` (a Mac's, as `nodeSystem` names it),
+ * where the installer accepts that kind (`accepted`: a release's installer Developer ID's
+ * alone, a dev build's ad hoc's too); else a refusal, before anything is installed.
+ */
+export function acceptedSigning(release: Release, system: string,
+                                accepted: readonly string[]): MacSigning {
+  const mac = APP_SYSTEMS.find((one) => one === system);
+  if (mac === undefined) {
+    throw new Error(`release ${release.version} has no Mac code for ${system}`);
+  }
+  const signed = macSigning(release, mac);
+  if (!accepted.includes(signed.kind)) {
+    throw new Error(`release ${release.version}'s code for this Mac is signed ${signed.kind}, ` +
+                    `and this installer accepts ${accepted.join(" or ")} alone: a dev build's ` +
+                    "release is installed only by a dev build's installer");
+  }
+  return signed;
 }
 
 /** The version of the release installed at `root`, or null for none. */

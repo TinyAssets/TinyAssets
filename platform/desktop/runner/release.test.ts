@@ -16,8 +16,8 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { HELPER_STATES } from "../../contract/src/device.ts";
 import { sha256Hex } from "../../contract/src/digest.ts";
 import {
-  APP_SYSTEMS, appFile, type Release, RELEASE_BUNDLE, RELEASE_BUNDLE_MAX, RELEASE_JSON,
-  RELEASE_JSON_MAX, releaseOf,
+  acceptedSigning, APP_SYSTEMS, appFile, fetchedOn, INSTALL_PKG, macFiles, macSigning, type Release,
+  RELEASE_BUNDLE, RELEASE_BUNDLE_MAX, RELEASE_JSON, RELEASE_JSON_MAX, releaseOf,
 } from "../install/release.ts";
 import { nodeTarballs } from "../install/runtime.ts";
 import { SYSTEMS } from "../install/system.ts";
@@ -35,16 +35,31 @@ beforeAll(async () => {
   sigstore = await standIn();
 });
 
-/** Release `version`'s manifest naming `files`, as its bytes. */
-function manifest(version: number, files: Readonly<Record<string, string>> = FILES): Uint8Array {
+/**
+ * Release `version`'s manifest naming `files`, as its bytes: each Mac's code (`macFiles`)
+ * among them named with the signature's kind `signing` says, and `more` (a `team`) beside.
+ */
+function manifest(version: number, files: Readonly<Record<string, string>> = FILES,
+                  signing: Readonly<Record<string, string>> = {},
+                  more: Readonly<Record<string, unknown>> = {}): Uint8Array {
   const release: Release = {
-    format: 1, version,
+    format: 1, version, ...more,
     node: { version: "v22.0.0", tarballs: nodeTarballs("https://nodes.example") },
     files: Object.fromEntries(Object.entries(files).map(([name, text]) =>
-      [name, { size: Buffer.byteLength(text), sha256: sha256Hex(text) }])),
-  };
+      [name, { size: Buffer.byteLength(text), sha256: sha256Hex(text),
+               ...Object.hasOwn(signing, name) ? { signing: signing[name] } : {} }])),
+  } as Release;
   return new TextEncoder().encode(`${JSON.stringify(release)}\n`);
 }
+
+/** Each Mac's code as a release names it, each its own name's text. */
+const MAC_FILES: Readonly<Record<string, string>> = Object.fromEntries(
+  APP_SYSTEMS.flatMap((system) => Object.values(macFiles(system)).map((name) =>
+    [name, `${name}\n`])));
+
+/** Every Mac code file signed `kind`. */
+const signedAs = (kind: string) =>
+  Object.fromEntries(Object.keys(MAC_FILES).map((name) => [name, kind]));
 
 /** Release `version`'s manifest, and its attestation by `signer` (the release workflow's). */
 async function attested(version: number, signer?: ReleaseSigner):
@@ -140,6 +155,56 @@ describe("a release's manifest", () => {
     expect(() => releaseOf(manifest(0))).toThrow("release.json's version is not of its shape");
     expect(() => releaseOf(new TextEncoder().encode("{"))).toThrow("release.json is not JSON");
   });
+
+  it("names each Mac's code with its signature's kind, and the Team ID of Developer ID's alone",
+     () => {
+    const files = { ...FILES, ...MAC_FILES };
+    const team = { team: "ABCDE12345" };
+    const signed = releaseOf(manifest(1, files, signedAs("developer-id"), team));
+    for (const system of APP_SYSTEMS) {
+      expect(macSigning(signed, system))
+        .toEqual({ kind: "developer-id", team: "ABCDE12345", files: macFiles(system) });
+    }
+    expect(macSigning(releaseOf(manifest(1, files, signedAs("ad-hoc"))), "darwin-arm64"))
+      .toEqual({ kind: "ad-hoc", team: null, files: macFiles("darwin-arm64") });
+    // A release with no Mac code: the dev path, re-signed ad hoc at the install.
+    expect(macSigning(releaseOf(manifest(1)), "darwin-x64"))
+      .toEqual({ kind: "ad-hoc", team: null, files: null });
+    for (const [signing, more] of [[signedAs("developer-id"), {}],
+                                   [signedAs("developer-id"), { team: "abcde12345" }],
+                                   [signedAs("ad-hoc"), team],
+                                   [{}, team]] as const) {
+      expect(() => releaseOf(manifest(1, files, signing, more)))
+        .toThrow("release.json's team is not of its shape");
+    }
+    expect(() => releaseOf(manifest(1, files, signedAs("apple-development"), team)))
+      .toThrow(/release.json's file "runtime-darwin-\w+" is not of its shape/);
+    // One file without its kind, or the two of different kinds: never guessed.
+    const { service } = macFiles("darwin-arm64");
+    const mixed = releaseOf(manifest(1, files, { ...signedAs("developer-id"),
+                                                 [service]: "ad-hoc" }, team));
+    expect(() => macSigning(mixed, "darwin-arm64")).toThrow(/is not one kind of signature/);
+    const { [service]: _, ...one } = signedAs("developer-id");
+    expect(() => macSigning(releaseOf(manifest(1, files, one, team)), "darwin-arm64"))
+      .toThrow(`TinyAssets-Helper-darwin-arm64.zip none`);
+  });
+
+  it("is installed on a Mac only where its kind is one the installer accepts: a release's " +
+     "installer Developer ID's alone, a dev build's ad hoc's too", () => {
+    const files = { ...FILES, ...MAC_FILES };
+    const signed = releaseOf(manifest(1, files, signedAs("developer-id"), { team: "ABCDE12345" }));
+    const adHoc = releaseOf(manifest(1, files, signedAs("ad-hoc")));
+    const unsigned = releaseOf(manifest(1));
+    expect(acceptedSigning(signed, "darwin-arm64", ["developer-id"]).kind).toBe("developer-id");
+    for (const release of [adHoc, unsigned]) {
+      expect(() => acceptedSigning(release, "darwin-x64", ["developer-id"]))
+        .toThrow("is signed ad-hoc, and this installer accepts developer-id alone");
+      expect(acceptedSigning(release, "darwin-x64", ["developer-id", "ad-hoc"]).kind)
+        .toBe("ad-hoc");
+    }
+    expect(() => acceptedSigning(signed, "darwin-ppc", ["developer-id"]))
+      .toThrow("release 1 has no Mac code for darwin-ppc");
+  });
 });
 
 describe("a release fetched", () => {
@@ -151,6 +216,23 @@ describe("a release fetched", () => {
       .toEqual([1, one.json, one.bundle]);
     expect(readFileSync(join(dir, "notes.txt"), "utf8")).toBe("{}\n");
     expect(readdirSync(dir).sort()).toEqual(["helper.mjs", "notes.txt"]);
+  });
+
+  it("fetches a Mac's code on that Mac alone", async () => {
+    const files = { ...FILES, ...MAC_FILES };
+    const json = manifest(1, files, signedAs("developer-id"), { team: "ABCDE12345" });
+    const bundle = new TextEncoder().encode(await sigstore.attest({ [RELEASE_JSON]: json }));
+    for (const system of [...APP_SYSTEMS, "linux-x64"]) {
+      const staging = mkdtempSync(join(dir, "s-"));
+      await fetchRelease({ base: BASE, version: 1, trustedRoot: sigstore.trustedRoot,
+                           installed: null, staging, system, get: at({ json, bundle }, files) });
+      const mine = APP_SYSTEMS.includes(system as (typeof APP_SYSTEMS)[number])
+        ? Object.values(macFiles(system as (typeof APP_SYSTEMS)[number])) : [];
+      expect(readdirSync(staging).sort(), system)
+        .toEqual([...Object.keys(FILES), ...mine].sort());
+      expect(Object.keys(files).filter((name) => fetchedOn(name, system)).sort())
+        .toEqual([...Object.keys(FILES), ...mine].sort());
+    }
   });
 
   it("is refused when a file differs, its attestation is missing, it is older than the one " +
@@ -221,10 +303,32 @@ describe("the builder and the checker (`build-release.mjs`, `check-release.mjs`)
 
   it("builds nothing for a version as the release's tag would not spell it", () => {
     for (const version of ["010", "1e1", " 10", "0", ""]) {
-      expect(running("build-release.mjs", ["--version", version]).said, version)
+      expect(running("build-release.mjs", ["--version", version, "--dev"]).said, version)
         .toMatch(/a release's version is a whole number from 1, in digits alone/);
       expect(readdirSync(dir), version).toEqual([]);
     }
+  });
+
+  it("builds no release without each Mac's code signed Developer ID; a dev build alone takes " +
+     "none, or ad hoc's", () => {
+    expect(running("build-release.mjs", ["--version", "1"]).said)
+      .toMatch(/a release carries each Mac's signed code \(--signed/);
+    const signed = mkdtempSync(join(dir, "signed-"));
+    const signedWith = (records: readonly unknown[]) => {
+      APP_SYSTEMS.forEach((system, at) => {
+        writeFileSync(join(signed, `signing-${system}.json`), JSON.stringify(records[at]));
+      });
+      return running("build-release.mjs", ["--version", "1", "--signed", signed]).said;
+    };
+    expect(running("build-release.mjs", ["--version", "1", "--signed", signed]).said)
+      .toMatch(/signing-darwin-\w+\.json is not there/);
+    expect(signedWith(APP_SYSTEMS.map(() => ({ kind: "ad-hoc", team: null }))))
+      .toMatch(/signed ad-hoc, which only a dev build carries/);
+    expect(signedWith([{ kind: "developer-id", team: "ABCDE12345" },
+                       { kind: "developer-id", team: "ZZZZZ12345" }]))
+      .toMatch(/not signed as one kind by one team/);
+    expect(signedWith(APP_SYSTEMS.map(() => ({ kind: "developer-id", team: null }))))
+      .toMatch(/not signed as one kind by one team/);
   });
 
   it("checks a manifest of the version given, each file the one it names, then lists them",
@@ -255,6 +359,25 @@ describe("the builder and the checker (`build-release.mjs`, `check-release.mjs`)
     expect(readFileSync(join(dir, "SHA256SUMS"), "utf8").split("\n").map((line) =>
       line.split("  ")[1]).filter(Boolean))
       .toEqual(["tinyassets-install", RELEASE_JSON, ...Object.keys(FILES), ...apps]);
+    // Each Mac's code signed Developer ID: the Mac's installer package is the release's too.
+    const files = { ...FILES, ...MAC_FILES };
+    for (const [name, text] of Object.entries(MAC_FILES)) {
+      writeFileSync(join(dir, name), text);
+    }
+    writeFileSync(join(dir, RELEASE_JSON),
+                  manifest(1, files, signedAs("developer-id"), { team: "ABCDE12345" }));
+    expect(running("check-release.mjs", ["--version", "1"]).said)
+      .toBe(`${INSTALL_PKG}, the Mac's installer package, is not there, so this release is ` +
+            "not published");
+    writeFileSync(join(dir, INSTALL_PKG), "xar!\n");
+    expect(running("check-release.mjs", ["--version", "1"]).status).toBe(0);
+    expect(readFileSync(join(dir, "SHA256SUMS"), "utf8")).toContain(`  ${INSTALL_PKG}\n`);
+    const { service } = macFiles("darwin-x64");
+    writeFileSync(join(dir, RELEASE_JSON), manifest(1, files, { ...signedAs("developer-id"),
+                                                                [service]: "ad-hoc" },
+                                                    { team: "ABCDE12345" }));
+    expect(running("check-release.mjs", ["--version", "1"]).said)
+      .toMatch(/darwin-x64 is not one kind of signature.*so this release is not published/);
   });
 });
 

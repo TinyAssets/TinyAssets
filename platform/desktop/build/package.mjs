@@ -22,8 +22,9 @@ import { flipFuses, FuseV1Options, FuseVersion } from "@electron/fuses";
 import { packager } from "@electron/packager";
 
 import { APP_NODE, RUNNER_BUNDLE } from "../app/runner-bundle.ts";
+import { APP_BUNDLE_ID } from "../install/system.ts";
 import { stageApp } from "./app.mjs";
-import { BUNDLE_ID, FUSES, ICON, PRODUCT } from "./mac.mjs";
+import { FUSES, ICON, PRODUCT } from "./mac.mjs";
 import { placeNode } from "./node.mjs";
 import { packageService } from "./service.mjs";
 
@@ -59,7 +60,7 @@ export async function packageApp({ version, system, out }) {
       dir: staged, out: built, platform, arch, overwrite: true, prune: false, quiet: true,
       electronVersion: require("electron/package.json").version,
       download: { checksums: require("electron/checksums.json") },
-      appBundleId: BUNDLE_ID,
+      appBundleId: APP_BUNDLE_ID,
       icon: join(repo, ICON),
       asar: { unpack: `**/${RUNNER_BUNDLE}` },
       // `buildPath` is the app's folder in `Electron.app/Contents/Resources/`.

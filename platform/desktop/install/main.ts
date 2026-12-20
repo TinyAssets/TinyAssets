@@ -17,11 +17,11 @@
  * (`TA_TRUSTED_ROOT`, `verify.ts`); never older than the release installed; each of its files
  * checked against the manifest; and the Node it runs on, the release's own tarball, checked
  * against the manifest too. On a Mac it installs only a release whose Mac code is of a kind it
- * accepts (`TA_SIGNING_ACCEPTED`, `release.ts` `macSigning`): a release's installer Developer
+ * accepts (`TA_SIGNING_ACCEPTED`, `release.ts` `acceptedSigning`): a release's installer Developer
  * ID's alone, a dev build's ad hoc too (`docs/decisions/untangle-2026-11/
- * device-install-macos-signed.md`). The user it registers is the one who asked (`SUDO_UID`), or
- * `--uid` (the Mac's installer package's console user), by their account on this computer. Its engines are every npm record's, each from
- * the lock this file carries (`install.ts`).
+ * device-install-macos-signed.md`). The user it registers is the one who asked (`SUDO_UID`),
+ * or `--uid` (the Mac's installer package's console user), by their account on this computer.
+ * Its engines are every npm record's, each from the lock this file carries (`install.ts`).
  */
 import { rmSync } from "node:fs";
 import { join } from "node:path";
@@ -33,7 +33,7 @@ import { helperIdentity, publicKeyOf } from "../helper/identity.ts";
 import { askedBy, carried } from "./env.ts";
 import { install } from "./install.ts";
 import { fileDigest } from "./proof.ts";
-import { APP_SYSTEMS, installedVersion, macSigning, stagingFolder } from "./release.ts";
+import { acceptedSigning, installedVersion, stagingFolder } from "./release.ts";
 import { nodeSystem } from "./runtime.ts";
 import { accountOf, installSystem } from "./system.ts";
 import { fetchRelease } from "./verify.ts";
@@ -104,17 +104,8 @@ try {
   // How the release signs this Mac's code, and whether this installer accepts it.
   let signing = null;
   if (system.signed !== null) {
-    const mac = nodeSystem() as (typeof APP_SYSTEMS)[number];
-    if (!APP_SYSTEMS.includes(mac)) {
-      throw new Error(`release ${staged.release.version} has no Mac code for ${mac}`);
-    }
-    const signed = macSigning(staged.release, mac);
-    const accepted = TA_SIGNING_ACCEPTED ?? ["developer-id"];
-    if (!accepted.includes(signed.kind)) {
-      throw new Error(`release ${staged.release.version}'s code for this Mac is signed ${
-        signed.kind}, and this installer accepts ${accepted.join(" or ")} alone: a dev ${
-        ""}build's release is installed only by a dev build's installer`);
-    }
+    const signed = acceptedSigning(staged.release, nodeSystem(),
+                                   TA_SIGNING_ACCEPTED ?? ["developer-id"]);
     signing = { ...signed, files: signed.files === null ? null
       : { runtime: join(staging, signed.files.runtime),
           service: join(staging, signed.files.service) } };

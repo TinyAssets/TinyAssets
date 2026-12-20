@@ -203,7 +203,10 @@ export const LAYERS: readonly Layer[] = Object.freeze([
     // sign-in page as its record pins it, which it checks again before the owner's browser
     // opens it, and a refusal's words (`device-signin.md`). Of the runner's folders, only which
     // folder may be granted, against TinyAssets' own paths, asked as the owner picks one and
-    // again by each run as it starts (`desktop-folders.md`).
+    // again by each run as it starts (`desktop-folders.md`). On a Mac, it runs the protected
+    // copy's service tool as the owner (`node:child_process`), the one way to register the
+    // helper's daemon and ask for its approval, which `SMAppService` takes only from the
+    // service's own bundle (`device-install-macos-signed.md`).
     name: "the desktop app",
     files: ["platform/desktop/app/**", ...NOT_TESTS],
     may: ["platform/desktop/app/**", "platform/desktop/runner/link.ts",
@@ -221,12 +224,13 @@ export const LAYERS: readonly Layer[] = Object.freeze([
              "platform/desktop/runner/folders.ts": ["grantRefused", "OwnPaths", "ownPaths",
                                                     "runnerOwn"],
              "platform/desktop/install/release.ts": ["RELEASES_PAGE"],
-             "platform/desktop/install/system.ts": ["DEVICE_OS", "InstallSystem", "systemOf"],
+             "platform/desktop/install/system.ts": ["DEVICE_OS", "InstallSystem", "serviceTool",
+                                                    "systemOf"],
              "platform/desktop/install/env.ts": ["runnerPath"],
              "platform/sources/src/signin.ts": ["SIGNIN_REFUSALS", "signinShape"],
              "platform/sources/src/served.ts": ["servedRecord"] },
-    packages: ["electron", "node:crypto", "node:events", "node:fs", "node:http", "node:net",
-               "node:os", "node:path", "node:url"],
+    packages: ["electron", "node:child_process", "node:crypto", "node:events", "node:fs",
+               "node:http", "node:net", "node:os", "node:path", "node:url"],
   },
   {
     // The device's protected install and its helper, run as root from the install
@@ -284,19 +288,29 @@ export const LAYERS: readonly Layer[] = Object.freeze([
     // by `codesign` and zipped by `ditto` (`desktop-release.md`). Of the app, only where its
     // runner's bundle, its SHA-256 and its Node sit; of the release, only the systems the app is
     // built for and their zips' names; of the install, its pinned Node, fetched and checked, and
-    // the entitlements that Node is signed with (`device-node.md`).
+    // the entitlements that Node is signed with (`device-node.md`). On macOS's signed path
+    // (`device-install-macos-signed.md`), the service bundle: its names, its daemon's plist,
+    // the install's paths its tool is built with, and the Team ID's shape; the names of each
+    // Mac's code in a release, its signing record and its installer package, which holds the
+    // release's installer.
     name: "the desktop's build",
     files: ["platform/desktop/build/**", ...NOT_TESTS],
     may: ["platform/desktop/build/**", "platform/desktop/app/runner-bundle.ts",
           "platform/desktop/install/release.ts", "platform/desktop/install/runtime.ts",
-          "platform/desktop/install/system.ts", ...NOT_TESTS],
+          "platform/desktop/install/system.ts", "platform/desktop/install/proof.ts",
+          ...NOT_TESTS],
     names: { "platform/desktop/app/runner-bundle.ts": ["APP_NODE", "digestOf", "RUNNER_BUNDLE",
                                                        "TREE_NODE"],
-             "platform/desktop/install/release.ts": ["APP_SYSTEMS", "appFile"],
+             "platform/desktop/install/release.ts": ["APP_SYSTEMS", "appFile", "INSTALL_PKG",
+                                                     "INSTALLER_SCRIPT", "macFiles",
+                                                     "signedRecord"],
+             "platform/desktop/install/proof.ts": ["PROVEN"],
              "platform/desktop/install/runtime.ts": ["NODE_RELEASE", "nodeSystem",
                                                      "nodeTarball", "pinnedNodeTarball"],
-             "platform/desktop/install/system.ts": ["entitlementsPlist",
-                                                    "RUNTIME_ENTITLEMENTS"] },
+             "platform/desktop/install/system.ts": ["APP_BUNDLE_ID", "DAEMON_LABEL",
+                                                    "entitlementsPlist", "RUNTIME_ENTITLEMENTS",
+                                                    "SERVICE", "SERVICE_TOOL", "serviceDaemon",
+                                                    "SYSTEMS", "TEAM_ID"] },
     packages: ["@electron/fuses", "@electron/packager", "electron", "esbuild",
                "node:child_process", "node:crypto", "node:fs", "node:module", "node:os",
                "node:path", "node:url"],

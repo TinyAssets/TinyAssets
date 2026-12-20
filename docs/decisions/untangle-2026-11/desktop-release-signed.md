@@ -135,9 +135,12 @@ run Gatekeeper, which rejects the ad-hoc app as signed, as `assessed: null` expe
   from a Terminal without App Management or Full Disk Access, a write into the app's
   `Contents/Resources` refused, the OS closing both gaps of "The runner's bundle" (`live:` the
   founder's first signed install).
-- [ ] The helper installing and updating the app (`release.json` gains `app`), the
+- [x] ~~The helper installing and updating the app (`release.json` gains `app`), the
   protected install's Developer ID half and its Team ID checks
-  (`untangle/device-install-macos-signed`, `device-root-install.md`).
+  (`untangle/device-install-macos-signed`, `device-root-install.md`).~~ The Developer ID half
+  and its Team ID checks built in `untangle/device-install-macos-signed`
+  (`device-install-macos-signed.md`), its first install `live:` there; the helper installing
+  and updating the app is owed there on its own line (`untangle/device-install-app`).
 
 ## The founder's steps
 

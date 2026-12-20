@@ -1,4 +1,4 @@
-# untangle/device-install-macos-signed: research and design (2026-12-20)
+# untangle/device-install-macos-signed as built (2026-12-20)
 
 `untangle/device-install-macos-signed` is `device-root-install.md`'s open line (its "Slice 2,
 as built", Owed):
@@ -170,11 +170,98 @@ by its Developer ID signature against the Team ID the attested manifest names.
 11. **The app registers and asks for approval.** Its Install button, on a Mac where the
     service bundle is installed and not enabled, runs the tool's `register` and `approve`
     (Login Items) instead of opening the release page; the window's words name the `.pkg` and
-    the approval.
+    the approval. The app runs the tool as the owner (`app/service.ts`), so its layer takes
+    `node:child_process` and `serviceTool` (`ci/kit/layers.ts`), the one way to reach
+    `SMAppService`, which registers only from the service's own bundle.
 12. **Not here: the helper installing and updating the app** (`release.json` gaining `app`,
     owed by `desktop-release-signed.md`). It moves the app itself under the root, with its own
     update path (§10), a design of its own after the first signed install shows how the signed
     path behaves; owed on its own line (`untangle/device-install-app`).
+
+## As built
+
+- `platform/desktop/install/release.ts`: `macFiles`, `signedRecord`, `fetchedOn`,
+  `INSTALL_PKG`, `Asset.signing`, `Release.team`, `macSigning`, `acceptedSigning`;
+  `verify.ts` fetches a Mac's code on that Mac alone.
+- `platform/desktop/install/system.ts`: `SIGNING_KINDS`, `TEAM_ID`, `APP_BUNDLE_ID`, `SERVICE`,
+  `serviceTool`, `teamRequirement`, `clientRequirement`, `signedPieces`, `serviceDaemon`, and
+  macOS's `signed` (`codesign --verify`, `ditto`, `launchctl asuser`, `kickstart`).
+- `platform/desktop/install/install.ts`, `main.ts` (`TA_SIGNING_ACCEPTED`), `proof.ts` (each
+  signed piece checked at every start); `build-release.mjs` (`--signed`, `--dev`),
+  `check-release.mjs` (one kind per Mac, the package where it is Developer ID's).
+- `platform/desktop/build/service.m`, `service.mjs`, `package.mjs` (the bundle beside the
+  app), `sign-app.mjs` (both bundles, the runtime copied out, `signing-<system>.json`),
+  `sign-install.mjs`, `mac.mjs` (`installer`, `installAssessed`), `runner.mjs`.
+- `platform/desktop/helper/peer.ts`, `helper.ts` (`client`), `main.ts`.
+- `platform/desktop/app/service.ts`, `install.ts`, and the window's words (`page/window.js`):
+  the hint names the `.pkg` and Login Items, and two stale claims that the install came from
+  the app's own files until it installs from signed releases are gone (Fact 17).
+- `platform/desktop/test/packaged.mjs` `service`: the bundle's signature, its daemon's plist
+  where `SMAppService` reads it (`status` answering `not-registered`), `daemon` refused from a
+  copy, and `peer` on a real connection: this runner's Node, Node's own Developer ID release,
+  taken under Node's Team ID and refused under another, an ad-hoc copy of it refused, a
+  descriptor that is no socket refused; on Developer ID, the app as `clientRequirement`, the
+  bundle as its team's, and Gatekeeper's `Notarized Developer ID`.
+- `.github/workflows/platform-desktop-release.yml`: `sign-app` signs both bundles, `check-app`
+  runs `service`, `build` builds from `--signed`, `sign-install` (`app-store`, the same five
+  secrets) builds the package, `attest` needs it and attests it, the notes name it.
+  `.github/workflows/platform-desktop-package.yml` steps 10 and 11: `service --kind ad-hoc`,
+  and the unsigned package from a dev build's installer, expanded and read.
+- `platform/ci/guards/release-signing.test.ts`: both signing jobs in `app-store` with the
+  kind's secrets alone, seven checkouts, `--signed` and never `--dev` in the release, the
+  package attested, the notes; `platform/ci/kit/layers.ts`: the build's and the app's names.
+- Tests: `desktop/runner/release.test.ts`, `helper.test.ts`, `system.test.ts`,
+  `desktop/guards/sign-app.test.ts` (the package's signer, beside the app's).
+- `docs/host-actions.md`: the Installer certificate, exported with the Application one.
+
+Found in building: Node stops reading a socket it hands a child as a `stdio` stream, and
+attaching a listener does not start it again, so the helper resumes the socket once the check
+passes and its listener is on (`helper.ts`); without it a checked client is never answered
+(mutation H2 below).
+
+Not run here: Electron (`test:app`), the service tool's compile, and every `codesign`,
+`pkgbuild` and `SMAppService` call, which need a Mac; the package check (steps 10, 11) runs them
+on this branch's pull request on both hosted Macs, ad hoc. The Developer ID half runs first in
+the first signed release (Owed).
+
+### Mutations, each run once and restored
+
+R is `release.ts`, `verify.ts`, `build-release.mjs` or `check-release.mjs` against
+`desktop/runner/release.test.ts`; H is the helper against `helper.test.ts`; S is `system.ts`
+against `system.test.ts`; M is `sign-app.mjs` or `sign-install.mjs` against
+`desktop/guards/sign-app.test.ts`; G is the release workflow against
+`ci/guards/release-signing.test.ts`.
+
+| Mutation | The test that fails |
+|---|---|
+| R1 `team` not checked | "names each Mac's code with its signature's kind" |
+| R2 a file's `signing` not checked | the same |
+| R3 the two files' kinds not compared | the same |
+| R4 an unaccepted kind installed | "is installed on a Mac only where its kind is one the installer accepts" |
+| R5 another Mac's code fetched | "fetches a Mac's code on that Mac alone" |
+| R6 a build without `--signed` | "builds no release without each Mac's code signed Developer ID" |
+| R7 an ad-hoc build without `--dev` | the same |
+| R8 two Macs' teams not compared | the same |
+| R9 the package not required | "checks a manifest of the version given" |
+| R10 the kinds read without `macSigning` | the same |
+| H1 a refused client served | "hands the check the connection itself" |
+| H2 the socket not resumed | the same (no answer in time) |
+| H3 the check not handed the socket | the same |
+| S1 any Team ID taken | "requires Developer ID code of the install's team" |
+| S2 a Developer ID install without its bundle | "… holds no Developer ID install without both" |
+| S3 the daemon's `daemon` argument dropped | "registers its daemon from the service bundle" |
+| M1 a signature with no Team ID taken | "refuses a Developer ID signature that names no Team ID" |
+| M2 a service bundle with no tool signed | the same |
+| M3 the service bundle not notarized | "signs with the certificate in a keychain of its own" |
+| M4 the runtime not the app's Node | the same |
+| M5 a certificate with no Installer identity | "refuses a certificate holding no Installer identity" |
+| M6 the package's secrets not read | "refuses a Developer ID package missing any secret" |
+| M7 the package not assessed | "refuses a certificate holding no Installer identity" |
+| M8 the package not notarized | "signs with the certificate's Installer identity" |
+| G1 `build` without `--signed` | "is built before it is attested" |
+| G2 `attest` not needing `sign-install` | the same |
+| G3 a third secret in `sign-install` | "packages, signs Developer ID and checks the app" |
+| G4 `sign-install` in `production` | "… the signing jobs alone take their kind's environment" |
 
 ## Owed
 

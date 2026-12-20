@@ -244,10 +244,14 @@ function signedService(o: InstallOptions, legacy: { readonly file: string;
                                                     readonly stop: readonly string[] | null }):
     void {
   const system = installSystem();
-  if (legacy.stop !== null) {
-    spawnSync(legacy.stop[0]!, legacy.stop.slice(1), { stdio: "ignore", env: rootEnv() });
+  // Only where the legacy file is there: the label is the bundle's daemon's too, which an
+  // update finds running and restarts below.
+  if (existsSync(legacy.file)) {
+    if (legacy.stop !== null) {
+      spawnSync(legacy.stop[0]!, legacy.stop.slice(1), { stdio: "ignore", env: rootEnv() });
+    }
+    rmSync(legacy.file, { force: true });
   }
-  rmSync(legacy.file, { force: true });
   const tool = serviceTool(o.root);
   const as = (verb: string) => {
     const argv = system.signed!.asUser(o.user.uid, [tool, verb]);

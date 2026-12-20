@@ -26,11 +26,10 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { HELPER_STATES } from "../../contract/src/device.ts";
 import { sha256Hex } from "../../contract/src/digest.ts";
-import { SIGNED_RECORD } from "../build/mac.mjs";
 import { build } from "../build/runner.mjs";
 import { COMMITTED_ROOT, NOT_PUBLISHED, Unpublished } from "./check-release.mjs";
 import {
-  APP_SYSTEMS, appFile, INSTALLER_SCRIPT, macFiles, RELEASE_JSON, releaseBase,
+  APP_SYSTEMS, appFile, INSTALLER_SCRIPT, macFiles, RELEASE_JSON, releaseBase, signedRecord,
 } from "./release.ts";
 import { NODE_RELEASE, nodeTarballs } from "./runtime.ts";
 import { SIGNING_KINDS, SYSTEMS, TEAM_ID } from "./system.ts";
@@ -53,7 +52,7 @@ const VERSION = /^[1-9][0-9]*$/;
  */
 function signedKind(signed, dev) {
   const records = APP_SYSTEMS.map((system) => {
-    const path = join(signed, SIGNED_RECORD(system));
+    const path = join(signed, signedRecord(system));
     if (!existsSync(path)) {
       throw new Unpublished(`${path} is not there: the Mac's code for ${system} was not signed, ${
         NOT_PUBLISHED}`);

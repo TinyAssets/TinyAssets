@@ -257,8 +257,9 @@ async function fetched(get: typeof fetch, url: string, most: number,
  * The release at `base`, fetched as release `version`: its manifest's attestation verified
  * against `trustedRoot`, the release it names the one it was fetched as, never older than the
  * one installed, and each of its own files for this system (`fetchedOn`) fetched into `staging`
- * and checked against its size and SHA-256. Every fetch is bounded: the manifest and its attestation by small fixed sizes,
- * each file by the size the attested manifest gives it, and each by a deadline. Anything else
+ * and checked against its size and SHA-256. Every fetch is bounded: the manifest and its
+ * attestation by small fixed sizes, each file by the size the attested manifest gives it, and
+ * each by a deadline. Anything else
  * throws, and nothing is installed.
  */
 export async function fetchRelease(o: FetchOptions): Promise<Staged> {

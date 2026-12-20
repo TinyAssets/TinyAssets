@@ -14,13 +14,17 @@
  *   loads only `node:` modules and the repository's own code, never esbuild or the desktop's
  *   build; the release's files are built in a job of its own before it, and verified, as a
  *   device verifies them, in a job of its own after it (`verify-release.mjs`), which the
- *   publishing job needs; the builder and the verifier name none of the trials' overrides;
+ *   publishing job needs; the builder and the verifier name none of the trials' overrides, and
+ *   the builder builds from each Mac's signed code (`--signed`), never as a dev build;
  * - the app is packaged and signed on a Mac of each system it is built for (`release.ts`
  *   `APP_SYSTEMS`), by jobs that may only read; the signing job is in its kind's environment
  *   (`mac.mjs` `SIGNING`: Developer ID's is `app-store`) and is given exactly the secrets the
  *   kind names, installs nothing, and its signer loads only `node:` modules, so no dependency
  *   runs beside the certificate; the signed app is checked on each Mac, in no environment,
  *   before the release is built from it; the notes name each system's zip as `appFile` does;
+ * - the Mac's installer package is signed by a job of its own in the same environment, given
+ *   the same secrets alone, installing nothing, its signer loading only `node:` modules, before
+ *   the release is attested with it (`device-install-macos-signed.md`);
  * - no job runs code a dependency ships where a token could be taken, as
  *   `desktop-chat-release.yml` holds its own: every action pinned by its commit's SHA, every
  *   checkout keeping no token (`persist-credentials: false`), every `npm ci` with
@@ -43,8 +47,9 @@ import { PLATFORM } from "../paths";
 import { type Data, workflow, workflowNames, WORKFLOWS } from "../workflows";
 
 /** The systems the app is built for, and each one's zip, as the release names them. */
-const { APP_SYSTEMS, appFile } = await import(join(PLATFORM, "desktop/install/release.ts")) as
-  { APP_SYSTEMS: readonly string[]; appFile: (system: string) => string };
+const { APP_SYSTEMS, appFile, INSTALL_PKG } =
+  await import(join(PLATFORM, "desktop/install/release.ts")) as
+  { APP_SYSTEMS: readonly string[]; appFile: (system: string) => string; INSTALL_PKG: string };
 
 /** Each kind of the app's signature: its environment, and the secrets it names, or none. */
 const { SIGNING } = await import(join(PLATFORM, "desktop/build/mac.mjs")) as {
@@ -56,6 +61,7 @@ const RELEASE = "platform-desktop-release.yml";
 const PACKAGE_CHECK = "platform-desktop-package.yml";
 const PACKAGER = "desktop/build/package.mjs";
 const SIGNER = "desktop/build/sign-app.mjs";
+const PACKAGE_SIGNER = "desktop/build/sign-install.mjs";
 const CHECKED = "desktop/test/packaged.mjs sealed";
 const CHECKER = "desktop/install/check-release.mjs";
 const BUILDER = "desktop/install/build-release.mjs";
@@ -139,10 +145,10 @@ describe("the desktop's attested release", () => {
   });
 
   it("lets the attesting job alone mint the identity token or write attestations, and the " +
-     "signing job alone take its kind's environment", () => {
+     "signing jobs alone take their kind's environment", () => {
     const data = workflow(RELEASE);
     const attesting = oneStep(data, ATTEST).id;
-    const signing = oneStep(data, SIGNER).id;
+    const signing = [oneStep(data, SIGNER).id, oneStep(data, PACKAGE_SIGNER).id];
     const kind = SIGNING[String(data.env?.SIGNATURE)]!;
     expect(kind.environment).not.toBe("production");
     expect(data.permissions).toEqual({ contents: "read" });
@@ -151,7 +157,7 @@ describe("the desktop's attested release", () => {
       expect([permissions["id-token"], permissions["attestations"]], id)
         .toEqual(id === attesting ? ["write", "write"] : [undefined, undefined]);
       expect(job.environment, id).toBe(id === attesting ? "production"
-        : id === signing ? kind.environment ?? undefined : undefined);
+        : signing.includes(id) ? kind.environment ?? undefined : undefined);
     }
   });
 
@@ -171,15 +177,26 @@ describe("the desktop's attested release", () => {
     expect(needs(publishing.job)).toContain(verifying.id);
     expect(new Set([building.id, attesting.id, verifying.id, publishing.id]).size).toBe(4);
     for (const { step } of [building, verifying]) {
-      expect(String(step.run)).not.toMatch(/--trusted-root|--base|--node-base/);
+      expect(String(step.run)).not.toMatch(/--trusted-root|--base|--node-base|--dev\b/);
     }
+    // Built from each Mac's signed code, which the job downloads before it builds.
+    expect(String(building.step.run)).toContain('--signed "$RUNNER_TEMP/signed"');
+    const buildSteps = building.job.steps as Data[];
+    const downloaded = buildSteps.findIndex((step) =>
+      step.with?.path === "${{ runner.temp }}/signed");
+    expect(downloaded).toBeGreaterThan(-1);
+    expect(downloaded).toBeLessThan(buildSteps.indexOf(building.step));
+    // The installer package, signed from the built release, is attested with it.
+    const packaging = oneStep(data, PACKAGE_SIGNER);
+    expect(needs(packaging.job)).toContain(building.id);
+    expect(needs(attesting.job)).toContain(packaging.id);
     // The attesting job installs nothing, and runs only GitHub's own actions; the publishing
     // job installs and builds nothing either.
     expect(running(attesting.job, /\b(?:npm|npx|yarn|pnpm)\b/)).toEqual([]);
     expect(steps.flatMap((step) => step.uses === undefined ? []
       : [String(step.uses).split("@")[0]])).toEqual(
-      ["actions/checkout", "actions/setup-node", "actions/download-artifact", "actions/attest",
-       "actions/upload-artifact"]);
+      ["actions/checkout", "actions/setup-node", "actions/download-artifact",
+       "actions/download-artifact", "actions/attest", "actions/upload-artifact"]);
     expect(running(publishing.job, /\b(?:npm|npx|node)\b/)).toEqual([]);
     const { files, packages } = loaded(CHECKER);
     expect(files).toContain("desktop/install/release.ts");
@@ -224,7 +241,7 @@ describe("the desktop's attested release", () => {
         .toMatch(/^[\w.-]+\/[\w.-]+@[0-9a-f]{40}$/);
     }
     const checkouts = actions.filter((step) => String(step.uses).startsWith("actions/checkout@"));
-    expect(checkouts).toHaveLength(6);
+    expect(checkouts).toHaveLength(7);
     for (const checkout of checkouts) {
       expect(checkout.with?.["persist-credentials"]).toBe(false);
     }
@@ -264,10 +281,20 @@ describe("the desktop's attested release", () => {
     // The secrets are exactly the kind's, each by its own name, and only in the signing step.
     const secrets = Object.values(SIGNING[String(data.env?.SIGNATURE)]!.secrets ?? {});
     expect(secrets.length).toBeGreaterThan(0);
-    expect(signing.step.env).toEqual({ SYSTEM: "${{ matrix.system }}", ...Object.fromEntries(
-      secrets.map((name) => [name, `\${{ secrets.${name} }}`])) });
+    const given = Object.fromEntries(secrets.map((name) => [name, `\${{ secrets.${name} }}`]));
+    expect(signing.step.env).toEqual({ SYSTEM: "${{ matrix.system }}", ...given });
+    // The installer package's signer: the same secrets alone, the same environment, nothing
+    // installed, only `node:` modules loaded.
+    const installer = oneStep(data, PACKAGE_SIGNER);
+    expect(installer.job.permissions).toEqual({ contents: "read" });
+    expect(installer.step.env).toEqual({ VERSION: "${{ needs.version.outputs.version }}",
+                                         ...given });
+    expect(String(installer.step.run)).toContain('--kind "$SIGNATURE"');
+    expect(running(installer.job, /\b(?:npm|npx|yarn|pnpm)\b/)).toEqual([]);
+    expect(loaded(PACKAGE_SIGNER).packages.filter((name) => !name.startsWith("node:")))
+      .toEqual([]);
     const text = readFileSync(join(WORKFLOWS, RELEASE), "utf8");
-    expect(text.match(/\bsecrets\.\w+/g)).toHaveLength(secrets.length);
+    expect(text.match(/\bsecrets\.\w+/g)).toHaveLength(secrets.length * 2);
     // The checking job opens each system's zip by the name the release gives it.
     const opened = String(running(checking.job, /ditto -x -k/)[0]?.run);
     expect(APP_SYSTEMS.map((system) => opened.match(/\/(TinyAssets-\$SYSTEM\.zip)"/)?.[1]
@@ -284,6 +311,8 @@ describe("the desktop's attested release", () => {
     for (const zip of APP_SYSTEMS.map(appFile)) {
       expect(notes, "the browser download names each zip").toContain(`\\\`${zip}\\\``);
     }
+    expect(notes, "the notes name the Mac's installer package").toContain(
+      `\\\`${INSTALL_PKG}\\\``);
     // An app already installed is removed first: `ditto` merges into it, keeping old files.
     const removed = notes.indexOf("echo 'rm -rf /Applications/TinyAssets.app'");
     expect(removed).toBeGreaterThan(-1);
@@ -313,10 +342,11 @@ describe("the desktop's attested release", () => {
     }
     const text = readFileSync(join(WORKFLOWS, PACKAGE_CHECK), "utf8");
     expect(text).not.toMatch(/contents:\s*write|gh release|upload-artifact|secrets\./);
-    // It signs, and checks the seal, by a kind that needs no secret.
+    // It signs the app and the installer package, and checks the seal and the service bundle,
+    // by a kind that needs no secret.
     const kinds = [...text.matchAll(/--kind (\S+)/g)].map(([, kind]) => kind!);
-    expect(kinds).toEqual(["ad-hoc", "ad-hoc"]);
-    expect(kinds.map((kind) => SIGNING[kind]?.secrets)).toEqual([null, null]);
+    expect(kinds).toEqual(["ad-hoc", "ad-hoc", "ad-hoc", "ad-hoc"]);
+    expect(kinds.map((kind) => SIGNING[kind]?.secrets)).toEqual([null, null, null, null]);
     expect(text).toContain(CHECKED);
   });
 

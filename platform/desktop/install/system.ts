@@ -157,8 +157,9 @@ export const DAEMON_LABEL = "io.tinyassets.helper";
 
 /**
  * The desktop app's bundle id: its own, not the iOS app's (`io.tinyassets.app`). The packaged
- * app is made with it (`build/mac.mjs`), and a Developer ID install's helper serves only that
- * app, by its signature (`clientRequirement`).
+ * app is made with it (`build/package.mjs`); the keychain grants the app's items to it, with the
+ * Team ID, once the app is Developer ID-signed; and a Developer ID install's helper serves only
+ * that app, by its signature (`clientRequirement`).
  */
 export const APP_BUNDLE_ID = "io.tinyassets.desktop";
 

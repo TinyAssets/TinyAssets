@@ -383,6 +383,9 @@ export class Helper {
     void check(socket).catch((error: unknown) => String(error)).then((why) => {
       if (why === null) {
         this.#served(uid, socket);
+        // Node stops reading a socket it hands a child (`child_process` `stdio`), so it reads
+        // again only now, once what it hears has its listener.
+        socket.resume();
       } else {
         console.error(`user ${uid}'s socket closed a client its check refused: ${why}`);
         socket.destroy();

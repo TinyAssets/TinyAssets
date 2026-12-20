@@ -6,13 +6,13 @@
  * root installs only a signed release, and an agent that changed this app's copy changes
  * nothing that release holds. On a Mac whose signed install is there but whose helper's daemon
  * is not yet enabled, it registers the daemon and opens Login Items for its approval instead
- * (`install/service.ts`); nothing else asks.
+ * (`service.ts`); nothing else asks.
  */
 import { shell } from "electron";
 
 import { RELEASES_PAGE } from "../install/release.ts";
-import { askApproval, serviceState } from "../install/service.ts";
 import { systemOf } from "../install/system.ts";
+import { askApproval, serviceState } from "./service.ts";
 
 /** Whether this computer can be offered the protected install now: not Windows, yet. */
 export function installable(): boolean {
@@ -29,9 +29,9 @@ export async function installProtected(): Promise<void> {
   if (system === null) {
     throw new Error("This computer can't be offered the protected install yet.");
   }
-  const state = system.signed === null ? null : serviceState(system.root);
+  const state = system.signed === null ? null : await serviceState(system.root);
   if (state !== null && state !== "enabled") {
-    askApproval(system.root);
+    await askApproval(system.root);
     return;
   }
   await shell.openExternal(RELEASES_PAGE);

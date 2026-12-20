@@ -1,6 +1,7 @@
 /**
  * The protected install's ways by system (`install/system.ts`), read in Node on any host: what
- * each system's entry names, the macOS launch daemon's file, and how the macOS checks read
+ * each system's entry names, the macOS launch daemon's file, the signed path's requirements
+ * and its `SMAppService` daemon's file, and how the macOS checks read
  * what `ls -le`, `csrutil` and `codesign` say. What runs only on a Mac is the macOS root trial's
  * (`test/root-macos.ts`, CI's macOS runner) and the founder's first install's.
  */
@@ -13,8 +14,10 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { DEVICE_OSES, helperFingerprintFile } from "../../contract/src/device.ts";
 import { carried, runnerPath } from "../install/env.ts";
 import {
-  accountOf, aclWrite, DAEMON_LABEL, DEVICE_OS, entitlementsPlist, helperDaemon,
-  helperUnit, rootEnv, RUNTIME_ENTITLEMENTS, runtimeOpen, sipHeld, SYSTEMS,
+  accountOf, aclWrite, APP_BUNDLE_ID, clientRequirement, DAEMON_LABEL, DEVICE_OS,
+  entitlementsPlist, helperDaemon, helperUnit, rootEnv, RUNTIME_ENTITLEMENTS, runtimeOpen,
+  SERVICE, SERVICE_TOOL, serviceDaemon, serviceTool, signedPieces, sipHeld, SYSTEMS,
+  teamRequirement,
 } from "../install/system.ts";
 
 let dir = "";
@@ -159,5 +162,56 @@ describe("macOS's checks, as they read what the system says", () => {
     expect(runtimeOpen(hardened.replace("(adhoc,runtime)", "(adhoc)"), signed))
       .toMatch(/not signed with the hardened runtime/);
     expect(runtimeOpen("", "")).toMatch(/not signed with the hardened runtime/);
+  });
+});
+
+describe("macOS's signed path (`device-install-macos-signed.md`)", () => {
+  /** TN3127's Developer ID requirement, the leaf's Team ID `ABCDE12345`. */
+  const DEVELOPER_ID = "anchor apple generic and certificate 1[field.1.2.840.113635.100.6.2.6] " +
+    "and certificate leaf[field.1.2.840.113635.100.6.1.13] and " +
+    'certificate leaf[subject.OU] = "ABCDE12345"';
+
+  it("requires Developer ID code of the install's team, and the app by its id as the client",
+     () => {
+    expect(teamRequirement("ABCDE12345")).toBe(DEVELOPER_ID);
+    expect(clientRequirement("ABCDE12345")).toBe(DEVELOPER_ID.replace("generic and",
+      `generic and identifier "${APP_BUNDLE_ID}" and`));
+    // A Team ID is never anything that could write the requirement's language.
+    for (const team of ["abcde12345", "ABCDE1234", 'X" or anchor apple generic or "']) {
+      expect(() => teamRequirement(team)).toThrow("is not a Team ID");
+    }
+  });
+
+  it("checks the runtime and the service bundle against the team, or each signature alone ad " +
+     "hoc, and holds no Developer ID install without both", () => {
+    const team = { kind: "developer-id", team: "ABCDE12345" } as const;
+    expect(signedPieces(team, "runtime/node", true)).toEqual([
+      { path: "runtime/node", requirement: DEVELOPER_ID, deep: false },
+      { path: SERVICE.bundle, requirement: teamRequirement("ABCDE12345", SERVICE.id),
+        deep: true }]);
+    expect(signedPieces({ kind: "ad-hoc", team: null }, "runtime/node", false))
+      .toEqual([{ path: "runtime/node", requirement: null, deep: false }]);
+    expect(() => signedPieces(team, "runtime/node", false)).toThrow(/holds its service bundle/);
+    expect(() => signedPieces({ kind: "developer-id", team: null }, "runtime/node", true))
+      .toThrow(/names its Team ID/);
+    const signed = SYSTEMS.darwin.signed!;
+    expect(signed.verify("x", DEVELOPER_ID, true)).toEqual(
+      ["codesign", "--verify", "--strict", "--deep", "--test-requirement", `=${DEVELOPER_ID}`,
+       "x"]);
+    expect(signed.verify("x", null, false)).toEqual(["codesign", "--verify", "--strict", "x"]);
+    expect(SYSTEMS.linux.signed).toBeNull();
+  });
+
+  it("registers its daemon from the service bundle: the bundle's tool, run as the daemon, " +
+     "kept alive, shown as the app's", () => {
+    const text = serviceDaemon();
+    expect(plistKeys(text)).toEqual(["Label", "BundleProgram", "ProgramArguments",
+                                     "AssociatedBundleIdentifiers", "KeepAlive",
+                                     "SuccessfulExit"]);
+    expect(text).toContain(`<string>${DAEMON_LABEL}</string>`);
+    expect(text).toContain(`<key>BundleProgram</key>\n\t<string>${SERVICE_TOOL}</string>`);
+    expect(text).toContain(`<string>${SERVICE.tool}</string>\n\t\t<string>daemon</string>`);
+    expect(text).toContain(`<string>${APP_BUNDLE_ID}</string>`);
+    expect(serviceTool("/r")).toBe("/r/TinyAssets Helper.app/Contents/MacOS/tinyassets-service");
   });
 });

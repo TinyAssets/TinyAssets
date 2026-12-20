@@ -1,29 +1,16 @@
 // The packaged Mac app's settings, as data (`docs/decisions/untangle-2026-11/
-// desktop-release.md`): its name, bundle id and icon, Electron's fuses as `package.mjs` flips
-// them and the package check reads them back (`test/packaged.mjs`), and each kind of signature
-// `sign-app.mjs` and `sign-install.mjs` make. It loads only the repository's own code, which
-// loads only `node:` modules, so the signing jobs, which install nothing, read it.
+// desktop-release.md`): its name and icon (its bundle id is `install/system.ts`
+// `APP_BUNDLE_ID`, which a Developer ID install's helper serves alone), Electron's fuses as
+// `package.mjs` flips them and the package check reads them back (`test/packaged.mjs`), and
+// each kind of signature `sign-app.mjs` and `sign-install.mjs` make. It loads only the
+// repository's own code, which loads only `node:` modules, so the signing jobs, which install
+// nothing, read it.
 import { APP_NODE } from "../app/runner-bundle.ts";
-import { APP_BUNDLE_ID, RUNTIME_ENTITLEMENTS } from "../install/system.ts";
+import { RUNTIME_ENTITLEMENTS } from "../install/system.ts";
 
 /** The app's name: its bundle's (`TinyAssets.app`), its menu's and its windows'. */
 export const PRODUCT = "TinyAssets";
 
-/**
- * The app's bundle id (`install/system.ts` `APP_BUNDLE_ID`, which a Developer ID install's
- * helper serves alone). The keychain grants the app's items to it, with the Team ID, once the
- * app is Developer ID-signed.
- */
-export const BUNDLE_ID = APP_BUNDLE_ID;
-
-/**
- * The signing job's record of how it signed a Mac's code (`sign-app.mjs`), beside the code:
- * its kind and Team ID, which the release's build writes into the manifest
- * (`install/build-release.mjs`).
- */
-export function SIGNED_RECORD(system) {
-  return `signing-${system}.json`;
-}
 
 /** The app's icon, by its path from the repository's root. */
 export const ICON = "assets/brand/tinyassets-app.icns";

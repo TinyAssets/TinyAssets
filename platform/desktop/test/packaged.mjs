@@ -11,9 +11,13 @@
 //   node desktop/test/packaged.mjs as-node-off --packaged <dir> its binary runs no script
 //   node desktop/test/packaged.mjs sealed --kind <kind> --packaged <dir>
 //                                     its signature seals the runner, refusing it rewritten
+//   node desktop/test/packaged.mjs service --kind <kind> --packaged <dir>
+//                                     the protected install's service bundle beside it: its
+//                                     daemon, its tool, and its check of a client's signature
 //
-// The package check runs them on the app signed ad hoc; the release runs `sealed`, `launch` and
-// `runtime` on the app it signs Developer ID, before it is attested (`desktop-release-signed.md`).
+// The package check runs them on the app signed ad hoc; the release runs `sealed`, `launch`,
+// `runtime` and `service` on the app it signs Developer ID, before it is attested
+// (`desktop-release-signed.md`, `device-install-macos-signed.md`).
 //
 // The app's lock is read on a home of its own, new, as is its start as Node. Its window opens
 // on the runner's own home, where a hosted runner, new each job, has never run it: a new home
@@ -25,10 +29,11 @@ import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
-  mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync,
+  copyFileSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync,
 } from "node:fs";
+import { createServer } from "node:net";
 import { tmpdir } from "node:os";
-import { basename, join, relative, resolve } from "node:path";
+import { basename, dirname, join, relative, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
 import {
@@ -42,7 +47,10 @@ import { stageApp } from "../build/app.mjs";
 import { FUSES, PRODUCT, SIGNING } from "../build/mac.mjs";
 import { build } from "../build/runner.mjs";
 import { NODE_RELEASE } from "../install/runtime.ts";
-import { entitlementKeys, RUNTIME_ENTITLEMENTS, runtimeOpen } from "../install/system.ts";
+import {
+  clientRequirement, DAEMON_LABEL, entitlementKeys, RUNTIME_ENTITLEMENTS, runtimeOpen, SERVICE,
+  SERVICE_TOOL, serviceDaemon, TEAM_ID, teamRequirement,
+} from "../install/system.ts";
 import { dataFolder } from "../runner/layout.ts";
 
 /** How long the app has to open its window, or to quit: a liveness bound only. */
@@ -461,8 +469,128 @@ async function sealed(app, { kind }) {
   }
 }
 
+/** The Team ID `codesign` says `path` is signed by, or null (ad hoc, or none). */
+function teamOf(path) {
+  const shown = spawnSync("codesign", ["--display", "--verbose=2", path], { encoding: "utf8" });
+  const team = /^TeamIdentifier=(.*)$/m.exec(shown.stderr)?.[1]?.trim() ?? "";
+  return TEAM_ID.test(team) ? team : null;
+}
+
+/** Whether `path`'s signature holds strictly and satisfies `requirement`: `codesign`'s words. */
+function satisfies(path, requirement) {
+  const done = spawnSync("codesign", ["--verify", "--strict", "--test-requirement",
+                                      `=${requirement}`, path], { encoding: "utf8" });
+  return { ok: done.status === 0, said: done.stderr.trim() };
+}
+
+/**
+ * The service tool's `peer` on a connection whose client is `client` (a Node) at a socket in
+ * `work`, under `requirement`: its exit status and what it said. The client stays connected
+ * until the check is done, since a peer's code is read from its live process.
+ */
+async function peerOf(tool, client, requirement, work) {
+  const path = join(work, `peer-${Date.now()}-${Math.random().toString(16).slice(2)}.sock`);
+  const server = createServer();
+  await new Promise((done) => server.listen(path, done));
+  const accepted = new Promise((done) => server.once("connection", done));
+  const connected = spawn(client, ["-e", `require("node:net").connect(${JSON.stringify(path)});` +
+                                         "setTimeout(() => undefined, 60000);"],
+                          { stdio: "ignore", env: { PATH: LAUNCHD_PATH } });
+  try {
+    const socket = await bounded(accepted, `${client} to connect`);
+    const checked = spawn(tool, ["peer", requirement],
+                          { stdio: ["ignore", "pipe", "pipe", socket] });
+    let said = "";
+    checked.stdout.setEncoding("utf8").on("data", (chunk) => { said += chunk; });
+    checked.stderr.setEncoding("utf8").on("data", (chunk) => { said += chunk; });
+    const status = await bounded(new Promise((done) => checked.once("close", done)),
+                                 "the peer check");
+    socket.destroy();
+    return { status, said: said.trim() };
+  } finally {
+    connected.kill("SIGKILL");
+    server.close();
+  }
+}
+
+/**
+ * The protected install's service bundle, packaged beside the app (`device-install-macos-
+ * signed.md`): its signature holds, nested code and all; its daemon's plist is `serviceDaemon`'s,
+ * where `SMAppService` finds it, which its tool's `status` shows by answering for that daemon
+ * (`not-registered`: no runner registers it); its tool runs as the daemon only as root from
+ * the install's root; and its `peer` takes a client only as the requirement says: Node's own
+ * Developer ID release (this check's Node) under Node's Team ID, never under another team, an
+ * ad-hoc copy of it never under Node's, and no descriptor that is not a socket. Developer ID's
+ * (the release's `check-app`): the app and the bundle are each the release's team's, the app
+ * as the helper requires its client (`clientRequirement`), the bundle with its id, and
+ * Gatekeeper assesses the bundle as notarized.
+ */
+async function service(app, { kind }) {
+  assert.ok(Object.hasOwn(SIGNING, kind), `no signature is of the kind ${JSON.stringify(kind)}`);
+  const bundle = join(dirname(app), SERVICE.bundle);
+  const tool = join(bundle, SERVICE_TOOL);
+  const verified = spawnSync("codesign", ["--verify", "--deep", "--strict", bundle],
+                             { encoding: "utf8" });
+  assert.equal(verified.status, 0, `the service bundle's signature does not hold: ${
+    verified.stderr}`);
+  const plist = join(bundle, "Contents", "Library", "LaunchDaemons", `${DAEMON_LABEL}.plist`);
+  assert.equal(readFileSync(plist, "utf8"), serviceDaemon(), "the daemon's plist is not ours");
+  const lint = spawnSync("plutil", ["-lint", plist], { encoding: "utf8" });
+  assert.equal(lint.status, 0, `the daemon's plist is not a plist: ${lint.stdout}`);
+  const state = spawnSync(tool, ["status"], { encoding: "utf8" });
+  assert.deepEqual([state.status, state.stdout.trim()], [0, "not-registered"],
+                   `the service tool's status: ${state.stdout}${state.stderr}`);
+  const daemon = spawnSync(tool, ["daemon"], { encoding: "utf8" });
+  assert.equal(daemon.status, 1, "the service tool ran as the daemon from a copy, as a user");
+  assert.match(daemon.stderr, /the daemon runs as root from .* alone/);
+  console.log(`${bundle}: signed, its daemon ${state.stdout.trim()}`);
+
+  const node = process.execPath;
+  const team = teamOf(node);
+  assert.ok(team !== null, `${node} is not Developer ID-signed, so no client here is`);
+  const work = mkdtempSync(join(tmpdir(), "ta-service-"));
+  try {
+    const copy = join(work, "node");
+    copyFileSync(node, copy);
+    const resigned = spawnSync("codesign", ["--sign", "-", "--force", copy], { encoding: "utf8" });
+    assert.equal(resigned.status, 0, `the copy of Node was not signed ad hoc: ${resigned.stderr}`);
+    const other = team === "ABCDE12345" ? "ZYXWV98765" : "ABCDE12345";
+    for (const [client, requirement, ok, what] of [
+      [node, teamRequirement(team), true, `Node's own release under its team (${team})`],
+      [node, teamRequirement(team, "node"), true, "Node's own release by its id too"],
+      [node, teamRequirement(other), false, "Node's own release under another team"],
+      [copy, teamRequirement(team), false, "an ad-hoc copy of Node under Node's team"],
+    ]) {
+      const checked = await peerOf(tool, client, requirement, work);
+      console.log(`${what}: ${checked.status} ${checked.said}`);
+      assert.equal(checked.status === 0, ok, `the peer check of ${what}: ${checked.said}`);
+    }
+    const unsocketed = spawnSync(tool, ["peer", teamRequirement(team)],
+                                 { stdio: ["ignore", "pipe", "pipe", "ignore"],
+                                   encoding: "utf8" });
+    assert.equal(unsocketed.status, 1, "the peer check took a descriptor that is no socket");
+  } finally {
+    rmSync(work, { recursive: true, force: true });
+  }
+
+  if (kind === "developer-id") {
+    const signed = teamOf(app);
+    assert.ok(signed !== null, "the Developer ID app names no Team ID");
+    for (const [path, requirement] of [[app, clientRequirement(signed)],
+                                       [bundle, teamRequirement(signed, SERVICE.id)]]) {
+      const held = satisfies(path, requirement);
+      assert.ok(held.ok, `${path} is not ${requirement}: ${held.said}`);
+    }
+    const assessed = spawnSync("spctl", ["--assess", "--type", "execute", "--verbose=4", bundle],
+                               { encoding: "utf8" });
+    assert.ok(assessed.status === 0 && SIGNING[kind].assessed.test(assessed.stderr),
+              `Gatekeeper does not assess the service bundle as notarized: ${assessed.stderr}`);
+    console.log(`the app and the service bundle are team ${signed}'s, the bundle notarized`);
+  }
+}
+
 const CHECKS = Object.freeze({ fuses, archive, launch, "user-data": userData, runtime,
-                               "as-node-off": asNodeOff, sealed });
+                               "as-node-off": asNodeOff, sealed, service });
 
 if (process.argv[1] !== undefined
     && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {

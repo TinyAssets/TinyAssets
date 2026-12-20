@@ -12,7 +12,7 @@
 // zipped by `ditto`, which keeps the frameworks' links and so their seals, under the name the
 // release gives it (`release.ts` `appFile`); the app's own signed Node copied out as the
 // protected install's runtime, and the service bundle zipped (`macFiles`); and the record of
-// the kind and the Team ID the signature names (`SIGNED_RECORD`), which the release's build
+// the kind and the Team ID the signature names (`signedRecord`), which the release's build
 // writes into its manifest.
 //
 // It loads only `node:` modules and the repository's own code, so the job that signs installs
@@ -38,9 +38,9 @@ import { extname, join, relative, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 
 import { APP_NODE } from "../app/runner-bundle.ts";
-import { APP_SYSTEMS, appFile, macFiles } from "../install/release.ts";
+import { APP_SYSTEMS, appFile, macFiles, signedRecord } from "../install/release.ts";
 import { entitlementsPlist, SERVICE, SERVICE_TOOL, TEAM_ID } from "../install/system.ts";
-import { OWN_ENTITLEMENTS, PRODUCT, SIGNED_RECORD, SIGNING } from "./mac.mjs";
+import { OWN_ENTITLEMENTS, PRODUCT, SIGNING } from "./mac.mjs";
 
 /** The first four bytes of a Mach-O file, thin or fat, either byte order. */
 const MACH_O = new Set(["feedface", "cefaedfe", "feedfacf", "cffaedfe", "cafebabe", "bebafeca"]);
@@ -302,7 +302,7 @@ export function signApp({ kind, system, packaged, out, env }) {
   copyFileSync(join(app, "Contents", APP_NODE), join(out, files.runtime));
   chmodSync(join(out, files.runtime), 0o755);
   ran(["ditto", "-c", "-k", "--keepParent", service, join(out, files.service)]);
-  writeFileSync(join(out, SIGNED_RECORD(system)), `${JSON.stringify({ kind, team })}\n`);
+  writeFileSync(join(out, signedRecord(system)), `${JSON.stringify({ kind, team })}\n`);
   return { zip, shown, team };
 }
 
