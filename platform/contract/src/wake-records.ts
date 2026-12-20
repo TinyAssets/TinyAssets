@@ -39,7 +39,7 @@
  */
 import { type Can, canList } from "./can.ts";
 import { keyed, whole } from "./checks.ts";
-import { outsideHost } from "./egress-scope.ts";
+import { DNS_LABEL, outsideHost } from "./egress-scope.ts";
 import { ZONE } from "./identity.ts";
 import { HOST_MAX } from "./limits.ts";
 import { Refusal } from "./refusal.ts";
@@ -97,11 +97,20 @@ export interface WakeKind {
 
 const PLACEHOLDERS: readonly string[] = Object.freeze(["{wake}", "{text}", "{event_id}",
                                                       "{timestamp}", "{subscription_id}"]);
-const ID = /^[a-z][a-z0-9_]{0,63}$/;
-const HEADER = /^[A-Za-z0-9-]{1,64}$/;
+/**
+ * The widths of the wake kinds file's names (the platform's own, `operator`): a kind's id and
+ * a delivery method, a header a push sends, an event's name.
+ */
+const ID_CHARS = 64;
+const HEADER_CHARS = 64;
+const EVENT_NAME_CHARS = 64;
+/** The least a push's `max_body_bytes` may say: the platform's own record (`operator`). */
+const BODY_LEAST_BYTES = 1024;
+const ID = new RegExp(`^(?=.{1,${ID_CHARS}}$)[a-z][a-z0-9_]*$`);
+const HEADER = new RegExp(`^[A-Za-z0-9-]{1,${HEADER_CHARS}}$`);
 const HOST = /^[a-z0-9.-]+$/;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
-const EVENT_NAME = /^[a-z][a-z0-9_.]{0,63}$/;
+const EVENT_NAME = new RegExp(`^(?=.{1,${EVENT_NAME_CHARS}}$)[a-z][a-z0-9_.]*$`);
 const KEYS = Object.freeze(["agents", "can", "catch_up", "citations", "delivery_method", "id",
                             "push", "vendor", "vendor_limits"]);
 const PUSH_KEYS = Object.freeze(["auth", "body", "callback", "events", "headers",
@@ -121,8 +130,7 @@ export const CALLBACK_SECRET_CHARS = 512;
 const WHSEC = Object.freeze({ low: 24, high: 64 });
 /** A header a record's or a wake's own may never be: the auth's, which the gateway sets. */
 export const AUTH_HEADER = /^authorization$|^webhook-/i;
-/** A DNS label, and a dotted IPv4 address as the URL parser writes every spelling of one. */
-const LABEL = /^[a-z0-9_](?:[a-z0-9_-]{0,61}[a-z0-9_])?$/;
+/** A dotted IPv4 address, as the URL parser writes every spelling of one. */
 const IPV4 = /^[0-9]+[.][0-9]+[.][0-9]+[.][0-9]+$/;
 
 function record(value: unknown, keys: readonly string[], what: string):
@@ -230,7 +238,7 @@ function push(value: unknown, what: string): Push | null {
   template(headers, `${what}.headers`);
   const max = p["max_body_bytes"];
   if (max !== null) {
-    integer(max, 1024, `${what}.max_body_bytes`);
+    integer(max, BODY_LEAST_BYTES, `${what}.max_body_bytes`);
   }
   const dead = p["token_dead"];
   if (!Array.isArray(dead) || !dead.every((s) => Number.isSafeInteger(s) && s >= 400 && s < 600)) {
@@ -395,7 +403,7 @@ export function callbackUrl(push: Push, value: unknown): string {
   }
   const host = url.hostname;  // the parser's: any spelling of an IPv4 address comes back dotted
   if (host.includes(":") || host.startsWith("[") || host.length > HOST_MAX || IPV4.test(host)
-      || !host.split(".").every((label) => LABEL.test(label))) {
+      || !host.split(".").every((label) => DNS_LABEL.test(label))) {
     throw new Refusal("invalid", "a callback is a DNS name, never an IP literal");
   }
   if (!outsideHost(url.hostname) || ownZone(url.hostname)) {

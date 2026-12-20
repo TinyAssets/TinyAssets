@@ -42,6 +42,9 @@ const ACT_KEYS = Object.freeze(["says", "hook", "unseen"]);
 const FILE_KEYS = Object.freeze(["about", "acts", "conditions", "kinds", "unseen"]);
 /** An act's name: dotted lowercase words. */
 const ACT_NAME = /^[a-z]+(?:\.[a-z]+)*$/;
+/** A condition's, a kind's or an unseen way's name in the acts file (the platform's own). */
+const TABLE_NAME_CHARS = 32;
+const TABLE_NAME = new RegExp(`^(?=.{1,${TABLE_NAME_CHARS}}$)[a-z][a-z_]*$`);
 
 /** Distinct names, each one of `known`'s keys. */
 function namesOf(value: unknown, known: Record<string, unknown>): boolean {
@@ -58,7 +61,7 @@ export function actProblems(file: unknown): string[] {
   const problems: string[] = [];
   for (const table of ["conditions", "kinds", "unseen"]) {
     for (const [name, says] of Object.entries(file[table] as Record<string, unknown>)) {
-      if (!/^[a-z][a-z_]{0,31}$/.test(name) || typeof says !== "string" || says === "") {
+      if (!TABLE_NAME.test(name) || typeof says !== "string" || says === "") {
         problems.push(`${table} ${name}: a name and its words`);
       }
     }

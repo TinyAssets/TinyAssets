@@ -202,7 +202,7 @@ const RESPONSES: ApiRules = Object.freeze({
   free: Object.freeze([]),
   // Codex lists its models as `GET /models?client_version=<major.minor.patch>`
   // (learn.chatgpt.com/codex/model-catalogs, as searched 2026-11-22).
-  query: Object.freeze({ client_version: /^[0-9]{1,6}\.[0-9]{1,6}\.[0-9]{1,6}$/ }),
+  query: Object.freeze({ client_version: /^[0-9]+\.[0-9]+\.[0-9]+$/ }),
 });
 
 const GOOGLE: ApiRules = Object.freeze({
@@ -284,7 +284,7 @@ const ANTHROPIC: ApiRules = Object.freeze({
   // The SDK's beta client (pi-ai's, Claude Code's) sends `?beta=true`; Claude Code lists its
   // models as `GET /v1/models?limit=1000` (code.claude.com/docs/en/llm-gateway-protocol,
   // read 2026-11-22).
-  query: Object.freeze({ beta: /^true$/, limit: /^[0-9]{1,4}$/ }),
+  query: Object.freeze({ beta: /^true$/, limit: /^[0-9]+$/ }),
 });
 
 /**
