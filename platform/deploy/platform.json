@@ -81,6 +81,10 @@
         "why": "the postmaster's ring (tinyassets-postmaster, untangle-2026-11/package-directory-2.md): the owner Worker from this change, forward-only by its migration 59, rings it for each message an act posts to another owner, and the postmaster's version before has no queue handler and throws on its every batch, so each act a rollback past it would leave waiting fails unavailable"
       },
       {
+        "workers": ["sandbox"],
+        "why": "the image moves to tinyassets-sandbox:s5a015cb6e45fe005 (the contract's literal caps named or removed, slice 1, untangle-2026-11/limits-literals-rest.md): a sandbox created from it holds engines installed from that bundle, and a sandbox Worker from before would resume it with its older runner and engine records"
+      },
+      {
         "workers": ["postmaster"],
         "why": "an outbox's message carries its request (untangle-2026-11/package-directory-3.md): the owner Worker from this change, forward-only by its migration 60, hands each message with it, and the postmaster's version before reads a message as its id, recipient and door alone (contract/src/postmaster.ts posted), so it would refuse every outbox such an owner holds"
       }

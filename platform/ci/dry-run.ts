@@ -18,6 +18,7 @@ import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
+import { exitDrained } from "../sandbox/runner/core/exit.ts";
 import { dryRun, dryRunLegs, type Leg, pythonLoads } from "./kit/cutover.ts";
 import { relativeLoads } from "./kit/imports.ts";
 import { treeFiles } from "./kit/sources.ts";
@@ -89,5 +90,5 @@ if (verb === "apply") {
   process.stdout.write(`${JSON.stringify(legs())}\n`);
 } else {
   process.stderr.write("usage: dry-run.ts apply | legs\n");
-  process.exit(2);
+  exitDrained(2);
 }
