@@ -86,7 +86,7 @@ import { chunkedId, chunkPlan, cut, inlineId } from "../../contract/src/content"
 import { sha256Hex, sha256Stream } from "../../contract/src/digest";
 import { blobMax, KEY_BYTES, parseBlob } from "../../contract/src/envelope";
 import {
-  BATCH_BYTES, CHUNK_BYTES, DELETE_BATCH, GC_GRACE_S, INLINE_BYTES, INTENT_ID_BYTES,
+  BATCH_BYTES, CHUNK_BYTES, DELETE_BATCH, GC_GRACE_S, GET_READS, INLINE_BYTES, INTENT_ID_BYTES,
   LEASE_TTL_S, MAX_INTENT_CHUNKS, MAX_LIST, MAX_PATH_BYTES, MAX_SYNC_OPS,
 } from "../../contract/src/limits";
 
@@ -115,7 +115,7 @@ import type { Notices } from "./notices";
 import type { Binding } from "../../contract/src/binding";
 import type { Edited, EditRefusal } from "./edit";
 import {
-  type ChunkCheck, type ChunkGet, type ChunkStore, GET_READS,
+  type ChunkCheck, type ChunkGet, type ChunkStore,
 } from "../../contract/src/files";
 import { fitList, RESULT_TOO_LARGE } from "./pages";
 import {

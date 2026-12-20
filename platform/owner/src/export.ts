@@ -73,8 +73,7 @@
 import { EXPORT_VERSION, type ExportHeader, headerLine } from "../../contract/src/export-header";
 import { HEX16 } from "../../contract/src/ids";
 import { Refusal } from "../../contract/src/refusal";
-import { CURSOR_CHARS } from "../../contract/src/limits";
-import { GET_READS } from "../../contract/src/files";
+import { CURSOR_CHARS, GET_READS } from "../../contract/src/limits";
 import type { Backups } from "./backup";
 import type { Call, Door, DoorUnits } from "./door";
 import type { OwnerEnv } from "./env";

@@ -16,7 +16,7 @@
  * Worker's keys (`files/src/keys.ts`) and the importer's wipe (`import/window.ts`) both build on.
  */
 import { keyed, whole } from "./checks.ts";
-import { BATCH_BYTES, CHUNK_BYTES, MANIFEST_PARTS } from "./limits.ts";
+import { CHUNK_BYTES, MANIFEST_PARTS } from "./limits.ts";
 import { HEX32, HEX64 } from "./ids.ts";
 import { Refusal } from "./refusal.ts";
 
@@ -97,12 +97,6 @@ export interface ChunkGet {
   readonly offset?: number;
   readonly length?: number;
 }
-
-/**
- * The most reads one `getChunks` or `checkChunks` takes: each holds a whole chunk, and a call
- * `BATCH_BYTES`.
- */
-export const GET_READS = BATCH_BYTES / CHUNK_BYTES;
 
 /**
  * What `checkChunks` finds of one chunk under its owner's key: `stored`, opening to bytes that

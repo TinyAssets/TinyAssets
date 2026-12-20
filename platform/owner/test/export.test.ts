@@ -12,7 +12,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { OPEN } from "../../ci/fixtures";
 import { MADE_TABLES, sqlIn } from "../../ci/workerd";
 import {
-  CHUNK_BYTES, GC_GRACE_S, INLINE_BYTES, LOG_BYTES, MANIFEST_PARTS, PART_ENTRY, SEGMENT_ENTRY,
+  CHUNK_BYTES, GC_GRACE_S, GET_READS, INLINE_BYTES, LOG_BYTES, MANIFEST_PARTS, PART_ENTRY,
+  SEGMENT_ENTRY,
 } from "../../contract/src/limits";
 import { PLATFORM_ONLY } from "../src/admission";
 import { Refusal } from "../../contract/src/refusal";
@@ -28,7 +29,7 @@ import {
   decodeCursor, encodeLines, EXPORT_LIFE_S, EXPORT_PAGE_BYTES, exported, NOT_EXPORTED,
   readPage,
 } from "../src/export";
-import { type ChunkStore, GET_READS } from "../../contract/src/files";
+import { type ChunkStore } from "../../contract/src/files";
 import { CHUNK_GONE, type Files } from "../src/files";
 import type { WriteGate } from "../src/gate";
 import { type OwnerDO, ownerStores, type Stores } from "../src/owner-do";

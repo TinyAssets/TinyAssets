@@ -20,6 +20,12 @@ export const CHUNK_BYTES = 4 * 1024 * 1024;
  * 32 MiB, so no call holds much of the isolate's memory.
  */
 export const BATCH_BYTES = 2 * CHUNK_BYTES;
+/**
+ * The most reads one `getChunks` or `checkChunks` takes: each holds a whole chunk, and a call
+ * `BATCH_BYTES`. The files Worker refuses more, the owner's object asks no more a call, and
+ * an export's chunk door takes no more (`doors.json` spells it).
+ */
+export const GET_READS = BATCH_BYTES / CHUNK_BYTES;
 /** R2's most keys in one delete, and so the most chunks one alarm run deletes. */
 export const DELETE_BATCH = 1000;
 /**

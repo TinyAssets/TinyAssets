@@ -14,9 +14,11 @@ import { apiKeyOrigin, type Binding, PLATFORM_CALLER } from "../../contract/src/
 import { migrate } from "../../contract/src/migrate";
 import { sha256Hex } from "../../contract/src/digest";
 import { randomHex } from "../../contract/src/ids";
-import { GET_READS, objectPrefix } from "../../contract/src/files";
+import { objectPrefix } from "../../contract/src/files";
 import { HELD_WAIT_MS } from "../../ci/fixtures";
-import { DELETE_BATCH, INLINE_BYTES, LOG_BYTES, PLACE_BYTES } from "../../contract/src/limits";
+import {
+  DELETE_BATCH, GET_READS, INLINE_BYTES, LOG_BYTES, PLACE_BYTES,
+} from "../../contract/src/limits";
 import { eraseWords, type RestoreAnswer, type RestoreHold } from "../../contract/src/owner";
 import { MANIFEST_UNRESTORABLE, RESTORABLE_LIFE_S } from "../src/backup";
 import { exported, NOT_EXPORTED } from "../src/export";

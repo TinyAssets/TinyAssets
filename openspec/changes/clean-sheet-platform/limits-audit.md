@@ -675,7 +675,6 @@ added later too, so a record is listed by name only where every field it may hol
 | `contract/src/envelope.ts` | `KID_MAX`, `KEY_BYTES`, `NONCE_BYTES`, `TAG_BYTES` | layout |
 | `contract/src/envelope.ts` | `OBJECT_OVERHEAD` | layout |
 | `contract/src/export-header.ts` | `EXPORT_VERSION` | protocol |
-| `contract/src/files.ts` | `GET_READS` | derived |
 | `contract/src/import-message.ts` | `IMPORT_KEY_MIN_BYTES` | layout |
 | `contract/src/import-message.ts` | `IMPORT_ROWS`, `IMPORT_BATCH_BYTES`, `IMPORT_FILES` | page |
 | `contract/src/import-message.ts` | `IMPORT_INTENTS`, `CHECK_FILES`, `CHECK_CHUNKS` | page |
@@ -683,7 +682,7 @@ added later too, so a record is listed by name only where every field it may hol
 | `contract/src/import-message.ts` | `BUNDLE_FORMAT` | protocol |
 | `contract/src/import-message.ts` | `RUN_CHARS`, `PAGE_DIGITS` | operator |
 | `contract/src/import-message.ts` | `REHEARSAL_HEX` | layout |
-| `contract/src/limits.ts` | `RESET_LATEST_S`, `PLACE_CHARS` | derived |
+| `contract/src/limits.ts` | `RESET_LATEST_S`, `PLACE_CHARS`, `GET_READS` | derived |
 | `contract/src/limits.ts` | `INLINE_BYTES`, `INTENT_ID_BYTES`, `INBOUND_ROUTE_MAX` | layout |
 | `contract/src/limits.ts` | `PART_ENTRY`, `SEGMENT_ENTRY`, `LOG_ROW_BYTES` | layout |
 | `contract/src/limits.ts` | `RUN_ID_CHARS`, `CONVERSATION_ID_CHARS`, `SCHEDULE_ID_CHARS` | layout |

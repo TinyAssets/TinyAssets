@@ -51,15 +51,23 @@ spells (`owner/src/schema.ts`, read at 33580e163); "costed" is a width the owner
   whole (its version, a 16-hex generation, a safe index). Inside the door's body bound, and
   checked whole after: no fact; removed.
 - **`export.ts`, 2**: an export's chunks a call, `BATCH_BYTES` in whole chunks, the files
-  plane's one call: `GET_READS` (`contract/src/files.ts`), which this door now reads. The
+  plane's one call: `GET_READS`, which this door now reads. It moves from
+  `contract/src/files.ts` to `contract/src/limits.ts`, beside the `BATCH_BYTES` and
+  `CHUNK_BYTES` it is derived from: a bound more than one Worker holds a request to (the
+  files Worker refuses past it, the owner's object asks no more a call, this door takes no
+  more), the limits module's own kind. The doors' table spells it, and the postmaster
+  reaches that table but never the files plane (`postmaster/guards/rules.ts` `IMPORTS`,
+  `isolation.test.ts`): read from `files.ts`, as `import * as FILES`, it named the files
+  binding and drew `files.ts` into the postmaster's closure, which CI's postmaster
+  isolation found at 39d310314. #6169's sync module imports it from `files.ts`; the merge
+  that takes #6169 reads it from `limits.ts`. The
   copy in `owner/src/files.ts` (`BATCH_CHUNKS`) is #6169's to remove, landing first: this
   branch leaves that file's line as main has it and takes #6169's text at the merge. The
   door's shape refusal in `contract/doors.json`
   said the same count in words ("one or two"), a copy no guard ties: it now spells it by
   name, `1 to {GET_READS} sha256s`, as a tool's description spells a bound
-  (`contract/src/doors.ts` `spelled`, now on a row's refusal too, and reading the files
-  plane's constants beside the limits module's), so both refusals tell a caller the count
-  from its one constant. The sandbox's
+  (`contract/src/doors.ts` `spelled`, now on a row's refusal too), so both refusals tell a
+  caller the count from its one constant. The sandbox's
   slice (#6169) reads `GET_READS` in its sync module and the owner's chunk read door, rather
   than adding a `BATCH_CHUNKS` to the contract, drops its Not caps entry, and corrects the
   frozen log's account in

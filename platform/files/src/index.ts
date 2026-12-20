@@ -106,7 +106,9 @@ import type { FilesEnv } from "./env";
 import { keyed } from "../../contract/src/checks";
 import { base64, fromBase64, hex, openObject, sealObject } from "../../contract/src/envelope";
 import { exportHeader } from "../../contract/src/export-header";
-import { BATCH_BYTES, CHUNK_BYTES, DELETE_BATCH, MANIFEST_PARTS } from "../../contract/src/limits";
+import {
+  BATCH_BYTES, CHUNK_BYTES, DELETE_BATCH, GET_READS, MANIFEST_PARTS,
+} from "../../contract/src/limits";
 import {
   chunkHash, chunkKey, chunkPrefix, generation, listedChunk, listedGeneration, listedManifest,
   holdKey, holdPrefix, listedHold, listedNamespace, type ManifestAt, manifestKey,
@@ -115,7 +117,7 @@ import {
 import { Refusal } from "../../contract/src/refusal";
 import {
   type ChunkCheck, type ChunkGet, type ChunkLocate, type ChunkPut, type ChunkStore,
-  type ChunkUpload, GET_READS, type NamespaceFound, type ManifestLists, manifestLists, MARK_BODY,
+  type ChunkUpload, type NamespaceFound, type ManifestLists, manifestLists, MARK_BODY,
   type ManifestObject, type ManifestRoot, type ManifestSegment, namespace, type NamespacePage,
 } from "../../contract/src/files";
 
