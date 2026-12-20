@@ -6,7 +6,7 @@ branch fails such a run `unfinished`, from a word each engine's record names as 
 engines' cap stops now fail: pi's (`length`, newly), Codex's (its error matcher, as before),
 Claude Code's once its continuations are spent (its error matcher, as before), and Gemini's
 when it gave no text (its error, as before). A cut stream fails for every engine. Two still
-settled `succeeded` with part of the answer, both owed below: Claude Code's, when a
+settled `succeeded` with part of the answer: Claude Code's, when a
 continuation after `max_tokens` ends the turn, with its last segment alone, the answer's
 start lost, since built in `untangle/claude-cap-continuation`; and Gemini's cap stop after
 text, with its head, still owed, since its CLI prints no sign of it but in its telemetry
@@ -31,7 +31,8 @@ file (`untangle/gemini-cap-signal`).
   `error: "max_output_tokens"` and a `result` with `is_error: true`, `api_error:
   "max_output_tokens"`, `terminal_reason: "api_error"`, and exits 1: the record's error
   matcher already fails it. When a continuation ends the turn, `result` holds only the last
-  message's text (`is_error: false`): the answer's head is lost from it (owed below).
+  message's text (`is_error: false`): the answer's head is lost from it (built in
+  `untangle/claude-cap-continuation`, below).
 - **Codex 0.166.0** (tag `rust-v0.166.0`): `response.incomplete` for any reason but
   `interrupted` raises "Incomplete response returned, reason: max_output_tokens"
   (`codex-rs/codex-api/src/sse/responses.rs` 451-482, `codex-rs/protocol/src/error.rs`
@@ -60,8 +61,8 @@ file (`untangle/gemini-cap-signal`).
   drops what is queued: 65536 of 1048577 bytes arrived on local Node 22, all of them with
   `process.exitCode`. Gemini ends by `runExitCleanup(); process.exit(0)`
   (`packages/cli/src/gemini.tsx` 1000-1002): with a reader 3 s behind, 913830 of 2244288
-  bytes arrived, the last line cut, no `result`, exit 0, which main settles `succeeded` with
-  the head. pi drains (`flushRawStdout`, `process.exitCode`); Claude Code drained all
+  bytes arrived, the last line cut, no `result`, exit 0, which main then settled `succeeded`
+  with the head. pi drains (`flushRawStdout`, `process.exitCode`); Claude Code drained all
   1311638 bytes with a reader 3 s behind; Codex prints each line with `println!`. The runner
   and the route probe read stdout to its `close` (`sandbox/runner/core/spawn.ts`
   `spawnBounded`), until `untangle/cli-stdout-file` gave each CLI's stdout a file they
@@ -73,7 +74,7 @@ file (`untangle/gemini-cap-signal`).
    gains `finished` (Direction 2: the engines' differences are data): Claude Code's and
    Gemini's `result`, Codex's `turn.completed`, pi's assistant `message_end` with `stopReason`
    `stop` or `toolUse`. `sources/src/check.ts` refuses a record with none.
-2. **One rule, `unfinishedAfter`** (`contract/src/run-events.ts`): an answer read leaves a run
+2. **One rule, `answerAfter`** (`contract/src/run-events.ts`): an answer read leaves a run
    unfinished until a finished word at or after it, in the same event or a later batch. The
    run's settle (`owner/src/runs.ts` `batch`, `ending`) and the route probe
    (`sandbox/runner/probes.ts`) read an answer by it alike. Matching the error words instead

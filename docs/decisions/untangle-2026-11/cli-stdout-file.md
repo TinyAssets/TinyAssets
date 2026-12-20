@@ -101,7 +101,9 @@ answer is kept for every engine, one mechanism at every place a CLI runs.
   beside its home, removes it before starting the run again, as that start may end before it
   starts a CLI (`recover_unresumable`, a refused env file, a failed hook check, a stop). A
   device runner that stopped leaves its CLI's file; `reclaimHomes`, which ends that CLI and
-  removes its record, removes it with them. A route probe's turn runs in the check plan's own
+  removes its record, removes it with them, and removes a file no record names (a runner
+  killed between its CLI's spawn and its record) as it keeps that CLI's home back (review
+  6148d). A route probe's turn runs in the check plan's own
   throwaway sandbox, so what it leaves goes with that sandbox, as its homes do.
 - **Seatbelt**: a device run's CLI is held by its profile (`desktop/runner/confine.ts`), which
   allows no write to the device's state. The descriptor is opened by the runner, outside the
@@ -112,13 +114,13 @@ answer is kept for every engine, one mechanism at every place a CLI runs.
   (`platform-desktop-macos.yml`, which `run.ts` and the new module trigger); a refusal there
   would show as no answer from the run.
 
-### Today's runner
+### The runner before this branch
 
-- Three places start an engine's CLI and read its stdout, each the same way: the sandbox run
+- Three places started an engine's CLI and read its stdout, each the same way: the sandbox run
   (`runner.ts` `runCommand`), the route probe's turn (`probes.ts` `routeProbe`'s `turn`) and
-  the device run (`desktop/runner/run.ts` `DeviceRun#spawn`). Each starts it by
-  `spawnBounded` (`core/spawn.ts`) with stdout a pipe, reads it with `readline` to its
-  `close`, and hands each non-empty line on (`lineEvent`, `readEvent` by the record's
+  the device run (`desktop/runner/run.ts` `DeviceRun#spawn`). Each started it by
+  `spawnBounded` (`core/spawn.ts`) with stdout a pipe, read it with `readline` to its
+  `close`, and handed each non-empty line on (`lineEvent`, `readEvent` by the record's
   `cli.engine.events`). The records (`sources/records/*.json`) say nothing of stdout: every
   engine's CLI prints its events one JSON object a line there.
 - Other children whose stdout the runner reads (a status check, the sync agent, a sign-in's

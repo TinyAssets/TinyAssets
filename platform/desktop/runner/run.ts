@@ -274,8 +274,9 @@ async function endGroup(record: string): Promise<boolean> {
  * group is left (the next boot's at the latest), and its sessions stay owed till then,
  * since its home holds them (`unkept`). A runner killed between its CLI's spawn and its
  * record (a few calls with no await) leaves that CLI unnamed, and its home is kept back under
- * it. A secret goes back only by `keepHome`'s compare-and-swap, so a stale copy never wins (a
- * key run's home carries none). One whose engine is not served here, or named otherwise (an
+ * it and its stdout's file removed, as any no record names. A secret goes back only by
+ * `keepHome`'s compare-and-swap, so a stale copy never wins (a key run's home carries
+ * none). One whose engine is not served here, or named otherwise (an
  * earlier runner's, `run_<id>`), is left as it is, never guessed at.
  */
 export async function reclaimHomes(layout: DeviceLayout,
@@ -295,6 +296,14 @@ export async function reclaimHomes(layout: DeviceLayout,
       console.error(`run ${run}'s CLI may still run: its record names a process group not ` +
                     "shown to be that CLI's, or one that outlived its SIGKILL, so nothing is " +
                     "signalled and its home stays until a later reclaim finds it gone");
+    }
+  }
+  // A stdout's file no record names: its runner killed between its CLI's spawn and its
+  // record (`spawnFollowed` makes the file first), so it goes as that CLI's home does.
+  const outs = dirname(stdoutOf(layout, "x"));
+  for (const run of existsSync(outs) ? readdirSync(outs).sort() : []) {
+    if (!own.has(run) && !left.has(run)) {
+      remove(stdoutOf(layout, run));
     }
   }
   const records = served();

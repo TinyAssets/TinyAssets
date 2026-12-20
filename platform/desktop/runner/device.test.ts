@@ -597,6 +597,8 @@ console.log(JSON.stringify({ type: "view", text }));`);
     for (const run of readdirSync(clis)) {
       writeFileSync(stdoutOf(layout, run), "{\"type\":\"init\"}\n");
     }
+    // And one a runner killed between its CLI's spawn and its record left, its CLI unnamed.
+    writeFileSync(stdoutOf(layout, `run_${"6".repeat(32)}`), "{\"type\":\"init\"}\n");
     try {
       const { device } = await runner();
       expect(alive(other.pid!)).toBe(true);
