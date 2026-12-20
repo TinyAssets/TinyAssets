@@ -339,7 +339,7 @@ describe.each(Object.keys(SHAPES))("a run of %s", (engine) => {
       .toEqual({ text: shape.text, cut: false, unfinished: false });
     // Its tool call is read as one, but Claude Code's main thread's: its assistant events meet
     // its `final_text` first (its answer's, a tool call among them), so its tool calls read are
-    // its subagents', each still a model call answered (`quiet`).
+    // its subagents', each a frame the app labels so (`doors/app/view.js`).
     expect(reads[1]!.kind).toBe(engine === "claude-code" ? "result" : "tool_call");
     expect(reads.filter((read) => read.kind === "tool_call")).toHaveLength(1);
     // The CLI ran as a pool user of its own, in group ta, on the allow-list alone, its
@@ -3607,6 +3607,108 @@ describe("cancel and the runner's state", () => {
   });
 });
 
+describe("a run's quiet, between its model's requests", () => {
+  /**
+   * Each engine's stream as its CLI prints it (`claude-quiet-stop.md`): `between`, its model's
+   * reply ended (its `finished` word) and what it prints while its tools run; `replying`, a
+   * reply still in flight; `request`, each word it prints as it sends its model a request.
+   */
+  const STREAMS: Record<string, { between: unknown[]; replying: unknown[];
+                                  request: unknown[] }> = {
+    "claude-code": {
+      between: [
+        { type: "system", subtype: "init", session_id: "cs-q" },
+        { type: "system", subtype: "status", status: "requesting" },
+        { type: "stream_event", parent_tool_use_id: null, event: { type: "message_start" } },
+        { type: "assistant", parent_tool_use_id: null,
+          message: { content: [{ type: "tool_use", id: "toolu_1", name: "Bash" }] } },
+        { type: "stream_event", parent_tool_use_id: null,
+          event: { type: "message_delta", delta: { stop_reason: "tool_use" } } },
+        { type: "stream_event", parent_tool_use_id: null, event: { type: "message_stop" } },
+        { type: "system", subtype: "task_started", tool_use_id: "toolu_1" },
+        { type: "system", subtype: "task_notification", tool_use_id: "toolu_1" }],
+      replying: [
+        { type: "system", subtype: "init", session_id: "cs-q" },
+        { type: "system", subtype: "status", status: "requesting" },
+        { type: "stream_event", parent_tool_use_id: null, event: { type: "message_start" } },
+        { type: "assistant", parent_tool_use_id: null,
+          message: { content: [{ type: "text", text: "Checking." }] } }],
+      request: [
+        { type: "user", parent_tool_use_id: null,
+          message: { content: [{ type: "tool_result", tool_use_id: "toolu_1" }] } },
+        { type: "system", subtype: "status", status: "requesting" }],
+    },
+    codex: {
+      between: [{ type: "thread.started", thread_id: "th-q" }, { type: "turn.started" },
+                { type: "item.completed", item: { type: "agent_message", text: "done" } },
+                { type: "turn.completed", usage: { input_tokens: 3 } }],
+      // Its command done, its result goes back to the model: its next request in flight.
+      replying: [{ type: "thread.started", thread_id: "th-q" }, { type: "turn.started" },
+                 { type: "item.completed", item: { type: "command_execution", command: "ls" } },
+                 { type: "item.completed", item: { type: "agent_message", text: "so far" } }],
+      request: [{ type: "turn.started" }],
+    },
+    gemini: {
+      between: [{ type: "init", session_id: "g-q" },
+                { type: "message", role: "user", content: "do it" },
+                { type: "message", role: "assistant", content: "done", delta: true },
+                { type: "result", status: "success", stats: { total_tokens: 3 } }],
+      // Its tool asked for while its reply streams on.
+      replying: [{ type: "init", session_id: "g-q" },
+                 { type: "message", role: "user", content: "do it" },
+                 { type: "tool_use", tool_name: "ls", tool_id: "t1" },
+                 { type: "message", role: "assistant", content: "and ", delta: true }],
+      request: [{ type: "message", role: "user", content: "again" },
+                { type: "tool_result", tool_id: "t1", status: "success" }],
+    },
+    pi: {
+      between: [{ type: "session", id: "p-q" }, { type: "turn_start" },
+                { type: "message_end", message: { role: "assistant", stopReason: "toolUse",
+                                                  content: [{ type: "toolCall" }] } },
+                { type: "tool_execution_start", toolName: "bash" },
+                { type: "tool_execution_update", toolName: "bash" },
+                { type: "tool_execution_end", toolName: "bash" },
+                { type: "turn_end" }],
+      replying: [{ type: "session", id: "p-q" }, { type: "turn_start" },
+                 { type: "message_start", message: { role: "assistant" } },
+                 { type: "message_update", assistantMessageEvent: { type: "text_delta" } }],
+      request: [{ type: "turn_start" }, { type: "compaction_start", reason: "threshold" }],
+    },
+  };
+
+  /** Whether a run whose CLI printed `lines` and goes on running is quiet, once it read them. */
+  async function quietAfter(engine: string, lines: unknown[]): Promise<boolean> {
+    const release = "/release-quiet";
+    box.cli(engine, { lines, holdUntil: release });
+    const start = startDoc(engine, { config: config(engine) });
+    box.start(start);
+    box.runner("launch", start.run);
+    // Its state is saved at each line it reads, before the line is posted.
+    const last = JSON.stringify(lines.at(-1));
+    await waitFor(() => doors.frames().some((event) => JSON.stringify(event) === last));
+    const { quiet } = JSON.parse(box.runner("state").out) as { quiet: boolean };
+    box.write(release, "");
+    await doors.ended_(25_000, start.run);
+    return quiet;
+  }
+
+  it.each(Object.keys(STREAMS))("%s's run is quiet from its reply's end, while its tools run",
+                                async (engine) => {
+    expect(await quietAfter(engine, STREAMS[engine]!.between)).toBe(true);
+  });
+
+  it.each(Object.keys(STREAMS))("%s's run is not quiet while a reply is in flight",
+                                async (engine) => {
+    expect(await quietAfter(engine, STREAMS[engine]!.replying)).toBe(false);
+  });
+
+  it.each(Object.entries(STREAMS).flatMap(([engine, stream]) => stream.request.map((word) =>
+    [engine, JSON.stringify(word), word] as const)))(
+    "%s's run is not quiet once it sends its model a request (%s)", async (engine, _w, word) => {
+    expect(await quietAfter(engine, [...STREAMS[engine]!.between, word])).toBe(false);
+  });
+});
+
 describe("the egress proxy's CA across a resume", () => {
   // E2B's proxy re-signs the doors' HTTPS with its node's CA, written to the bundle the loader
   // names (`TRUST`) at every start and resume; a resume onto another node meets another CA.
@@ -3853,8 +3955,13 @@ describe("renewal", () => {
     // cut does: by an event (its release, once `renewed` returned), never by a 3 s guess a
     // loaded host could outrun before the renewal began.
     const release = "/release-renewal";
+    // Quiet as a tool runs: its reply stopped for the tool, no request since.
     box.cli("claude-code", { lines: [{ type: "system", subtype: "init", session_id: "cs-r" },
-                                     { type: "assistant", message: { content: [] } }],
+                                     { type: "stream_event", parent_tool_use_id: null,
+                                       event: { type: "message_delta",
+                                                delta: { stop_reason: "tool_use" } } },
+                                     { type: "stream_event", parent_tool_use_id: null,
+                                       event: { type: "message_stop" } }],
                              holdUntil: release, exit: 1 });
     const start = startDoc("claude-code", { config: config("claude-code") });
     box.start(start);
@@ -3888,7 +3995,10 @@ describe("renewal", () => {
     await waitFor(() => controls().length >= 2
       && (controls().at(-1)!.body["frames"] as unknown[]).length === 0, HEARTBEAT_MS * 3);
     expect(paused().length).toBe(held);  // nothing posted while paused, no heartbeat
-    box.cli("claude-code", { lines: SHAPES["claude-code"]!.lines });
+    // The resumed CLI, its request sent at once: not quiet, whatever the first one's last word.
+    const releaseResumed = "/release-resumed";
+    box.cli("claude-code", { lines: [{ type: "system", subtype: "init", session_id: "cs-r" }],
+                             holdUntil: releaseResumed });
     expect(box.runner("renewed").code).toBe(0);
     box.write(releaseControl, "");
     await doors.ended_(25_000, control.run);
@@ -3896,6 +4006,13 @@ describe("renewal", () => {
     expect(jobEntries(start.run)).toEqual([JOB_FILES.log, JOB_FILES.socket, JOB_FILES.start,
                                            JOB_FILES.state].sort());
     box.write(release, "");
+    await waitFor(() => {
+      const types = doors.frames().map((event) => event["type"]);
+      return types.includes("ta.resumed")
+        && types.slice(types.indexOf("ta.resumed")).includes("system");
+    });
+    expect(JSON.parse(box.runner("state").out)).toMatchObject({ live: 1, quiet: false });
+    box.write(releaseResumed, "");
     const end = await doors.ended_(25_000, start.run);
     expect(end.body["end"]).toEqual({ exit_code: 0 });
     const types = doors.frames().map((event) => event["type"]);

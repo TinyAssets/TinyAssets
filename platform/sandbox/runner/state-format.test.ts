@@ -38,7 +38,8 @@ import { FORMATS, PROTOCOLS, sample, shapeProblems, type Format } from "./test/s
  */
 const FROZEN = Object.freeze({
   formats: { "1": "a19128179e56fbfc00a07a0aec3a84aa274a692db344bf2b042e56cab0f07263",
-             "2": "5f02a16dd4a6685627097767309b32800cfaa89fa94daeec41752c5c14b1fff7" },
+             "2": "5f02a16dd4a6685627097767309b32800cfaa89fa94daeec41752c5c14b1fff7",
+             "3": "3c72c3666c79c4d674b706828e729b634ae5e0c0564769fdf66a8a9a6208279b" },
   protocols: { "1": "aa417ab2b758c766a2278a57f2437bb570fa6ece2cd3ced66b20f684eb42c8b2",
                "2": "c38091d43b77abc01243f22e52285771355d6680a9d0ae3cce9ac438c5440fc0",
                "3": "f46e144d6b9eaa1cd38a394722a8135501755a85a5e79020246a06957a79d5ff",
@@ -109,12 +110,12 @@ describe("the runner's on-disk format", () => {
   });
 
   it("reads every format's mirror it reads, as each was recorded", () => {
-    // A synced row and a marked one, as each format wrote them: format 1's mark was its hash
-    // `""`, format 2's is a column of its own, the hash kept.
+    // A synced row and a marked one, as each format wrote them: the mark a column of its own,
+    // the hash kept.
     const hash = "0".repeat(64);
     const rows: Record<string, string> = {
-      "1": `('/workspace/a.md', 3, 5, 1, '${hash}'), ('/workspace/b.md', 4, 0, 0, '')`,
       "2": `('/workspace/a.md', 3, 5, 1, '${hash}', 0), ('/workspace/b.md', 4, 0, 0, '', 1)`,
+      "3": `('/workspace/a.md', 3, 5, 1, '${hash}', 0), ('/workspace/b.md', 4, 0, 0, '', 1)`,
     };
     for (const format of READS) {
       const path = join(temp(), "mirror.db");
