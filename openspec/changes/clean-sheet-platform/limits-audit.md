@@ -771,7 +771,7 @@ added later too, so a record is listed by name only where every field it may hol
 | `owner/src/file-search.ts` | `READ_DEFAULT_BYTES` | page |
 | `owner/src/file-search.ts` | `FIELD_WEIGHTS` | tuning |
 | `owner/src/files.ts` | `NO_SHARE` | layout |
-| `owner/src/files.ts` | `HOUSEKEEPING_BATCH` | page |
+| `owner/src/files.ts` | `HOUSEKEEPING_BATCH`, `BATCH_CHUNKS` | page |
 | `owner/src/files.ts` | `PATH_CURSOR_CHARS` | derived |
 | `owner/src/files.ts` | `AGENTS_SHOWN`, `CLIENT_SHOWN`, `FRONT_SHOWN` | shown |
 | `owner/src/files.ts` | `READABLE_HEX` | layout |

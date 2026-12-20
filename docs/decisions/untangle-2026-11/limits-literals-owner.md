@@ -31,7 +31,12 @@ spells (`owner/src/schema.ts`, read at 33580e163); "costed" is a width the owner
   (`collection_history_added`, `length(CAST(NEW.op AS BLOB))`), which `maxHistoryCharge`
   bounds, so the 10 GB forces no width of its own. It is a name the caller gives, beside a
   collection's, a row's and a writer's, which one answer must hold beside a body: it takes
-  `NAME_CHARS` (256), as the line asks.
+  `NAME_CHARS` (256), as the line asks. The op is kept (`collection_history.op`, a column of no
+  width), but the owner-bound guard costs the history as one term, `maxHistoryCharge`, which
+  the triggers charge by each entry's bytes, its op's among them: a wider op is more charge,
+  pruned oldest first, never more bytes than that term, so the worst case and the frozen
+  bounds do not move, and no later PR in the order has a term to reconcile for it. The 32 was
+  no recorded bound (no audit row, no column's width): a literal the net found.
 - **`connections.ts` `PROVIDER`, 63 (`{0,63}`, 64 in all)**: a connection's provider,
   `connections.provider`'s frozen `length(provider) BETWEEN 1 AND 64`. A frozen bound:
   `PROVIDER_CHARS`, out of `SHARED`'s 64s.
@@ -46,11 +51,18 @@ spells (`owner/src/schema.ts`, read at 33580e163); "costed" is a width the owner
   whole (its version, a 16-hex generation, a safe index). Inside the door's body bound, and
   checked whole after: no fact; removed.
 - **`export.ts`, 2**: an export's chunks a call, `BATCH_BYTES` in whole chunks, the files
-  plane's one call: `GET_READS` (`contract/src/files.ts`), which `owner/src/files.ts`
-  `BATCH_CHUNKS` copies; the copy goes. The door's shape refusal in `contract/doors.json`
-  said the same count in words ("one or two"): it now names the fields alone. The sandbox's
-  slice (#6169) reads `GET_READS` in its sync module too, rather than adding a
-  `BATCH_CHUNKS` to the contract, and corrects the frozen log's account in
+  plane's one call: `GET_READS` (`contract/src/files.ts`), which this door now reads. The
+  copy in `owner/src/files.ts` (`BATCH_CHUNKS`) is #6169's to remove, landing first: this
+  branch leaves that file's line as main has it and takes #6169's text at the merge. The
+  door's shape refusal in `contract/doors.json`
+  said the same count in words ("one or two"), a copy no guard ties: it now spells it by
+  name, `1 to {GET_READS} sha256s`, as a tool's description spells a bound
+  (`contract/src/doors.ts` `spelled`, now on a row's refusal too, and reading the files
+  plane's constants beside the limits module's), so both refusals tell a caller the count
+  from its one constant. The sandbox's
+  slice (#6169) reads `GET_READS` in its sync module and the owner's chunk read door, rather
+  than adding a `BATCH_CHUNKS` to the contract, drops its Not caps entry, and corrects the
+  frozen log's account in
   `limits-literals.md` (its lines on the files plane's count): after it, no `BATCH_CHUNKS`
   exists, and that account says the count is the files plane's `GET_READS`, with
   `BATCH_CHUNKS` removed as its copy (checked when this slice merges main, below).
@@ -103,7 +115,12 @@ spells (`owner/src/schema.ts`, read at 33580e163); "costed" is a width the owner
   lookup found (`rooms.room_id`, frozen 1 to 45 characters) and a parent that is a message
   (`msg_` and 32 hex, `MESSAGE_ID_CHARS`), else the post is refused. No fact forces their
   128: removed, and the guard costs each at what is kept. A client message id is kept and
-  unique per sender: costed, a retry key's width, `RETRY_KEY_CHARS`.
+  unique per sender: costed, a retry key's width, `RETRY_KEY_CHARS`. A room or parent that is
+  no string, or empty, is refused as what it is ("an id, a string of at least a character").
+  The doors' wire recorder's `room_post fill2` (every string 5,000 characters) so answers the
+  room's lookup (403, "room is not an enabled agent's dm"; over MCP, the connection's agent
+  first) where it answered the width (400): no width is left to probe, and a room no lookup
+  finds is refused as it is (`ledger.test.ts`, a 129-character room).
 - **`policy.ts`, 128**: a proposal's `request_id`, the caller's own retry key, kept as the
   proposals' key and costed: the same `RETRY_KEY_CHARS` (`contract/src/text.ts`), so both
   retry keys are one width, and the guard reads it by name.
@@ -139,13 +156,13 @@ spells (`owner/src/schema.ts`, read at 33580e163); "costed" is a width the owner
 
 - Found: 63 literal caps in the owner's twenty-one files at 33580e163 (the guard's net). Three
   copies of one UTC-day function (`backup.ts`, `money.ts`, `sandbox-time.ts`); a copy of the
-  files plane's `GET_READS` (`files.ts` `BATCH_CHUNKS`) and of the contract's `AUTHORITY`
-  (`sandbox-time.ts`); twins of frozen SQL widths spelled as figures (`archive.ts`,
-  `connections.ts`, `files.ts`, `sandbox-time.ts`) and of `KEY_NAME_MAX` (`grants.ts`); an
-  HTTP status's range three times (`ledger.ts`, `egress.ts`, the frozen SQL); widths on values
-  only looked up or hashed (a room, a parent, a send id, a cookie, a cursor, a Retry-After, a
-  history op's 32, cron digits, an outcome's reason, an E2B event's and execution's id); a dead
-  cut (`displayName`); the owner-bound guard reading widths from source text and spelling a
+  files plane's `GET_READS` (`files.ts` `BATCH_CHUNKS`, #6169's to remove) and of the
+  contract's `AUTHORITY` (`sandbox-time.ts`); twins of frozen SQL widths spelled as figures
+  (`archive.ts`, `connections.ts`, `files.ts`, `sandbox-time.ts`) and of `KEY_NAME_MAX`
+  (`grants.ts`); an HTTP status's range three times (`ledger.ts`, `egress.ts`, the frozen
+  SQL); widths on values only looked up or hashed (a room, a parent, a send id, a cookie, a
+  cursor, a Retry-After, a history op's 32, cron digits, an outcome's reason, an E2B event's
+  and execution's id); a dead cut (`displayName`); the owner-bound guard reading widths from source text and spelling a
   display name's and a disabling reason's widths (the reason at 64, below its 200).
 - Fixed: each named, written with no figure, or removed as Research says; one helper for the
   UTC day (`clock.ts`); the copies gone; the guard reads every width by name and costs a
@@ -159,6 +176,16 @@ spells (`owner/src/schema.ts`, read at 33580e163); "costed" is a width the owner
   a constant its guard ties or the audit lists, each in one place. `DISPLAY_NAME_CHARS` and
   `DISABLE_REASON_CHARS` are exported for the owner-bound guard's own read of them, as
   `LEDGER_LIMITS` is.
+
+## Recorders
+
+Each recorder diff is intended, named in the PR body's `Recorders-Differ:` line:
+
+- **wire**: `room_post fill2` (app and MCP), the room's lookup where its width was;
+  `collection_write fill1` (app and MCP), "history_op is a name of at most 256 characters"
+  where 32 was.
+- **rpc, rv**: `exportChunks`' shape refusal, "1 to 2 sha256s" (spelled from `GET_READS`)
+  where "one or two sha256s" was; a room or parent id that is no string, its new words.
 
 ## Mutations
 
@@ -178,6 +205,7 @@ last three), its tests run, the file restored by `git checkout`.
 | M9 | `export.ts` `text.length <= 128` | `export.test.ts` "resumes from every cursor" (a cursor spelled at length) |
 | M10 | `sandbox-time.ts` `billedEvent`'s `{1,128}` on an event's and an execution's id | `sandbox-time.test.ts` "holds an event's and an execution's id to a shape only" |
 | M11 | `sandbox-time.ts` its own `AUTHORITY`, `[A-Za-z0-9._:-]{1,64}` | `sandbox-time.test.ts` "refuses a log out of shape, loudly" (`client:1`) |
+| M12 | `doors.json` `exportChunks`' refusal with no count ("its sha256s") | `export.test.ts` "lives under the garbage grace" (the count in both refusals) |
 
 M4 at the post's lookup alone failed nothing: the door finds the recipient first
 (`recipient`, the same room looked up), so both lookups are the one change. The rest change
