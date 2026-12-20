@@ -30,6 +30,7 @@
  */
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 
 import { describe, expect, it } from "vitest";
 
@@ -182,7 +183,6 @@ const SPANS_KEPT = constant("sandbox-time", "SPANS_KEPT");
 const DAYS_KEPT = constant("sandbox-time", "DAYS_KEPT");
 const BILLED_KEPT = constant("sandbox-time", "BILLED_KEPT");
 const LIVE_KEPT = constant("sandbox-time", "LIVE_KEPT");
-const INLINE_FILE = constant("files", "INLINE_BYTES");
 /** The doors' inbound bindings in the object. */
 const MAX_BINDINGS = constant("inbound", "MAX_BINDINGS");
 /** A stamp's JSON, as the schema's check holds it, in characters (each up to 4 bytes). */
@@ -257,6 +257,12 @@ export interface Term {
   readonly indexes?: Readonly<Record<string, number>>;
   /** The tables a charged term covers, when not its own name alone. */
   readonly tables?: readonly string[];
+  /**
+   * Each column of its table as the migrations leave it, by its name, at its widest bytes: its
+   * row's bytes are `ROW` and their sum (`record`). A term that names columns names every one
+   * its table has and no other (`unnamed`).
+   */
+  readonly columns?: Readonly<Record<string, number>>;
 }
 
 /**
@@ -352,11 +358,12 @@ export function termsFor(bounds: Bounds = {}): Readonly<Record<string, Term>> {
   });
   /** An index of a rowid table: its key's bytes and the rowid. */
   const key = (...bytes: number[]) => bytes.reduce((a, b) => a + b, NUMBER);
-  /** A row's columns, each at its widest bytes by its column's name. */
-  const columns = (widths: Readonly<Record<string, number>>) =>
-    Object.values(widths).reduce((sum, width) => sum + width, 0);
-  /** An owner-set grant: its scopes, counted in bytes as the schema holds them, and its name. */
-  const GRANT_BYTES = F.SCOPES_JSON_MAX + CLIENT_NAME * 4;
+  /** A row of its table's every column, each at its widest bytes by its name. */
+  const record = (columns: Readonly<Record<string, number>>) => ({
+    columns, bytes: ROW + Object.values(columns).reduce((sum, width) => sum + width, 0),
+  });
+  /** The grant rows: free clients, and live owner-set ones and as many revoked. */
+  const CLIENTS = G.maxFreeClients + 2 * G.maxOwnerClients;
 
   return Object.freeze<Record<string, Term>>({
     object_owner: { rows: 1, bytes: ROW + 4 * KIB, by: "one row" },
@@ -384,17 +391,22 @@ export function termsFor(bounds: Bounds = {}): Readonly<Record<string, Term>> {
                        bytes: ROW + 64, by: "one per client",
                        indexes: { sqlite_autoindex_proposal_shares_1: key(64) } },
     policy_usage: { rows: 1, bytes: ROW, by: "one row" },
-    outside_clients: { rows: G.maxFreeClients + 2 * G.maxOwnerClients,
-                       bytes: ROW + columns({ revision: 8, vendor: VENDOR, vendor_verified: 8,
-                                              agent: F.AGENT_ID_CHARS })
-                         + (GRANT_BYTES + CLIENT_NAME * 4)
-                         * G.maxOwnerClients / (G.maxFreeClients + 2 * G.maxOwnerClients),
-                       by: "free clients (no scopes, no name), live owner-set ones (their " +
-                         "scopes' JSON at the schema's byte ceiling, and a name) and as many " +
-                         "revoked ones (no scopes, a name), each with its revision " +
-                         "(migration 9), its vendor, an id of at most VENDOR bytes, and " +
-                         "whether it was verified (migration 4), and its agent, an agent id " +
-                         "of at most AGENT_ID_CHARS ASCII bytes (migration 23)",
+    // Free clients have no scopes and no name, live owner-set ones their scopes' JSON (the
+    // schema's byte ceiling) and a name, revoked ones a name: the scopes and the names counted at
+    // their share of the rows. A name has no CHECK: `grants.ts` refuses one past CLIENT_NAME code
+    // points.
+    outside_clients: { rows: CLIENTS,
+                       ...record({
+                         client: 64, source: 7, mode: 7,
+                         scopes: F.SCOPES_JSON_MAX * G.maxOwnerClients / CLIENTS,
+                         generation: NUMBER, revoked_at: NUMBER,
+                         name: 4 * CLIENT_NAME * 2 * G.maxOwnerClients / CLIENTS,
+                         first_seen: NUMBER, last_seen: NUMBER, owner_set: NUMBER,
+                         agents: NUMBER, held: NUMBER, profile: 9, revision: NUMBER,
+                         vendor: VENDOR, vendor_verified: NUMBER, agent: F.AGENT_ID_CHARS }),
+                       by: "free clients (no scopes, no name), live owner-set ones (scopes and " +
+                         "a name) and as many revoked ones (a name), each its every column at " +
+                         "its check's widest",
                        indexes: { sqlite_autoindex_outside_clients_1: key(64),
                                   outside_clients_listed: key(NUMBER, 64),
                                   outside_clients_free: key(NUMBER) } },
@@ -415,9 +427,9 @@ export function termsFor(bounds: Bounds = {}): Readonly<Record<string, Term>> {
     // The owner's own agents: counted with the outside agents in the registry's
     // rows, so the two terms together count it twice over. `WITHOUT ROWID`, keyed by its id.
     native_agents: { rows: L.maxAgentRows,
-                     bytes: ROW + columns({ agent_id: F.NATIVE_ID_CHARS, agent: F.AGENT_ID_CHARS,
-                                            created_at: NUMBER, retired_at: NUMBER,
-                                            unacked_to_owner: NUMBER }),
+                     ...record({ agent_id: F.NATIVE_ID_CHARS, agent: F.AGENT_ID_CHARS,
+                                 created_at: NUMBER, retired_at: NUMBER,
+                                 unacked_to_owner: NUMBER }),
                      by: "maxAgentRows, live or retired, each its name (ASCII), id and " +
                        "counters" },
     // Rooms (`WITHOUT ROWID`, keyed by their id), each a pair's two member rows, made by a
@@ -429,23 +441,29 @@ export function termsFor(bounds: Bounds = {}): Readonly<Record<string, Term>> {
     room_members: { rows: 2 * L.maxRooms, bytes: ROW + ROOM_ID + LEDGER_AGENT_ID,
                     by: "a pair's two members a room",
                     indexes: { room_members_by_member: key(LEDGER_AGENT_ID, ROOM_ID) } },
+    // Its ids, room, client message id and parent have no CHECK: `ledger.ts` validates each
+    // (ROOM_CHARS, CMID_CHARS, PARENT_CHARS code points; a sender an agent's id, a chain's root a
+    // message's).
     ledger_messages: { rows: L.maxMessages,
-                       bytes: ROW + F.MESSAGE_ID_CHARS + 4 * ROOM_CHARS + LEDGER_AGENT_ID
-                         + 4 * CMID_CHARS + 64 + 4 * PARENT_CHARS + F.MESSAGE_ID_CHARS + 7
-                         + F.AUTHORITY_CHARS + 8 + 8 + NUMBER,
+                       ...record({
+                         seq: NUMBER, message_id: F.MESSAGE_ID_CHARS, room_id: 4 * ROOM_CHARS,
+                         sender_kind: 7, sender_id: LEDGER_AGENT_ID,
+                         client_message_id: 4 * CMID_CHARS, body_sha256: 64,
+                         parent_id: 4 * PARENT_CHARS, chain_root: F.MESSAGE_ID_CHARS,
+                         chain_depth: NUMBER, created_at: NUMBER, body_bytes: NUMBER,
+                         unacked: NUMBER, authority: F.AUTHORITY_CHARS, attended: NUMBER,
+                         line_bytes: NUMBER, reply_s: NUMBER }),
                        by: "maxMessages (the hot ceiling: acked mail moves to archive " +
-                         "segments), each its ids, room, client message id, " +
-                         "body hash, parent, authority (visible ASCII), whether a person " +
-                         "sent it, its lines' bytes and a reply's time to reply, at the " +
-                         "validators' widest",
+                         "segments), each its every column at the validators' widest",
                        indexes: { sqlite_autoindex_ledger_messages_1: key(F.MESSAGE_ID_CHARS),
                                   sqlite_autoindex_ledger_messages_2: key(LEDGER_AGENT_ID,
                                                                           4 * CMID_CHARS),
                                   messages_done: key(NUMBER) } },
     // A body past PLACE_BYTES is placed in R2 (ADR-035): the row keeps at most that much.
     message_bodies: { rows: L.maxMessages,
-                      bytes: ROW + F.MESSAGE_ID_CHARS + 4 * ROOM_CHARS + F.PLACE_BYTES + CONTENT_ID
-                        + FILER + 8,
+                      ...record({ message_id: F.MESSAGE_ID_CHARS, room_id: 4 * ROOM_CHARS,
+                                  body: F.PLACE_BYTES, created_at: NUMBER, body_bytes: NUMBER,
+                                  content_id: CONTENT_ID, filer: FILER, meta_bytes: NUMBER }),
                       by: "maxMessages, each its room and its body inline up to PLACE_BYTES " +
                         "(a larger one placed in R2) or its content id, and its files scope",
                       indexes: { sqlite_autoindex_message_bodies_1: key(F.MESSAGE_ID_CHARS) } },
@@ -495,12 +513,16 @@ export function termsFor(bounds: Bounds = {}): Readonly<Record<string, Term>> {
     // fields at the schema's widest (its sealed blobs visible ASCII, a byte a character; its
     // arguments any text, four bytes a character), and its by-agent index entry.
     wake_callbacks: { rows: L.maxAgents * F.SUBSCRIPTIONS_PER_AGENT,
-                      bytes: ROW + 36 + LEDGER_AGENT_ID + 64 + 64 + 4 * F.ARGUMENTS_CHARS
-                        + 2 * F.DOORBELL_BLOB_CHARS + 32 + 64 + 8 * NUMBER,
+                      ...record({
+                        subscription_id: 36, agent_id: LEDGER_AGENT_ID, principal: 64, kind: 64,
+                        board: NUMBER, rooms: 4 * F.ARGUMENTS_CHARS,
+                        blob: F.DOORBELL_BLOB_CHARS, kid: 32, version: NUMBER,
+                        previous_blob: F.DOORBELL_BLOB_CHARS, previous_version: NUMBER,
+                        previous_until: NUMBER, rung: 64, status: NUMBER, expires_at: NUMBER,
+                        created_at: NUMBER, refreshed_at: NUMBER }),
                       by: "SUBSCRIPTIONS_PER_AGENT doorbell subscriptions an enabled agent " +
-                        "(only an enabled agent's, a schema trigger), each its id, agent, " +
-                        "principal, kind, arguments, sealed blob and the one a refresh " +
-                        "replaced, kid, last wake and numbers",
+                        "(only an enabled agent's, a schema trigger), each its every column " +
+                        "(its agent's id unchecked, the ledger's own; its last wake a wake's id)",
                       indexes: { wake_callbacks_by_agent: key(LEDGER_AGENT_ID, 36) } },
     // The rows in bytes, as SQLite lays them out with their five index entries, whatever
     // their names (their triggers' charge), each collection's seq row and each writer's
@@ -521,17 +543,24 @@ export function termsFor(bounds: Bounds = {}): Readonly<Record<string, Term>> {
                           indexes: { sqlite_autoindex_collection_history_1: 0 } },
     collection_space: { rows: 1, bytes: ROW, by: "one row" },
     collection_clock: { rows: 1, bytes: ROW, by: "one row" },
+    // A card's request is CARD_REQUEST_MAX code points (`registrations.ts`, the schema's check
+    // in characters); its source reference and digest have no CHECK: the binder's source's
+    // reference (`outside_agents` counts it so) and a SHA-256's hex.
     agent_cards: { rows: K.maxPending,
-                   bytes: ROW + 37 + 64 + 64 + 64 + F.CARD_REQUEST_MAX + 64,
-                   by: "maxPending cards of CARD_REQUEST_MAX",
+                   ...record({ card_id: 37, client: 64, family: 64, source_ref: 64,
+                               generation: NUMBER, authenticated_at: NUMBER,
+                               request: 4 * F.CARD_REQUEST_MAX, digest: 64, filed_at: NUMBER }),
+                   by: "maxPending cards of CARD_REQUEST_MAX code points",
                    indexes: { sqlite_autoindex_agent_cards_1: key(37),
                               sqlite_autoindex_agent_cards_2: key(64, 64),
                               agent_cards_by_age: key(NUMBER) } },
     // The calls held for the owner, pending or approved, and their decisions' receipts, a bucket of
     // the policy's kept apart (`actions.ts`).
     action_requests: { rows: A.held,
-                       bytes: ROW + 36 + 2 * 71 + F.ACTION_CARD_BYTES + 64 + 3 * NUMBER
-                         + F.RUN_ID_CHARS + 64,
+                       ...record({ card_id: 36, digest: 71, call_digest: 71,
+                                   card: F.ACTION_CARD_BYTES, client: 64, generation: NUMBER,
+                                   filed_at: NUMBER, approved_at: NUMBER, run: F.RUN_ID_CHARS,
+                                   family: 64 }),
                        by: "held calls, each its card at the schema's byte ceiling, its two " +
                          "digests, its client, its times, and a run's id and its origin's " +
                          "family",
@@ -539,24 +568,34 @@ export function termsFor(bounds: Bounds = {}): Readonly<Record<string, Term>> {
                                   sqlite_autoindex_action_requests_2: key(71),
                                   action_requests_by_client: key(64) } },
     action_receipts: { rows: P.receiptsPerBucket,
-                       bytes: ROW + columns({ at: NUMBER, act: 64, decision: 8, outcome: 8,
-                                              call_digest: 71, card_id: 36,
-                                              agent: F.AGENT_ID_CHARS, client: 64,
-                                              generation: NUMBER }),
+                       ...record({ seq: NUMBER, at: NUMBER, act: 64, decision: 8, outcome: 8,
+                                   call_digest: 71, card_id: 36,
+                                   agent: F.AGENT_ID_CHARS, client: 64,
+                                   generation: NUMBER }),
                        by: "receiptsPerBucket decisions, each at its checks' widest" },
-    owner_notices: { rows: N.kept, bytes: ROW + 2 * F.NOTICE_DETAIL * 4,
-                     by: "N.kept, a detail and its said" },
+    owner_notices: { rows: N.kept,
+                     ...record({ seq: NUMBER, at: NUMBER, type: 64,
+                                 detail: 4 * F.NOTICE_DETAIL, said: 4 * F.NOTICE_DETAIL }),
+                     by: "N.kept, each its type, a detail and its said" },
+    // A refresh's lease holder has no CHECK: `connections.ts` mints it, `randomHex(12)`.
     connections: { rows: CN.maxConnections + CN.maxRevokedKept,
-                   bytes: ROW + columns({ display_name: 4 * F.CONNECTION_NAME_CHARS,
-                                          models: F.MODELS_JSON_MAX, egress: F.EGRESS_JSON_MAX }),
-                   by: "connections and revoked kept, the owner's name for each (any " +
-                     "printable code point) and the schema's models and egress scope ceilings",
+                   ...record({
+                     id: 25, source: 64, kind: 7, display_name: 4 * F.CONNECTION_NAME_CHARS,
+                     provider: 64, models: F.MODELS_JSON_MAX, status: 7, version: NUMBER,
+                     expires_at: NUMBER, lease_id: 24, lease_until: NUMBER, created_at: NUMBER,
+                     pending_until: NUMBER, revoked_at: NUMBER, revoke_due: NUMBER,
+                     revoke_tries: NUMBER, revocable: NUMBER, egress: F.EGRESS_JSON_MAX }),
+                   by: "connections and revoked kept, each its every column: the owner's name " +
+                     "for it (any printable code point), the schema's models and egress scope " +
+                     "ceilings",
                    indexes: { connections_pending: key(NUMBER, 25),
                               connections_revokes: key(NUMBER, 25) } },
     connection_secrets: { rows: CN.maxConnections
                                 + CN.maxRevokedKept,
-                          bytes: ROW + 4 * F.CONNECTION_BLOB_MAX,
-                          by: "one sealed blob a connection, at the schema's ceiling" },
+                          ...record({ connection_id: 25, version: NUMBER, kid: 32,
+                                      blob: 4 * F.CONNECTION_BLOB_MAX }),
+                          by: "one sealed blob a connection, at the schema's ceiling, its " +
+                            "connection's id unchecked (the connection's own)" },
     connection_credit: { rows: CN.maxConnections, bytes: ROW + 25 + 2 * NUMBER,
                          by: "one row an active connection, its revoke deleting it",
                          indexes: { connection_credit_due: key(NUMBER, 25) } },
@@ -564,15 +603,16 @@ export function termsFor(bounds: Bounds = {}): Readonly<Record<string, Term>> {
                               by: "one row an active connection, when its models are read " +
                                 "next, its revoke deleting it",
                               indexes: { connection_model_reads_due: key(NUMBER, 25) } },
-    connection_records: { rows: CN.maxModelsKept, bytes: ROW + 25 + MODEL_NAME_BYTES
-                            + F.MODEL_RECORD_MAX + NUMBER,
+    connection_records: { rows: CN.maxModelsKept,
+                          ...record({ connection: 25, model: MODEL_NAME_BYTES,
+                                      record: F.MODEL_RECORD_MAX, score: NUMBER }),
                           by: "maxModelsKept models across the connections, each its id and " +
                             "its record at the schema's ceiling, and its score" },
     connection_flows: { rows: CN.maxFlowRows,
-                        bytes: ROW + columns({ flow: 64, connection_id: 25, session_id: 64,
-                                               verifier: 43, redirect_uri: 4 * F.REDIRECT_URI_MAX,
-                                               created_at: NUMBER, expires_at: NUMBER,
-                                               status: 9 }),
+                        ...record({ flow: 64, connection_id: 25, session_id: 64,
+                                    verifier: 43, redirect_uri: 4 * F.REDIRECT_URI_MAX,
+                                    created_at: NUMBER, expires_at: NUMBER,
+                                    status: 9 }),
                         by: "maxFlowRows, each its state's hash, connection, session's hash, " +
                           "PKCE verifier, redirect URI (the caller's text whole, any code " +
                           "point a URL takes), times and status",
@@ -580,25 +620,35 @@ export function termsFor(bounds: Bounds = {}): Readonly<Record<string, Term>> {
     model_spend: { rows: F.SPEND_KEPT, bytes: ROW, by: "SPEND_KEPT day and month counters" },
     // The messages in flight to other owners: `Outbox.post` posts none past MAX_LIST, and
     // each lives only while its act waits on its answer.
-    outbox: { rows: F.MAX_LIST, bytes: ROW + 32 + 4 * F.PRINCIPAL_CHARS + 4 * 64 + 8,
+    outbox: { rows: F.MAX_LIST,
+              ...record({ id: 32, recipient: 4 * F.PRINCIPAL_CHARS, door: 4 * 64,
+                          leased_until: NUMBER }),
               by: "MAX_LIST in flight, each its id, recipient and door at the schema's widest, " +
                   "and its mark",
               indexes: { sqlite_autoindex_outbox_1: key(32) } },
     // The sandbox's egress: its lease is `file_space`'s one row; each request a row.
     egress_reservations: { rows: E.receiptsKept + E.refusalsKept + E.open,
-                           bytes: ROW + F.EGRESS_PATH_MAX + 32 + 32 + 64 + 64 + 9 + 64 + 10 + 7
-                             + MODEL_NAME_BYTES + 25 + 7 + 64 + 30 + 17 * 8 + F.RUN_ID_CHARS,
+                           ...record({
+                             id: 32, lease_id: 32, epoch: NUMBER, run: F.RUN_ID_CHARS, token: 64,
+                             source: 64, charge: 9, rule: 64, max_output_tokens: NUMBER,
+                             est_tokens: NUMBER, est_cost: NUMBER, tokens: NUMBER, cost: NUMBER,
+                             day: 10, month: 7, served: MODEL_NAME_BYTES, connection_id: 25,
+                             version: NUMBER, method: 7, path: F.EGRESS_PATH_MAX,
+                             generation: NUMBER, bytes_hint: NUMBER, opened_at: NUMBER,
+                             beat_at: NUMBER, state: 8, code: 64, ended: 10, outcome: 8,
+                             status: NUMBER, bytes: NUMBER, settled_at: NUMBER, limit_class: 8 }),
                            by: "receiptsKept admitted, refusalsKept refused and open at once, " +
-                             "each its path (visible ASCII, a byte a character), ids, source, " +
-                             "charge, rule, periods, served model and numbers",
+                             "each its every column: its path visible ASCII, a byte a " +
+                             "character; its day and month unchecked, `money.ts` `periods`",
                            indexes: { sqlite_autoindex_egress_reservations_1: key(32),
                                       egress_reservations_by_state: key(8, NUMBER),
                                       egress_reservations_by_time: key(NUMBER) } },
     // Runs: settled receipts kept and the live ones, each its widest; a live run's
     // grant; the conversations; the runs lane's schedules; the tier numbers kept; tickets.
     runs: { rows: RUNS_KEPT + RUNS_CEILING + F.QUEUE_ROWS,
-            bytes: ROW + columns({
-              id: F.RUN_ID_CHARS, agent: F.AGENT_ID_CHARS, conversation: F.CONVERSATION_ID_CHARS,
+            ...record({
+              seq: NUMBER, id: F.RUN_ID_CHARS, agent: F.AGENT_ID_CHARS,
+              conversation: F.CONVERSATION_ID_CHARS,
               source: 64, credential: 12, place: F.PLACE_CHARS, model: MODEL_NAME_BYTES,
               state: 9, initiator: 8, client: 64, stamp: 4 * STAMP_CHARS, request: 64,
               mail: F.MESSAGE_ID_CHARS, result: F.RESULT_BYTES, error: F.ERROR_BYTES, code: 64,
@@ -618,14 +668,14 @@ export function termsFor(bounds: Bounds = {}): Readonly<Record<string, Term>> {
     // The vendors' limits that stand: one an agent, authority, source, credential and place,
     // at most VENDOR_LIMITS_KEPT (`runs.ts` `#keep`), the table its own key (`WITHOUT ROWID`).
     vendor_limits: { rows: VENDOR_LIMITS_KEPT,
-                     bytes: ROW + columns({ agent: 4 * F.AGENT_ID_CHARS, client: 64, source: 64,
-                                            credential: 12, place: F.PLACE_CHARS, kind: 8,
-                                            reset: NUMBER, at: NUMBER }),
+                     ...record({ agent: 4 * F.AGENT_ID_CHARS, client: 64, source: 64,
+                                 credential: 12, place: F.PLACE_CHARS, kind: 8,
+                                 reset: NUMBER, at: NUMBER }),
                      by: "VENDOR_LIMITS_KEPT, each its agent, authority, source, credential, " +
                        "place, whose limit, reset and refusal's time" },
     // The sandbox leases: one an authority, opened only for a live run.
     sandbox_leases: { rows: RUNS_CEILING,
-                      bytes: ROW + columns({
+                      ...record({
                         authority: 64, lease_id: 32, epoch: NUMBER, holder: 128,
                         lease_expires: NUMBER, egress_token: 64, sync_token: 64, runner_token: 64,
                         network_generation: NUMBER, readable: 16,
@@ -641,27 +691,29 @@ export function termsFor(bounds: Bounds = {}): Readonly<Record<string, Term>> {
     // at most RUNS_CEILING; each its prompt, a URL and a code (visible ASCII, at most
     // SIGNIN_URL_MAX and SIGNIN_CODE_MAX).
     sandbox_signins: { rows: RUNS_CEILING,
-                       bytes: ROW + 64 + 35 + 64 + 3 + 64 + 32 + NUMBER + 32
-                         + F.SIGNIN_URL_MAX + F.SIGNIN_CODE_MAX + 1 + 2 * NUMBER,
-                       by: "RUNS_CEILING, each its authority, id, engine, mode, region, " +
-                         "lease, state, " +
-                         "the vendor's URL and code at their widest, and its times",
+                       ...record({
+                         authority: 64, id: 35, engine: 64, mode: 3, region: 64, lease_id: 32,
+                         epoch: NUMBER, state: 10, url: F.SIGNIN_URL_MAX,
+                         code: F.SIGNIN_CODE_MAX, accepts_code: NUMBER, started_at: NUMBER,
+                         beat_at: NUMBER }),
+                       by: "RUNS_CEILING, each its every column, the vendor's URL and code at " +
+                         "their widest",
                        indexes: { sqlite_autoindex_sandbox_signins_2: key(35) } },
     // The inputs waiting for their conversation (`run_inputs`): QUEUE_ROWS rows holding
-    // QUEUE_BYTES of input in all, however it is spread. Each row is counted at its even
+    // QUEUE_BYTES of input in all, however it is spread. Each prompt is counted at its even
     // share and two overflow pages more: a row's in-place share is at most a third of a
     // page (a `WITHOUT ROWID` record keeps 1,002 bytes in place), and its overflow at most a
     // page past its bytes', which the two pages cover whatever the spread.
     run_inputs: { rows: F.QUEUE_ROWS,
-                  bytes: ROW + columns({ run: F.RUN_ID_CHARS, origin: ORIGIN_CHARS,
-                                         prompt: F.QUEUE_BYTES / F.QUEUE_ROWS, bytes: NUMBER })
-                    + 2 * 4092,
+                  ...record({ run: F.RUN_ID_CHARS, origin: ORIGIN_CHARS,
+                              prompt: F.QUEUE_BYTES / F.QUEUE_ROWS + 2 * 4092, bytes: NUMBER }),
                   by: "QUEUE_ROWS, QUEUE_BYTES of input in all, each its run and origin" },
     // Each engine's sign-in as the runner reports it: presence, times and models, no secret.
     // One row an engine whose record signs in (the only ones a report names) at each place:
     // the owner's sandbox and each device, whose rows go with its row.
     engine_signins: { rows: (1 + F.MAX_DEVICES) * SIGNING_ENGINES,
-                      bytes: ROW + 64 + F.PLACE_CHARS + 16,
+                      ...record({ engine: 64, place: F.PLACE_CHARS, signed_in: NUMBER,
+                                  checked_at: NUMBER, changed_at: NUMBER }),
                       by: "1 + MAX_DEVICES places times the engines whose records sign in, " +
                         "each its engine and place (visible ASCII)" },
     // Each outside client's sandbox's sign-in, as its runner reports it: presence and times,
@@ -673,35 +725,35 @@ export function termsFor(bounds: Bounds = {}): Readonly<Record<string, Term>> {
     // A run's offer (`runs.ts` `#offer`): one a run not settled, live or waiting, gone with
     // its settle; its due and the mail its input was handed in.
     run_offers: { rows: RUNS_CEILING + F.QUEUE_ROWS,
-                  bytes: ROW + F.RUN_ID_CHARS + NUMBER + F.MESSAGE_ID_CHARS,
+                  ...record({ run: F.RUN_ID_CHARS, due: NUMBER, handed: F.MESSAGE_ID_CHARS }),
                   by: "one a run not settled (RUNS_CEILING live, QUEUE_ROWS waiting), each its " +
                     "run, due and hand-off's mail",
                   indexes: { run_offers_by_mail: key(F.MESSAGE_ID_CHARS, F.RUN_ID_CHARS) } },
     run_grants: { rows: RUNS_CEILING,
-                  bytes: ROW + columns({ run: F.RUN_ID_CHARS, secret: 64,
-                                         stamp: 4 * STAMP_CHARS, origin: ORIGIN_CHARS,
-                                         scopes: 512, connection: 25, created_at: NUMBER,
-                                         connectors: F.RUN_CONNECTORS_CHARS }),
+                  ...record({ run: F.RUN_ID_CHARS, secret: 64,
+                              stamp: 4 * STAMP_CHARS, origin: ORIGIN_CHARS,
+                              scopes: 512, connection: 25, created_at: NUMBER,
+                              connectors: F.RUN_CONNECTORS_CHARS }),
                   by: "one a live run, its secret's hash, stamp, origin, scopes, connection, " +
                     "time and connectors" },
     // A mail thread's conversation is found by its key, the thread's digest: no index.
     conversations: { rows: F.CONVERSATIONS_KEPT,
-                     bytes: ROW + columns({ id: F.CONVERSATION_ID_CHARS, agent: F.AGENT_ID_CHARS,
-                                            source: 64, client: 64,
-                                            session_id: F.SESSION_ID_CHARS,
-                                            last_run: F.RUN_ID_CHARS, created_at: NUMBER,
-                                            last_at: NUMBER, session_place: F.PLACE_CHARS }),
+                     ...record({ id: F.CONVERSATION_ID_CHARS, agent: F.AGENT_ID_CHARS,
+                                 source: 64, client: 64,
+                                 session_id: F.SESSION_ID_CHARS,
+                                 last_run: F.RUN_ID_CHARS, created_at: NUMBER,
+                                 last_at: NUMBER, session_place: F.PLACE_CHARS }),
                      by: "CONVERSATIONS_KEPT, each its id, agent, source, client, session id " +
                        "(visible ASCII), last run, times and session's place",
                      indexes: { conversations_by_age: key(NUMBER, F.CONVERSATION_ID_CHARS) } },
     run_schedules: { rows: F.SCHEDULES_KEPT,
-                     bytes: ROW + columns({ id: F.SCHEDULE_ID_CHARS, agent: F.AGENT_ID_CHARS,
-                                            input: F.INPUT_BYTES, trigger: 4,
-                                            cron: F.CRON_MAX_CHARS, next_at: NUMBER, client: 64,
-                                            stamp: 4 * STAMP_CHARS, origin: ORIGIN_CHARS,
-                                            last_run: F.RUN_ID_CHARS,
-                                            last_error: 4 * F.SCHEDULE_ERROR_CHARS,
-                                            created_at: NUMBER, due_s: NUMBER }),
+                     ...record({ id: F.SCHEDULE_ID_CHARS, agent: F.AGENT_ID_CHARS,
+                                 input: F.INPUT_BYTES, trigger: 4,
+                                 cron: F.CRON_MAX_CHARS, next_at: NUMBER, client: 64,
+                                 stamp: 4 * STAMP_CHARS, origin: ORIGIN_CHARS,
+                                 last_run: F.RUN_ID_CHARS,
+                                 last_error: 4 * F.SCHEDULE_ERROR_CHARS,
+                                 created_at: NUMBER, due_s: NUMBER }),
                      by: "SCHEDULES_KEPT, each its id, agent, input, trigger, cron (ASCII, " +
                        "`cron.ts`), times, client, stamp, origin, last run and last error " +
                        "(a refusal's words, any code point)",
@@ -709,9 +761,9 @@ export function termsFor(bounds: Bounds = {}): Readonly<Record<string, Term>> {
     control_kept: { rows: 1, bytes: ROW + CONTROL_TEXT_MAX + NUMBER,
                     by: "one row: the record's text, at most CONTROL_TEXT_MAX bytes" },
     socket_tickets: { rows: F.SOCKET_TICKETS,
-                      bytes: ROW + columns({ hash: 64, conversation: F.CONVERSATION_ID_CHARS,
-                                             grant_id: 4 * F.GRANT_ID_CHARS,
-                                             expires_at: NUMBER, token_expires_at: NUMBER }),
+                      ...record({ hash: 64, conversation: F.CONVERSATION_ID_CHARS,
+                                  grant_id: 4 * F.GRANT_ID_CHARS,
+                                  expires_at: NUMBER, token_expires_at: NUMBER }),
                       by: "SOCKET_TICKETS, each a hash, a conversation, a grant id (the " +
                         "provider's, any code point) and its two expiries" },
     owner_erasure: { rows: 1, bytes: ROW, by: "one row" },
@@ -719,12 +771,18 @@ export function termsFor(bounds: Bounds = {}): Readonly<Record<string, Term>> {
     schema_digests: { rows: 1024, bytes: ROW + 8 + 64,
                       by: "one a migration; 1,024 past any list the code will hold" },
     // The generations (`backup.ts`): the one being written, its cursor and its lists
-    // of at most MANIFEST_PARTS base parts and log segments together, each at the wider entry;
-    // and the newest finished and each one an open export pins, their lists cleared (their
-    // roots hold them).
+    // of at most MANIFEST_PARTS base parts and log segments together (the schema's check on
+    // `parts + segments`), counted on its part list at the wider entry and so none on its
+    // segment list; and the newest finished and each one an open export pins, their lists
+    // cleared (their roots hold them).
     owner_backups: { rows: 1,
-                     bytes: ROW + F.CURSOR_CHARS
-                       + F.MANIFEST_PARTS * Math.max(F.PART_ENTRY, F.SEGMENT_ENTRY) + 18 * 8,
+                     ...record({
+                       gen: 16, day: 8, state: 7, cursor: F.CURSOR_CHARS, parts: NUMBER,
+                       part_list: F.MANIFEST_PARTS * Math.max(F.PART_ENTRY, F.SEGMENT_ENTRY),
+                       segments: NUMBER, segment_list: 0, bytes: NUMBER, s: NUMBER,
+                       schema: NUMBER, e: NUMBER, ended_at: NUMBER, started_at: NUMBER,
+                       finished_at: NUMBER, retry_at: NUMBER, staged: NUMBER, seq: NUMBER,
+                       changed_at: NUMBER }),
                      by: "the generation being written, its cursor and its lists" },
     owner_backups_kept: { rows: 3 + EXPORTS_OPEN, bytes: ROW + 16 + 8 + 6 + 19 * 8,
                           tables: [],
@@ -771,7 +829,7 @@ export function termsFor(bounds: Bounds = {}): Readonly<Record<string, Term>> {
                       by: "BILLED_KEPT E2B executions inside the window, each 8 bytes of " +
                         "its id's digest and the event's time",
                       indexes: { sandbox_billed_by_age: key(8) } },
-    sandbox_live: { rows: LIVE_KEPT, bytes: ROW + 128 + 8 + NUMBER,
+    sandbox_live: { rows: LIVE_KEPT, ...record({ sandbox_id: 128, digest: 8, at: NUMBER }),
                     by: "LIVE_KEPT live sandboxes, each its id and its last execution's digest",
                     indexes: { sandbox_live_by_age: key(128) } },
     sandbox_days: { rows: DAYS_KEPT, bytes: ROW + 8 + 5 * 8,
@@ -781,13 +839,16 @@ export function termsFor(bounds: Bounds = {}): Readonly<Record<string, Term>> {
     owner_admission: { rows: 1, bytes: ROW + 64, by: "one row (the schema's CHECK)" },
     // The key store: a row only while its key's owner-set grant row stands.
     owner_keys: { rows: Math.max(F.MAX_KEYS, G.maxOwnerClients),
-                bytes: ROW + 16 + 64 + 4 * F.KEY_NAME_MAX + 3 * 9,
+                ...record({ key_id: 16, client: 64, name: 4 * F.KEY_NAME_MAX,
+                            created_at: NUMBER, last_used_at: NUMBER, revoked_at: NUMBER }),
                 by: "maxOwnerClients (a key's grant is an owner-set client), each its id, " +
                   "client, name and times",
                 indexes: { sqlite_autoindex_owner_keys_1: key(16),
                            sqlite_autoindex_owner_keys_2: key(64) } },
     // The paired devices: each its key's id, name, system and times.
-    devices: { rows: F.MAX_DEVICES, bytes: ROW + 16 + 4 * F.KEY_NAME_MAX + 7 + 3 * 9,
+    devices: { rows: F.MAX_DEVICES,
+               ...record({ key_id: 16, name: 4 * F.KEY_NAME_MAX, os: 7, paired_at: NUMBER,
+                           seen_at: NUMBER, revoked_at: NUMBER }),
                by: "MAX_DEVICES, each its key's id, name, system and three times" },
     // The devices' helpers: one a device at most, its key id and the helper's public key.
     device_helpers: { rows: F.MAX_DEVICES, bytes: ROW + 16 + 43,
@@ -802,7 +863,10 @@ export function termsFor(bounds: Bounds = {}): Readonly<Record<string, Term>> {
     // each its code's hash, user code, name, system, answer, two times, interval and whether
     // a helper asked, the key its device holds, the device it replaces and the device it made.
     device_pairings: { rows: F.MAX_PAIRINGS + F.MAX_DEVICES,
-                       bytes: ROW + 64 + 8 + 4 * F.KEY_NAME_MAX + 7 + 8 + 4 * 9 + 43 + 16 + 16,
+                       ...record({ code: 64, user_code: 8, name: 4 * F.KEY_NAME_MAX, os: 7,
+                                   state: 8, created_at: NUMBER, polled_at: NUMBER,
+                                   interval: NUMBER, key: 43, helper: NUMBER, replaces: 16,
+                                   device: 16 }),
                        by: "MAX_PAIRINGS not claimed and MAX_DEVICES claimed, each its code's " +
                          "hash, user code, name, system, answer, times, interval and helper, " +
                          "its device's key, the device it replaces and the device it made",
@@ -812,7 +876,7 @@ export function termsFor(bounds: Bounds = {}): Readonly<Record<string, Term>> {
     // `AGENT_ID_CHARS`, which its column no longer checks since migration 53), owner-held
     // proof and secret.
     inbound_bindings: { rows: MAX_BINDINGS,
-                        bytes: ROW + columns({
+                        ...record({
                           binding_id: 32, kind: 10, agent: F.AGENT_ID_CHARS, enabled: NUMBER,
                           revision: NUMBER, route: F.INBOUND_ROUTE_MAX, profile: 1024,
                           secret: 4 * F.INBOUND_SECRET_MAX, failures: 64, tripped: NUMBER,
@@ -825,9 +889,9 @@ export function termsFor(bounds: Bounds = {}): Readonly<Record<string, Term>> {
     // The starter package's receipts: one a path of the carried package, its path at its
     // widest and two content ids; and the one row of the version reconciled.
     starter_receipts: { rows: named("STARTER_FILES_MAX", "starter-package"),
-                        bytes: ROW + columns({ path: F.MAX_PATH_BYTES, version: NUMBER,
-                                               class: 8, state: 9, installed: 64,
-                                               offered: 64 }),
+                        ...record({ path: F.MAX_PATH_BYTES, version: NUMBER,
+                                    class: 8, state: 9, installed: 64,
+                                    offered: 64 }),
                         by: "STARTER_FILES_MAX paths, each its path and two content ids" },
     starter_state: { rows: 1, bytes: ROW, by: "one row" },
   });
@@ -969,36 +1033,100 @@ function dropped(table: string): string[] {
     .filter(([, on]) => on === table).map(([, , column]) => column!);
 }
 
+/** The contract's frozen bounds, by name, as the terms read them. */
+const FROZEN_VALUES = FROZEN as Readonly<Record<string, number>>;
+
+/**
+ * Each bound `SPELLED` lists, and the live tables its places are in: a place whose column a
+ * later migration drops spells no width the table keeps. A bound spelled in a table must be one
+ * of the contract's frozen bounds, the ones a term reads, or it throws, naming it.
+ */
+export function spelledTables(spelled: typeof SPELLED = SPELLED):
+    ReadonlyMap<string, ReadonlySet<string>> {
+  const live = ownerTables();
+  return new Map(Object.entries(spelled).map(([bound, places]) => [bound, new Set(
+    places.flatMap(([head, , text]) => {
+      const table = tableOf(head);
+      if (table === null || !live.includes(table)) {
+        return [];
+      }
+      const value = FROZEN_VALUES[bound];
+      if (value === undefined) {
+        throw new Error(`${bound} is spelled in ${table}, but is no frozen bound a term reads`);
+      }
+      return dropped(table).some((column) =>
+        new RegExp(`\\b${column}\\b`).test(text(value, FROZEN_VALUES))) ? [] : [table];
+    }))]));
+}
+
 /**
  * Each frozen bound, and each live table its places name, whose term's row does not widen when
  * the bound is doubled: a width the term spells as a figure, or does not count (a row holds
- * every column; an index's key only some, so a key alone is not the column). A place whose
- * column a later migration drops spells no width the table keeps; a term charged in bytes
- * counts its rows' charge, not their widths. Doubled, so a term that counts the wider of two
- * bounds moves too.
+ * every column; an index's key only some, so a key alone is not the column). A term charged in
+ * bytes counts its rows' charge, not their widths. Doubled, so a term that counts the wider of
+ * two bounds moves too.
  */
 export function unmoved(terms: (bounds: Bounds) => Readonly<Record<string, Term>> = termsFor):
     string[] {
   const now = Object.entries(terms({}));
-  const live = ownerTables();
   const found: string[] = [];
-  const values = FROZEN as Readonly<Record<string, number>>;
-  for (const [bound, places] of Object.entries(SPELLED)) {
-    const value = values[bound]!;
-    const tables = new Set(places.flatMap(([head, , text]) => {
-      const table = tableOf(head);
-      return table !== null && live.includes(table)
-        && !dropped(table).some((column) =>
-          new RegExp(`\\b${column}\\b`).test(text(value, values)))
-        ? [table] : [];
-    }));
-    const wider = terms({ frozen: { [bound]: 2 * value } as NonNullable<Bounds["frozen"]> });
+  for (const [bound, tables] of spelledTables()) {
+    if (tables.size === 0) {
+      continue;
+    }
+    const wider = terms({ frozen: { [bound]: 2 * FROZEN_VALUES[bound]! } as
+                                    NonNullable<Bounds["frozen"]> });
     for (const table of tables) {
       const [name, term] = now.find(([name, term]) => (name === "file_manifest"
         ? Object.keys(MANIFEST_TABLES) : term.tables ?? [name]).includes(table))!;
       if (term.charged !== true && !(wider[name]!.bytes > term.bytes)) {
         found.push(`${bound}: ${table}`);
       }
+    }
+  }
+  return found;
+}
+
+/**
+ * Each owner table's columns as the migrations leave them: the schema run in SQLite (Node's,
+ * as `ci/kit/locks.ts` runs one), each table's `table_xinfo`. Run once: it takes a second.
+ */
+function liveColumns(): Readonly<Record<string, readonly string[]>> {
+  const db = new DatabaseSync(":memory:");
+  try {
+    for (const statement of MIGRATIONS.flat()) {
+      db.exec(statement);
+    }
+    const tables = db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all();
+    return Object.fromEntries(tables.map(({ name }) => [name as string,
+      db.prepare("SELECT name FROM pragma_table_xinfo(?)").all(name as string)
+        .map((column) => column["name"] as string)]));
+  } finally {
+    db.close();
+  }
+}
+export const LIVE_COLUMNS = liveColumns();
+
+/**
+ * Each column a term names that its table lacks, each its table has that the term does not
+ * name, and each table a frozen bound is spelled in whose term names none: so a migration that
+ * adds, drops or renames a column moves the term that counts it.
+ */
+export function unnamed(terms: Readonly<Record<string, Term>> = TERMS): string[] {
+  const live = LIVE_COLUMNS;
+  const found: string[] = [];
+  for (const [name, term] of Object.entries(terms)) {
+    const named = Object.keys(term.columns ?? {});
+    const columns = term.columns === undefined ? [] : live[name] ?? [];
+    found.push(...columns.filter((column) => !named.includes(column))
+                 .map((column) => `${name}: ${column} is not named`),
+               ...named.filter((column) => !columns.includes(column))
+                 .map((column) => `${name}: ${column} is no column`));
+  }
+  for (const table of new Set([...spelledTables().values()].flatMap((tables) => [...tables]))) {
+    const term = terms[table];
+    if (term !== undefined && term.charged !== true && term.columns === undefined) {
+      found.push(`${table}: names no columns`);
     }
   }
   return found;
@@ -1084,7 +1212,7 @@ export function widestImage(terms: Readonly<Record<string, Term>> = TERMS): numb
   // A table charged in bytes has rows of its own widths: a path, a small file's bytes as
   // hex, a placed body's inline part, and their ids, each escaped at JSON's worst.
   const charged = JSON_POINT * (FROZEN.MAX_PATH_BYTES + 255 * 4 + FROZEN.PLACE_BYTES + 4 * KIB)
-    + 2 * INLINE_FILE;
+    + 2 * FROZEN.INLINE_BYTES;
   return Math.max(...Object.keys(tables).map((table) => {
     const term = terms[table];
     return frame(table) + (term === undefined || term.charged === true ? charged
@@ -1221,15 +1349,19 @@ describe("the owner's database bound", () => {
       rows: MAX_OPEN_INTENTS, bytes: 256 + 64 + 2 * 640_000 });
     expect(TERMS["model_spend"]!.rows).toBe(500);
     expect(TERMS["wake_callbacks"]!.rows).toBe(LEDGER_LIMITS.maxAgents * 16);
-    expect(TERMS["connection_secrets"]!.bytes).toBe(256 + 4 * 65_536);
-    // In bytes: its name, four a character, its models and its egress scope.
-    expect(TERMS["connections"]!.bytes).toBe(256 + 4 * 128 + 655_360 + 16_384);
+    // Its connection's id, version and kid, and its blob, four bytes a character.
+    expect(TERMS["connection_secrets"]!.bytes).toBe(256 + 25 + 9 + 32 + 4 * 65_536);
+    // In bytes: its name, four a character, its models, its egress scope and its fifteen
+    // other columns at their checks' widest (nine numbers, its id, source, provider, kind,
+    // status and a refresh's lease).
+    expect(TERMS["connections"]!.bytes).toBe(256 + 4 * 128 + 655_360 + 16_384 + 272);
     expect(TERMS["egress_reservations"]!.rows).toBe(2_000 + 500 + 16 * 1_000);
     // The path is visible ASCII, so a character is a byte (the schema's CHECK).
     expect(SCHEMA).toContain("path TEXT NOT NULL CHECK (length(path) BETWEEN 1 AND " +
                              `${FROZEN.EGRESS_PATH_MAX} AND path NOT GLOB '*[^ -~]*'), `);
     expect(TERMS["outside_clients"]!.rows * TERMS["outside_clients"]!.bytes)
-      .toBe(3000 * (256 + 8 + 32 + 8 + 128) + 1000 * (65_536 + 80 * 4) + 1000 * 80 * 4);
+      .toBe(3000 * (256 + 64 + 7 + 7 + 9 * NUMBER + 9 + 32 + 128) + 1000 * (65_536 + 80 * 4)
+            + 1000 * 80 * 4);
     // The structural bounds (ADR-035): one recipient a message; history in bytes.
     expect(TERMS["ledger_recipients"]!.rows).toBe(LEDGER_LIMITS.maxMessages);
     expect(TERMS["collection_history"]).toMatchObject({ rows: 1, charged: true,
@@ -1282,6 +1414,22 @@ describe("the owner's database bound", () => {
       .toEqual(["runs", null, "outside_clients", "socket_tickets"]);
     // A lease's sign-ins list, frozen at `SIGNIN_LIST_CHARS`, went with migration 38: no width.
     expect(dropped("sandbox_leases")).toEqual(["signins"]);
+    // A bound spelled in a table that no term can read is named, not read as nothing.
+    expect(() => spelledTables({ RUNS_CEILING: [["CREATE TABLE runs", 1, (n) => `${n}`]] }))
+      .toThrow("RUNS_CEILING is spelled in runs, but is no frozen bound a term reads");
+  });
+
+  it("names every column of a table a frozen bound is spelled in, at its widest", () => {
+    expect(unnamed()).toEqual([]);
+    // A column the term leaves out, one its table lacks, and a term that names none, each seen.
+    const { seq: _, ...unseq } = TERMS["runs"]!.columns!;
+    expect(unnamed({ ...TERMS, runs: { ...TERMS["runs"]!, columns: unseq },
+                     devices: { ...TERMS["devices"]!, columns: { ...TERMS["devices"]!.columns,
+                                                                 gone: 1 } },
+                     outbox: { rows: 1, bytes: ROW, by: "figures" } }))
+      .toEqual(["runs: seq is not named", "devices: gone is no column",
+                "outbox: names no columns"]);
+    expect(LIVE_COLUMNS["sandbox_leases"]).not.toContain("signins");
   });
 
   it("counts Lifecycle's own rows, apart from the tables", () => {
