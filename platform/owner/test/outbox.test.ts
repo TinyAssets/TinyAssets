@@ -28,7 +28,7 @@ const postmaster = (r: Rig): Binding =>
 
 /** The messages `r`'s outbox holds, as the postmaster reads them. */
 const waiting = async (r: Rig) => (await r.stub.outboxRead(postmaster(r))).messages as
-  { id: string; recipient: string; door: string }[];
+  { id: string; recipient: string; door: string; request: object | null }[];
 
 /** The rows `r`'s outbox holds, whatever a read handed out. */
 const rows = async (r: Rig) => (await r.sql("SELECT COUNT(*) AS n FROM outbox"))[0]!["n"];
@@ -66,6 +66,24 @@ describe("the outbox", () => {
     expect(await r.stub.outboxAnswer(postmaster(r), { id: message.id, answer: { other: 1 } }))
       .toEqual({ taken: false });
     expect(await waiting(r)).toEqual([]);
+  });
+
+  it("carries the request its act gave, and none for an act that gives none", async () => {
+    const r = await rig();
+    const listed = await listing(r, "user_publisher");
+    expect(listed.message.request).toBeNull();
+    await r.stub.outboxAnswer(postmaster(r), { id: listed.message.id, answer: DIRECTORY });
+    const copied = r.stub.packageCopy(r.session(null), { owner: "user_publisher",
+                                                         package: "main", agent: "writer" });
+    const settled = copied.then(() => null, (error: unknown) => error);
+    let read: Awaited<ReturnType<typeof waiting>> = [];
+    await until(async () => (read = await waiting(r)).some(
+      (message) => message.door === "publishedFiles"), "the copy's message");
+    const message = read.find((each) => each.door === "publishedFiles")!;
+    expect(message).toMatchObject({ recipient: "user_publisher", request: { package: "main" } });
+    await r.stub.outboxAnswer(postmaster(r), {
+      id: message.id, refused: { code: "not_found", message: "no published package main" } });
+    expect(await settled).toMatchObject({ code: "not_found" });
   });
 
   it("hands the act its recipient's refusal, unchanged", async () => {
