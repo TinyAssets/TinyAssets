@@ -145,7 +145,9 @@ What decided the build, each claim about our code read at that commit:
    sweep of `check.ts` finds no other bare count on a field `ownerRecord` admits.
 5. **`ranking.ts`'s 256 waits on its matcher.** A model pattern is matched by a backtracking
    `RegExp` of `.*`s (`sources/src/ranking.ts`), so the width is the only thing bounding its
-   cost; it is decided once the match is linear (`untangle/model-pattern-match`).
+   cost; it is decided once the match is linear (`untangle/model-pattern-match`). Corrected
+   there (`model-pattern-match.md`): the width bounded nothing, an 18-character pattern taking
+   29 s, so with the match linear the 256 went.
 6. **The module-state rule takes a pattern built from text** (`ci/kit/module-state.ts`). It
    took a literal pattern without `g` or `y` and refused `new RegExp`, so building a pattern
    from its width would have needed an exemption a pattern. A `new RegExp` of a string or
@@ -374,8 +376,11 @@ from a constant. Then each mutation, run once on the built tree, restored by `se
   `LITERALS` (`ci/guards/limits.test.ts`); the guard, not this list, says what is left. The two
   caps of the owner's files module the net cannot see are owed in `limits-literals-guard.md`
   (decision 4), not here, where the guard would clear them with the file.
-- [ ] `untangle/model-pattern-match`: a model pattern matched in linear time, no backtracking
-  `RegExp` of `.*`s (`sources/src/ranking.ts`), then its 256 removed or given its reason.
+- [x] ~~`untangle/model-pattern-match`: a model pattern matched in linear time, no backtracking
+  `RegExp` of `.*`s (`sources/src/ranking.ts`), then its 256 removed or given its reason.~~
+  Done (`model-pattern-match.md`): `matcher` takes each part between `*`s at its first place
+  after the one before, reading the id once; the 256 is removed, a pattern's width its file's
+  (`ADMITTED_FILE_BYTES`), and the branch is out of the guard's `LITERALS`.
 - [x] ~~`untangle/limits-literals-guard`: research first (Fact 14) on the limits guard reading
   the literal positions (a call, a comparison, a default, a quantifier: its net and the numbers
   it ignores), then the guard failing an unnamed literal cap in any file, so a new one is no

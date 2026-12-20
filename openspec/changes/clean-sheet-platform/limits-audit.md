@@ -805,6 +805,7 @@ added later too, so a record is listed by name only where every field it may hol
 | `owner/src/wakes.ts` | `WAKE_RETRY_S` | timing |
 | `sandbox/runner/core/decide.ts` | `ALLOW`, `REFUSE` | protocol |
 | `sandbox/runner/core/decide.ts` | `DECIDE_MS` | timing |
+| `sandbox/runner/core/follow.ts` | `READ_BYTES` | page |
 | `sandbox/runner/core/frames.ts` | `FLUSH_MS` | timing |
 | `sandbox/runner/core/hooks.ts` | `NOTHING`, `FAILED`, `BLOCK` | protocol |
 | `sandbox/runner/core/install.ts` | `FETCH_MAX_BYTES`, `UNPACKED_MAX_BYTES` | operator |
