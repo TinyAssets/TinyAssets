@@ -458,23 +458,28 @@ describe("a run's live events", () => {
     const [start] = await starts(who);
     const early = frames(await socket(await ticketFor(app.access_token, run.conversation_id),
                                       run.conversation_id));
+    // Claude Code 2.1.309's events: its answer its main thread's assistant text, its turn's end
+    // its `result` (`untangle-2026-11/claude-cap-continuation.md`).
+    const said = { type: "assistant", parent_tool_use_id: null,
+                   message: { content: [{ type: "text", text: "done" }] } };
     const sent = await report(start!, { frames: [
       { seq: 1, at: 1, event: { type: "system", subtype: "init", session_id: "s-1" } },
-      { seq: 2, at: 2, event: { type: "assistant", message: { content: [] } } }] });
+      { seq: 2, at: 2, event: said }] });
     expect(await sent.json()).toEqual({ accepted: 2, settled: null });
     await until(() => early.frames.length === 2, "the frames");
     expect(early.frames.map((frame) => [frame.v, frame.run, frame.seq, frame.kind]))
-      .toEqual([[1, start!.run, 1, "init"], [1, start!.run, 2, "tool_call"]]);
+      .toEqual([[1, start!.run, 1, "init"], [1, start!.run, 2, "result"]]);
     // A late joiner gets the live run's tail first.
     const late = frames(await socket(await ticketFor(app.access_token, run.conversation_id),
                                      run.conversation_id));
     await until(() => late.frames.length === 2, "the tail");
     // A retried batch's frames are not relayed twice; the end settles the run.
     await report(start!, { frames: [
-      { seq: 2, at: 2, event: { type: "assistant", message: { content: [] } } },
-      { seq: 3, at: 3, event: { type: "result", result: "done" } }], end: { exit_code: 0 } });
-    await until(() => early.frames.length === 3, "the result");
-    expect(early.frames[2]).toMatchObject({ seq: 3, kind: "result" });
+      { seq: 2, at: 2, event: said },
+      { seq: 3, at: 3, event: { type: "result", result: "done", usage: { output_tokens: 3 } } }],
+                           end: { exit_code: 0 } });
+    await until(() => early.frames.length === 3, "the turn's end");
+    expect(early.frames[2]).toMatchObject({ seq: 3, kind: "usage" });
     // What is durable is the run and its result (that no frame is a row is the owner's test,
     // `owner/test/runs.test.ts`).
     expect(await (await appPost("agent/status", app.access_token, null,

@@ -253,6 +253,20 @@ export const MODEL_RECORD_MAX = 2048;
 export const EGRESS_JSON_MAX = 16 * 1024;
 /** A connection flow's OAuth redirect URI, in characters (`connections.ts`). */
 export const REDIRECT_URI_MAX = 2048;
+/** A connection's display name, the owner's, in characters (`owner/src/connections.ts`). */
+export const CONNECTION_NAME_CHARS = 128;
+/**
+ * An agent's id, in characters (`text.ts` `AGENT_ID`): its directory's name under
+ * `/workspace/agents/`, kept by its runs, conversations, schedules, receipts and vendors'
+ * limits, a native agent's row and an outside client's agent.
+ */
+export const AGENT_ID_CHARS = 128;
+/**
+ * A first-party grant's id, in characters, as a socket ticket keeps it and the relay holds a
+ * signed-out one (`owner/src/tickets.ts`): the OAuth provider's own, which the doors read from
+ * the owner's verified token.
+ */
+export const GRANT_ID_CHARS = 128;
 /** The longest path an egress request names, as its row keeps it: visible ASCII. */
 export const EGRESS_PATH_MAX = 2048;
 /** An API key's name, in code points (`owner/src/keys.ts`; the doors say the same). */
@@ -385,6 +399,13 @@ export const PLACE_CHARS = 160;
 export const CONVERSATION_ID_CHARS = 35;
 /** `sch_` and 32 hex (`SCHEDULE_ID`). */
 export const SCHEDULE_ID_CHARS = 36;
+/**
+ * A session id an engine names, which a conversation keeps and a resume hands back to its
+ * CLI (`run-events.ts` `SESSION_ID`), in characters.
+ */
+export const SESSION_ID_CHARS = 256;
+/** A schedule's last refusal, as its row keeps it (`owner/src/runs.ts` `ran`), cut to it. */
+export const SCHEDULE_ERROR_CHARS = 256;
 export const RESULT_BYTES = 16384;
 export const ERROR_BYTES = 1024;
 export const CONVERSATIONS_KEPT = 10000;

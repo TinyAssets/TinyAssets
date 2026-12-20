@@ -2251,7 +2251,9 @@ const door = {
 const failed = await storeResume(layout, "r1", rec, "owner", "c-1", root + "/ws", home, null,
                                  door).then(() => "resumed", (error) => error.message);
 console.log(JSON.stringify(failed.startsWith("session c-1 is not resumed: ")
-                           && failed.includes("(EPERM)")));`, [root]).out) as unknown;
+                           && failed.includes("(EPERM)")
+                           && failed.includes("it there: EPERM: operation not permitted, " +
+                                              "rename ")));`, [root]).out) as unknown;
       expect([ran, readdirSync(join(root, "home", folder)),
               readFileSync(join(root, "home", folder, "c-1.jsonl"), "utf8")])
         .toEqual([true, ["c-1.jsonl"], "synced"]);

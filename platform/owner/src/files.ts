@@ -103,7 +103,7 @@ import { AGENTS_OWNER_ONLY, ownersOnly } from "./paths";
 import {
   ancestors, isRoot, MAX_NAME_BYTES, nameOf, parentOf, storedPath, unportable, within, WORKSPACE,
 } from "../../contract/src/paths";
-import { printable, utf8Bytes, utf8Decoder } from "../../contract/src/text";
+import { utf8Bytes, utf8Decoder } from "../../contract/src/text";
 import { APPEND_UNITS, EDIT_MAKE_UNITS, EDIT_READ_UNITS, ownerSlots } from "./holds";
 import {
   DEFAULT_IGNORES, LIST_BYTES, ruleLines, SYNC_IGNORE,
@@ -2300,14 +2300,15 @@ export class Files {
    * first (a lease is taken only after the runs under a lapsed one were settled), so the
    * leases are never more than the live runs. Its network is marked at `generation`, the
    * egress generation of the network the start that opens it carries (`Launcher.openLease`):
-   * egress opens only while that, or a re-apply's, is the current one (`egress.ts`).
+   * egress opens only while that, or a re-apply's, is the current one (`egress.ts`). Its
+   * `holder` is the object's own name for what holds it (`sandbox`), which no caller gives, so
+   * only its row's CHECK bounds it.
    */
-  leaseAcquire(authority: unknown, holder: unknown, tokens: LeaseTokens,
+  leaseAcquire(authority: unknown, holder: string, tokens: LeaseTokens,
                generation: number): Lease {
     if (typeof authority !== "string" || !AUTHORITY.test(authority)) {
       throw new Refusal("invalid", "a lease's authority is the owner's or one outside client's");
     }
-    printable(holder, 128, "a lease holder");
     const hashes = [tokens.egress, tokens.sync, tokens.runner];
     if (hashes.some((hash) => typeof hash !== "string" || !HEX64.test(hash))
         || new Set(hashes).size !== 3) {

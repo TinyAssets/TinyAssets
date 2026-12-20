@@ -94,7 +94,6 @@ import { chmodSync, closeSync, existsSync, lchownSync, lstatSync, mkdirSync, mkd
          openSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { createConnection, createServer, type Server } from "node:net";
-import { createInterface } from "node:readline";
 
 import { CODE_LOADING_ENV, RUN_BASICS } from "../../sources/src/run-env";
 import type { Definition } from "../../sources/src/schema";
@@ -103,7 +102,7 @@ import { SIGNIN_REFUSALS, type SigninRefusal, signinShape } from "../../sources/
 import { DECIDE_HEADER, decideDoor, RUNNER_HEADER, SYNC_HEADER } from "../../contract/src/egress";
 import { CHUNK_BYTES, HEARTBEAT_MS, SIGNIN_PASTE_MAX } from "../../contract/src/limits";
 import { WORKSPACE } from "../../contract/src/paths";
-import { FRAME_UNITS_MAX, readEvent } from "../../contract/src/run-events";
+import { answerFields, FRAME_UNITS_MAX, readEvent } from "../../contract/src/run-events";
 
 import {
   type Invocation, invocation, isKept, keptPaths, resumePaths,
@@ -139,6 +138,7 @@ import { CARRY_FILE, CARRY_MAX_BYTES, type CarryAnswer, CODE_SUFFIX, type Comman
 import { engineEnv } from "./core/engine-env";
 import { dropHome, generationsDir, homeOf, keepHome, locksDir, nextGeneration, readJson, record,
          sortedWalk, storeDir, storeHome, systemOf, withStore } from "./core/session";
+import { spawnFollowed, stdoutOf } from "./core/follow";
 import { type Bounded, KILLED_BY_TERM, spawnBounded } from "./core/spawn";
 import { loginFiles, withRunUser } from "./run-user";
 import { binPath, SANDBOX, SYNC_HOME, TERMINAL } from "./sandbox";
@@ -1181,13 +1181,15 @@ async function recover(): Promise<number> {
     const state = jobState<RunState>("run", run);
     if (state !== null && !state.ended && !alive(state.pid)) {
       // The rebooted run's home: its kept paths into the store first (its processes died
-      // with the boot), so its session resumes from where it was.
+      // with the boot), so its session resumes from where it was. Its CLI's stdout file goes
+      // too: the restart may end before it starts a CLI, which alone would remove it.
       const start = readJson<StartDoc>(`${jobDir("run", run)}/${JOB_FILES.start}`);
       const home = homeOf(SANDBOX, run);
       if (existsSync(home)) {
         await keepHome(SANDBOX, home, record(start.engine));
         dropHome(SANDBOX, home);
       }
+      remove(stdoutOf(SANDBOX, run));
       await startJob("run", run, [RECOVERING]);
     }
   }
@@ -1771,6 +1773,7 @@ async function runCommand(run: string, recovering: boolean): Promise<number> {
           await hooksCheck(checkAt(as), call, cli.definition.hooks, system);
         }
         const events = cli.engine.events;
+        const answer = answerFields(events);
         for (let attempt = 0; ; attempt += 1) {
           renewed = false;
           if (work.stopped) {
@@ -1780,10 +1783,22 @@ async function runCommand(run: string, recovering: boolean): Promise<number> {
           // Its doors up before each start of the CLI, a resume's too, as at its start check.
           await forwarderUp();
           process.umask(0o002);
-          const cliRun = spawnBounded(asUser(as, [shared()], call.argv), {
-            cwd: call.cwd, env: call.env,
-            stdio: [call.stdin === null ? "ignore" : "pipe", "pipe", "pipe"] },
-          Number.POSITIVE_INFINITY);
+          const cliRun = spawnFollowed(asUser(as, [shared()], call.argv), {
+            cwd: call.cwd, env: call.env, stdin: call.stdin === null ? "ignore" : "pipe" },
+          Number.POSITIVE_INFINITY, stdoutOf(SANDBOX, run), (line) => {
+            if (line.trim() === "") {
+              return;
+            }
+            const event = lineEvent(line);
+            outbox.push(event, Date.now(), answer);
+            const read = readEvent(events, event);
+            if (read.session_id !== null) {
+              state.session_id = read.session_id;
+            }
+            state.last_kind = read.kind;
+            state.seq = outbox.seq;
+            save();
+          });
           const { child } = cliRun;
           work.cli = cliRun;
           state.cli_pid = child.pid ?? null;
@@ -1795,20 +1810,6 @@ async function runCommand(run: string, recovering: boolean): Promise<number> {
           child.stderr!.on("data", (data: Buffer) => {
             // Its tail, as much as one frame shows (`FRAME_UNITS_MAX`; the frame cuts the rest).
             stderr = (stderr + data.toString("utf8")).slice(-FRAME_UNITS_MAX);
-          });
-          createInterface({ input: child.stdout! }).on("line", (line) => {
-            if (line.trim() === "") {
-              return;
-            }
-            const event = lineEvent(line);
-            outbox.push(event);
-            const read = readEvent(events, event);
-            if (read.session_id !== null) {
-              state.session_id = read.session_id;
-            }
-            state.last_kind = read.kind;
-            state.seq = outbox.seq;
-            save();
           });
           exitCode = await cliRun.exit;
           if (exitCode !== 0 && stderr !== "") {

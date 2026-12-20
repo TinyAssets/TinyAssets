@@ -116,9 +116,10 @@ describe("the sync lease", () => {
     for (const door of ["sandboxLeaseOpen", "fileLeaseAcquire", "sandboxConfig"]) {
       expect(Object.getOwnPropertyNames(OwnerDO.prototype)).not.toContain(door);
     }
-    for (const holder of ["", "x".repeat(129), "a\nb", 7]) {
-      expect((await failure(() => acquire(r, holder as string))).message)
-        .toBe("a lease holder is 1 to 128 printable characters");
+    // Its holder is the object's own name, which only its column bounds: one outside it fails
+    // loudly, no refusal of a caller's.
+    for (const holder of ["", "x".repeat(129)]) {
+      expect((await failure(() => acquire(r, holder))).message).toMatch(/CHECK constraint failed/);
     }
   });
 });
