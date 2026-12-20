@@ -300,6 +300,58 @@ Mutations, one a fix, each run once and restored from git:
 4. The discard keeps the name's record: the doors' "takes a rehearsal's record with it, so a
    visit to its name finds no owner".
 
+## Fixed (review 6143b)
+
+Research first (Fact 14), each read 2026-12-20:
+- A consumer's `retry_delay` is "the number of seconds to delay retried messages for by
+  default, before they are re-delivered to the consumer" (developers.cloudflare.com/workers/
+  wrangler/configuration/), and it applies to messages retried "due to either implicit
+  failure" or an explicit `retry()`; a message's own `delaySeconds` takes precedence
+  (developers.cloudflare.com/queues/configuration/batching-retries/).
+- Main's rule for a width (#6150, `limits-literals-frozen.md`): one a caller supplies and a
+  frozen column spells is a frozen bound in `contract/src/limits.ts`, read by its code and held
+  by `owner/guards/frozen-bounds.test.ts` `SPELLED`; one only the object's own code supplies
+  is its column's alone, its reason in `SHARED`'s comment.
+- Open #6153 (`untangle/limits-literals-rest`) names principal's width `PRINCIPAL_CHARS` (512)
+  in `contract/src/text.ts`, a module constant, and reads it in `routing-mac.ts`; it names the
+  doors table's door names `DOOR_NAME_CHARS` (64, module-private in `contract/src/doors.ts`).
+
+1. **Principal's width is a frozen bound.** Migration 59's `outbox.recipient` CHECK spelled
+   `principal`'s literal 512 (`contract/src/text.ts`), a recipient the owner gives at
+   `packageList`, held by `principal`. It is now `PRINCIPAL_CHARS` in `limits.ts`' frozen
+   section, #6153's name, read by `principal`, spelled for `CREATE TABLE outbox` in `SPELLED`
+   (the coverage test's places 905 to 906), costed by name in the owner-bound guard's
+   `outbox` term, and its audit row added. With 512 a bound, `SHARED` counts the one other
+   512 the SQL spells: `run_grants.scopes`, the JSON of the run capabilities the object's own
+   launch writes, which no caller gives. Whichever of this PR and #6153 merges second keeps
+   the name where this one puts it (a frozen bound lives in `limits.ts`) and drops its own
+   `text.ts` constant, `routing-mac.ts` importing it from `limits.ts`.
+2. **The door's 64 has its reason.** Migration 59's `length(door) BETWEEN 1 AND 64`: the one
+   post names its door itself (`packages.ts`' `publishedPackages`), so no caller gives it and
+   one wider fails loudly at its column. `SHARED`'s comment says so; its 64 count was already
+   in the merge's 314. The doors table's own check of its names' width (#6153's
+   `DOOR_NAME_CHARS`) bounds the platform's table, not this column.
+3. **A redelivery waits out the lease.** The postmaster's consumer set no `retry_delay`, so a
+   ring the queue redelivers on its own (an invocation evicted after `outboxRead`'s unit
+   committed) came at once, found every message still leased, carried nothing and was acked,
+   and those acts failed "did not carry this message in time". The consumer's `retry_delay` is
+   now the lease in seconds (10), and the postmaster's config guard holds it to
+   `CARRY_LEASE_MS / 1000`, with probes of one shorter and of none.
+4. **A discard deletes only a rehearsal's record.** `deleteOwner` ran for any name `recorded`
+   let through, before `importDiscard`'s gate refuses a non-pending, non-rehearsal owner. For
+   any other name `recorded` passes only on no record, so a record there by the delete is an
+   admit's since, and it was deleted, leaving an admitted owner with none. The discard now
+   deletes the record only for a name `rehearsalRun` reads, the case whose admitted record
+   `recorded` allows; the doors' test lands an admit's record just after the gate reads none,
+   and the record outlives the refused discard.
+
+Mutations, one a fix, each run once and restored:
+1. The discard deletes every name's record (the code before this fix): the doors' "never
+   takes the record of a real owner its object refuses to discard" fails (the record null).
+2. The consumer's `retry_delay` 9: the postmaster's config guard, "holds to its rules".
+3. `PRINCIPAL_CHARS` 513: the frozen-bounds guard fails four ways (unheld, unaccounted, the
+   coverage test, the probes).
+
 ## Owed
 
 - [ ] `package_copy` from another owner: the installer pages through the publisher's

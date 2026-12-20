@@ -595,6 +595,33 @@ describe("the import's discard, through the consumer", () => {
     expect(await ownDoor(visitor, "packageList", { owner: rehearsal }).catch((error) => error))
       .toMatchObject({ code: "not_found", message: NO_OWNER });
   });
+
+  it("never takes the record of a real owner its object refuses to discard", async () => {
+    const real = fresh();
+    const kept = await staged(real);
+    await drain(world(), kept);
+    await admitOwner(real);
+    // The admit's record lands just after the discard's gate reads none.
+    const kv = doorsEnv.DIRECTORY;
+    let landed = false;
+    const directory = {
+      get: async (key: string, options: { type: "json" }) => {
+        const held = await kv.get(key, options);
+        if (!landed) {
+          landed = true;
+          await putOwner(doorsEnv, real, { s: "admitted", t: 1 });
+        }
+        return held;
+      },
+      put: kv.put.bind(kv), delete: kv.delete.bind(kv), list: kv.list.bind(kv),
+    };
+    const asked = asking(kept, "discard");
+    expect(await drain(world({ DIRECTORY: directory }), asked))
+      .toMatchObject({ outcome: "acked" });
+    expect((await staging(answerName(asked.prefix, asked.ask!)))?.["refused"])
+      .toMatch(/only a pending owner/);
+    expect(await readOwner(doorsEnv, real)).toEqual({ s: "admitted", t: 1 });
+  });
 });
 
 describe("the import's admit, through the consumer", () => {

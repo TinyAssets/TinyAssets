@@ -4,11 +4,14 @@
  * `OWNER`, the owner Worker's `OwnerDO` by that Worker's own name as `script_name`, read from
  * the owner's config, as the doors' guard reads it (`doors/guards/config.test.ts`), and its
  * one consumer, of the queue the owner Worker rings it on (`RING`), read from the owner's
- * config, delivered at once.
+ * config, delivered at once, each retry after a read's lease (`CARRY_LEASE_MS`, in seconds):
+ * the queue's own redelivery of a ring whose invocation died too, which `retry_delay` delays
+ * as the consumer's own retry's `delaySeconds` does, so it finds what that read held free.
  */
 import { join } from "node:path";
 
 import { configProblems, configTests } from "../../ci/kit/config";
+import { CARRY_LEASE_MS } from "../../contract/src/postmaster";
 import { PLATFORM } from "../../ci/paths";
 import { type Config, readWrangler } from "../../ci/wrangler";
 
@@ -23,9 +26,13 @@ function ringQueue(): unknown {
   return owner?.producers.find((each) => each["binding"] === RING.producer)?.["queue"];
 }
 
+/** Its one consumer, as its rules allow it: the ring, at once, each retry after a lease. */
+const CONSUMER = Object.freeze({ queue: ringQueue(), max_batch_timeout: 0,
+                                 retry_delay: CARRY_LEASE_MS / 1000 });
+
 /**
  * What the kit finds in `config`, whether its namespaces are exactly `OBJECTS`, and whether it
- * consumes the ring alone, at once.
+ * consumes the ring alone, at once, each retry after a lease.
  */
 function problems(config: Config): string[] {
   const found = configProblems(config, CONFIG);
@@ -37,14 +44,12 @@ function problems(config: Config): string[] {
   }
   const queues = config["queues"] as { consumers?: unknown } | undefined;
   if (typeof ringQueue() !== "string"
-      || !same(queues?.consumers, [{ queue: ringQueue(), max_batch_timeout: 0 }])) {
-    found.push(`queues consume exactly the ${RING.worker} Worker's ${RING.producer}, at once`);
+      || !same(queues?.consumers, [CONSUMER])) {
+    found.push(`queues consume exactly the ${RING.worker} Worker's ${RING.producer}, at once, ` +
+               `each retry after ${CARRY_LEASE_MS / 1000} s`);
   }
   return found;
 }
-
-/** Its one consumer, as its rules allow it, for the probes. */
-const CONSUMER = Object.freeze({ queue: ringQueue(), max_batch_timeout: 0 });
 
 /** Its one namespace, as its rules allow it, for the probes. */
 const OWNER = Object.freeze({ name: "OWNER", class_name: "OwnerDO",
@@ -75,5 +80,9 @@ configTests(CONFIG, {
     ["another queue's consumer", { queues: { consumers: [{ ...CONSUMER, queue: "other" }] } }],
     ["a second consumer", { queues: { consumers: [CONSUMER, { queue: "other" }] } }],
     ["a batched ring", { queues: { consumers: [{ ...CONSUMER, max_batch_timeout: 5 }] } }],
+    ["a retry before the lease runs out", { queues: { consumers: [
+      { ...CONSUMER, retry_delay: CARRY_LEASE_MS / 1000 - 1 }] } }],
+    ["a retry at once", { queues: { consumers: [
+      { queue: CONSUMER.queue, max_batch_timeout: 0 }] } }],
   ],
 });

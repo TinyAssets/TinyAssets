@@ -7,8 +7,10 @@
 // route, no workers.dev or preview URL) and no Worker binds it: only its queue reaches it, the
 // owner objects' ring (`tinyassets-postmaster`, each message `{owner}`, the sender's own name),
 // delivered at once (max_batch_timeout 0), since an act waits on its answer; a ring it fails is
-// retried by the queue, and one it gives up on fails its waiting act at that act's own bound
-// (guards/config.test.ts).
+// retried by the queue, and one it gives up on fails its waiting act at that act's own bound.
+// A retry, the consumer's own or one the queue makes when an invocation dies, waits out a
+// read's lease (retry_delay, seconds: `contract/src/postmaster.ts` `CARRY_LEASE_MS`), so it
+// finds the messages that read handed out free again (guards/config.test.ts).
 // - compatibility_date: every Worker's one date (`ci/kit/config.ts` `dateProblems`).
 // - disable_ctx_exports: no way to the Worker's own namespaces but its bindings.
 {
@@ -30,7 +32,7 @@
   ],
   "queues": {
     "consumers": [
-      { "queue": "tinyassets-postmaster", "max_batch_timeout": 0 }
+      { "queue": "tinyassets-postmaster", "max_batch_timeout": 0, "retry_delay": 10 }
     ]
   }
 }
