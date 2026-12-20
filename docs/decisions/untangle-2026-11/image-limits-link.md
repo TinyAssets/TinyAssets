@@ -176,6 +176,9 @@ Each applied alone, its test run, then restored from git (the index, or the name
 | at 69242b379: the contract with no flag | fails: side-effects (`contract` not flagged) and template "carries what it reads…" (`limits.ts` case) |
 | at 69242b379: a `MODULE_STATE` list in `contract/guards/rules.ts` | fails: side-effects (`contract` exempted) |
 | at 69242b379: `lease.ts` runs `globalThis.leaseLoaded = true` on import | fails: `ci/guards/module-state.test.ts` (`lease.ts:10`, a statement at load and a global write); the side-effects guard leaves it to that rule |
+| at 7244f07ce: `import "./ids.ts";` atop `contract/src/lease.ts` | fails: side-effects "is held by a src/ that imports nothing for its effect alone" (`lease.ts:1`); `module-state.test.ts` passes, the gap review 6167a found |
+| at 7244f07ce: `import * as undici from "undici";` atop `sources/src/run-env.ts` | fails: side-effects (`run-env.ts:1`, taken whole from outside a flagged src/) |
+| at 7244f07ce: the guard's report of an import that binds nothing removed | fails: side-effects "finds an import for its effect alone…" (`import "./polyfill.ts"` not found) |
 
 ## Left, with reasons
 
