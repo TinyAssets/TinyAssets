@@ -205,6 +205,13 @@ const PARENT_CHARS = inline("ledger", /printable\(parentId, ([0-9]+), "parent_id
 /** An agent's display name, in code points (`ledger.ts`'s `displayName`). */
 const AGENT_NAME_CHARS = 80;
 /**
+ * An agent's source reference, in code points (`ledger.ts`'s `source`; no column checks it): owed
+ * a frozen bound, `CLIENT_REF_CHARS` (#6171), which the terms then read.
+ */
+const SOURCE_REF_CHARS = inline("ledger", /printable\(ref, ([0-9]+), "source_ref"\)/);
+/** Why the owner turned an agent off, in code points (`ledger.ts`'s `disable`; unchecked). */
+const REASON_CHARS = inline("ledger", /printable\(reason, ([0-9]+), "reason"\)/);
+/**
  * A ledger agent's id, which the object mints: an outside agent's (`agent_` and 16 hex), wider
  * than an own agent's (`NATIVE_ID_CHARS`). Not an agent's name (`AGENT_ID_CHARS`).
  */
@@ -414,12 +421,17 @@ export function termsFor(bounds: Bounds = {}): Readonly<Record<string, Term>> {
     owner_sessions: { rows: S.maxSessions, bytes: ROW + 64, by: "maxSessions",
                       indexes: { sqlite_autoindex_owner_sessions_1: key(64),
                                  sessions_by_expiry: key(NUMBER) } },
+    // Its ids, source reference, name and reason have no CHECK: `ledger.ts` validates each.
     outside_agents: { rows: L.maxAgentRows,
-                      bytes: ROW + LEDGER_AGENT_ID + 2 * 64 + 64 + 4 * AGENT_NAME_CHARS + 64
-                        + NUMBER,
-                      by: "maxAgentRows, every row: a disabled agent's too; each its id, " +
-                        "client, family, source, name, reason and wake counter " +
-                        "(`wake_tat`) at the validators' widest",
+                      ...record({
+                        agent_id: LEDGER_AGENT_ID, outside_client: 64, outside_family: 64,
+                        source: 7, source_ref: 4 * SOURCE_REF_CHARS,
+                        display_name: 4 * AGENT_NAME_CHARS, delivery_method: 12,
+                        revision: NUMBER, disabled_reason: 4 * REASON_CHARS, created_at: NUMBER,
+                        max_wakes_per_hour: NUMBER, batch_window_s: NUMBER, wake_tat: NUMBER,
+                        unacked_to_owner: NUMBER }),
+                      by: "maxAgentRows, every row: a disabled agent's too; each its every " +
+                        "column at the validators' widest",
                       indexes: { sqlite_autoindex_outside_agents_1: key(LEDGER_AGENT_ID),
                                  sqlite_autoindex_outside_agents_2: key(64, 64),
                                  // The enabled agents by delivery method.
@@ -545,9 +557,10 @@ export function termsFor(bounds: Bounds = {}): Readonly<Record<string, Term>> {
     collection_clock: { rows: 1, bytes: ROW, by: "one row" },
     // A card's request is CARD_REQUEST_MAX code points (`registrations.ts`, the schema's check
     // in characters); its source reference and digest have no CHECK: the binder's source's
-    // reference (`outside_agents` counts it so) and a SHA-256's hex.
+    // reference, which the ledger takes at SOURCE_REF_CHARS, and a SHA-256's hex.
     agent_cards: { rows: K.maxPending,
-                   ...record({ card_id: 37, client: 64, family: 64, source_ref: 64,
+                   ...record({ card_id: 37, client: 64, family: 64,
+                               source_ref: 4 * SOURCE_REF_CHARS,
                                generation: NUMBER, authenticated_at: NUMBER,
                                request: 4 * F.CARD_REQUEST_MAX, digest: 64, filed_at: NUMBER }),
                    by: "maxPending cards of CARD_REQUEST_MAX code points",
@@ -1342,7 +1355,8 @@ describe("the owner's database bound", () => {
       .toEqual([10_000, 4 * 1024 ** 2, 1000]);
     expect([FROZEN.SPEND_KEPT, FROZEN.MODELS_JSON_MAX, FROZEN.CONNECTION_BLOB_MAX])
       .toEqual([500, 655_360, 65_536]);
-    expect([SCOPE_FIELD, CLIENT_NAME]).toEqual([512, 80]);
+    expect([SCOPE_FIELD, CLIENT_NAME, SOURCE_REF_CHARS, REASON_CHARS])
+      .toEqual([512, 80, 512, 200]);
     expect([FROZEN.PLACE_BYTES, ROOM_CHARS, CMID_CHARS, PROPOSAL_ID_CHARS])
       .toEqual([2048, 128, 128, 128]);
     expect(TERMS["file_intents"]).toMatchObject({
