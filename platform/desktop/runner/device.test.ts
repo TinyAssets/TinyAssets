@@ -29,6 +29,7 @@ import { ORIGIN } from "../../contract/src/identity.ts";
 import { served, type SignsIn } from "../../sources/src/served.ts";
 import type { StartDoc } from "../../sandbox/runner/protocol.ts";
 import { alive, processLine } from "../../sandbox/runner/core/pid-lock.ts";
+import { stdoutOf } from "../../sandbox/runner/core/follow.ts";
 import { KILL_GRACE_MS } from "../../sandbox/runner/core/spawn.ts";
 import { markInstalled, scratchOf } from "../../sandbox/runner/core/layout.ts";
 import { markUsed, readIndex } from "../../sandbox/runner/core/scratch.ts";
@@ -590,10 +591,19 @@ console.log(JSON.stringify({ type: "view", text }));`);
     writeFileSync(`${clis}/${RUN}`, `${pid} ${boot} ${Number(start) + 1}`);
     writeFileSync(`${clis}/${`run_${"7".repeat(32)}`}`, `${pid} another-boot ${start}`);
     writeFileSync(`${clis}/${unread}`, `${pid} ${boot} null`);
+    // Each one's stdout's file, as a runner stopped mid-run leaves it.
+    const outs = dirname(stdoutOf(layout, RUN));
+    mkdirSync(outs, { recursive: true });
+    for (const run of readdirSync(clis)) {
+      writeFileSync(stdoutOf(layout, run), "{\"type\":\"init\"}\n");
+    }
+    // And one a runner killed between its CLI's spawn and its record left, its CLI unnamed.
+    writeFileSync(stdoutOf(layout, `run_${"6".repeat(32)}`), "{\"type\":\"init\"}\n");
     try {
       const { device } = await runner();
       expect(alive(other.pid!)).toBe(true);
       expect(readdirSync(clis)).toEqual([unread]);
+      expect(readdirSync(outs)).toEqual([unread]);
       await closed(device);
     } finally {
       try {
@@ -630,6 +640,23 @@ console.log(JSON.stringify({ type: "view", text }));`);
     await device.frame({ v: LINK_VERSION, type: "cancel", run: RUN });
     await until("the run's end posted", () => doors.posted().end !== undefined);
     expect(doors.posted().end).toEqual({ exit_code: 128 + 15 });
+    await closed(device);
+  });
+
+  it("keeps the whole of what a CLI wrote when it exits before its stdout could drain, as " +
+     "Gemini's does: its stdout a file the runner follows, gone at the end", async () => {
+    // Past any pipe's buffer, then its last line, then `process.exit` at once.
+    installFake(layout, "pi", "process.stdout.write(JSON.stringify({ type: 'long', text: " +
+                "'x'.repeat(4 * 1024 * 1024) }) + String.fromCharCode(10) + " +
+                "JSON.stringify({ type: 'last' }) + String.fromCharCode(10)); process.exit(0);");
+    const { device } = await runner();
+    device.link(true);
+    await device.frame(launch(piStart()));
+    await until("the run's end posted", () => doors.posted().end !== undefined);
+    expect(doors.posted().frames.map((frame) => frame.event["type"]))
+      .toEqual(expect.arrayContaining(["seen", "long", "last"]));
+    expect(doors.posted().end).toEqual({ exit_code: 0 });
+    expect(existsSync(stdoutOf(layout, RUN))).toBe(false);
     await closed(device);
   });
 
