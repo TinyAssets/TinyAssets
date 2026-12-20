@@ -8,6 +8,22 @@ every owed line (`limits-literals.md`'s and `limits-literals-frozen.md`'s). `e2b
 eight, an E2B sandbox's id's 128 among them (`limits-literals-frozen.md` decision 8), came to
 this line at #6163's a86d5a104.
 
+## Untangle check
+
+- Hidden links fixed: a shared app's id reads the contract's width (`INBOUND_APP_CHARS`); an
+  E2B sandbox's id is one frozen bound, `SANDBOX_ID_CHARS`, which the frozen-bounds guard
+  holds to `sandbox_live`'s CHECK (the owner's copy is that slice's, by the same name); the
+  doors' session cookie no longer copies a width the object owns.
+- Surplus removed: eleven widths no fact forces (decision 2), five with a test that failed
+  first.
+- Special cases: none added. `count`'s bound is optional, as `whole`'s is: only an
+  execution's time has one.
+- Left, each with its reason: the app id's class, also spelled in `ids.ts` `APP_ROUTE`
+  (decision 1: folding it moves the sandbox image for no change of behaviour); `connect.ts`
+  `STATE`'s exact 43 (no cap). The owner's copies of the cookie's and the E2B ids' widths sit on
+  the owner's line (`untangle/limits-literals-owner`).
+- The diff adds none of the four kinds.
+
 ## Research (Fact 14)
 
 Each finding, what bounds it, and the decision (numbers below):
@@ -112,6 +128,36 @@ What else the reading found:
 - `egress.ts` `bytesOf`: base64's padding is `(?:==?)?` (RFC 4648 §4), as slice 1 wrote it in
   `inbound-proof.ts`.
 - `pages.ts` `listed`: the last item, and the rest before it joined by commas; no count.
+
+## Mutations
+
+The five behaviour tests failed first, on 33580e163 with only the tests and the two new names
+(`SANDBOX_ID_CHARS`, `EXECUTION_MAX_MS`) added: the long code (handed on as `access_denied`),
+the 21-digit length (`411`, the call opened), the seven-digit index (the path's `404`), the
+31- and 513-character cookies (not attached), the wide E2B event (`null`). Then each mutation
+alone on the built tree (9b6dfeaa9), its test run, the file restored from git:
+
+| Mutation | Result |
+|---|---|
+| a code's `{1,2048}` put back | fails: "hands on a code as wide as the provider issues it" |
+| a length's `{1,15}` put back | fails: "reserves the model the gateway's parse read …, or a body too large" |
+| a chunk index's `{0,5}` put back | fails: "refuses bytes that are not the declared chunk, …, and no such index" |
+| the cookie's 32 to 512 put back | fails: "with a 31-character cookie", "with a 513-character cookie" |
+| the empty cookie taken as a session | fails: "with an empty cookie" |
+| the E2B ids' `{1,128}` put back | fails: "takes an event's and an execution's id, vCPUs and memory as E2B bills them" |
+| the sandbox id's `SANDBOX_ID_CHARS` check dropped | fails: the same test |
+| the vCPUs' 1,024 put back | fails: the same test |
+| the memory's 16 TiB put back | fails: the same test |
+| `EXECUTION_MAX_MS` dropped | fails: the same test |
+| `SANDBOX_ID_CHARS` moved to 129 | fails: frozen-bounds "are each what every place the frozen SQL spells it says" |
+| `SANDBOX_ID_CHARS` out of `SPELLED` | fails: frozen-bounds "list every frozen bound, and only those" |
+| `SANDBOX_ID_CHARS`' figure moved by one | fails: limits "ties every number in Worker and runner source" |
+| `EXECUTION_MAX_MS`' figure moved by one | fails: the same |
+| each of `ISSUER_HEX`, `FLOW_NAME_HEX`, `SHOWN_CHARS`, `SECRET_LEAST`, `PREFIX_SHOWN` off its Not caps line, one by one | fails, each: the same |
+| `PREFIX_SHOWN` out of the cutover's audit edit | fails: limits "ties them on the tree the cutover leaves" |
+
+The removals that change no answer (a tool's name, a route token, a shared app's endpoint and
+secret name) have no test of their own: a name no tool or route holds answers as it did.
 
 ## Sources
 
