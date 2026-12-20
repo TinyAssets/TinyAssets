@@ -65,6 +65,8 @@ export interface DoorRows {
     { readonly module: "files"; readonly caller: "account"; readonly gate: "filing" };
   readonly packageCopy:
     { readonly module: "packages"; readonly caller: "account"; readonly gate: "units" };
+  readonly packageList:
+    { readonly module: "packages"; readonly caller: "account"; readonly gate: "units" };
   readonly publishedPackages:
     { readonly module: "packages"; readonly caller: "visitor"; readonly gate: "units" };
   readonly publishedFiles:
@@ -163,6 +165,10 @@ export interface DoorRows {
     { readonly module: "erasure"; readonly caller: "erasure"; readonly gate: "door" };
   readonly erasureOutsideDone:
     { readonly module: "erasure"; readonly caller: "erasure"; readonly gate: "door" };
+  readonly outboxRead:
+    { readonly module: "outbox"; readonly caller: "postmaster"; readonly gate: "door" };
+  readonly outboxAnswer:
+    { readonly module: "outbox"; readonly caller: "postmaster"; readonly gate: "door" };
   readonly inboundList:
     { readonly module: "inbound"; readonly caller: "owner"; readonly gate: "door" };
   readonly inboundCreate:
@@ -554,6 +560,14 @@ export interface DoorMethods<H> {
    */
   packageCopy(binding: Binding, request: RequestIn<H, "packageCopy">):
     Promise<AnswerIn<H, "packageCopy">>;
+  /**
+   * List the packages another TinyAssets owner publishes: each by its folder's name and its
+   * manifest's description, and each folder they name that is no package, with why. An owner
+   * publishes a package by naming its folder of /workspace/agents in /workspace/published.json, as
+   * {"packages": ["<folder>"]}.
+   */
+  packageList(binding: Binding, request: RequestIn<H, "packageList">):
+    Promise<AnswerIn<H, "packageList">>;
   publishedPackages(binding: Binding): Promise<AnswerIn<H, "publishedPackages">>;
   publishedFiles(binding: Binding, request: RequestIn<H, "publishedFiles">):
     Promise<AnswerIn<H, "publishedFiles">>;
@@ -653,6 +667,9 @@ export interface DoorMethods<H> {
     Promise<AnswerIn<H, "erasureBegin">>;
   erasureOutside(binding: Binding): Promise<AnswerIn<H, "erasureOutside">>;
   erasureOutsideDone(binding: Binding): Promise<AnswerIn<H, "erasureOutsideDone">>;
+  outboxRead(binding: Binding): Promise<AnswerIn<H, "outboxRead">>;
+  outboxAnswer(binding: Binding, request: RequestIn<H, "outboxAnswer">):
+    Promise<AnswerIn<H, "outboxAnswer">>;
   inboundList(binding: Binding): Promise<AnswerIn<H, "inboundList">>;
   inboundCreate(binding: Binding, request: RequestIn<H, "inboundCreate">):
     Promise<AnswerIn<H, "inboundCreate">>;

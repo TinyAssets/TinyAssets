@@ -218,7 +218,7 @@ import {
   AUTHORIZE, BUCKET_LOCKS, BUCKETS, CONFIGS, DOORS, E2B_HOOK_URL, EDGE_RULES, type EdgeRule,
   FILES_BUCKET, FORWARD, IDENTITY, IGNORED_OVERRIDE, KEYRINGS, MIGRATES, NAMES, NAMESPACES,
   OPTIONAL, QUEUES, RETIRED, RETIRES, ROTATED, ROUTES, SANDBOXED, SECRET_INPUTS, SECRETS, SHARED,
-  STAGES, UNREACHED, WORKER_FACTS, WORKERS,
+  STAGES, WORKER_FACTS, WORKERS,
 } from "./facts.ts";
 import { type Before, handedHold, sideAt, TREE } from "./handed.ts";
 import { above, errorRate, tallies, type Tally, tallyOf } from "./health.ts";
@@ -1382,18 +1382,13 @@ export interface RollbackAt {
  * order, `stop` where it stopped before it and `unserved` whether its run's version serves at
  * 0% beside its version before (`rollbackOf`): the one rule a deploy's plan (`rolledLine`) and
  * the rollback, a failed gate's (`takenBack`) among them, read. A Worker the run made
- * forward-only (`forwardOnly`) that something reaches stops the rollback: it and every Worker
- * before it stay on the run's versions, so a caller is never newer than a Worker it binds. One
- * nothing reaches (`UNREACHED`) runs no request and holds no other: it is left alone where it
- * cannot go back, a first deploy among them, and goes back where it can, whatever stopped the
- * rollback. One whose run's version serves at 0% goes back whatever it carries.
+ * forward-only (`forwardOnly`) stops the rollback: it and every Worker before it stay on the
+ * run's versions, so a caller is never newer than a Worker it binds, nor a consumer older than
+ * a producer onto its queue (the postmaster's ring, `untangle-2026-11/package-directory-2.md`).
+ * One whose run's version serves at 0% goes back whatever it carries.
  */
 export function rollbackAt(rolled: Rolled, stop: Stop | null, unserved = false): RollbackAt {
   const reason = unserved ? null : forwardOnly(rolled);
-  if (UNREACHED.includes(rolled.name)) {
-    return { leave: reason === null ? null : `${reason}; nothing reaches it, so it holds no ` +
-      "other Worker to the run's version", stop };
-  }
   if (stop === null) {
     return reason === null ? { leave: null, stop }
       : { leave: reason, stop: { name: rolled.name, reason } };
@@ -1437,20 +1432,16 @@ function decided(rolled: Rolled, setting: readonly Setting[],
 
 /**
  * What `rolled`'s line of a deploy's plan says: where it stands, and what a rollback does at
- * it (`rollbackAt`): takes it back, stops at it, or leaves it and goes on past it, `setting`
- * the plan's secrets on it (`decided`).
+ * it (`rollbackAt`): takes it back or stops at it, `setting` the plan's secrets on it
+ * (`decided`).
  */
 function rolledLine(rolled: Rolled, setting: readonly Setting[]): string {
   const does = (each: Rolled): string | null => {
     const at = rollbackAt(each, null);
-    return at.leave === null ? null : at.stop === null
-      ? `leaves it on the run's version and goes on past it: ${at.leave}`
-      : `stops at it: ${at.leave}`;
+    return at.leave === null ? null : `stops at it: ${at.leave}`;
   };
   if (rolled.before === null) {
-    return `${rolled.name}: deployed by this run first, so a rollback ${rollbackAt(rolled,
-      null).stop === null ? "leaves it on the run's version and goes on past it, as nothing " +
-      "reaches it" : "stops at it"}`;
+    return `${rolled.name}: deployed by this run first, so a rollback stops at it`;
   }
   const at = `${rolled.name}: serving ${rolled.before.version} (${rolled.before.tag ??
     "untagged"}); a rollback`;
@@ -3858,16 +3849,15 @@ function touched(rolled: Rolled, serving: readonly { readonly version: string }[
  * its version before alone, or one the run was to make first that serves nothing, as before the
  * run.
  * What it does at each Worker, `rollbackAt` says, as the deploy's plan did: it stops at the first
- * the run made forward-only that something reaches, and leaves alone one nothing reaches that
- * cannot go back, each named; with none to take back it throws. Each is held to the record first:
- * every version it serves is the one before or one tagged with the run's commit (a split of the
- * two, which a run stopped mid-rollout leaves, included), and anything else (a deploy since)
- * throws, named; so does a record that is not Cloudflare's word: its Workers not this tree's, in
- * its deploy order; its tag before, counts or forward count not Cloudflare's tags; or, for a Worker
- * it takes back, its version before one Cloudflare's deployments listing never has it serving just
- * before a run of the commit (`servedBefore`). So does a version it takes a Worker back to whose
- * code is unknown (`codeOf`) or whose commit's side is (`sideAt`): every later plan reads it
- * (`servedHold`), and none could deploy forward from it. It reads only: mode `rollback`
+ * the run made forward-only, each it leaves named; with none to take back it throws. Each is held
+ * to the record first: every version it serves is the one before or one tagged with the run's
+ * commit (a split of the two, which a run stopped mid-rollout leaves, included), and anything else
+ * (a deploy since) throws, named; so does a record that is not Cloudflare's word: its Workers not
+ * this tree's, in its deploy order; its tag before, counts or forward count not Cloudflare's tags;
+ * or, for a Worker it takes back, its version before one Cloudflare's deployments listing never has
+ * it serving just before a run of the commit (`servedBefore`). So does a version it takes a Worker
+ * back to whose code is unknown (`codeOf`) or whose commit's side is (`sideAt`): every later plan
+ * reads it (`servedHold`), and none could deploy forward from it. It reads only: mode `rollback`
  * (`rollbackAsk`) and a deploy's failed gate (`takenBack`) each take it back (`rollBack`). The
  * record's namespace is bound, writable, by the doors, owner and sandbox; tags and deployments only
  * the deploy's token writes.

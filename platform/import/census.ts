@@ -8,7 +8,8 @@
  * the tree (`object.ts`). Every later choice is made from its numbers; each refusal at a
  * limit, and each owner held for an app it published, is told in words (`refusalWords`).
  *
- * Its report is counts only: no principal, no name an owner chose, no secret, no key. The
+ * Its report is counts, and each refusal's shape in words from closed lists (`describe.ts`):
+ * no principal, no name an owner chose, no path, no content, no secret, no key. The
  * per-owner table is keyed by `sha256(principal)[:16]` and is the caller's to keep 0600: it
  * also says where each refused entry is in the copy (`placeIn`), for the operator's read.
  */
@@ -326,10 +327,12 @@ export function census(copy: Copy, tiers: Tiers): Census {
     // the bundles copy), the platform's own and a withheld owner's dropped, refused.
     shared_rows: fleet.sharedRows,
     problems: tally(problems.map((problem) => problem.code)),
-    // Each entry no rule takes, by its level and its name when a rule elsewhere gives it,
-    // else `<level>/#`: the per-owner table names that one by its digest.
-    unknown_entries: tally(problems.filter((problem) => problem.code === "unknown_entry")
-      .map((problem) => withoutDigest(problem.at))),
+    // Each refused entry, unknown center and orphan row, by its code, its level (its name when
+    // a rule elsewhere gives it, else `<level>/#`) and its shape (`describe.ts`: words from
+    // closed lists, never a name an owner chose), so the operator settles each from the log;
+    // the per-owner table names each by its digest and says where it is.
+    described: tally(problems.flatMap((problem) => problem.shape === undefined ? []
+      : [`${problem.code} ${withoutDigest(problem.at)}: ${problem.shape}`])),
     // What each refusal outside the import's own fix means, for the operator: the table names
     // each owner and its measure.
     refusals: Object.fromEntries(Object.entries(refusalWords())

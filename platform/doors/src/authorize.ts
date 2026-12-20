@@ -59,7 +59,7 @@ import { navigation } from "../../contract/src/navigation";
 import { SIGN_IN_MAX_AGE_S, STALE_SIGN_IN } from "../../contract/src/signin";
 import { outsideRead, ownerRead } from "./control";
 import { requireFresh } from "../../contract/src/control";
-import { putOwner, readOwner } from "./directory";
+import { putOwner, readOwner } from "../../contract/src/owner-record";
 import { Refusal } from "../../contract/src/refusal";
 import { authorizationServer } from "./oauth";
 import { answered, asRedirect } from "./refused";
