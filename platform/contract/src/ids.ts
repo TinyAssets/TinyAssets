@@ -4,10 +4,14 @@
  * Worker checks an id by its grammar here, never by a copy of it.
  */
 
-import { AUTHORITY_HEX } from "./limits.ts";
-
+/**
+ * A SHA-256 as hex (`digest.ts` `sha256Hex`): 64 characters, fixed by the hash. A client's
+ * and a family's id are one, and the owner's frozen SQL checks them at it, as a hash's
+ * length (`owner/guards/frozen-bounds.test.ts` `SHARED`).
+ */
+export const SHA256_HEX = 64;
 /** 256 bits as hex: a digest, a secret, a client's or a family's id. */
-export const HEX64 = /^[0-9a-f]{64}$/;
+export const HEX64 = new RegExp(`^[0-9a-f]{${SHA256_HEX}}$`);
 /** 128 bits as hex: an inbound binding's, a lease's, a files namespace's id. */
 export const HEX32 = /^[0-9a-f]{32}$/;
 /** 64 bits as hex: an API key's id, a generation's. */
@@ -40,10 +44,10 @@ export const INBOUND_ROUTE = new RegExp(`^(?:${CAPABILITY_ROUTE}|${APP_ROUTE})$`
 export const OWNER_ENTRY = "o:";
 /**
  * Whose authority a sandbox runs under: the owner's own work (`owner`), or an outside
- * client's, by its id of `AUTHORITY_HEX` hex. One sandbox an authority
+ * client's, by its id, a SHA-256 as hex (`SHA256_HEX`). One sandbox an authority
  * (`contract/src/sandbox.ts`).
  */
-export const AUTHORITY = new RegExp(`^(?:owner|[0-9a-f]{${AUTHORITY_HEX}})$`);
+export const AUTHORITY = new RegExp(`^(?:owner|[0-9a-f]{${SHA256_HEX}})$`);
 
 /**
  * The client message id a run's hand-off to a vendor's own agent is posted under

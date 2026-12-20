@@ -44,8 +44,7 @@ import { sha256Hex } from "./digest.ts";
 import {
   blobMax, type Domain, openBlob, parseRing, type Ring, sealBlob,
 } from "./envelope.ts";
-import { AUTHORITY } from "./ids.ts";
-import { AUTHORITY_HEX } from "./limits.ts";
+import { AUTHORITY, SHA256_HEX } from "./ids.ts";
 import { principal, PRINCIPAL_CHARS, utf8Text } from "./text.ts";
 
 /**
@@ -175,10 +174,10 @@ export interface SandboxRoute {
 /**
  * A sealed route's most characters: an envelope blob over the longest route, an owner
  * principal at its widest in bytes (`ROUTING_BYTES`) and a client's authority
- * (`AUTHORITY_HEX`), as JSON.
+ * (a SHA-256 as hex, `SHA256_HEX`), as JSON.
  */
 function routeMax(): number {
-  return blobMax(ROUTING_BYTES + AUTHORITY_HEX + JSON.stringify(["", ""]).length);
+  return blobMax(ROUTING_BYTES + SHA256_HEX + JSON.stringify(["", ""]).length);
 }
 
 /** The route's use of the ring: its own HKDF info and context, apart from every other use. */

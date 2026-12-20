@@ -6,7 +6,8 @@ brief's slice was the contract's, the gateway's and the sources' source (but
 `contract/src/run-events.ts`, the frozen widths' and `sources/src/ranking.ts`); its 166 findings
 are past a reviewable PR, so the contract's, one coherent part, lands here: 71 findings on main
 1b148735d, four left, in three files, each owed by name. Merged with main at 303d1606f (#6145,
-#6149, #6150, #6151, #6152), the rest is 210 findings in 49 files. The gateway's (5) and the
+#6149, #6150, #6151, #6152), then fe0ba3fb1 (#6148, #6154, which move neither figure), the
+rest is 210 findings in 49 files. The gateway's (5) and the
 sources' (`sources/src/check.ts`, `sources/src/signin.ts`) are owed anew with the rest, on the
 new open `untangle/limits-literals-rest` line in `limits-literals.md`.
 
@@ -30,11 +31,11 @@ new open `untangle/limits-literals-rest` line in `limits-literals.md`.
     placeholder's random part; their texts are unchanged (an agent id's, by
     `AGENT_ID_CHARS`, is #6150's);
   - a sealed route's most (`routing-mac.ts` `routeMax`) reads `ROUTING_BYTES`, the token's
-    twin, and `AUTHORITY_HEX`, the client authority's width, named in `limits.ts` and built
-    into `ids.ts` `AUTHORITY`; it spelled both as 512 and 64 (review 6153a). The frozen
-    `sandbox_leases` and `sandbox_signins` check the same 64, so `AUTHORITY_HEX` is a
-    frozen bound, each place in the owner's frozen-bounds guard's `SPELLED`, `SHARED`'s
-    64s two fewer (review 6153b);
+    twin, and `SHA256_HEX`, a client authority's width (review 6153a). A client's id is a
+    SHA-256 as hex, so its 64 is the hash's, no bound: `ids.ts` names it once, builds
+    `HEX64` and `AUTHORITY` from it, and the wire test holds it to `sha256Hex`'s output;
+    the owner's frozen SQL checks it as a hash's length, `SHARED`'s reason, now naming the
+    client's columns (reviews 6153b, 6153c);
   - the device test parsed `SOURCE_ID`'s source for its width; it now holds the pattern to
     `SOURCE_ID_CHARS` by what it takes (`contract/guards/device.test.ts`).
 - Surplus removed: five widths no fact forces (decisions 2), and the device test's third
@@ -113,7 +114,7 @@ Each with its test first, which failed before the change and passes after.
 - **layout**, a value's fixed shape: `device.ts` `FINGERPRINT_BYTES` (80 bits, 16 base32
   characters); `egress.ts` `GENERATION_DIGITS` (every 15-digit number is below 2^53, so a
   generation reads back as written), `PLACEHOLDER_HEX_LEAST`, `PLACEHOLDER_HEX_MOST`;
-  `ids.ts` `SUBSCRIPTION_HEX`; `limits.ts` `AUTHORITY_HEX`; `import-message.ts`
+  `ids.ts` `SUBSCRIPTION_HEX`, `SHA256_HEX` (a SHA-256 as hex); `import-message.ts`
   `REHEARSAL_HEX`; `routing-mac.ts` `EXPIRY_DIGITS_LEAST`, `EXPIRY_DIGITS_MOST`.
 - **protocol**: `model-record.ts` `JPEG_QUALITY_MAX` (100, the top of a JPEG encoder's
   quality scale, which a resize's `jpegQuality` is on).
@@ -153,9 +154,10 @@ The engines' install bundle, which the image bakes in, reads `contract/src/text.
 literal) moves its bytes though no behaviour changes: `sandbox/guards/template.test.ts`
 `RECIPE` moves from main's `9802d1ba…` (#6150's, at 303d1606f) to `86c0fe96…`, and the
 tree's image tag to `tinyassets-sandbox:sb66cd1c18befcddc`, on this PR's merge with main
-303d1606f (on its base, 1b148735d, it moved `4efc0280…` to `179960ce…`, and on the merge
-with 2be6b0f09 `6e0d177d…` to `6729d39e…`; a later merge of `main` that moves either file
-moves it again, and the recipe test then prints the figure).
+303d1606f, and still on its merge with fe0ba3fb1 (on its base, 1b148735d, it moved
+`4efc0280…` to `179960ce…`, and on the merge with 2be6b0f09 `6e0d177d…` to `6729d39e…`; a
+later merge of `main` that moves either file moves it again, and the recipe test then prints
+the figure).
 The recipe passes at the base and fails on this tree until moved, so it is this PR's.
 Keeping the literal would keep an unnamed cap, which the guard fails. The runner bundles more
 of the contract, so the runner's bytes, and the sandbox pair, move too. As every recipe change
@@ -207,8 +209,8 @@ The sealed route's figure (review 6153a), `contract/guards/wire.test.ts`:
 |---|---|
 | `PRINCIPAL_CHARS` raised to 1024 with `routeMax` spelling `512 * 4 + 64` again | fails: "fits the longest owner and authority in the shape the sandbox Worker takes", its owner now `PRINCIPAL_CHARS` four-byte code points |
 | `PRINCIPAL_CHARS` raised to 1024, `routeMax` as built | passes: the route follows the name |
-| `AUTHORITY_HEX`, the thirty-first, taken off its audit line (review 6153b) | fails: `platform/contract/src/limits.ts:459: AUTHORITY_HEX is 64, in no row of the limits audit and not listed as no cap` |
-| `AUTHORITY_HEX` moved to 65 without its SQL (review 6153b) | fails, `owner/guards/frozen-bounds.test.ts`: `CREATE TABLE sandbox_leases spells OR length(authority) = 65),  0 times, not 1`, and the same for `sandbox_signins` |
+| `SHA256_HEX`, the thirty-first, taken off its audit line (review 6153c) | fails: `platform/contract/src/ids.ts: SHA256_HEX is 64, in no row of the limits audit and not listed as no cap` |
+| `SHA256_HEX` moved to 65 (review 6153c) | fails: "takes a client's id as the hash makes it", a minted client's 64 refused, and "read back every URL the contract makes for a run, a sign-in and a connection" |
 
 ## Owed
 

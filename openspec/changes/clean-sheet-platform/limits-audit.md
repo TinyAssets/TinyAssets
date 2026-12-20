@@ -659,7 +659,7 @@ added later too, so a record is listed by name only where every field it may hol
 | `contract/src/egress.ts` | `GENERATION_DIGITS`, `PLACEHOLDER_HEX_LEAST` | layout |
 | `contract/src/egress.ts` | `PLACEHOLDER_HEX_MOST` | layout |
 | `contract/src/gateway.ts` | `EVENT_ID_CHARS` | operator |
-| `contract/src/ids.ts` | `SUBSCRIPTION_HEX` | layout |
+| `contract/src/ids.ts` | `SUBSCRIPTION_HEX`, `SHA256_HEX` | layout |
 | `contract/src/ids.ts` | `INBOUND_APP_CHARS` | operator |
 | `contract/src/encoded.ts` | `FIT_SLACK` | derived |
 | `contract/src/envelope.ts` | `KID_MAX`, `KEY_BYTES`, `NONCE_BYTES`, `TAG_BYTES` | layout |
@@ -678,7 +678,6 @@ added later too, so a record is listed by name only where every field it may hol
 | `contract/src/limits.ts` | `PART_ENTRY`, `SEGMENT_ENTRY`, `LOG_ROW_BYTES` | layout |
 | `contract/src/limits.ts` | `RUN_ID_CHARS`, `CONVERSATION_ID_CHARS`, `SCHEDULE_ID_CHARS` | layout |
 | `contract/src/limits.ts` | `MESSAGE_ID_CHARS`, `NATIVE_ID_CHARS`, `AUTHORITY_CHARS` | layout |
-| `contract/src/limits.ts` | `AUTHORITY_HEX` | layout |
 | `contract/src/limits.ts` | `BATCH_BYTES`, `DELETE_BATCH`, `RUN_WAIT_MS` | page |
 | `contract/src/limits.ts` | `CLIENT_WAIT_MS`, `PROBE_KEY_S` | timing |
 | `contract/src/model-record.ts` | `JPEG_QUALITY_MAX` | protocol |

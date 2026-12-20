@@ -9,8 +9,9 @@ import { describe, expect, it } from "vitest";
 
 import { decideCredential, decideDoor, egressBaseUrl, egressDoor, runUrls, signinUrls,
          SYNC_DOORS } from "../src/egress";
-import { FOREIGN_OWNER, REHEARSAL_OWNER, reservedOwner } from "../src/ids";
-import { AUTHORITY_HEX } from "../src/limits";
+import { AUTHORITY, FOREIGN_OWNER, REHEARSAL_OWNER, reservedOwner, SHA256_HEX }
+  from "../src/ids";
+import { sha256Hex } from "../src/digest";
 import { ownerMessage } from "../src/queues";
 import { refusalOf } from "../src/refusal";
 import { ringText } from "../src/envelope";
@@ -93,8 +94,13 @@ describe("the egress host's doors", () => {
 });
 
 describe("a sealed route", () => {
+  it("takes a client's id as the hash makes it", () => {
+    expect(sha256Hex("a client").length).toBe(SHA256_HEX);
+    expect(AUTHORITY.test(sha256Hex("a client"))).toBe(true);
+  });
+
   it("holds the owner's own authority or a client's, and opens to it", async () => {
-    for (const authority of ["owner", "a".repeat(AUTHORITY_HEX)]) {
+    for (const authority of ["owner", "a".repeat(SHA256_HEX)]) {
       const sealed = await sealRoute(KEY, { owner: "user_a", authority });
       expect(routeShaped(sealed)).toBe(true);
       expect(await openRoute(KEY, sealed)).toEqual({ owner: "user_a", authority });
@@ -103,7 +109,7 @@ describe("a sealed route", () => {
 
   it("fits the longest owner and authority in the shape the sandbox Worker takes", async () => {
     const owner = "\u{1F600}".repeat(PRINCIPAL_CHARS);
-    const authority = "a".repeat(AUTHORITY_HEX);
+    const authority = "a".repeat(SHA256_HEX);
     const sealed = await sealRoute(KEY, { owner, authority });
     expect(routeShaped(sealed)).toBe(true);
     expect(await openRoute(KEY, sealed)).toEqual({ owner, authority });
@@ -138,8 +144,8 @@ describe("a sealed route", () => {
   });
 
   it("is never made for any other authority, nor under no keyring", async () => {
-    for (const authority of ["client", "A".repeat(AUTHORITY_HEX),
-                             "a".repeat(AUTHORITY_HEX - 1), "a".repeat(AUTHORITY_HEX + 1)]) {
+    for (const authority of ["client", "A".repeat(SHA256_HEX),
+                             "a".repeat(SHA256_HEX - 1), "a".repeat(SHA256_HEX + 1)]) {
       await expect(sealRoute(KEY, { owner: "user_a", authority })).rejects.toThrow(/authority/);
     }
     for (const none of [undefined, "", Buffer.alloc(32, 7).toString("base64url")]) {
