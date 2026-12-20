@@ -203,7 +203,8 @@ route probe's honest engines (`test:sizes`, Gemini's answer 1 MiB), and the devi
   the route probe's turn and M13 the device's run each back to main's piped stdout alone (the
   runner's Gemini run; the honest probe, Gemini's `result` lost; the device's run); M14
   `recover` not removing a dead runner's file (`runner.test.ts` "removes the stdout file a
-  dead runner left at its run's recover").
+  dead runner left at its run's recover"); M15 `reclaimHomes` not sweeping a stdout file no
+  record names (`device.test.ts` "signals no process a CLI's record no longer names").
 - M11 also failed the pi test "cut an event past a frame's bound" once in two runs: its two
   100 KB lines sit at a socket's edge (the measure above), which is why the Gemini run's
   answer is 4 MiB.
@@ -233,6 +234,18 @@ route probe's honest engines (`test:sizes`, Gemini's answer 1 MiB), and the devi
   gone at the end". M1 applied again to `follow.ts` alone is still killed by that half
   (`[146176]` lines' lengths, not `[4194304, 36]`) and by the runner's Gemini run (its last two
   events lost), so M1's line above reads true.
+
+## Fixed (review 6148d)
+
+- **A device runner killed in the unnamed window left its CLI's stdout file for good.**
+  `spawnFollowed` makes `<state>/stdout/<run>` before `#spawn` writes the CLI's record, and
+  `reclaimHomes` removed a stdout file only beside a record, so a runner killed between
+  the two left a file the unnamed CLI kept filling, never removed. `reclaimHomes` now
+  removes every stdout file that is neither a live run's (`own`) nor one whose CLI is not
+  shown ended (`left`), as it sweeps a home no record names. Test first: `device.test.ts`
+  "signals no process a CLI's record no longer names" adds such a file
+  (`run_666...`, no record); it failed before the fix (the file still in
+  `readdirSync(outs)`) and passes with it (M15 above).
 
 ## Owed
 

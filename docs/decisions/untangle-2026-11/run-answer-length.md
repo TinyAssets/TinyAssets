@@ -5,12 +5,12 @@ stopped, or a stream cut before its end, still settled `succeeded` with the head
 branch fails such a run `unfinished`, from a word each engine's record names as data. Which
 engines' cap stops now fail: pi's (`length`, newly), Codex's (its error matcher, as before),
 Claude Code's once its continuations are spent (its error matcher, as before), and Gemini's
-when it gave no text (its error, as before). A cut stream fails for every engine. Two still
-settled `succeeded` with part of the answer: Claude Code's, when a
-continuation after `max_tokens` ends the turn, with its last segment alone, the answer's
-start lost, since built in `untangle/claude-cap-continuation`; and Gemini's cap stop after
-text, with its head, still owed, since its CLI prints no sign of it but in its telemetry
-file (`untangle/gemini-cap-signal`).
+when it gave no text (its error, as before). A cut stream fails for every engine. Two settled
+`succeeded` with part of the answer: Claude Code's, when a continuation after
+`max_tokens` ended the turn, with its last segment alone, the answer's start lost (since
+fixed in `untangle/claude-cap-continuation`); and Gemini's cap stop after text, with its
+head, which still does (owed, `untangle/gemini-cap-signal`), since its CLI prints no sign
+of it but in its telemetry file.
 
 ## Found
 
