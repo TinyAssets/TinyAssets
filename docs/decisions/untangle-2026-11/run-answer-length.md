@@ -103,9 +103,13 @@ Each was applied alone against the owner runs tests and the sources guards
 
 ## Owed
 
-- [ ] Claude Code's continued answer: when a continuation after `max_tokens` ends the turn,
+- [x] ~~Claude Code's continued answer: when a continuation after `max_tokens` ends the turn,
   its `result` holds only the last segment, so a run keeps the answer's tail alone; read the
-  assistant messages' text instead, researched first (`untangle/claude-cap-continuation`).
+  assistant messages' text instead, researched first (`untangle/claude-cap-continuation`).~~
+  Built in `untangle/claude-cap-continuation` (`claude-cap-continuation.md`): its answer is
+  its main thread's assistant text, continued while unfinished (`answerAfter`), its replies'
+  own stops `finished` words. Its `result` held its last message's last block, so a final
+  message of several text blocks lost all but its last too, now kept.
 - [x] Gemini's dropped tail now fails `unfinished` instead of succeeding with its head; keep
   the whole answer by giving each CLI's stdout a file the runner follows, which Node writes
   synchronously (the Node note above), researched first (`untangle/cli-stdout-file`).

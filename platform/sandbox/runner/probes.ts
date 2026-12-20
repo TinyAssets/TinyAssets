@@ -37,7 +37,7 @@ import { DECLARED_PROVIDER, type ModelScope, type Upstream } from "../../contrac
 import { ALL_TRAFFIC, closedNetwork, DNS_SERVERS, egressBaseUrl, runUrls, sandboxEnv,
          sealedBase } from "../../contract/src/egress";
 import { EGRESS_BODY_MAX } from "../../contract/src/limits";
-import { FRAME_UNITS_MAX, readEvent, unfinishedAfter } from "../../contract/src/run-events";
+import { answerAfter, FRAME_UNITS_MAX, NO_ANSWER, readEvent } from "../../contract/src/run-events";
 import type { NetworkDocument } from "../../contract/src/sandbox";
 import { type Catalog, builtinCatalog, modelInfos } from "../../gateway/src/catalog";
 import { bundledSources, ownerRecord } from "../../sources/src/catalog";
@@ -489,8 +489,7 @@ async function probeRoute(rec: Served, provider: string, api: string, model: str
         const argv = [call.argv[0]!, ...extra, ...call.argv.slice(1)];
         let session: string | null = null;
         let said = false;
-        let unfinished = false;
-        let text = "";
+        let answer = NO_ANSWER;
         let stderr = "";
         const probe = spawnFollowed(["strace", "-f", "-qq", "-e", "trace=connect", "-o", trace,
                                      "--", ...asUser(as, [shared()], argv)], {
@@ -501,12 +500,8 @@ async function probeRoute(rec: Served, provider: string, api: string, model: str
           }
           const read = readEvent(cli.engine.events, lineEvent(line));
           session = read.session_id ?? session;
-          if (read.text !== null) {
-            // Its final text, as the run reads it: deltas accumulated where the record says.
-            text = read.text.accumulate ? text + read.text.value : read.text.value;
-            said ||= text.includes("OK");
-          }
-          unfinished = unfinishedAfter(unfinished, read);
+          answer = answerAfter(answer, read);
+          said ||= answer.text?.includes("OK") === true;
         });
         const { child } = probe;
         child.stderr!.on("data", (data: Buffer) => {
@@ -517,8 +512,8 @@ async function probeRoute(rec: Served, provider: string, api: string, model: str
           child.stdin!.end(call.stdin);
         }
         const exit = await probe.exit;
-        return { cwd: call.cwd, stderr, exit, session_id: session, answered: said && !unfinished,
-                 resumed: call.resumed,
+        return { cwd: call.cwd, stderr, exit, session_id: session,
+                 answered: said && !answer.unfinished, resumed: call.resumed,
                  connects: outsideConnects(existsSync(trace) ? readFileSync(trace, "utf8") : "",
                                            resolvers) };
       });
