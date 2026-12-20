@@ -4,9 +4,10 @@
  * by `process.exit` at once, which drops what a pipe or a socket has not yet taken.
  *
  * - **The sources**: every module the compiler reads (`KINDS`) under `GUARDED`, tests aside
- *   (a `test/` folder, a `*.test.*` file, the deploy kit's `guards/`): the sandbox's runner, its
- *   probes and hook program, the template's tools, the pause probe, the device's runner and the
- *   deploy kit.
+ *   (a `test/` folder, a `*.test.*` file, the deploy kit's and the ci kit's `guards/`): the
+ *   sandbox's runner, its probes and hook program, the template's tools, the pause probe, the
+ *   device's runner, the deploy kit, the ci kit and every workspace's memory legs
+ *   (`ci-exit-drained.md`). Every module that ends by `exitDrained` is one of them.
  * - **An exit** is any read of `exit` off `process` (`process.exit`, `process["exit"]`,
  *   `globalThis.process.exit`), wherever it sits: called, or handed on as a value
  *   (`.then(process.exit)`, `.bind`, `.call`), which ends the process the same way; or `exit`
@@ -22,18 +23,21 @@ import { extname } from "node:path";
 import ts from "typescript";
 import { describe, expect, it } from "vitest";
 
+import { relativeLoads } from "../kit/imports";
+import { DRAINED_EXIT } from "../kit/layers";
 import { type Hit, type Site, siteProblems } from "../kit/sites";
 import { KINDS, parse, treeFiles } from "../kit/sources";
 
-/** The folders and files read, from `platform/`. */
+/** The folders and files read, from `platform/`, as git's pathspecs. */
 const GUARDED: readonly string[] = Object.freeze([
-  "sandbox/runner", "sandbox/template", "sandbox/pause-probe.ts", "desktop/runner", "deploy"]);
+  "sandbox/runner", "sandbox/template", "sandbox/pause-probe.ts", "desktop/runner", "deploy",
+  "ci", "*/memory/*"]);
 
-/** What is not a source: a test, a test's folder, the deploy kit's guards. */
-const NOT_SOURCE = /(?:^|\/)test\/|\.test\.[cm]?[jt]sx?$|^deploy\/guards\//;
+/** What is not a source: a test, a test's folder, the deploy kit's and the ci kit's guards. */
+const NOT_SOURCE = /(?:^|\/)test\/|\.test\.[cm]?[jt]sx?$|^(?:deploy|ci)\/guards\//;
 
 const EXITS: readonly Site[] = Object.freeze([
-  { file: "sandbox/runner/core/exit.ts", count: 1,
+  { file: DRAINED_EXIT.slice("platform/".length), count: 1,
     reason: "`exitDrained`'s own, once both stdout's and stderr's writes are done" },
   // The device's runner: its own process, which answers no reader on stdout.
   { file: "desktop/runner/helped.ts", count: 3,
@@ -46,6 +50,12 @@ const EXITS: readonly Site[] = Object.freeze([
   { file: "desktop/runner/stop.ts", count: 2,
     reason: "the end at the host's stop or a SIGTERM, its runs ended first, and its failure: " +
             "no answer on stdout" },
+  // A memory leg's own workerd.
+  { file: "ci/own-workerd.mjs", count: 3,
+    reason: "at a signal, at once: a leg being stopped must not wait on a reader; and when " +
+            "workerd exits early or cannot start, one line on stderr and exit 1 at once from " +
+            "the child's handler, so none of the leg runs on against ports that may answer " +
+            "for another process" },
 ]);
 
 /** Our sources under `GUARDED`, by path from `platform/`. */
@@ -105,6 +115,16 @@ function exits(files: ReadonlyMap<string, string>): Hit[] {
 describe("the exits guard", () => {
   it("finds an exit no table allows only where `EXITS` allows it", () => {
     expect(siteProblems(exits(sources()), EXITS, "EXITS", "exits")).toEqual([]);
+  });
+
+  it("reads every module that ends by `exitDrained`", () => {
+    const all = treeFiles(["platform"]);
+    const drained = [...all].filter(([path, text]) => extname(path) in KINDS
+      && relativeLoads(path, text, (each) => all.has(each)).includes(DRAINED_EXIT))
+      .map(([path]) => path.slice("platform/".length));
+    expect(drained.length).toBeGreaterThan(0);
+    const read = sources();
+    expect(drained.filter((path) => !read.has(path) && !NOT_SOURCE.test(path))).toEqual([]);
   });
 
   it("finds an exit by each way it is spelled, and nothing else", () => {
