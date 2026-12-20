@@ -224,8 +224,9 @@ At the review of `67fe67557`, tests first again: 5 failed against that head. The
 - `census.test.ts` "archives each owner's own rows ... by their principal or a universe the
   old stack recorded as theirs when it published ...": `universe:<id>` rows reach the owner
   whose image's `universe_owner` record held at `published_at`, a founder's home bound since
-  among them; a record in another owner's image naming the first counts as the first's; a
-  withheld owner's universe is withheld; rows counted by `rowid`.
+  among them; a record in another owner's image naming the first counts for no one, neither
+  the image's owner nor the owner it names; a withheld owner's universe is withheld; rows
+  counted by `rowid`.
 - "refuses each row of a shared store ...": now also a universe whose only record is dated
   after its row, and two owners' records of one universe: 8 `orphan_row` for 9 rows.
 - "carries each upload in an image's run-file custody as the owner's ...": the upload alone

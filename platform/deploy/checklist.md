@@ -861,7 +861,9 @@ answers to (`shared_rows` counts them). Its `place` is the store; the digest is 
 hex of the SHA-256 of the actor column's value (`publisher` in `.published/.runs.db`), so a
 read-only `GROUP BY` of that column on the host finds it. A `universe:<id>` row is refused
 when no image's `universe_owner` record of `<id>` held when it was published, or two owners'
-did: read those records in the images. An actor the old stack charged in a way the census does
+did: read those records in the images, where only a record naming its own image's owner
+counts (one naming anyone else, such as the `deleted:<fingerprint>` owner an erasure leaves
+on a surviving universe, counts for no one). An actor the old stack charged in a way the census does
 not read yet is ruled in `survey.ts` `attributeOwned` and the census runs again; anything else
 goes in the decision log by its count, and the window does not open while one is refused.
 
