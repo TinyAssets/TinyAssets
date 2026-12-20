@@ -328,11 +328,14 @@ export function rowLeaf(collection: string, rowId: string, privateRow: 0 | 1,
 
 /** The order-free digest of no rows. */
 export const NO_ROWS = "0".repeat(SHA256_HEX);
-const SPACE = 1n << 256n;
 
-/** Two order-free digests summed (each a sum of leaves, mod 2^256): the same in any order. */
+/**
+ * Two order-free digests summed (each a sum of leaves, mod 2^256): the same in any order. A
+ * sum's last `SHA256_HEX` hex digits are the sum mod 2^256, so no width is spelled twice.
+ */
 export function rowsSum(a: string, b: string): string {
-  return ((BigInt(`0x${a}`) + BigInt(`0x${b}`)) % SPACE).toString(16).padStart(SHA256_HEX, "0");
+  const sum = (BigInt(`0x${a}`) + BigInt(`0x${b}`)).toString(16);
+  return sum.padStart(SHA256_HEX, "0").slice(-SHA256_HEX);
 }
 
 // -- REHEARSAL NAMES (`import_research.md` §4) -----------------------------------------------

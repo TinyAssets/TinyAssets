@@ -279,6 +279,18 @@ function world(bundles: readonly Staged[]) {
 
 const quiet = () => undefined;
 
+describe("the window's order-free sum", () => {
+  it("sums two digests mod 2^256, in any order, as wide as a digest", () => {
+    const top = "f".repeat(64);
+    const one = "0".repeat(63) + "1";
+    expect(rowsSum(top, one)).toBe(NO_ROWS);
+    expect(rowsSum(one, top)).toBe(NO_ROWS);
+    expect(rowsSum(top, top)).toBe("f".repeat(63) + "e");
+    expect(rowsSum(NO_ROWS, one)).toBe(one);
+    expect(rowsSum(NO_ROWS, NO_ROWS)).toBe(NO_ROWS);
+  });
+});
+
 describe("the window's rehearsal names", () => {
   it("names every bundle of a rehearsal's run for it, and none of a real issuer's subject", () => {
     const { bundles } = bundled();
