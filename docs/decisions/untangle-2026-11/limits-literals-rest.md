@@ -53,8 +53,8 @@ The gateway's (5, on 1b148735d) and the sources' (`sources/src/check.ts`,
   `TOOL_MATCHER`'s 64 and 128, `binding.ts`' `ref` 512 (a twin of `owner/src/ledger.ts`'
   `source_ref`), `gateway.ts` `MODEL_NAME`'s 256 (a frozen bound, which #6150
   (`untangle/limits-literals-frozen`, merged) owed to this branch on its log's open line, with
-  an E2B sandbox id's 128 in `doors/src/e2b-hooks.ts`, which #6163 owes to the doors' and the
-  owner's lines). Each needs research this slice did not
+  an E2B sandbox id's 128 in `doors/src/e2b-hooks.ts`, which #6163 owes to the doors' line,
+  its copy to the owner's). Each needs research this slice did not
   do (Fact 14): the MCP specification's names and each engine's bound on them; what bounds an
   OAuth client's id; which of the ids an E2B `ID` bounds a fact forces, and each frozen twin's
   columns.

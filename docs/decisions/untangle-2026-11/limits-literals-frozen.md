@@ -105,7 +105,9 @@ What decided each width, read at that commit:
    (below). Each code twin sits in files that line names and its builder is reworking
    (`doors/src/e2b-hooks.ts` `ID`, `owner/src/sandbox-time.ts`' copy, `contract/src/gateway.ts`
    `MODEL_NAME`), and the E2B `ID` also bounds an event's and an execution's id, which no
-   column keeps: which of those a fact forces is research of its own, not a rename.
+   column keeps: which of those a fact forces is research of its own, not a rename. (#6163
+   owes them anew by file: the `ID` on the doors' line, its copy on the owner's, the 256 on
+   the rest's.)
 9. **`LITERALS` drops this branch.** Its one line is ticked, so the limits guard would fail it
    as stale; the guard's exit test's fixture names `untangle/limits-literals-rest` instead.
 
