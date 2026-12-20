@@ -65,9 +65,10 @@ async function markedFree(scripts: readonly string[]): Promise<string[]> {
  * Each import or export-from of `sources` (by path from `platform/`) there for its effect
  * alone: one that binds nothing at run time (`import "x"`, `import {} from`, `export {} from`,
  * and one whose names are all types, which `verbatimModuleSyntax` keeps as `import {} from`),
- * or one that takes a module whole (`* as`, a default, `export *`) from outside the flagged
- * `src/`s (`workspaces`), whose import may be what it is for. A module whole that cannot have
- * one is let be: a JSON module, or a Node built-in; so is one marked a type's, erased whole.
+ * or one that takes a module whole (`* as`, `export *`, its default by any name) from outside
+ * the flagged `src/`s (`workspaces`), whose import may be what it is for. A module whole that
+ * cannot have one is let be: a JSON module, or a Node built-in; so is one marked a type's,
+ * erased whole.
  */
 function forEffect(sources: ReadonlyMap<string, string>, workspaces: readonly string[]): string[] {
   const problems: string[] = [];
@@ -76,27 +77,31 @@ function forEffect(sources: ReadonlyMap<string, string>, workspaces: readonly st
     const report = reporter(file, problems);
     for (const statement of file.statements) {
       let whole: boolean;
-      let binds: boolean;
+      let named: readonly (ts.ImportSpecifier | ts.ExportSpecifier)[];
       if (ts.isImportDeclaration(statement)) {
         const clause = statement.importClause;
         if (clause?.isTypeOnly === true) {
           continue;
         }
-        const named = clause?.namedBindings;
-        whole = clause?.name !== undefined || (named !== undefined && ts.isNamespaceImport(named));
-        binds = whole || (named !== undefined && ts.isNamedImports(named)
-                          && named.elements.some((each) => !each.isTypeOnly));
+        const bindings = clause?.namedBindings;
+        whole = clause?.name !== undefined
+          || (bindings !== undefined && ts.isNamespaceImport(bindings));
+        named = bindings !== undefined && ts.isNamedImports(bindings) ? bindings.elements : [];
       } else if (ts.isExportDeclaration(statement) && statement.moduleSpecifier !== undefined) {
         const clause = statement.exportClause;
         if (statement.isTypeOnly) {
           continue;
         }
         whole = clause === undefined || ts.isNamespaceExport(clause);
-        binds = whole || (clause !== undefined && ts.isNamedExports(clause)
-                          && clause.elements.some((each) => !each.isTypeOnly));
+        named = clause !== undefined && ts.isNamedExports(clause) ? clause.elements : [];
       } else {
         continue;
       }
+      const values = named.filter((each) => !each.isTypeOnly);
+      // A module's default, by whatever name it is taken (`{ default as X }`, `"default"`,
+      // `export { default } from`), is what `import X from` takes.
+      whole ||= values.some((each) => (each.propertyName ?? each.name).text === "default");
+      const binds = whole || values.length > 0;
       if (!ts.isStringLiteral(statement.moduleSpecifier!)) {
         report(statement, "an import of a module not named by a string");
         continue;
@@ -152,6 +157,12 @@ describe("a workspace's side-effects flag", () => {
       'export * from "pkg";', 'export * as Q from "pkg";', 'export * from "./limits.ts";',
       'export { c } from "pkg";', 'export type { V } from "pkg";', 'import type { W } from "pkg";',
       'import D2, { type X } from "./x.ts";', 'export * as R from "./limits.ts";',
+      'import { default as X2 } from "pkg";', 'export { default } from "pkg";',
+      'export { default as Q2 } from "pkg";', 'import { "default" as Y2 } from "pkg";',
+      'import { a2, default as W2 } from "pkg";', 'export { "default" as Z2 } from "pkg";',
+      'import { type default as T2 } from "pkg";', 'export { default } from "./limits.ts";',
+      'import { default as L2 } from "../a.json" with { type: "json" };',
+      'export * as default from "pkg";', 'import defer * as N2 from "pkg";',
     ].join("\n")]]), ["w"])).toEqual([
       "w/src/a.ts:6: an import for its effect alone",
       "w/src/a.ts:7: pkg taken whole, from outside a flagged src/",
@@ -162,6 +173,11 @@ describe("a workspace's side-effects flag", () => {
       "w/src/a.ts:12: an import for its effect alone",
       "w/src/a.ts:13: pkg taken whole, from outside a flagged src/",
       "w/src/a.ts:14: pkg taken whole, from outside a flagged src/",
+      ...[21, 22, 23, 24, 25, 26].map((line) =>
+        `w/src/a.ts:${line}: pkg taken whole, from outside a flagged src/`),
+      "w/src/a.ts:27: an import for its effect alone",
+      "w/src/a.ts:30: pkg taken whole, from outside a flagged src/",
+      "w/src/a.ts:31: pkg taken whole, from outside a flagged src/",
     ]);
   });
 });
