@@ -16,7 +16,7 @@ import { polled, secretOf, until } from "../../ci/workerd";
 import type { OwnerDO } from "../src/owner-do";
 import type { Binding } from "../../contract/src/binding";
 import type { RunReceipt } from "../src/runs";
-import { LEASE_TTL_S } from "../../contract/src/limits";
+import { LEASE_TTL_S } from "../../contract/src/lease";
 import type { Recorded, Script } from "../../ci/fake-sandbox";
 
 import { clockAt, gateFor, OPEN_RECORD, openRecord, TIERS } from "./support";

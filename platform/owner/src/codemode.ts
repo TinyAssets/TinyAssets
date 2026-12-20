@@ -178,14 +178,18 @@ function fittedCode(answer: CodeResult): CodeResult {
 /**
  * A script that computed to the codemode Worker's interrupt budget (pi-codemode's `timeout`,
  * the only one it answers: its own deadline is `TIMER_MOST_MS`): one count for the whole
- * script, which waiting on its tool calls barely spends (`CODEMODE_INTERRUPT_BUDGET`).
+ * script, which waiting on its tool calls barely spends (`CODEMODE_INTERRUPT_BUDGET`). Built
+ * when said: its number's grouping is a call, which no module runs at load
+ * (`ci/kit/module-state.ts`).
  */
-export const CODE_COMPUTE_LIMIT = "the script computed past code mode's limit of " +
-  `${CODEMODE_INTERRUPT_BUDGET.toLocaleString("en")} interrupt polls in one script (about ${
-    CODEMODE_INTERRUPT_BUDGET / CLOUDFLARE_POLLS_PER_S} seconds of computing in all; waiting ` +
-  "on its tool calls spends almost none), so it was stopped. Its clock stands still while it " +
-  "computes, so a loop that waits on Date.now() never ends. Compute less in one script, or " +
-  "split the work across several code calls";
+export function codeComputeLimit(): string {
+  return "the script computed past code mode's limit of " +
+    `${CODEMODE_INTERRUPT_BUDGET.toLocaleString("en")} interrupt polls in one script (about ${
+      CODEMODE_INTERRUPT_BUDGET / CLOUDFLARE_POLLS_PER_S} seconds of computing in all; waiting ` +
+    "on its tool calls spends almost none), so it was stopped. Its clock stands still while " +
+    "it computes, so a loop that waits on Date.now() never ends. Compute less in one script, " +
+    "or split the work across several code calls";
+}
 /**
  * What follows the VM's own error (QuickJS's `InternalError`, which it raises past its memory,
  * pi-codemode's `memoryLimitBytes`: "out of memory"): the cap, and what to do instead.
@@ -196,13 +200,13 @@ export const CODE_VM_LIMIT = "the script met a limit of its VM, which holds " +
 
 /**
  * A script's error as its caller reads it: a limit it met named, with what to do instead (its
- * compute, `CODE_COMPUTE_LIMIT`; its VM's own error, by its name, `CODE_VM_LIMIT` after it);
+ * compute, `codeComputeLimit`; its VM's own error, by its name, `CODE_VM_LIMIT` after it);
  * any other as pi-codemode said it.
  */
 export function metLimit(error: { readonly kind: string; readonly message: string;
                                   readonly name?: string }): { kind: string; message: string } {
   if (error.kind === "timeout") {
-    return { kind: error.kind, message: CODE_COMPUTE_LIMIT };
+    return { kind: error.kind, message: codeComputeLimit() };
   }
   if (error.kind === "script" && error.name === "InternalError") {
     return { kind: error.kind, message: `${error.message}: ${CODE_VM_LIMIT}` };

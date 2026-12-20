@@ -125,8 +125,7 @@ function settingsNames(text: string): { env: string[]; helpers: string[] } | nul
  * down. A CLI looks for its env and settings files there and no deeper.
  */
 export function envScanReach(relative: string): boolean {
-  const parts = relative.split("/");
-  return parts.length <= 2 && parts[0]!.startsWith(".");
+  return /^[.][^/]*(?:[/][^/]*)?$/.test(relative);
 }
 
 /** Whether a path, from the agent's directory, is one the scan reads. */

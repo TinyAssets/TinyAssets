@@ -30,7 +30,7 @@ import {
 } from "../../contract/src/egress";
 import { agentHooks } from "../../contract/src/agent-definition";
 import { sha256Hex } from "../../contract/src/digest";
-import { LEASE_TTL_S } from "../../contract/src/limits";
+import { LEASE_TTL_S } from "../../contract/src/lease";
 import {
   type Migration, MIGRATION_CHANGED, migrate, migrationDigest, type MigrationLock,
 } from "../../contract/src/migrate";
@@ -627,6 +627,14 @@ describe("the platform's line", () => {
     await e2b("/script", { signin: { "claude-code": 0 } });
     expect(await stub(who).start(start())).toEqual({ started: true });
     expect(await turn("nobody")).toBe(true);
+  });
+
+  it("reads E2B's count of running sandboxes however many digits it has", async () => {
+    await control({ ...OPEN, ...NUMBERS, sandbox_concurrency_ceiling: 3 });
+    await e2b("/script", { others: 10_000_000_000, signin: { "claude-code": 0 } });
+    expect(await stub(owner()).start(start())).toEqual({ started: false,
+                                                         code: "sandbox_waiting" });
+    expect((await seen()).sandboxes).toHaveLength(0);
   });
 
   it("makes a run wait when E2B itself refuses for room", async () => {

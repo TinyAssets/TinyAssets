@@ -13,8 +13,8 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
 import {
-  ACCOUNT, CENTER, type EntryRule, type Level, OWNER_NAMED, ownerNamed, platformNamed, published,
-  ROOT, ruleOf, SESSIONS, SHARED, tableUse,
+  ACCOUNT, CENTER, type EntryRule, type Level, MOVE_LEFT, moveLeft, OWNER_NAMED, ownerNamed,
+  ownerRuled, platformNamed, published, ROOT, ruleOf, SESSIONS, SHARED, tableUse,
 } from "../rules";
 
 function rules(level: Level, at = ""): [string, EntryRule][] {
@@ -115,6 +115,21 @@ describe("rule 0", () => {
     }
   });
 
+  it("drops the commons wiki at the shared root, and keeps `wiki` and `.wiki` an owner's word " +
+     "everywhere else: never printed, never a base a derived name is refused by", () => {
+    for (const name of ["wiki", ".wiki"]) {
+      expect(ruleOf(SHARED, name)?.kind, name).toBe("drop");
+      expect([ruleOf(ROOT, name)?.kind, published(name), ownerRuled(name)], name)
+        .toEqual(["user", false, true]);
+    }
+    expect(ruleOf(CENTER, "wiki")?.kind).toBe("user");
+    // The owner's own names built on theirs stay theirs at the image root and a center's top.
+    for (const name of [".wiki-old", ".wiki.bak", "wiki.tmp", "wiki.new"]) {
+      expect([ownerNamed(ROOT, name), ownerNamed(CENTER, name)], name)
+        .toEqual([OWNER_NAMED, OWNER_NAMED]);
+    }
+  });
+
   it("carries as the owner's files a name they or their agent gave at the image root or a " +
      "center's top (`OWNER_NAMED`), never one a platform rule gives, nor at another level", () => {
     expect(OWNER_NAMED.kind).toBe("user");
@@ -138,6 +153,17 @@ describe("rule 0", () => {
     for (const level of [SHARED, ACCOUNT, SESSIONS]) {
       expect(ownerNamed(level, "chapter-1.md")).toBeNull();
     }
+  });
+
+  it("leaves a folder the move emptied of every file at the shared root to one named rule " +
+     "(`MOVE_LEFT`), there alone, never a default", () => {
+    expect(MOVE_LEFT.kind).toBe("drop");
+    expect(moveLeft(SHARED)).toBe(MOVE_LEFT);
+    for (const level of [ACCOUNT, ROOT, CENTER, SESSIONS]) {
+      expect(moveLeft(level)).toBeNull();
+    }
+    // Not a default: `ruleOf` still answers that no rule of the shared root gives such a name.
+    expect(ruleOf(SHARED, "old-universe_1")).toBeNull();
   });
 
   it("tells a name a level's rule gives the platform's own entries from an owner's", () => {
@@ -220,6 +246,33 @@ describe("rule 0", () => {
     expect([platformNamed(CENTER, name), ownerNamed(CENTER, name)]).toEqual([true, null]);
     for (const other of [".provdef-ab12.json.tmp", ".provdef-AB12CD_9.json.tmp"]) {
       expect(ruleOf(CENTER, other), other).toBeNull();
+    }
+  });
+
+  it("drops what the old code left beside its own files, by each writer's exact name: the " +
+     "consents store set aside, the old visible locks and a session's resume lock", () => {
+    // `platform_state_move.py`: the center's old consents store renamed `.premigration`, the
+    // store's own rule (it drops whole).
+    expect(ruleOf(CENTER, ".effector_consents.db.premigration")?.kind).toBe("store");
+    // `branch_tasks.py`, `auto_ship_ledger.py` (until 1871d58cf), `subscriptions.py` and
+    // `bid/execution_log.py` (until e09750aab): `<center>/<file>.lock`, empty.
+    for (const name of ["branch_tasks.json.lock", "auto_ship_attempts.jsonl.lock",
+                        "subscriptions.json.lock", "bid_execution_log.json.lock"]) {
+      expect(ruleOf(CENTER, name)?.kind, name).toBe("drop");
+      expect([ruleOf(ROOT, name), ruleOf(SESSIONS, name)], name).toEqual([null, null]);
+    }
+    // `agent_sessions.py` (until cea945a5f): `<32 hex>.lock` beside its record, in a sessions
+    // folder alone.
+    expect(ruleOf(SESSIONS, `${"b".repeat(32)}.lock`)?.kind).toBe("drop");
+    for (const name of [`${"b".repeat(31)}.lock`, `${"B".repeat(32)}.lock`,
+                        `${"b".repeat(33)}.lock`, `${"b".repeat(32)}.lock.tmp`]) {
+      expect(ruleOf(SESSIONS, name), name).toBeNull();
+    }
+    expect(ruleOf(CENTER, `${"b".repeat(32)}.lock`)).toBeNull();
+    // Nothing else of that writer's shapes: a copy of a copy, a lock's lock, another case.
+    for (const name of [".effector_consents.db.premigration.1", "branch_tasks.json.lock.tmp",
+                        "Branch_tasks.json.lock", ".effector_consents.db.Premigration"]) {
+      expect(ruleOf(CENTER, name), name).toBeNull();
     }
   });
 

@@ -44,7 +44,7 @@
 import { DurableObject } from "cloudflare:workers";
 
 import type { Page } from "../../contract/src/canary";
-import { LEASE_TTL_S } from "../../contract/src/limits";
+import { LEASE_TTL_S } from "../../contract/src/lease";
 import { migrate } from "../../contract/src/migrate";
 
 import { SLOTS_MIGRATIONS } from "./schema";

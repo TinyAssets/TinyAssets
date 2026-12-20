@@ -25,8 +25,8 @@ import { ERASURE_SOURCES } from "../erasure";
 import { TAR_MEMBER_MAX } from "../tar";
 import { newTree, walkUser } from "../survey";
 import {
-  ALICE, BAD_NAME, bindUniverse, BOB, BRANCH_VERSIONS, branchVersion, deletionJob, DORA, ERASED,
-  ERASING,
+  ALICE, BAD_NAME, bigBytes, bindUniverse, BOB, BRANCH_VERSIONS, branchVersion, deletionJob, DORA,
+  ERASED, ERASING,
   type Fixture, fixture, FOUNDER, keyOf, makeStore, NEWBIE, NEWBIE_UID, sha, sparse, unmergedStore,
 } from "./fixture";
 
@@ -297,12 +297,12 @@ describe("rule 0", () => {
      "carries a name no platform name begins", () => {
     const f = fresh();
     const center = join(f.tree(BOB), "main");
-    // `storage/__init__.py` `_legacy_backup_path`, moved with its log; and
-    // `platform_state_move.py`'s superseded consents store.
+    // `storage/__init__.py` `_legacy_backup_path`, moved with its log; and a copy of
+    // `platform_state_move.py`'s superseded consents store under a suffix of its own.
     const legacy = ".workflow.db.legacy-20261102T030405Z";
     makeStore(join(center, legacy), "CREATE TABLE notes (x)", {});
     writeFileSync(join(center, `${legacy}-wal`), "pages");
-    makeStore(join(center, ".effector_consents.db.premigration"), "CREATE TABLE c (x)", {});
+    makeStore(join(center, ".effector_consents.db.premigration.bak-1"), "CREATE TABLE c (x)", {});
     writeFileSync(join(center, "notes.md"), "the owner's notes");
     // `memory/episodic.py`: a backup under the root store's stem, a tag and a stamp.
     makeStore(join(f.tree(BOB), "episodic.episodic-neutral.20261102T030405Z.bak"),
@@ -600,7 +600,9 @@ describe("rule 0", () => {
     writeFileSync(join(f.tree(BOB), "main", ".gitconfig"), "[user]\n");
     mkdirSync(join(f.tree(BOB), "status.json"));
     writeFileSync(Buffer.concat([Buffer.from(join(f.tree(BOB), "main") + "/"), BAD_NAME]), "odd");
+    // A folder holding a file: one of folders alone is the move's leftover (`MOVE_LEFT`).
     mkdirSync(join(f.work, "data", "_data", ".npm"));
+    writeFileSync(join(f.work, "data", "_data", ".npm", "cache"), "x");
     const { report, table } = census(f.copy, TIERS);
     expect(report["problems"]).toEqual({ unknown_entry: 4 });
     expect(unknownEntries(report)).toEqual({ "center/.gitconfig": 1, "center/#": 1,
@@ -630,8 +632,10 @@ describe("rule 0", () => {
     mkdirSync(join(f.tree(BOB), "drafts"));
     writeFileSync(join(f.tree(BOB), "drafts", "status.json"), "{}");
     mkdirSync(join(f.work, "data", "_data", "old universe"));
+    writeFileSync(join(f.work, "data", "_data", "old universe", "page.md"), "x");
     for (const path of [badPath, join(main, ".subscription_state.db-wal"), join(main, legacy),
                         join(f.tree(BOB), "drafts", "status.json"), join(f.tree(BOB), "drafts"),
+                        join(f.work, "data", "_data", "old universe", "page.md"),
                         join(f.work, "data", "_data", "old universe")]) {
       aged(path);
     }
@@ -648,9 +652,9 @@ describe("rule 0", () => {
       ["unknown_center root/#: letters, digits, - and _ alone (a center id's characters), a " +
         "folder, below it 1 file, 0 folders, 0 other entries and 0 SQLite stores, under 1 KiB, " +
         `at its top 1 name a center's rules give and 0 a sessions folder's, ${age}`]: 1,
-      ["unknown_entry shared/#: another name, a folder, below it 0 files, 0 folders, 0 other " +
-        "entries and 0 SQLite stores, 0 bytes, at its top 0 names a center's rules give and 0 " +
-        `a sessions folder's, ${age}`]: 1,
+      ["unknown_entry shared/#: another name, a folder, below it 1 file, 0 folders, 0 other " +
+        "entries and 0 SQLite stores, under 1 KiB, at its top 0 names a center's rules give " +
+        `and 0 a sessions folder's, ${age}`]: 1,
     });
     const bob = keyOf(BOB);
     const bad = Buffer.concat([Buffer.from("mnt/300002/main/"), BAD_NAME]).toString("hex");
@@ -687,6 +691,7 @@ describe("rule 0", () => {
     writeFileSync(join(f.tree(BOB), "workspace", "status.json"), "{}");
     for (const name of ["notes", "status"]) {
       mkdirSync(join(f.work, "data", "_data", name));
+      writeFileSync(join(f.work, "data", "_data", name, "page.md"), "x");
     }
     // A platform rule's name out of place, which `at` names, and a name made from a platform
     // name's stem, which no rule gives: neither said in its shape.
@@ -736,6 +741,83 @@ describe("rule 0", () => {
     expect(Object.keys(report["described"] as object).map((key) => key.split(", a file")[0]))
       .toEqual(["unknown_entry sessions/#: another name, dotted, extension .tmp",
                 "unknown_entry sessions/#: another name, extension .json"]);
+  });
+
+  it("drops what the old code left beside its own files in a center and its sessions folder " +
+     "and refuses a name one step off each", () => {
+    const f = fresh();
+    const center = join(f.tree(ALICE), "novel");
+    const sessions = join(f.tree(ALICE), ".agent-sessions", "novel");
+    // `platform_state_move.py`: the center's consents store set aside, one table.
+    makeStore(join(center, ".effector_consents.db.premigration"),
+              "CREATE TABLE effector_consents (x)", {});
+    // The four visible locks before 1871d58cf and e09750aab, and `agent_sessions.py`'s resume
+    // lock before cea945a5f: empty.
+    for (const name of ["branch_tasks.json.lock", "auto_ship_attempts.jsonl.lock",
+                        "subscriptions.json.lock", "bid_execution_log.json.lock"]) {
+      writeFileSync(join(center, name), "");
+    }
+    writeFileSync(join(sessions, `${sha("thread 1").slice(0, 32)}.lock`), "");
+    const { report, ready, fleet } = census(f.copy, TIERS);
+    expect([report["problems"], ready]).toEqual([{}, true]);
+    const alice = fleet.owners.find((owner) => owner.principal === ALICE)!;
+    expect(alice.tree.carried.filter((item) => /premigration|\.lock$/.test(item.path)))
+      .toEqual([]);
+    // One step off each: a lock of the lock, another suffix, 31 hex.
+    writeFileSync(join(center, "branch_tasks.json.lock.lock"), "");
+    writeFileSync(join(center, "auto_ship_attempts.jsonl.lock-1"), "");
+    writeFileSync(join(sessions, `${sha("thread 2").slice(0, 31)}.lock`), "");
+    const again = census(f.copy, TIERS);
+    expect(again.report["problems"]).toEqual({ unknown_entry: 3 });
+    expect(unknownEntries(again.report)).toEqual({ "center/#": 2, "sessions/#": 1 });
+  });
+
+  it("drops a folder no rule names at the shared root whose whole tree holds folders alone, " +
+     "whatever its name, and refuses one holding a file, a link or anything else", () => {
+    const f = fresh();
+    const shared = join(f.work, "data", "_data");
+    // What the move left of folders it could not place: every file unlinked, the folders kept.
+    // A name a platform rule gives elsewhere (`.agents`) is taken the same way.
+    for (const path of [".left-a", ".left-b/x", ".left-b/y/z", "old-universe_1/drafts",
+                        ".agents/deep/er"]) {
+      mkdirSync(join(shared, path), { recursive: true });
+    }
+    expect(census(f.copy, TIERS).ready).toBe(true);
+    // A file at any depth, a link below, a file at the top, a link to a folder of folders.
+    writeFileSync(join(shared, ".left-b", "y", "z", "note.md"), "x");
+    symlinkSync("/nowhere", join(shared, "old-universe_1", "drafts", "link"));
+    writeFileSync(join(shared, "loose"), "x");
+    symlinkSync(join(shared, ".left-a"), join(shared, "linked"));
+    const { report } = census(f.copy, TIERS);
+    expect(report["problems"]).toEqual({ unknown_entry: 4 });
+    expect(unknownEntries(report)).toEqual({ "shared/#": 4 });
+  });
+
+  it("drops the commons wiki at the shared root whole, unread and carried to no one", () => {
+    const f = fresh();
+    const shared = join(f.work, "data", "_data");
+    // `api/wiki.py`'s layout, at the old data root the move kept for the commons.
+    for (const wiki of ["wiki", ".wiki"]) {
+      mkdirSync(join(shared, wiki, "pages", "people"), { recursive: true });
+      mkdirSync(join(shared, wiki, "raw"), { recursive: true });
+      writeFileSync(join(shared, wiki, "index.md"), "# Index\n");
+      writeFileSync(join(shared, wiki, "log.md"), "## [2026-10-02] update | people/ada\n");
+      writeFileSync(join(shared, wiki, "pages", "people", "ada.md"), "a commons page\n");
+    }
+    const { report, ready, fleet } = census(f.copy, TIERS);
+    expect([report["problems"], ready]).toEqual([{}, true]);
+    for (const owner of fleet.owners) {
+      expect(owner.tree.carried.filter((item) => /ada\.md|commons/.test(item.path))).toEqual([]);
+    }
+  });
+
+  it("takes a folder of folders by its shape at the shared root alone", () => {
+    const f = fresh();
+    // In a sessions folder and an account's, a name no rule gives is refused, whatever it holds.
+    mkdirSync(join(f.tree(ALICE), ".agent-sessions", "novel", "left", "x"), { recursive: true });
+    const { report } = census(f.copy, TIERS);
+    expect(report["problems"]).toEqual({ unknown_entry: 1 });
+    expect(unknownEntries(report)).toEqual({ "sessions/#": 1 });
   });
 
   it("drops the temporaries the old code's writes at the data root and in the broker's state " +
@@ -1019,6 +1101,38 @@ describe("each owner's fit", () => {
     }
     // Bob's: imported/, main/, MEMORY.md, workspace/, workspace/a.txt and README.md.
     expect(entries).toBe(6 + starter.size);
+  });
+
+  it("measures an owner holding the same content at many paths, empty content included, as " +
+     "the files plane keeps one copy of each", () => {
+    const f = fresh();
+    const center = join(f.tree(ALICE), "novel");
+    // What #6160 settled at alice's center (`census-settle.md`), so the census measures her.
+    makeStore(join(center, ".effector_consents.db.premigration"),
+              "CREATE TABLE effector_consents (x)", {});
+    for (const name of ["branch_tasks.json.lock", "auto_ship_attempts.jsonl.lock"]) {
+      writeFileSync(join(center, name), "");
+    }
+    writeFileSync(join(f.tree(ALICE), ".agent-sessions", "novel",
+                       `${sha("thread 1").slice(0, 32)}.lock`), "");
+    // Each content twice: empty, inline, chunked, and a row's placed body a file's bytes too.
+    const body = JSON.stringify({ t: "x".repeat(5000) });
+    const bodies = new DatabaseSync(join(f.account(ALICE), "conversations.db"));
+    bodies.prepare("INSERT INTO collection_rows VALUES (?, ?, 1, 3, 'e3', ?, 0, ?, 3.0, ?)")
+      .run("board", "b3", ALICE, body, ALICE);
+    bodies.close();
+    const workspace = join(center, "workspace");
+    mkdirSync(workspace, { recursive: true });
+    for (const [name, bytes] of [["empty", ""], ["small", "same"], ["big", bigBytes()],
+                                 ["placed", body]] as const) {
+      writeFileSync(join(workspace, `${name}-1`), bytes);
+      writeFileSync(join(workspace, `${name}-2`), bytes);
+    }
+    const { report, table, ready } = census(f.copy, TIERS);
+    expect([report["problems"], ready]).toEqual([{}, true]);
+    const [written, writes] = new RegExp(`${keyOf(ALICE)}\\tindex_writes\\t(\\d+) of (\\d+)`)
+      .exec(table)!.slice(1).map(Number);
+    expect(written).toBe(writes);
   });
 
   it("refuses a file past what a tar member holds, ignored or refused, read by size", () => {
