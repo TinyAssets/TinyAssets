@@ -611,13 +611,13 @@ function workspacePackages(): Map<string, string> {
 
 /**
  * Where a specifier that names a workspace by its package (`@tinyassets/owner/src/x`, which
- * npm links into `node_modules`) lands, or null for any other: held as the path is.
+ * npm links into `node_modules`) lands, by `has` as a relative one does, or null for any
+ * other: held as the path is.
  */
-function workspaceNamed(specifier: string): string | null {
+function workspaceNamed(specifier: string, has: (path: string) => boolean): string | null {
   for (const [name, folder] of workspacePackages()) {
     if (specifier === name || specifier.startsWith(`${name}/`)) {
-      return landing(`${folder}/[package]`, `.${specifier.slice(name.length)}`,
-                     (path) => isFile(join(REPO, path)));
+      return landing(`${folder}/[package]`, `.${specifier.slice(name.length)}`, has);
     }
   }
   return null;
@@ -653,7 +653,7 @@ function landing(from: string, specifier: string, has: (path: string) => boolean
  */
 function pathOf(from: string, specifier: string, has: (path: string) => boolean): string | null {
   return /^\.\.?(?:\/|$)/.test(specifier) ? landing(from, specifier, has)
-    : workspaceNamed(specifier);
+    : workspaceNamed(specifier, has);
 }
 
 /**
@@ -724,47 +724,41 @@ function nameViolations(layer: Layer, from: string, source: string,
   if (Object.keys(limits).length === 0) {
     return [];
   }
-  const limited = (specifier: string): readonly string[] | null => {
-    if (!specifier.startsWith("./") && !specifier.startsWith("../")) {
-      return null;
-    }
-    const to = landing(from, specifier, has);
-    return Object.hasOwn(limits, to) ? limits[to]! : null;
-  };
   const out: string[] = [];
-  const all = (specifier: string) => {
-    out.push(`${from} imports all of ${landing(from, specifier, has)}`);
+  const all = (to: string) => {
+    out.push(`${from} imports all of ${to}`);
   };
-  const each = (specifier: string, names: readonly string[], allowed: readonly string[]) => {
+  const each = (to: string, names: readonly string[], allowed: readonly string[]) => {
     for (const name of names.filter((one) => !allowed.includes(one))) {
-      out.push(`${from} imports ${name} from ${landing(from, specifier, has)}`);
+      out.push(`${from} imports ${name} from ${to}`);
     }
   };
   const visit = (node: ts.Node): void => {
     const named = moduleNamed(node);
-    const specifier = named !== undefined && ts.isStringLiteralLike(named) ? named.text : null;
-    const allowed = specifier === null ? null : limited(specifier);
-    if (specifier !== null && allowed !== null) {
+    const to = named !== undefined && ts.isStringLiteralLike(named)
+      ? pathOf(from, named.text, has) : null;
+    const allowed = to !== null && Object.hasOwn(limits, to) ? limits[to]! : null;
+    if (to !== null && allowed !== null) {
       if (ts.isImportDeclaration(node)) {
         const clause = node.importClause;
         const bindings = clause?.namedBindings;
         if (clause?.name !== undefined
             || (bindings !== undefined && ts.isNamespaceImport(bindings))) {
-          all(specifier);
+          all(to);
         } else if (bindings !== undefined) {
-          each(specifier, bindings.elements.map((one) => (one.propertyName ?? one.name).text),
+          each(to, bindings.elements.map((one) => (one.propertyName ?? one.name).text),
                allowed);
         }
       } else if (ts.isExportDeclaration(node)) {
         const clause = node.exportClause;
         if (clause === undefined || !ts.isNamedExports(clause)) {
-          all(specifier);
+          all(to);
         } else {
-          each(specifier, clause.elements.map((one) => (one.propertyName ?? one.name).text),
+          each(to, clause.elements.map((one) => (one.propertyName ?? one.name).text),
                allowed);
         }
       } else {
-        all(specifier);
+        all(to);
       }
     }
     ts.forEachChild(node, visit);

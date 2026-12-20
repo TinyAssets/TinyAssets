@@ -555,6 +555,24 @@ describe("the import layers", () => {
       ["source may import platform/contract/src/text.ts, which none of its files imports"], []]);
   });
 
+  it("checks the names taken of a limited module wherever its import lands it: by `.`, and " +
+     "by its workspace's package", () => {
+    const layers: Layer[] = [{
+      name: "probe", files: ["platform/doors/**"], packages: [],
+      may: ["platform/doors/**", "platform/sandbox/runner/protocol.ts"],
+      names: { "platform/doors/x.ts": ["A"], "platform/sandbox/runner/protocol.ts": ["COMMAND"] },
+    }];
+    const files = new Map([
+      ["platform/doors/x.ts", "export const A = 1, B = 2;"],
+      ["platform/doors/x/a.ts", 'import { A, B } from ".";'],
+      ["platform/doors/b.ts",
+       'import { COMMAND, EXIT } from "@tinyassets/sandbox/runner/protocol.ts";']]);
+    expect(layerProblems({ files, layers, workers: WORKERS }).violations
+      .map((each) => each.what)).toEqual([
+      "platform/doors/x/a.ts imports B from platform/doors/x.ts",
+      "platform/doors/b.ts imports EXIT from platform/sandbox/runner/protocol.ts"]);
+  });
+
   it("sees a file two layers hold, and the last pattern decides", () => {
     const layers: Layer[] = [{ name: "a", files: ["platform/doors/**", "!platform/doors/x/**",
                                                   "platform/doors/x/y.ts"], may: [], packages: [] },
@@ -613,14 +631,15 @@ describe("the banned names' closure", () => {
 });
 
 describe("the loads the exits guard, the model-calls guard and the dry run read", () => {
-  it("land each path, a workspace's package's too, in the keys each caller holds", () => {
-    const text = ['import "./b";', 'import ".";', 'import "@tinyassets/contract/src/ids";',
-                  'import "vitest";'].join("\n");
+  it("land each path, a workspace's package's too, by the caller's files, in its keys", () => {
+    const text = ['import "./probe-x";', 'import ".";', 'import "@tinyassets/ci/probe-x";',
+                  'import "@tinyassets/contract/src/ids.ts";', 'import "vitest";'].join("\n");
     const has = (keys: readonly string[]) => (path: string) => keys.includes(path);
     expect(pathLoads("platform/ci/a.ts", text,
-                     has(["platform/ci/b.ts", "platform/ci/index.ts"]), ""))
-      .toEqual(["platform/ci/b.ts", "platform/ci/index.ts", "platform/contract/src/ids.ts"]);
-    expect(pathLoads("ci/a.ts", text, has(["ci/b.ts", "ci/index.ts"]), "platform"))
-      .toEqual(["ci/b.ts", "ci/index.ts", "contract/src/ids.ts"]);
+                     has(["platform/ci/probe-x.ts", "platform/ci/index.ts"]), ""))
+      .toEqual(["platform/ci/probe-x.ts", "platform/ci/index.ts", "platform/ci/probe-x.ts",
+                "platform/contract/src/ids.ts"]);
+    expect(pathLoads("ci/a.ts", text, has(["ci/probe-x.ts", "ci/index.ts"]), "platform"))
+      .toEqual(["ci/probe-x.ts", "ci/index.ts", "ci/probe-x.ts", "contract/src/ids.ts"]);
   });
 });
