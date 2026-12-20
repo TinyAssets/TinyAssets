@@ -276,5 +276,9 @@ that run's `passed-json` artifact byte for byte; `sandbox/wrangler.jsonc` pins t
 `platform.json` `forward.changes` gains its eleventh entry, the eighth naming the sandbox
 (`-f8`).
 
-- [ ] live: the next stage deploy runs its pair check on s5a015cb6e45fe005 and deploys the
-  sandbox at 100% at once, marked `-f8`; the canary's full run then ends `completed`.
+- [x] live: the next stage deploy runs its pair check on s5a015cb6e45fe005 and deploys the
+  sandbox at 100% at once, marked `-f8`; the canary's full run then ends `completed`. Done
+  (run 50588253237 on main 1adc1be5b: the pair
+  `tinyassets-sandbox:s5a015cb6e45fe005-r84790c460cfde88e-p584d2f81833db988`, its runner
+  moved since the pin's pair, passed its standing checks; the sandbox served at 100% at once as
+  `-f8`, and the canary's full run 50591739866 passed).
