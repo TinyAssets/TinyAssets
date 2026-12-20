@@ -50,7 +50,8 @@ Each read 2026-12-19.
    "whole". It needs its own research on staging a page's bytes (Fact 14), so it splits.
 5. A change to `contract/src/limits.ts` moves the sandbox image's recipe: the engines'
    install bundle takes the module in, and esbuild keeps each derived export (`CLIENT_WAIT_MS
-   / 2`). `POST_WAIT_MS` there failed the template test; #6122 met the same. Owed below.
+   / 2`). `POST_WAIT_MS` there failed the template test; #6122 met the same. Done since
+   (`image-limits-link.md`).
 
 ## Decisions
 
@@ -177,7 +178,7 @@ outbox, and main's harness names `fake-erasures.ts`).
   rather than waiting out `POST_WAIT_MS` on each line (the rv recorder timed out on it).
 - Fixed, a stale proof: the `postmaster` commitment cited tests of the removed `call`; it now
   cites the queue's.
-- Left, owed: Found 4 and 5 below.
+- Left, owed: Found 4 below (Found 5 is done: `image-limits-link.md`).
 - The diff adds no shim, alias, copy of a value, one-caller parameter, test-only hook,
   optional binding or special case.
 
@@ -364,6 +365,14 @@ Mutations, one a fix, each run once and restored:
   unit (decision 5): with the first sender of a visitor write, S6's visiting players
   (`untangle/s6-app-serving-3`, for an app a census counts: `s6-app-serving-2.md`) or S4's
   group rooms (`tasks.md` Step 20), whichever lands first.
-- [ ] The image's install takes in `contract/src/limits.ts` and keeps each derived export, so
+- [x] ~~The image's install takes in `contract/src/limits.ts` and keeps each derived export, so
   a new derived limit moves the image's recipe and its pin (Found 5): the install reads only
-  what it needs, researched first; on branch `untangle/image-limits-link`.
+  what it needs, researched first; on branch `untangle/image-limits-link`.~~ Done
+  (`image-limits-link.md`): the contract's and the sources' packages declare their `src/`
+  modules free of side effects, held by `ci/kit/module-state.ts` (no statement there runs
+  code at load) and `ci/guards/side-effects.test.ts` (no import is there for its effect
+  alone, and the flag reaches `src/` alone), so the bundler leaves out a module the install
+  does not read; the lease's two limits are
+  `contract/src/lease.ts`'s, the install's one read of a limit. An unread limit in
+  `limits.ts` moves no install byte (`template.test.ts`); this change's own recipe move needs
+  its own build, owed there.

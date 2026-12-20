@@ -37,7 +37,8 @@ import {
 
 import { servedOf, SqlKeeper, staleRefusal } from "../../contract/src/control";
 import { Refusal } from "../../contract/src/refusal";
-import { LEASE_TTL_S, SIGNIN_PASTE_MAX } from "../../contract/src/limits";
+import { LEASE_TTL_S } from "../../contract/src/lease";
+import { SIGNIN_PASTE_MAX } from "../../contract/src/limits";
 import { OWNER } from "./authority";
 import type { OwnerStorage } from "./gate";
 import { isPrintable } from "../../contract/src/text";

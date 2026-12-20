@@ -21,9 +21,14 @@
  */
 import { OWNER_TREES, within } from "../../contract/src/paths";
 
-/** The refusal of a change to an `OWNER_TREES` path under a grant the owner narrowed. */
-export const AGENTS_OWNER_ONLY =
-  `a grant the owner narrowed changes nothing in ${OWNER_TREES.join(", ")}`;
+/**
+ * The refusal of a change to an `OWNER_TREES` path under a grant the owner narrowed, built
+ * when said: its list's joining is a call, which no module runs at load
+ * (`ci/kit/module-state.ts`).
+ */
+export function agentsOwnerOnly(): string {
+  return `a grant the owner narrowed changes nothing in ${OWNER_TREES.join(", ")}`;
+}
 
 /** Whether `path` is in a tree only the owner's own authority changes. */
 export function ownersOnly(path: string): boolean {
