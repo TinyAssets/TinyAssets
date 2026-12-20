@@ -258,11 +258,13 @@ route probe's honest engines (`test:sizes`, Gemini's answer 1 MiB), and the devi
   check, runner `975d317d…` of main 5c619ec26 on the pinned s5b3331b3841fc566, ran the
   route probe for every engine and provider, 13 of 13 `ok`, each real CLI's three turns
   answering and its fourth refusing a session its place does not hold).
-- [ ] The runner's own Node commands exit by `process.exit(code)` right after writing their
+- [x] The runner's own Node commands exit by `process.exit(code)` right after writing their
   answer to stdout, which a pipe or socket cuts past its buffer as Gemini's CLI was cut (the
   Node note above): `sandbox/runner/runner.ts` `main` (the sync agent's report, read by a run's
   runner, "whole, however many paths"; the carry and state answers, read by the Worker
   through envd), `sandbox/runner/probes.ts`, `sandbox/runner/hook-entry.ts`,
   `desktop/runner/hook-entry.ts`, `sandbox/template/checks.ts`, `sandbox/pause-probe.ts` and
   `deploy/canary.ts`. Each exits only once its stdout drained, researched first, with a test of
-  an answer past 300 KiB arriving whole (`untangle/runner-exit-drained`).
+  an answer past 300 KiB arriving whole (`untangle/runner-exit-drained`). Done: each ends by
+  the core's `exitDrained`, the deploy kit's failure paths too, held by the exits guard; the
+  hook program's 1000 KiB answer arrives whole (`runner-exit-drained.md`).

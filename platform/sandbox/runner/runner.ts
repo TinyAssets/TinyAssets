@@ -138,6 +138,7 @@ import { CARRY_FILE, CARRY_MAX_BYTES, type CarryAnswer, CODE_SUFFIX, type Comman
 import { engineEnv } from "./core/engine-env";
 import { dropHome, generationsDir, homeOf, keepHome, locksDir, nextGeneration, readJson, record,
          sortedWalk, storeDir, storeHome, systemOf, withStore } from "./core/session";
+import { exitDrained } from "./core/exit";
 import { spawnFollowed, stdoutOf } from "./core/follow";
 import { type Bounded, KILLED_BY_TERM, spawnBounded } from "./core/spawn";
 import { loginFiles, withRunUser } from "./run-user";
@@ -2155,9 +2156,28 @@ export async function main(argv: readonly string[]): Promise<number> {
   return HANDLERS[command as keyof typeof HANDLERS](args);
 }
 
+/**
+ * Every warning printed as Node prints it (its own listeners) but an ExperimentalWarning: Node
+ * prints `node:sqlite`'s a tick after the module loads, so after a quick command's own last
+ * line on stderr, which the Worker reads as its why (`control.ts` `answered`), now that the
+ * exit waits for stderr (`runner-exit-drained.md`). A deprecation or a listener leak is said.
+ */
+export function quietExperimental(): void {
+  const printing = process.listeners("warning");
+  process.removeAllListeners("warning");
+  process.on("warning", (warning) => {
+    if (warning.name !== "ExperimentalWarning") {
+      for (const print of printing) {
+        print(warning);
+      }
+    }
+  });
+}
+
 if (process.argv[1] !== undefined && /runner\.(?:mjs|ts|js)$/.test(process.argv[1])) {
-  main(process.argv.slice(2)).then((code) => process.exit(code), (error: unknown) => {
+  quietExperimental();
+  main(process.argv.slice(2)).then(exitDrained, (error: unknown) => {
     process.stderr.write(`ta-runner: ${String(error)}\n`);
-    process.exit(1);
+    exitDrained(1);
   });
 }
