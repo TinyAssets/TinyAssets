@@ -354,10 +354,12 @@ Mutations, one a fix, each run once and restored:
 
 ## Owed
 
-- [ ] `package_copy` from another owner: the installer pages through the publisher's
+- [x] `package_copy` from another owner: the installer pages through the publisher's
   `publishedFiles` through the outbox and lands the copy whole, verbatim and its own; its
   shape for staging a page's bytes researched first (Found 4); then the `packages` row moves
-  to its proven state; on branch `untangle/package-directory-3`.
+  to its proven state; on branch `untangle/package-directory-3`. Done: a stage the copy lands
+  from in one unit (owner migration 60), the outbox carrying a request, the `packages` row
+  `proven-by-test-only` (`package-directory-3.md`).
 - [ ] The recipient's dedupe of a visitor's write on (sender, id), recorded in that write's own
   unit (decision 5): with the first sender of a visitor write, S6's visiting players
   (`untangle/s6-app-serving-3`, for an app a census counts: `s6-app-serving-2.md`) or S4's
