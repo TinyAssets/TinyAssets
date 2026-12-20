@@ -13,7 +13,7 @@ import type { OwnerDO } from "../src/owner-do";
 import { type RunReceipt, runMeter } from "../src/runs";
 import { GRANT_LIMITS } from "../src/grants";
 import {
-  BILLED_KEPT, BILLED_WINDOW_S, DAYS_KEPT, LIVE_KEPT, meterRead, SandboxTime,
+  BILLED_KEPT, BILLED_WINDOW_S, DAYS_KEPT, LIVE_KEPT, meterRead, SandboxTime, sandboxTimeDoors,
 } from "../src/sandbox-time";
 import { rig } from "./ledger-support";
 import { gated } from "./gateway-support";
@@ -227,12 +227,19 @@ describe("E2B's billed executions", () => {
     expect(days.reduce((sum, day) => sum + day.unverified_executions, 0)).toBe(1);
   });
 
-  it("holds an event's and an execution's id to a shape only, no column keeping either",
-     async () => {
+  it("holds an event's and an execution's id to a shape only, no column keeping either, and " +
+     "a sandbox's id to its column's width", async () => {
     const r = await rig();
-    expect(await r.stub.sandboxBilled(event({ id: "e".repeat(200),
-                                              execution_id: "x".repeat(200) }) as never))
+    expect(await r.stub.sandboxBilled(event({ id: "e".repeat(129),
+                                              execution_id: "x".repeat(129) }) as never))
       .toEqual({ counted: true });
+    expect(await r.stub.sandboxBilled(event({ execution_id: "exec-w",
+                                              sandbox_id: "s".repeat(128) }) as never))
+      .toEqual({ counted: true });
+    // Refused before the object is reached: the door's own check, called as the object would.
+    await expect(sandboxTimeDoors.sandboxBilled({ gone: () => false } as never, {
+      request: event({ execution_id: "exec-s", sandbox_id: "s".repeat(129) }) } as never))
+      .rejects.toThrow("a billed sandbox event is out of shape");
     // An authority is the contract's, as the sandbox Worker holds a lease's.
     expect(await r.stub.sandboxBilled(event({ authority: "c".repeat(63) + "0",
                                               execution_id: "exec-2" }) as never))
