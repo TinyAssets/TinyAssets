@@ -154,11 +154,12 @@ on the built tree, restored after:
 - [ ] `untangle/owner-bound-widths`: the owner-bound guard's terms read each width a frozen
   bound names from it (an agent's, a session id's, a grant id's, a connection's name), each
   figure's column named, so a migration that changes a bound moves its cost.
-- [ ] Its image built and pinned: the contract files this change moves are bundled in the
+- [x] Its image built and pinned: the contract files this change moves are bundled in the
   sandbox image, so `sandbox/guards/template.test.ts` `RECIPE` moves (after #6149, to
   `9802d1ba...`); it rides `fsafe-commit-temp.md`'s owed build, which takes the tag of
   whatever later recipe change rides the same build
-  (`land/template-pin-fsafe-commit-temp`).
+  (`land/template-pin-fsafe-commit-temp`). Done: run 50562968932 on main 303d1606f built
+  this change's recipe, pinned as `template-pin.md`'s "The pin to s5b3331b3841fc566".
 
 ## Sources
 
