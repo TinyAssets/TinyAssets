@@ -15,7 +15,7 @@
  * writes, what the runner answers and what it reads of the owner's (`guards/answer-reads.test.ts`)
  * are held to its record. The runner reports its own protocol in `state`.
  */
-import { LEASE_TTL_S } from "../../contract/src/limits";
+import { LEASE_TTL_S } from "../../contract/src/lease";
 
 import runnerSpeaks from "./runner-speaks.json" with { type: "json" };
 import speaks from "./speaks.json" with { type: "json" };
