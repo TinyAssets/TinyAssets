@@ -553,10 +553,11 @@ export interface DoorMethods<H> {
     Promise<AnswerIn<H, "fileRestore">>;
   /**
    * Copy a package as a new agent: its folder, whole, to /workspace/agents/<agent>, then change the
-   * copy as files. A package is an agent's folder (agent.json, AGENTS.md, SOUL.md, skills,
-   * mcp.json, hooks.json) with a manifest.json of its description; the owner's main is one. Nothing
-   * is written when an agent of that name exists (exists) or a file of the package does not read
-   * (naming it).
+   * copy as files. With owner, the package is one another owner publishes (package_list), copied
+   * whole as their files stand when it is read. A package is an agent's folder (agent.json,
+   * AGENTS.md, SOUL.md, skills, mcp.json, hooks.json) with a manifest.json of its description; the
+   * owner's main is one. Nothing is written when an agent of that name exists (exists) or a file of
+   * the package does not read (naming it).
    */
   packageCopy(binding: Binding, request: RequestIn<H, "packageCopy">):
     Promise<AnswerIn<H, "packageCopy">>;

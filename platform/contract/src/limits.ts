@@ -276,6 +276,13 @@ export const GRANT_ID_CHARS = 128;
  * (`owner/src/outbox.ts`), a name the owner gives.
  */
 export const PRINCIPAL_CHARS = 512;
+/**
+ * A request an owner's act posts to another owner's door, as JSON, in UTF-8 bytes
+ * (`owner/src/outbox.ts` `post`): a package's next page at its widest (`packages.ts`), its
+ * name (`AGENT_ID_CHARS`), its cursor (a path of `MAX_PATH_BYTES`, each byte at JSON's widest
+ * escape, six), its offset and state, and their names, 24,830 in all.
+ */
+export const POST_REQUEST_BYTES = 25_000;
 /** The longest path an egress request names, as its row keeps it: visible ASCII. */
 export const EGRESS_PATH_MAX = 2048;
 /** An API key's name, in code points (`owner/src/keys.ts`; the doors say the same). */
