@@ -230,7 +230,7 @@ On the new open `untangle/limits-literals-rest` line in `limits-literals.md`: th
 four left, in three files (Untangle check), the gateway's and the sources' (the next slice),
 then the rest it names. And the image (decision 6):
 
-- [ ] `sandbox-template.yml mode=build` on `main`, a build after #6150's (run 50562968932),
+- [x] ~~`sandbox-template.yml mode=build` on `main`, a build after #6150's (run 50562968932),
   builds the tree's image tag at this PR's merge, or a later recipe's, and passes its standing
   checks; then its `passed-json` artifact, byte for byte, as `template/passed.json`'s new entry,
   the pin in `sandbox/wrangler.jsonc`, and the next `deploy/platform.json` `forward.changes`
@@ -238,7 +238,9 @@ then the rest it names. And the image (decision 6):
   (`land/template-pin-limits-literals`). The build runs on `main` alone with the `production`
   environment's E2B key, and spends: a founder-approved dispatch, which one build can share with
   any other recipe change merged before it. (#6149's image was built in run 50562968932 and
-  pinned by #6155, so no pin of it is owed.)
+  pinned by #6155, so no pin of it is owed.)~~ Done: run 50580121913 on main 33580e163 built
+  `tinyassets-sandbox:s5a015cb6e45fe005`, pinned in `template-pin.md`'s "The pin to
+  s5a015cb6e45fe005".
 
 ## Sources
 
