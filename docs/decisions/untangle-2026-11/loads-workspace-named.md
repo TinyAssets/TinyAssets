@@ -36,7 +36,8 @@ dbf2e9454, with #6181's head 75e8fcff3 (open, draft).
 - **#6181's side.** It reads package-named specifiers in the closure walk (`pathImports`,
   `resolved`, which keys from `platform/` by `posix.relative("platform", named)`), and leaves
   `relativeLoads`, `pathOf` and `landing` as main has them. This change touches none of its
-  lines, so the two merge in either order.
+  lines, so the two merge in either order (`git merge-tree` with its head: no conflict), and
+  neither depends on the other; the merged tree leaves one helper dead (Owed).
 
 ## Decisions
 
@@ -73,6 +74,10 @@ half; its `dryRun` takes `loads` injected, which `cutover.test.ts` already cover
 
 ## Owed
 
+- [ ] Whichever of #6181 and `untangle/loads-workspace-named` lands second: delete
+  `relativeImports` (`ci/kit/imports.ts`). The two merge without a conflict, but #6181's
+  walk reads `pathImports` and this change's reader `specifiers`, so the merged tree leaves
+  it with no caller, which neither `tsc` nor a guard reports.
 - [ ] `untangle/walk-path-loads`, once #6181 is on main: the closure walk (`walk`) reads its
   edges through `pathLoads` (`root` `"platform"`, `has` by `all` or disk), so the walk's own
   extension tries (`SCRIPTS`, `/index.ts`) and `resolved`'s package-named conversion stop
