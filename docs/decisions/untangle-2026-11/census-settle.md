@@ -189,28 +189,44 @@ writer, researched first. Read at `7e0d0fdfc`:
 
 ## Proof
 
-Tests first, run against main's `rules.ts` before the rules: both new tests failed (the census
-refused all 6 entries, `unknown_entry: 6`; `ruleOf` gave the consents copy no rule). Then the
-rules: `npm run test -w import`, 11 files, 278 tests pass.
+Tests first, each run against the code before its change and failing there. Then
+`npm run test -w import`: 11 files, 281 tests pass.
 
-- `guards/census.test.ts` "drops what the old code left beside its own files in a center and
-  its sessions folder, and refuses a name one step off each": a center holding the consents
-  copy (a store of the `effector_consents` table) and the four old locks, empty, and a sessions
-  folder holding a resume lock beside its record: `ready`, no problem, none carried. Then a
-  lock of a lock, another suffix and 31 hex: 3 `unknown_entry` (`center/#: 2`,
-  `sessions/#: 1`).
-- `guards/rules.test.ts` "drops what the old code left beside its own files, by each writer's
-  exact name ...": each name's rule where its writer wrote it and nowhere else; a resume lock
-  of 31, 33 or capital hex, or with `.tmp` after, has none; nor does a copy of the consents copy,
-  a lock's temporary or another case.
-- "refuses a copy the old code made of a store under any suffix" holds a copy of the consents
-  copy (`.premigration.bak-1`) where it held the consents copy: refused still, as decision 12
-  says of a suffix no rule names.
+- Decisions 1 to 3, against main's `rules.ts`: both tests failed (the census refused all 6
+  entries, `unknown_entry: 6`; `ruleOf` gave the consents copy no rule).
+  - `guards/census.test.ts` "drops what the old code left beside its own files in a center
+    and its sessions folder, and refuses a name one step off each": a center holding the
+    consents copy (a store of the `effector_consents` table) and the four old locks, empty,
+    and a sessions folder holding a resume lock beside its record: `ready`, no problem, none
+    carried. Then a lock of a lock, another suffix and 31 hex: 3 `unknown_entry`
+    (`center/#: 2`, `sessions/#: 1`).
+  - `guards/rules.test.ts` "drops what the old code left beside its own files, by each
+    writer's exact name ...": each name's rule where its writer wrote it and nowhere else; a
+    resume lock of 31, 33 or capital hex, or with `.tmp` after, has none; nor does a copy of
+    the consents copy, a lock's temporary or another case.
+  - "refuses a copy the old code made of a store under any suffix" holds a copy of the
+    consents copy (`.premigration.bak-1`) where it held the consents copy: refused still, as
+    decision 12 says of a suffix no rule names.
+- Decision 4, against `7e0d0fdfc`: the census test failed (`ready` false).
+  - `census.test.ts` "drops a folder no rule names at the shared root whose whole tree holds
+    folders alone, whatever its name, and refuses one holding a file, a link or anything
+    else": an empty dotted folder, one holding 3 folders, one of a center id's characters
+    holding a folder, and `.agents` (a platform name elsewhere) holding folders: `ready`. Then
+    a file 3 folders down, a link below, a file at the top and a link to a folder of folders:
+    4 `unknown_entry`, `shared/#: 4`.
+  - "takes a folder of folders by its shape at the shared root alone": one in a sessions
+    folder is refused (`sessions/#: 1`).
+  - `rules.test.ts` "leaves a folder the move emptied of every file at the shared root to one
+    named rule (`MOVE_LEFT`), there alone, never a default": `moveLeft` answers it at
+    `SHARED` alone, and `ruleOf` still answers `null`.
+  - Three tests used an empty folder at the shared root as their refused example (`.npm`,
+    `old universe`, `notes` and `status`); each now holds a file, so each still tests what it
+    did (a platform name out of place, a place and shape, no owner's name said).
 
 ## Mutations
 
-Each run against `guards/rules.test.ts` and `guards/census.test.ts` (90 tests), then restored
-(the diff checked unchanged after); each failed a test:
+Each run against `guards/rules.test.ts` and `guards/census.test.ts`, then restored (the diff
+checked unchanged after); each failed a test:
 
 | Mutation | Failed |
 |---|---|
@@ -222,6 +238,12 @@ Each run against `guards/rules.test.ts` and `guards/census.test.ts` (90 tests), 
 | A resume lock of 31 or 32 hex | 2 |
 | A resume lock of any case | 1 |
 | A resume lock unanchored at its end | 1 |
+| No folder of folders taken | 1 |
+| `MOVE_LEFT` taken at every level | 3 |
+| Only the folder's top level read | 2 |
+| A link read as a folder | 1 |
+| A file at the shared root's top taken | 3 |
+| An empty folder alone taken (no folder below) | 1 |
 
 ## Untangle check
 
@@ -230,10 +252,15 @@ Each run against `guards/rules.test.ts` and `guards/census.test.ts` (90 tests), 
   resume lock in `SESSIONS` `MINTED_IN` beside its record's family. No second list: the names
   the census may print are still `rules.ts`'s own, and `published` now holds the five exact
   names, which are the platform's.
-- No default: each rule is an exact name or a minted family by its writer's grammar; the shared
-  root's 4 are left refused rather than taken by shape.
-- A stale test changed, not kept: the suffix test's consents copy is now ruled, so it holds a
-  copy of that copy, the shape it was there to refuse.
+- One shape for a folder the move left, named once: `MOVE_LEFT` in `rules.ts` beside
+  `OWNER_NAMED`, held where `moveLeft(at)` says, as `ownerNamed(at, name)` is; `visitLevel`,
+  the one walk the census and the bundle builder share (`fleetStores`), asks it for a name no
+  rule gives. `ruleOf` never answers it, so nothing that asks whether a rule claims a name is
+  misled. `rules.ts`'s header names both exceptions.
+- No default: each rule is an exact name, a writer's grammar, or the one named shape; a folder
+  holding anything but folders is refused as before.
+- Stale tests changed, not kept: the suffix test's consents copy, now ruled, is a copy of that
+  copy; three tests' empty shared folders, now dropped, each hold a file.
 - No special case, shim, fallback or test-only hook added.
 
 ## Checked and left
@@ -246,8 +273,15 @@ Each run against `guards/rules.test.ts` and `guards/census.test.ts` (90 tests), 
   history missed the resume lock; it is corrected here, not there.
 - The dotted locks' rule (`PLATFORM_NAMES`) and the old names' stay apart: one is
   `classify`'s platform list, the other names history's writers.
+- `MOVE_LEFT` drops a folder of folders without a count in the report, as every `drop` and
+  `hollow` folder is: nothing in it is a file, and the final backup keeps it.
+- A name not UTF-8 at the shared root is refused before any rule is asked, at every level, and
+  stays so whatever it holds.
+- `census-ready.md` decision 8 now points to decision 4 for the shared root's folders of
+  folders; `census-ready-2.md`'s `hollow` (decision 2) is unchanged: a named folder there is
+  walked file by file, a folder of folders under any other name is dropped whole.
 
 ## Owed
 
-None of its own. `census-ready.md` owes the census that shows the 18 gone and the shared
-root's 4, with their question.
+None of its own. `census-ready.md` owes the census that shows the 18 and the 3 gone, and the
+commons wiki's call (decision 5).

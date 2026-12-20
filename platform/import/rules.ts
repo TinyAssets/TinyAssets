@@ -2,9 +2,10 @@
  * Rule 0 of the cutover import (`import_research.md` §2): a reviewed rule for every store,
  * table and entry the old stack keeps, so the census and the bundle builder never guess.
  * A store, table or entry no rule names stops that owner loudly; it is never read as a
- * default. The one exception is a rule of its own with its reason: a name the owner or their
- * agent gave at the image root or a center's top is theirs (`OWNER_NAMED`). Every rule says
- * what the import does with it:
+ * default. The two exceptions are rules of their own with their reasons: a name the owner or
+ * their agent gave at the image root or a center's top is theirs (`OWNER_NAMED`), and a folder
+ * at the shared root holding folders alone is what the owner-box move left (`MOVE_LEFT`). Every
+ * rule says what the import does with it:
  *
  * - `carry`: written live into the owner's object (admission, tier, the policy and the
  *   collections), and kept in the owner's archive beside it;
@@ -912,7 +913,7 @@ export function published(name: string): boolean {
  * is the platform's out of place, never taken by it: refused, by its name; and so is a name
  * made from one (`fromPlatform`: an orphan store's log, a copy, a temporary, a lock), by its
  * digest, since what was appended may carry a tag no rule publishes. At every other level a name no
- * rule gives is refused.
+ * rule gives is refused, but a folder of folders at the shared root (`MOVE_LEFT`).
  */
 export const OWNER_NAMED: UserRule = user("what the owner or their agent named: owner-made " +
   "names are the owner's files, carried verbatim (Fact 9), since dropping them cannot be " +
@@ -927,6 +928,24 @@ const OWNED_AT: ReadonlySet<Level> = new Set([ROOT, CENTER]);
 export function ownerNamed(at: Level, name: string): UserRule | null {
   return OWNED_AT.has(at) && ruleOf(at, name) === null && madeFrom(at, name) === null
     ? OWNER_NAMED : null;
+}
+
+/**
+ * The one rule for a folder no rule names at the shared root, taken only when every entry
+ * below it, at any depth, is a folder: what the owner-box move left of a folder it could not
+ * place (`box_layout_migration.py` `classify`: an `unknown_dir`'s every file `dropped`, which
+ * `_publish_cutover` unlinked, its folders kept). Its name may be an owner's, but nothing in it
+ * is a file. A folder holding any file, link or other entry is refused as before.
+ */
+export const MOVE_LEFT: HollowRule = hollow("what the owner-box move left of a folder it could " +
+  "not place, its files unlinked: folders alone, kept in the final backup");
+
+/**
+ * `MOVE_LEFT` where it holds (the shared root, the old data root), else `null`. `ruleOf` never
+ * answers it: the walk takes it only for a folder that holds folders alone.
+ */
+export function moveLeft(at: Level): HollowRule | null {
+  return at === SHARED ? MOVE_LEFT : null;
 }
 
 /**

@@ -13,8 +13,8 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
 import {
-  ACCOUNT, CENTER, type EntryRule, type Level, OWNER_NAMED, ownerNamed, platformNamed, published,
-  ROOT, ruleOf, SESSIONS, SHARED, tableUse,
+  ACCOUNT, CENTER, type EntryRule, type Level, MOVE_LEFT, moveLeft, OWNER_NAMED, ownerNamed,
+  platformNamed, published, ROOT, ruleOf, SESSIONS, SHARED, tableUse,
 } from "../rules";
 
 function rules(level: Level, at = ""): [string, EntryRule][] {
@@ -138,6 +138,17 @@ describe("rule 0", () => {
     for (const level of [SHARED, ACCOUNT, SESSIONS]) {
       expect(ownerNamed(level, "chapter-1.md")).toBeNull();
     }
+  });
+
+  it("leaves a folder the move emptied of every file at the shared root to one named rule " +
+     "(`MOVE_LEFT`), there alone, never a default", () => {
+    expect(MOVE_LEFT.kind).toBe("hollow");
+    expect(moveLeft(SHARED)).toBe(MOVE_LEFT);
+    for (const level of [ACCOUNT, ROOT, CENTER, SESSIONS]) {
+      expect(moveLeft(level)).toBeNull();
+    }
+    // Not a default: `ruleOf` still answers that no rule of the shared root gives such a name.
+    expect(ruleOf(SHARED, "old-universe_1")).toBeNull();
   });
 
   it("tells a name a level's rule gives the platform's own entries from an owner's", () => {

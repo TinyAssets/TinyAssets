@@ -600,7 +600,9 @@ describe("rule 0", () => {
     writeFileSync(join(f.tree(BOB), "main", ".gitconfig"), "[user]\n");
     mkdirSync(join(f.tree(BOB), "status.json"));
     writeFileSync(Buffer.concat([Buffer.from(join(f.tree(BOB), "main") + "/"), BAD_NAME]), "odd");
+    // A folder holding a file: one of folders alone is the move's leftover (`MOVE_LEFT`).
     mkdirSync(join(f.work, "data", "_data", ".npm"));
+    writeFileSync(join(f.work, "data", "_data", ".npm", "cache"), "x");
     const { report, table } = census(f.copy, TIERS);
     expect(report["problems"]).toEqual({ unknown_entry: 4 });
     expect(unknownEntries(report)).toEqual({ "center/.gitconfig": 1, "center/#": 1,
@@ -630,8 +632,10 @@ describe("rule 0", () => {
     mkdirSync(join(f.tree(BOB), "drafts"));
     writeFileSync(join(f.tree(BOB), "drafts", "status.json"), "{}");
     mkdirSync(join(f.work, "data", "_data", "old universe"));
+    writeFileSync(join(f.work, "data", "_data", "old universe", "page.md"), "x");
     for (const path of [badPath, join(main, ".subscription_state.db-wal"), join(main, legacy),
                         join(f.tree(BOB), "drafts", "status.json"), join(f.tree(BOB), "drafts"),
+                        join(f.work, "data", "_data", "old universe", "page.md"),
                         join(f.work, "data", "_data", "old universe")]) {
       aged(path);
     }
@@ -648,9 +652,9 @@ describe("rule 0", () => {
       ["unknown_center root/#: letters, digits, - and _ alone (a center id's characters), a " +
         "folder, below it 1 file, 0 folders, 0 other entries and 0 SQLite stores, under 1 KiB, " +
         `at its top 1 name a center's rules give and 0 a sessions folder's, ${age}`]: 1,
-      ["unknown_entry shared/#: another name, a folder, below it 0 files, 0 folders, 0 other " +
-        "entries and 0 SQLite stores, 0 bytes, at its top 0 names a center's rules give and 0 " +
-        `a sessions folder's, ${age}`]: 1,
+      ["unknown_entry shared/#: another name, a folder, below it 1 file, 0 folders, 0 other " +
+        "entries and 0 SQLite stores, under 1 KiB, at its top 0 names a center's rules give " +
+        `and 0 a sessions folder's, ${age}`]: 1,
     });
     const bob = keyOf(BOB);
     const bad = Buffer.concat([Buffer.from("mnt/300002/main/"), BAD_NAME]).toString("hex");
@@ -687,6 +691,7 @@ describe("rule 0", () => {
     writeFileSync(join(f.tree(BOB), "workspace", "status.json"), "{}");
     for (const name of ["notes", "status"]) {
       mkdirSync(join(f.work, "data", "_data", name));
+      writeFileSync(join(f.work, "data", "_data", name, "page.md"), "x");
     }
     // A platform rule's name out of place, which `at` names, and a name made from a platform
     // name's stem, which no rule gives: neither said in its shape.
@@ -765,6 +770,36 @@ describe("rule 0", () => {
     const again = census(f.copy, TIERS);
     expect(again.report["problems"]).toEqual({ unknown_entry: 3 });
     expect(unknownEntries(again.report)).toEqual({ "center/#": 2, "sessions/#": 1 });
+  });
+
+  it("drops a folder no rule names at the shared root whose whole tree holds folders alone, " +
+     "whatever its name, and refuses one holding a file, a link or anything else", () => {
+    const f = fresh();
+    const shared = join(f.work, "data", "_data");
+    // What the move left of folders it could not place: every file unlinked, the folders kept.
+    // A name a platform rule gives elsewhere (`.agents`) is taken the same way.
+    for (const path of [".left-a", ".left-b/x", ".left-b/y/z", "old-universe_1/drafts",
+                        ".agents/deep/er"]) {
+      mkdirSync(join(shared, path), { recursive: true });
+    }
+    expect(census(f.copy, TIERS).ready).toBe(true);
+    // A file at any depth, a link below, a file at the top, a link to a folder of folders.
+    writeFileSync(join(shared, ".left-b", "y", "z", "note.md"), "x");
+    symlinkSync("/nowhere", join(shared, "old-universe_1", "drafts", "link"));
+    writeFileSync(join(shared, "loose"), "x");
+    symlinkSync(join(shared, ".left-a"), join(shared, "linked"));
+    const { report } = census(f.copy, TIERS);
+    expect(report["problems"]).toEqual({ unknown_entry: 4 });
+    expect(unknownEntries(report)).toEqual({ "shared/#": 4 });
+  });
+
+  it("takes a folder of folders by its shape at the shared root alone", () => {
+    const f = fresh();
+    // In a sessions folder and an account's, a name no rule gives is refused, whatever it holds.
+    mkdirSync(join(f.tree(ALICE), ".agent-sessions", "novel", "left", "x"), { recursive: true });
+    const { report } = census(f.copy, TIERS);
+    expect(report["problems"]).toEqual({ unknown_entry: 1 });
+    expect(unknownEntries(report)).toEqual({ "sessions/#": 1 });
   });
 
   it("drops the temporaries the old code's writes at the data root and in the broker's state " +

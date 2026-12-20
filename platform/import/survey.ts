@@ -30,7 +30,7 @@ import {
   type ErasureFacts, erasureFacts, imageTombstones, names, withImageFacts,
 } from "./erasure";
 import {
-  ACCOUNT, ACCOUNT_NAME, CENTER, CENTER_NAME, type EntryRule, type Level, ownerNamed,
+  ACCOUNT, ACCOUNT_NAME, CENTER, CENTER_NAME, type EntryRule, type Level, moveLeft, ownerNamed,
   platformNamed, PUBLISHED, PUBLISHED_APPS, published, ROOT, ruleOf, SESSIONS, SHARED, SIDECAR,
   type RowOwner, type StoreRule, tableUse, type Use,
 } from "./rules";
@@ -417,6 +417,9 @@ function visitLevel(dir: Buffer, rules: Level, where: string, visit: LevelVisit,
     }
     const rule: EntryRule | null = ruleOf(rules, value);
     if (rule === null) {
+      if (moveLeft(rules) !== null && foldersAlone(path)) {
+        continue;
+      }
       if (visit.other === undefined) {
         problems.push(refusedEntry("unknown_entry", unknownAt(where, name), path, rules, backup));
       } else {
@@ -473,6 +476,12 @@ function hollowFiles(path: Buffer, where: string, level: Level | null, problems:
       problems.push(refusedEntry("unknown_entry", unknownAt(where, name), child, null, backup));
     }
   }
+}
+
+/** Whether `path` is a folder every entry below which, at any depth, is a folder (`MOVE_LEFT`). */
+function foldersAlone(path: Buffer): boolean {
+  return lstatSync(path).isDirectory()
+    && entriesOf(path).every((name) => foldersAlone(at(path, name)));
 }
 
 /** The visit of a folder inside a level: its stores named by their path from the level. */

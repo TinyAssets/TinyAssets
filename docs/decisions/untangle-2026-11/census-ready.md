@@ -130,8 +130,10 @@ the engines' and tools' documented files, read here.
    the erasure read rely on, and a platform name out of place is still refused and named
    (decision 4), so platform junk is never carried silently. At every other level (the shared
    root, an account, a sessions folder, a folder a `dir` rule walks) a name no rule gives is
-   refused as before. The census counts what it carried, per level and nothing else:
-   `files.owner_named: { root, center }` in the report, `owner_named_root` and
+   refused as before. (Since `untangle/census-settle`, a folder at the shared root holding
+   folders alone is the move's leftover, dropped: `census-settle.md` decision 4.) The census
+   counts what it carried, per level and nothing else: `files.owner_named: { root, center }`
+   in the report, `owner_named_root` and
    `owner_named_center` per owner in the table; none of them is an `unknown_entry`.
 9. **Where it lands** (research above): `imported/<name>` from the root, `imported/<center>/<name>`
    from a center, walked as any owner's file is (`walkUser`: links listed, names a Windows
@@ -432,15 +434,16 @@ Each run against `guards/census.test.ts` and `guards/rules.test.ts`, then restor
   next `reh2` census once `untangle/census-host-read` merges; `checklist.md`).~~ That census
   ran as Actions run 50574054820 (main `69db7df54`), `unknown_entry: 22`. Its 18 at a center's
   top and in a sessions folder are platform files, each ruled from its writer in
-  `untangle/census-settle` (`census-settle.md` decisions 1 to 3). The shared root's 4 are no
-  platform file and no recorded decision settles them: recorded there by count and kind
-  ("The shared root's four"), owed below.
+  `untangle/census-settle` (`census-settle.md` decisions 1 to 3). Of the shared root's 4, the
+  3 folders holding no file are the move's leftovers, taken by shape (decision 4, the
+  coordinator's call); the commons wiki is owed below (decision 5).
 - [ ] Re-run `census` on `reh2` once `untangle/census-settle` merges: its `described` holds no
-  `center/#` and no `sessions/#` (live: the operator's dispatch).
-- [ ] The shared root's 4 `#` entries of run 50574054820 settled: what the import does with the
-  commons wiki's pages, and whether the shared root takes a folder holding no file whatever
-  its name (`census-settle.md`, "The shared root's four"; live: the founder's or the
-  coordinator's call, then its rule and a census).
+  `center/#` and no `sessions/#`, and at the shared root the commons wiki alone (live: the
+  operator's dispatch).
+- [ ] The shared root's commons wiki (1 `shared/#` of run 50574054820, 1489 files) settled: the
+  move dropped the record of each page's last writer, so per-page archiving cannot be done
+  from the copy; choose among the smallest sound shapes (`census-settle.md`, "The shared root's
+  four"; live: the coordinator's call, then its rule in a PR and a census).
 - [x] ~~Founder call: what the import does with entries an owner or their agent named at a
   center's or the image root's top, which no public rule can name and `rules.ts` forbids a
   default for, and whether an owner's entry that happens to carry a platform rule's name may
