@@ -134,11 +134,15 @@ figure that names none (a lump):
   (the mutation table below); the row holds every column, so the check reads the row. The
   bound is doubled, not raised by one, so a term that counts the wider of two bounds
   (`owner_backups`' lists) shows the move too.
-- **What it does not reach.** A width with no frozen bound stays a figure, named: a model's
-  256 (`runs.model`, `egress_reservations.served`, `connection_records.model`) and an E2B
-  sandbox's id's 128 (`sandbox_live.sandbox_id`) are owed frozen bounds on
-  `untangle/limits-literals-rest`; once one is in `SPELLED`, this check fails until its terms
-  read it, so the owed line's builder is shown the terms by the guard, not by a note.
+- **What it does not reach.** A width with no frozen bound stays a figure, named. An E2B
+  sandbox's id's 128 (`sandbox_live`'s row and its index key) gets its bound,
+  `SANDBOX_ID_CHARS`, from #6166 (`untangle/limits-literals-doors`), which closes main's owed
+  line for it (`limits-literals-frozen.md`'s `untangle/limits-literals-rest`, which #6171
+  re-owes to the doors, so the line moves with #6166); this branch, landing after #6166, reads
+  it (Review, 1 and 5). A model's 256 (`runs.model`, `egress_reservations.served`,
+  `connection_records.model`) stays owed on `untangle/limits-literals-rest`. Once a bound is in
+  `SPELLED`, this check fails until its terms read it, so its builder is shown the terms by the
+  guard, not by a note.
 
 ### Units
 
@@ -283,8 +287,13 @@ The review blocked on four findings, each fixed in 5a76a5a08; a fifth came from 
      connection's id), `agent_cards.source_ref` (the binder's source's reference, 64 as
      `outside_agents` counts it) and `digest` (SHA-256 hex), `outside_clients.name`
      (`grants.ts`, CLIENT_NAME code points), `egress_reservations.day` and `month`
-     (`money.ts` `periods`, 10 and 7), `wake_callbacks.agent_id` (the ledger's own id), and
-     `ledger_messages`' ids, room, client message id and parent (`ledger.ts`' validators).
+     (`money.ts` `periods`, 10 and 7), `wake_callbacks.agent_id` (the ledger's own id),
+     `ledger_messages`' ids, room, client message id, parent and body's hash, and
+     `message_bodies`' id and room (`ledger.ts` mints or validates each), and (review 6168b)
+     `connection_flows`' `connection_id`, `session_id` and `verifier` (`connections.ts`
+     `#beginFlow`: a connection's id, the owner session's hash, a 43-character base64url
+     verifier). Every named table's text columns with no CHECK were listed from SQLite's makes
+     and each checked against its term's comment.
      None is owed: each has one writer that bounds it.
    - **One undercount found**: `agent_cards.request` was counted at `CARD_REQUEST_MAX` bytes,
      but it is that many code points (`registrations.ts` `codePoints`, the schema's check in

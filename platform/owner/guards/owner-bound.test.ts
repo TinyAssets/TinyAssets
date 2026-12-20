@@ -453,9 +453,9 @@ export function termsFor(bounds: Bounds = {}): Readonly<Record<string, Term>> {
     room_members: { rows: 2 * L.maxRooms, bytes: ROW + ROOM_ID + LEDGER_AGENT_ID,
                     by: "a pair's two members a room",
                     indexes: { room_members_by_member: key(LEDGER_AGENT_ID, ROOM_ID) } },
-    // Its ids, room, client message id and parent have no CHECK: `ledger.ts` validates each
-    // (ROOM_CHARS, CMID_CHARS, PARENT_CHARS code points; a sender an agent's id, a chain's root a
-    // message's).
+    // Its ids, room, client message id, parent and body's hash have no CHECK: `ledger.ts` mints
+    // or validates each (ROOM_CHARS, CMID_CHARS, PARENT_CHARS code points; a sender an agent's
+    // id, a chain's root a message's, the hash a SHA-256's hex).
     ledger_messages: { rows: L.maxMessages,
                        ...record({
                          seq: NUMBER, message_id: F.MESSAGE_ID_CHARS, room_id: 4 * ROOM_CHARS,
@@ -471,7 +471,9 @@ export function termsFor(bounds: Bounds = {}): Readonly<Record<string, Term>> {
                                   sqlite_autoindex_ledger_messages_2: key(LEDGER_AGENT_ID,
                                                                           4 * CMID_CHARS),
                                   messages_done: key(NUMBER) } },
-    // A body past PLACE_BYTES is placed in R2 (ADR-035): the row keeps at most that much.
+    // A body past PLACE_BYTES is placed in R2 (ADR-035): the row keeps at most that much. Its
+    // id and room have no CHECK (the ledger mints the id; `ledger.ts` validates the room), nor
+    // its content id but the table's (64 hex).
     message_bodies: { rows: L.maxMessages,
                       ...record({ message_id: F.MESSAGE_ID_CHARS, room_id: 4 * ROOM_CHARS,
                                   body: F.PLACE_BYTES, created_at: NUMBER, body_bytes: NUMBER,
@@ -621,6 +623,8 @@ export function termsFor(bounds: Bounds = {}): Readonly<Record<string, Term>> {
                                       record: F.MODEL_RECORD_MAX, score: NUMBER }),
                           by: "maxModelsKept models across the connections, each its id and " +
                             "its record at the schema's ceiling, and its score" },
+    // Its connection, session and verifier have no CHECK: `connections.ts` `#beginFlow` writes
+    // a connection's id, the owner session's hash and a 43-character base64url verifier.
     connection_flows: { rows: CN.maxFlowRows,
                         ...record({ flow: 64, connection_id: 25, session_id: 64,
                                     verifier: 43, redirect_uri: 4 * F.REDIRECT_URI_MAX,
