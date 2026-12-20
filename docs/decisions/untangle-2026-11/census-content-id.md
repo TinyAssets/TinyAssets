@@ -111,7 +111,8 @@ still a fault that stops the census.
 - Considered and not built: a shared table of values bound in both storages, checked by an
   owner test and an import guard. The importer is deleted at the cutover
   (`import/vitest.config.ts`), and an owner test reaching the import's guards adds a link the
-  cutover must cut; the census guard holds the one value the census binds apart.
+  cutover must cut; `guards/sqlite.test.ts` holds each empty form the census binds apart, and
+  the census guard the one the files plane makes.
 - The diff adds no shim, alias, copy of a value, one-caller parameter, test-only hook,
   optional binding or swallowed error.
 
