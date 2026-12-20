@@ -141,7 +141,7 @@ import { describe, expect, it } from "vitest";
 
 import { readerProgram, SERVED } from "../kit/answer-reads";
 import {
-  closure, relativeLoads, unwrapped, walk, wrapper,
+  closure, pathLoads, unwrapped, walk, wrapper,
 } from "../kit/imports";
 import { type Hit, type Site, siteProblems, where } from "../kit/sites";
 import { KINDS, parse, platformConfigs, treeFiles, workerSources } from "../kit/sources";
@@ -371,8 +371,9 @@ function sources(): ReadonlyMap<string, string> {
 }
 
 /**
- * Whether a module `path` reaches by relative imports in `all`, itself among them, names one
- * of `CALLS`' packages: only there can the compiler resolve a member to that package's own.
+ * Whether a module `path` reaches by its loads in `all` (`pathLoads`), itself among them,
+ * names one of `CALLS`' packages: only there can the compiler resolve a member to that
+ * package's own.
  */
 function reachesCalls(path: string, all: ReadonlyMap<string, string>): boolean {
   const seen = new Set<string>();
@@ -387,7 +388,7 @@ function reachesCalls(path: string, all: ReadonlyMap<string, string>): boolean {
     if ([...CALLS.keys()].some((name) => text.includes(name))) {
       return true;
     }
-    queue.push(...relativeLoads(at, text, (each) => all.has(each)));
+    queue.push(...pathLoads(at, text, (each) => all.has(each), "platform"));
   }
   return false;
 }
@@ -1669,6 +1670,21 @@ describe("the no-model-call guard", () => {
     expect(calls.map((call) => call.pkg)).toEqual([
       PI_AI, PI_AI, PI_AI, PI_AI, PI_AI, UNRESOLVED, UNRESOLVED, UNRESOLVED,
       "@modelcontextprotocol/", "sampling"]);
+  });
+
+  it("finds a call on a receiver it cannot resolve where the module reaches pi-ai by a path, " +
+     "its workspace's package's too, and only there", () => {
+    const loose = "const loose: any = {}; void loose.complete(1);";
+    const overlay = {
+      "gateway/src/probe-named.ts": `import "@tinyassets/gateway/src/catalog";\n${loose}`,
+      "gateway/src/probe-relative.ts": `import "./catalog";\n${loose}`,
+      "gateway/src/probe-none.ts": loose,
+    };
+    const files = new Map(Object.entries(overlay));
+    expect(modelCalls(files, compiled(files, overlay))
+      .map((call) => `${call.file}:${call.line}: ${call.what} ${call.pkg}`)).toEqual([
+      "gateway/src/probe-named.ts:2: complete unresolved",
+      "gateway/src/probe-relative.ts:2: complete unresolved"]);
   });
 
   it("finds each reach of the network by its type: a fetch whose body it does not read, called " +

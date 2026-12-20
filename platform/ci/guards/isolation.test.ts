@@ -11,7 +11,7 @@ import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-import { closure, inlineImports, layerProblems, layersOf, repoLinks, repoScripts }
+import { closure, inlineImports, layerProblems, layersOf, pathLoads, repoLinks, repoScripts }
   from "../kit/imports";
 import { INLINE, type Layer, LAYERS, type WorkerAlso } from "../kit/layers";
 import { type Owed, owedLists, ratchet, unheld } from "../kit/owed";
@@ -609,5 +609,18 @@ describe("the banned names' closure", () => {
       ["contract/src/refusal.ts", "export class Refusal {}"]]);
     expect([...closure("doors", sources).keys()]).toEqual(["doors/src/probe.ts",
       "ci/guards/fixtures/helper.ts", "contract/src/refusal.ts"]);
+  });
+});
+
+describe("the loads the exits guard, the model-calls guard and the dry run read", () => {
+  it("land each path, a workspace's package's too, in the keys each caller holds", () => {
+    const text = ['import "./b";', 'import ".";', 'import "@tinyassets/contract/src/ids";',
+                  'import "vitest";'].join("\n");
+    const has = (keys: readonly string[]) => (path: string) => keys.includes(path);
+    expect(pathLoads("platform/ci/a.ts", text,
+                     has(["platform/ci/b.ts", "platform/ci/index.ts"]), ""))
+      .toEqual(["platform/ci/b.ts", "platform/ci/index.ts", "platform/contract/src/ids.ts"]);
+    expect(pathLoads("ci/a.ts", text, has(["ci/b.ts", "ci/index.ts"]), "platform"))
+      .toEqual(["ci/b.ts", "ci/index.ts", "contract/src/ids.ts"]);
   });
 });

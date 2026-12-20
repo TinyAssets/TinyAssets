@@ -23,7 +23,7 @@ import { extname } from "node:path";
 import ts from "typescript";
 import { describe, expect, it } from "vitest";
 
-import { relativeLoads } from "../kit/imports";
+import { pathLoads } from "../kit/imports";
 import { DRAINED_EXIT } from "../kit/layers";
 import { type Hit, type Site, siteProblems } from "../kit/sites";
 import { KINDS, parse, treeFiles } from "../kit/sources";
@@ -112,6 +112,18 @@ function exits(files: ReadonlyMap<string, string>): Hit[] {
   return hits;
 }
 
+/** Each module of `all` (from the repository root) that loads `exitDrained`, from `platform/`. */
+const drainers = (all: ReadonlyMap<string, string>): string[] => [...all]
+  .filter(([path, text]) => extname(path) in KINDS
+          && pathLoads(path, text, (each) => all.has(each), "").includes(DRAINED_EXIT))
+  .map(([path]) => path.slice("platform/".length));
+
+/** Of `drainers(all)`, each that `sources()` does not read and that is no test. */
+function unread(all: ReadonlyMap<string, string>): string[] {
+  const read = sources();
+  return drainers(all).filter((path) => !read.has(path) && !NOT_SOURCE.test(path));
+}
+
 describe("the exits guard", () => {
   it("finds an exit no table allows only where `EXITS` allows it", () => {
     expect(siteProblems(exits(sources()), EXITS, "EXITS", "exits")).toEqual([]);
@@ -119,12 +131,20 @@ describe("the exits guard", () => {
 
   it("reads every module that ends by `exitDrained`", () => {
     const all = treeFiles(["platform"]);
-    const drained = [...all].filter(([path, text]) => extname(path) in KINDS
-      && relativeLoads(path, text, (each) => all.has(each)).includes(DRAINED_EXIT))
-      .map(([path]) => path.slice("platform/".length));
-    expect(drained.length).toBeGreaterThan(0);
-    const read = sources();
-    expect(drained.filter((path) => !read.has(path) && !NOT_SOURCE.test(path))).toEqual([]);
+    expect(drainers(all).length).toBeGreaterThan(0);
+    expect(unread(all)).toEqual([]);
+  });
+
+  it("sees a module that loads `exitDrained` by a path, its workspace's package's too", () => {
+    const owner = (name: string, from: string) =>
+      [`platform/owner/src/${name}.ts`, `import { exitDrained } from "${from}";`] as const;
+    expect(unread(new Map([
+      [DRAINED_EXIT, ""],
+      owner("relative", "../../sandbox/runner/core/exit"),
+      owner("named", "@tinyassets/sandbox/runner/core/exit.ts"),
+      owner("named-bare", "@tinyassets/sandbox/runner/core/exit"),
+      owner("elsewhere", "@tinyassets/sandbox/runner/core/exit-not")]))).toEqual([
+      "owner/src/relative.ts", "owner/src/named.ts", "owner/src/named-bare.ts"]);
   });
 
   it("finds an exit by each way it is spelled, and nothing else", () => {

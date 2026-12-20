@@ -652,14 +652,24 @@ function landing(from: string, specifier: string, has: (path: string) => boolean
  * names a workspace by its package. Null for any other (a package, a runtime's module).
  */
 function pathOf(from: string, specifier: string, has: (path: string) => boolean): string | null {
-  return specifier.startsWith("./") || specifier.startsWith("../")
-    ? landing(from, specifier, has) : workspaceNamed(specifier);
+  return /^\.\.?(?:\/|$)/.test(specifier) ? landing(from, specifier, has)
+    : workspaceNamed(specifier);
 }
 
-/** The files `source`, at `from`, reaches by relative specifiers, each where it lands. */
-export function relativeLoads(from: string, source: string,
-                              has: (path: string) => boolean): string[] {
-  return relativeImports(from, source).map((specifier) => landing(from, specifier, has));
+/**
+ * The files `source`, at `from`, loads by every specifier that names a path, each where
+ * `pathOf` lands it, as the layer table holds it: relative, or naming a workspace by its
+ * package. `root` is the folder, from the repository root, its caller keys files from (`""`,
+ * the root itself, or `"platform"`): `from`, each path `has` is asked and each returned.
+ */
+export function pathLoads(from: string, source: string, has: (path: string) => boolean,
+                          root: string): string[] {
+  const keyed = (path: string) => posix.relative(`/${root}`, `/${path}`);
+  return specifiers(from, source).flatMap((specifier) => {
+    const to = specifier === null ? null
+      : pathOf(posix.join(root, from), specifier, (path) => has(keyed(path)));
+    return to === null ? [] : [keyed(to)];
+  });
 }
 
 /**
