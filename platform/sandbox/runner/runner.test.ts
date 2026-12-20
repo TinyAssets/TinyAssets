@@ -30,7 +30,7 @@ import { runEnv } from "../../sources/src/run-env";
 import { FOLDERS_ENV } from "../../contract/src/device";
 import { EGRESS_ORIGIN, runUrls, sandboxEnv } from "../../contract/src/egress";
 import { TIMER_MOST_MS } from "../../contract/src/deadline";
-import { HEARTBEAT_MS, LEASE_TTL_S } from "../../contract/src/limits";
+import { HEARTBEAT_MS, LEASE_TTL_S } from "../../contract/src/lease";
 import { answerAfter, NO_ANSWER, readEvent } from "../../contract/src/run-events";
 import { AUTOMATON_STATES, LIST_BYTES } from "../../contract/src/sync-ignore";
 import { sha256Hex } from "../../contract/src/digest";
@@ -799,9 +799,8 @@ describe("the agent's own hooks (D5)", () => {
                                           cwd: "/workspace/agents/main" });
       expect(pre.kinds[shellOf(engine)[0]!], engine).toBe("shell");
       expect([pre.hooks, prompt.hooks], engine).toEqual([
-        [{ run: ["./hooks/guard.sh"], timeout_s: 30,
-           matcher: `^(?:${shellOf(engine).join("|")})$` }],
-        [{ run: ["./hooks/context.sh"], timeout_s: null, matcher: null }]]);
+        [{ run: ["./hooks/guard.sh"], timeout_s: 30, tools: shellOf(engine) }],
+        [{ run: ["./hooks/context.sh"], timeout_s: null, tools: null }]]);
     }
   });
 
@@ -942,7 +941,7 @@ describe("the agent's own hooks (D5)", () => {
       writeFileSync(box.path(`${other}/hooks.pre_tool.json`), JSON.stringify({
         engine, cut_s: null, cwd: "/", kinds: {},
         hooks: [{ run: ["sh", "-c", "echo theirs >&2; exit 2"], timeout_s: 30,
-                  matcher: null }] }),
+                  tools: null }] }),
                     { mode: 0o644 });
       const program = /exec (.*) "\$run" "\$1"; \}; ta_hooks/.exec(command("pre_tool"))![1]!;
       const theirs = box.exec(["setpriv", `--reuid=${POOL_UIDS[0]}`, `--regid=${POOL_GIDS[0]}`,

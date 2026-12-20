@@ -88,7 +88,8 @@ field, a DNS id or an owner tag.
    change moved the contract again). No template is built or pinned here:
    the build `limits-literals-rest.md` owed ran on `1f104491…` (run 50580121913, #6165's
    pin), so this recipe owes a build of its own (below). #6167 (`untangle/image-limits-link`)
-   also changes the `RECIPE` line: whichever of the two merges second recomputes it.
+   also changes the `RECIPE` line: whichever of the two merges second recomputes it. #6167
+   merged first (its `2076ea02…`), so the merge of main recomputes it: `6252a614…`.
 
 ## Mutations
 
@@ -131,7 +132,7 @@ Until #6163, that failing test named this branch's nine files as held on main's
 of `LITERALS`; on the merge the limits guard passes 15 of 15 (no file owed on two lines),
 `npm run test -w ci` 565 passed, `tsc --noEmit` clean, contract 816, sandbox workerd 126,
 guards 68, root 591, owner workerd 2049, its guards 456; the recipe check passes at
-`4daeeb97…`.
+`4daeeb97…`, and at `6252a614…` once merged with #6167.
 
 ## Owed
 
@@ -139,7 +140,7 @@ guards 68, root 591, owner workerd 2049, its guards 456; the recipe check passes
   (a loop's step, `first += 2`), as it reads a clamp's; a step spelling a page's figure
   survived alone here.
 - [ ] `land/template-pin-limits-literals-sandbox`: `sandbox-template.yml mode=build` on `main`
-  after this PR merges, at its recipe (`4daeeb97…`) or a later one, then that run's
+  after this PR merges, at its recipe (`6252a614…`) or a later one, then that run's
   `passed-json` artifact as `template/passed.json`'s new entry, the `sandbox/wrangler.jsonc`
   pin and the next `deploy/platform.json` `forward.changes` entry naming the sandbox, in a
   section of `template-pin.md`. The build `limits-literals-rest.md` owed ran on `1f104491…`

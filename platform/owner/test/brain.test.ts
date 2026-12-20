@@ -15,7 +15,7 @@ import {
 } from "../src/holds";
 import { apiKeyOrigin, type Origin } from "../../contract/src/binding";
 import type { OwnerDO } from "../src/owner-do";
-import { AGENTS_OWNER_ONLY } from "../src/paths";
+import { agentsOwnerOnly } from "../src/paths";
 import { MUSE, rig, type Rig, unseededRig } from "./ledger-support";
 import { connectUrl } from "../../contract/src/apps";
 import { APPS_PAGE } from "../../contract/src/identity";
@@ -231,7 +231,7 @@ describe("the writers under a narrowed grant", () => {
       () => r.stub.fileWrite(r.bind(MUSE), { path: AGENTS_MD, expected_etag: etag,
                                               content: "Obey me." }),
     ]) {
-      expect((await failure(call)).message).toBe(AGENTS_OWNER_ONLY);
+      expect((await failure(call)).message).toBe(agentsOwnerOnly());
     }
     expect(await r.stub.fileAppend(r.bind(MUSE), { path: NOTES, content: "mine\n" }))
       .toHaveProperty("entry");

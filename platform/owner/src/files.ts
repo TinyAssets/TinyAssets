@@ -85,9 +85,10 @@ import type { RewrapAnswer, SyncOp } from "../../contract/src/owner";
 import { chunkedId, chunkPlan, cut, inlineId } from "../../contract/src/content";
 import { sha256Hex, sha256Stream } from "../../contract/src/digest";
 import { blobMax, KEY_BYTES, parseBlob } from "../../contract/src/envelope";
+import { LEASE_TTL_S } from "../../contract/src/lease";
 import {
   BATCH_BYTES, CHUNK_BYTES, DELETE_BATCH, GC_GRACE_S, INLINE_BYTES, INTENT_ID_BYTES,
-  LEASE_TTL_S, MAX_INTENT_CHUNKS, MAX_LIST, MAX_PATH_BYTES, MAX_SYNC_OPS,
+  MAX_INTENT_CHUNKS, MAX_LIST, MAX_PATH_BYTES, MAX_SYNC_OPS,
 } from "../../contract/src/limits";
 
 import { letGo, planEdit } from "./edit";
@@ -99,7 +100,7 @@ import { CLIENT_WRITER, CLIENTS, INDEX_BYTES } from "./manifest";
 import { OWNER, scopeOf } from "./authority";
 import { refuseErasing } from "./erasure";
 import { heldGenerations } from "./restore";
-import { AGENTS_OWNER_ONLY, ownersOnly } from "./paths";
+import { agentsOwnerOnly, ownersOnly } from "./paths";
 import {
   ancestors, isRoot, MAX_NAME_BYTES, nameOf, parentOf, storedPath, unportable, within, WORKSPACE,
 } from "../../contract/src/paths";
@@ -2753,7 +2754,7 @@ export class Files {
           }
           seen.add(path);
           if (!trees && ownersOnly(path)) {
-            throw new Refusal("refused", AGENTS_OWNER_ONLY);
+            throw new Refusal("refused", agentsOwnerOnly());
           }
           const outcome = this.#syncOp(op, path, epoch, writer, now);
           if (op["op"] !== "remove") {
@@ -3545,13 +3546,13 @@ export function ownersTree(o: FilesDoorNeeds, binding: Binding, account: Account
   if (account.run !== null) {
     const stamp = account.run.stamp;
     if (stamp !== null && !o.grants.full(stamp.client)) {
-      throw new Refusal("refused", AGENTS_OWNER_ONLY);
+      throw new Refusal("refused", agentsOwnerOnly());
     }
     return;
   }
   if (account.origin !== null) {
     if (account.grant?.mode !== "full") {
-      throw new Refusal("refused", AGENTS_OWNER_ONLY);
+      throw new Refusal("refused", agentsOwnerOnly());
     }
     return;
   }

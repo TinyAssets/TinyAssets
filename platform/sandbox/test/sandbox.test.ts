@@ -30,7 +30,7 @@ import {
 } from "../../contract/src/egress";
 import { agentHooks } from "../../contract/src/agent-definition";
 import { sha256Hex } from "../../contract/src/digest";
-import { LEASE_TTL_S } from "../../contract/src/limits";
+import { LEASE_TTL_S } from "../../contract/src/lease";
 import {
   type Migration, MIGRATION_CHANGED, migrate, migrationDigest, type MigrationLock,
 } from "../../contract/src/migrate";
