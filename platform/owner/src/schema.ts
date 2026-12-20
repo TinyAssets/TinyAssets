@@ -4322,6 +4322,97 @@ export const MIGRATIONS: readonly Migration[] = Object.freeze([
       "door TEXT NOT NULL CHECK (length(door) BETWEEN 1 AND 64), leased_until INTEGER NOT " +
       "NULL DEFAULT 0 CHECK (leased_until >= 0))",
   ]),
+  // 60 (`files.ts` `stage`, `outbox.ts`; `untangle-2026-11/package-directory-3.md`): a stage,
+  // the entries of a copy landing whole, each at its path in the copy (a folder, a small file's
+  // bytes, or a chunked file's chunk list, which it holds as an upload does), charged to the
+  // file index as an entry is (`STAGED_BYTES`), all landed in one unit (`Files.land`) or let go;
+  // it lives while its install runs, so it is never exported. And an outbox message's request,
+  // the door's request as its act gives it (null for a door that takes none), at most
+  // `POST_REQUEST_BYTES` of JSON.
+  Object.freeze([
+    "CREATE TABLE file_staged (stage TEXT NOT NULL CHECK (length(stage) = 32 AND stage NOT GLOB " +
+      "'*[^0-9a-f]*'), path TEXT NOT NULL, kind TEXT NOT NULL CHECK (kind IN ('file', 'dir')), " +
+      "size INTEGER NOT NULL CHECK (size >= 0), mode INTEGER NOT NULL CHECK (mode IN (0, 1)), " +
+      "inline BLOB CHECK (inline IS NULL OR (size <= 4096 AND length(inline) = size)), chunks " +
+      "TEXT NOT NULL CHECK (length(chunks) % 64 = 0), writer TEXT NOT NULL, CHECK (kind = 'file' " +
+      "OR (size = 0 AND mode = 0 AND inline IS NULL AND chunks = '')), CHECK (kind = 'dir' OR " +
+      "((inline IS NULL) != (chunks = ''))), PRIMARY KEY (stage, path)) WITHOUT ROWID",
+    "CREATE TRIGGER file_staged_added AFTER INSERT ON file_staged BEGIN UPDATE file_space SET " +
+      "manifest_bytes = manifest_bytes + (4096 / max(1, 3066 / ((CASE WHEN " +
+      "(length(CAST(NEW.stage AS BLOB)) + length(CAST(NEW.path AS BLOB)) + " +
+      "length(CAST(NEW.writer AS BLOB)) + length(CAST(NEW.kind AS BLOB)) + " +
+      "coalesce(length(NEW.inline), 0) + length(CAST(NEW.chunks AS BLOB)) + 48) <= 1002 THEN " +
+      "(length(CAST(NEW.stage AS BLOB)) + length(CAST(NEW.path AS BLOB)) + " +
+      "length(CAST(NEW.writer AS BLOB)) + length(CAST(NEW.kind AS BLOB)) + " +
+      "coalesce(length(NEW.inline), 0) + length(CAST(NEW.chunks AS BLOB)) + 48) ELSE 489 END) + " +
+      "4)) + 4096 * (((length(CAST(NEW.stage AS BLOB)) + length(CAST(NEW.path AS BLOB)) + " +
+      "length(CAST(NEW.writer AS BLOB)) + length(CAST(NEW.kind AS BLOB)) + " +
+      "coalesce(length(NEW.inline), 0) + length(CAST(NEW.chunks AS BLOB)) + 48) - (CASE WHEN " +
+      "(length(CAST(NEW.stage AS BLOB)) + length(CAST(NEW.path AS BLOB)) + " +
+      "length(CAST(NEW.writer AS BLOB)) + length(CAST(NEW.kind AS BLOB)) + " +
+      "coalesce(length(NEW.inline), 0) + length(CAST(NEW.chunks AS BLOB)) + 48) <= 1002 THEN " +
+      "(length(CAST(NEW.stage AS BLOB)) + length(CAST(NEW.path AS BLOB)) + " +
+      "length(CAST(NEW.writer AS BLOB)) + length(CAST(NEW.kind AS BLOB)) + " +
+      "coalesce(length(NEW.inline), 0) + length(CAST(NEW.chunks AS BLOB)) + 48) ELSE 489 END) + " +
+      "4091) / 4092)); INSERT INTO file_shares (who, entries, history, chunk_bytes, " +
+      "inline_bytes, manifest_bytes, body_bytes) SELECT who, 0, 0, 0, 0, (4096 / max(1, 3066 / " +
+      "((CASE WHEN (length(CAST(NEW.stage AS BLOB)) + length(CAST(NEW.path AS BLOB)) + " +
+      "length(CAST(NEW.writer AS BLOB)) + length(CAST(NEW.kind AS BLOB)) + " +
+      "coalesce(length(NEW.inline), 0) + length(CAST(NEW.chunks AS BLOB)) + 48) <= 1002 THEN " +
+      "(length(CAST(NEW.stage AS BLOB)) + length(CAST(NEW.path AS BLOB)) + " +
+      "length(CAST(NEW.writer AS BLOB)) + length(CAST(NEW.kind AS BLOB)) + " +
+      "coalesce(length(NEW.inline), 0) + length(CAST(NEW.chunks AS BLOB)) + 48) ELSE 489 END) + " +
+      "4)) + 4096 * (((length(CAST(NEW.stage AS BLOB)) + length(CAST(NEW.path AS BLOB)) + " +
+      "length(CAST(NEW.writer AS BLOB)) + length(CAST(NEW.kind AS BLOB)) + " +
+      "coalesce(length(NEW.inline), 0) + length(CAST(NEW.chunks AS BLOB)) + 48) - (CASE WHEN " +
+      "(length(CAST(NEW.stage AS BLOB)) + length(CAST(NEW.path AS BLOB)) + " +
+      "length(CAST(NEW.writer AS BLOB)) + length(CAST(NEW.kind AS BLOB)) + " +
+      "coalesce(length(NEW.inline), 0) + length(CAST(NEW.chunks AS BLOB)) + 48) <= 1002 THEN " +
+      "(length(CAST(NEW.stage AS BLOB)) + length(CAST(NEW.path AS BLOB)) + " +
+      "length(CAST(NEW.writer AS BLOB)) + length(CAST(NEW.kind AS BLOB)) + " +
+      "coalesce(length(NEW.inline), 0) + length(CAST(NEW.chunks AS BLOB)) + 48) ELSE 489 END) + " +
+      "4091) / 4092)), 0 FROM (SELECT '*' AS who WHERE NEW.writer GLOB 'client:*' UNION ALL " +
+      "SELECT NEW.writer WHERE NEW.writer GLOB 'client:*' UNION ALL SELECT 'owner' WHERE " +
+      "NEW.writer NOT GLOB 'client:*') WHERE 1 ON CONFLICT (who) DO UPDATE SET manifest_bytes = " +
+      "manifest_bytes + excluded.manifest_bytes; END",
+    "CREATE TRIGGER file_staged_removed AFTER DELETE ON file_staged BEGIN UPDATE file_space SET " +
+      "manifest_bytes = manifest_bytes - (4096 / max(1, 3066 / ((CASE WHEN " +
+      "(length(CAST(OLD.stage AS BLOB)) + length(CAST(OLD.path AS BLOB)) + " +
+      "length(CAST(OLD.writer AS BLOB)) + length(CAST(OLD.kind AS BLOB)) + " +
+      "coalesce(length(OLD.inline), 0) + length(CAST(OLD.chunks AS BLOB)) + 48) <= 1002 THEN " +
+      "(length(CAST(OLD.stage AS BLOB)) + length(CAST(OLD.path AS BLOB)) + " +
+      "length(CAST(OLD.writer AS BLOB)) + length(CAST(OLD.kind AS BLOB)) + " +
+      "coalesce(length(OLD.inline), 0) + length(CAST(OLD.chunks AS BLOB)) + 48) ELSE 489 END) + " +
+      "4)) + 4096 * (((length(CAST(OLD.stage AS BLOB)) + length(CAST(OLD.path AS BLOB)) + " +
+      "length(CAST(OLD.writer AS BLOB)) + length(CAST(OLD.kind AS BLOB)) + " +
+      "coalesce(length(OLD.inline), 0) + length(CAST(OLD.chunks AS BLOB)) + 48) - (CASE WHEN " +
+      "(length(CAST(OLD.stage AS BLOB)) + length(CAST(OLD.path AS BLOB)) + " +
+      "length(CAST(OLD.writer AS BLOB)) + length(CAST(OLD.kind AS BLOB)) + " +
+      "coalesce(length(OLD.inline), 0) + length(CAST(OLD.chunks AS BLOB)) + 48) <= 1002 THEN " +
+      "(length(CAST(OLD.stage AS BLOB)) + length(CAST(OLD.path AS BLOB)) + " +
+      "length(CAST(OLD.writer AS BLOB)) + length(CAST(OLD.kind AS BLOB)) + " +
+      "coalesce(length(OLD.inline), 0) + length(CAST(OLD.chunks AS BLOB)) + 48) ELSE 489 END) + " +
+      "4091) / 4092)); UPDATE file_shares SET manifest_bytes = manifest_bytes - ((4096 / max(1, " +
+      "3066 / ((CASE WHEN (length(CAST(OLD.stage AS BLOB)) + length(CAST(OLD.path AS BLOB)) + " +
+      "length(CAST(OLD.writer AS BLOB)) + length(CAST(OLD.kind AS BLOB)) + " +
+      "coalesce(length(OLD.inline), 0) + length(CAST(OLD.chunks AS BLOB)) + 48) <= 1002 THEN " +
+      "(length(CAST(OLD.stage AS BLOB)) + length(CAST(OLD.path AS BLOB)) + " +
+      "length(CAST(OLD.writer AS BLOB)) + length(CAST(OLD.kind AS BLOB)) + " +
+      "coalesce(length(OLD.inline), 0) + length(CAST(OLD.chunks AS BLOB)) + 48) ELSE 489 END) + " +
+      "4)) + 4096 * (((length(CAST(OLD.stage AS BLOB)) + length(CAST(OLD.path AS BLOB)) + " +
+      "length(CAST(OLD.writer AS BLOB)) + length(CAST(OLD.kind AS BLOB)) + " +
+      "coalesce(length(OLD.inline), 0) + length(CAST(OLD.chunks AS BLOB)) + 48) - (CASE WHEN " +
+      "(length(CAST(OLD.stage AS BLOB)) + length(CAST(OLD.path AS BLOB)) + " +
+      "length(CAST(OLD.writer AS BLOB)) + length(CAST(OLD.kind AS BLOB)) + " +
+      "coalesce(length(OLD.inline), 0) + length(CAST(OLD.chunks AS BLOB)) + 48) <= 1002 THEN " +
+      "(length(CAST(OLD.stage AS BLOB)) + length(CAST(OLD.path AS BLOB)) + " +
+      "length(CAST(OLD.writer AS BLOB)) + length(CAST(OLD.kind AS BLOB)) + " +
+      "coalesce(length(OLD.inline), 0) + length(CAST(OLD.chunks AS BLOB)) + 48) ELSE 489 END) + " +
+      "4091) / 4092))) WHERE who IN (CASE WHEN OLD.writer GLOB 'client:*' THEN '*' ELSE 'owner' " +
+      "END, OLD.writer); END",
+    "ALTER TABLE outbox ADD COLUMN request TEXT CHECK (request IS NULL OR " +
+      "length(CAST(request AS BLOB)) <= 25000)",
+  ]),
 ]);
 
 /**
@@ -4575,6 +4666,7 @@ export const FORWARD: readonly (string | null)[] = Object.freeze([
   RUN_FACTS,  // 57
   RUN_UNFINISHED,  // 58
   null,  // 59
+  null,  // 60
 ]);
 
 /**
