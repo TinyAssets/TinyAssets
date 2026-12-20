@@ -9,7 +9,7 @@ import { describe, expect, it } from "vitest";
 
 import { served } from "../../sources/src/served";
 import {
-  type HookKind, hookAlternative, matchesTool, toolPatterns, type ToolNames,
+  type HookKind, hookAlternative, hookMatcher, matchesTool, toolPatterns, type ToolNames,
 } from "../src/acts";
 
 /** Each engine's names of its tools whose CLI has a decide hook, as its record has them. */
@@ -76,7 +76,7 @@ describe("a tool matcher", () => {
                    `${pick("m_", 2)}${pick("ab_-.x", 8)}`);
         }
         for (const [index, pattern] of patterns.entries()) {
-          const cli = new RegExp(`^(?:${hookAlternative(pattern)})$`);
+          const cli = new RegExp(hookMatcher([hookAlternative(pattern)]));
           for (const id of ids) {
             const ours = matchesTool([pattern], id);
             compared += 1;
@@ -101,10 +101,15 @@ describe("a tool matcher", () => {
   it("hands a CLI the matcher it read before, for a pattern of one star or none", () => {
     for (const [, names] of ENGINES) {
       const tools = ["mcp:gmail:send_*", "mcp:my-mail:post.v2", "mcp:*:read", "mcp:a:b"];
-      const patterns = toolPatterns(names, ["shell", "file_write"], tools);
-      expect(patterns.map(hookAlternative))
-        .toEqual(read(names, ["shell", "file_write"], tools)
-          .map((pattern) => pattern.source.slice(4, -2)));
+      const matcher = hookMatcher(toolPatterns(names, ["shell", "file_write"], tools)
+        .map(hookAlternative));
+      const before = read(names, ["shell", "file_write"], tools)
+        .map((pattern) => pattern.source.slice(4, -2));
+      expect(matcher).toBe(`^(?:${before.join("|")})$`);
+      // Whole names alone.
+      const kind = names.kinds.shell![0]!;
+      expect([kind, `x${kind}`, `${kind}x`].map((name) => new RegExp(matcher).test(name)))
+        .toEqual([true, false, false]);
     }
   });
 
@@ -119,7 +124,7 @@ describe("a tool matcher", () => {
       expect(matchesTool([pattern!], name)).toBe(false);
       expect(matchesTool([pattern!], `${name}__x`)).toBe(stars <= 55);
       // The CLI's matcher takes the name, and its door decides.
-      expect(new RegExp(`^(?:${hookAlternative(pattern!)})$`).test(name)).toBe(true);
+      expect(new RegExp(hookMatcher([hookAlternative(pattern!)])).test(name)).toBe(true);
     }
     // A part with an any-one character, nearly met at every place of the longest name the
     // door takes (256), and a pattern far wider than any name.

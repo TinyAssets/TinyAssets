@@ -170,12 +170,12 @@ export function matchesTool(patterns: readonly string[], name: string): boolean 
 }
 
 /**
- * A tool pattern as an alternative of a CLI hook's own matcher (the runner's `matcherOf`
- * anchors them): a regular expression every engine's reads alike (Claude Code's, Gemini's and
- * our pi hook's JavaScript `RegExp`, Codex's Rust `regex`), taking every name the pattern
- * does. A backtracking engine's time on a pattern of k stars grows as the name to the k, so
- * the stars and all between the first and last are one `.*`: a call it takes beyond the
- * pattern's reaches the hook, whose door decides by the pattern itself (`matchesTool`).
+ * A tool pattern as an alternative of a CLI hook's own matcher (`hookMatcher`): a regular
+ * expression every engine's reads alike (Claude Code's, Gemini's and our pi hook's JavaScript
+ * `RegExp`, Codex's Rust `regex`), taking every name the pattern does. A backtracking
+ * engine's time on a pattern of k stars grows as the name to the k, so the stars and all
+ * between the first and last are one `.*`: a call it takes beyond the pattern's reaches the
+ * hook, whose door decides by the pattern itself (`matchesTool`).
  */
 export function hookAlternative(pattern: string): string {
   const literal = (text: string) => [...text].map((char) =>
@@ -184,4 +184,9 @@ export function hookAlternative(pattern: string): string {
   const last = pattern.lastIndexOf("*");
   return first === -1 ? literal(pattern)
     : `${literal(pattern.slice(0, first))}.*${literal(pattern.slice(last + 1))}`;
+}
+
+/** A CLI hook's own matcher: a name that is exactly one of `alternatives` (`hookAlternative`). */
+export function hookMatcher(alternatives: readonly string[]): string {
+  return `^(?:${alternatives.join("|")})$`;
 }

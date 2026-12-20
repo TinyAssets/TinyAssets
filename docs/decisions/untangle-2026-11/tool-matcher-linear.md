@@ -113,8 +113,9 @@ before, so the common rule's CLI matcher is unchanged (`mcp__gmail__send_.*`). A
 the hook calls it did not before; each is a door call answered "let it be".
 
 The wire stays regular-expression text (`hookTools` answers the CLI's alternatives, which the
-runner's `matcherOf` joins), so a runner already shipped reads the new owner's answer as it
-read the old.
+runner joins), so a runner already shipped reads the new owner's answer as it read the old.
+The join (`decide.ts` `matcherOf`) was the other half of the CLI's matcher, in the runner,
+while the owner wrote its alternatives: both now sit in `acts.ts`.
 
 ### Cached or compiled once
 
@@ -140,7 +141,8 @@ met at each place of a 256-character name, 124 µs.
    them, read by `decideTool` and the dispatcher; the run's hooks file carries the patterns
    (`RunHook.tools`), not an expression.
 3. **`hookAlternative`** writes a pattern as a CLI's matcher's alternative, its stars one
-   `.*`, and `hookTools` answers those.
+   `.*`, and `hookTools` answers those; **`hookMatcher`** (`decide.ts` `matcherOf`, moved
+   beside it) anchors them, and its test moves to the contract's with it.
 4. **`sources/src/ranking.ts` `matcher`** and the kept paths (`isKept`, `keptFiles`) read
    through `globMatcher`; `ranking.ts`'s own copy and `engine.ts` `matches` go.
 
@@ -165,11 +167,24 @@ model pattern's `?` is itself, which the shared reading's `one` could break), an
 
 ## Mutations
 
-Each run once on the built tree, restored from git after.
+Each run once on the built tree at `2212552f2`, restored from git after
+(`ta-work/tool-matcher-linear/mutate.py`). The tests fail first by the first row: it is main's
+reading.
 
 | Mutation | Result |
 |---|---|
-| MUTATIONS | |
+| the backtracking match back (`globMatcher` a `RegExp` of `.*`s) | fails: "is matched in time no star grows" (it ran 59 s, past its class budget, then the 100,000-star pattern was too large an expression), and the ranking's "reads the id once" (`Test timed out in 6000ms`) and "is refused whole" |
+| a CLI's matcher keeping every star (`hookAlternative` as main's expression) | fails: "is matched in time no star grows", the 8 stars taking 9 s before the CLI's matcher refused the name its door decides |
+| the next part searched from the last part's start | fails: the reading test, and "is matched in time" (`expected true to be false`) |
+| a head and tail that overlap taken (`end < head.length` dropped) | fails: the reading test |
+| a part with no any-one character searched at each place (`indexOf` not used) | fails: the ranking's "reads the id once" (`Test timed out in 6000ms`) |
+| a tool pattern's any-one character read as itself (`matchesTool`'s `one` null) | fails: the reading test |
+| `decideTool` back to `new RegExp(^(?:p)$)` of each pattern | fails: `owner/test/actions.test.ts` "decides the call as each act it is ..." and "tells the owner once an asker and act ..." |
+| `hookTools` answering the patterns, not the CLI's alternatives | fails: `owner/test/actions.test.ts` "names the tools the hook matches ..." |
+| the dispatcher back to one `RegExp` of its hook's patterns | fails: `sandbox/runner/core/hooks.test.ts` "runs a tool event's hook only on the calls its match names" |
+| a model pattern read with `?` as any one character | fails: the ranking's reading test, 4,110 pairs |
+| `isKept` comparing a segment whole | fails: `sandbox/runner/core/sync.test.ts`, 12 tests ("what a resume reads of an engine's store ..." among them) |
+| `keptFiles`' walk comparing a segment whole | fails: `sandbox/runner/core/sync.test.ts`, 6 tests ("what a resume reads of Gemini's chats ... is found in a home by those files alone" among them) |
 
 ## Recipe
 

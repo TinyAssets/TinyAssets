@@ -61,7 +61,9 @@ import { pluginFiles } from "./plugin";
 import { bundledSources, providerVendor } from "../../../sources/src/catalog";
 import { mcpFileAt, runFiles } from "../../../sources/src/run-files";
 import type { Served } from "../../../sources/src/served";
-import { type HookKind, toolPatterns, type ToolNames } from "../../../contract/src/acts";
+import {
+  type HookKind, hookMatcher, toolPatterns, type ToolNames,
+} from "../../../contract/src/acts";
 import {
   HOOK_EVENTS, type HookEvent, RUN_DOOR_SERVER,
 } from "../../../contract/src/agent-definition";
@@ -77,7 +79,7 @@ import { forbids } from "../../../contract/src/text";
 
 import { COMMAND, type DocHook, type DocMcpServer, type StartDoc } from "../protocol";
 
-import { DECIDE_ENV, helperArgv, helperCommand, matcherOf } from "./decide";
+import { DECIDE_ENV, helperArgv, helperCommand } from "./decide";
 import { homeTmp } from "./engine-env";
 import { safeRead, walkFiles } from "./fsafe";
 import { type Layout, scratchOf } from "./layout";
@@ -537,7 +539,7 @@ export function invocation(record: Served, start: StartDoc,
     throw new Error(`the run's credential forbids ${bad}`);
   }
   const hookValues = options.hook === undefined || door === null ? values : {
-    ...values, matcher: matcherOf(options.hook.tools), decide_url: door.url,
+    ...values, matcher: hookMatcher(options.hook.tools), decide_url: door.url,
     decide_header: DECIDE_HEADER, decide_env: DECIDE_ENV,
     decide: helperCommand(options.layout, options.hook.digest, door.url),
     decide_argv: JSON.stringify(helperArgv(options.layout, options.hook.digest, door.url)) };
