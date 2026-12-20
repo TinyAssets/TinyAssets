@@ -249,8 +249,12 @@ route probe's honest engines (`test:sizes`, Gemini's answer 1 MiB), and the devi
 
 ## Owed
 
-- [ ] live: the route probe's next template run, the template built and pinned with this
+- [x] live: the route probe's next template run, the template built and pinned with this
   runner: each engine's real CLI writes its stdout to its file, and each turn answers whole.
+  Done (the runner is no part of the image and rides the deploy: run 50565799182's pair
+  check, runner `975d317d…` of main 5c619ec26 on the pinned s5b3331b3841fc566, ran the
+  route probe for every engine and provider, 13 of 13 `ok`, each real CLI's three turns
+  answering and its fourth refusing a session its place does not hold).
 - [ ] The runner's own Node commands exit by `process.exit(code)` right after writing their
   answer to stdout, which a pipe or socket cuts past its buffer as Gemini's CLI was cut (the
   Node note above): `sandbox/runner/runner.ts` `main` (the sync agent's report, read by a run's
