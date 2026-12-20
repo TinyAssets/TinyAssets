@@ -37,8 +37,9 @@ new open `untangle/limits-literals-rest` line in `limits-literals.md`.
     (`import-message.ts` `HASHED_PART`) from it, and the wire test holds it to
     `sha256Hex`'s output (review 6153d); a backup part's and a segment's entry
     (`limits.ts` `PART_ENTRY`, `SEGMENT_ENTRY`) and the order-free digest's width
-    (`import-message.ts` `NO_ROWS`, and `rowsSum`, whose modulus is its sum's last
-    `SHA256_HEX` digits) read it too (reviews 6153e, 6153f);
+    (`import-message.ts` `rowsSum`, whose modulus is its sum's last `SHA256_HEX` digits)
+    read it too, and `NO_ROWS`, a literal since a module-level call is state the
+    module-state guard refuses, is held to it by the window guard (reviews 6153e, 6153f);
     the owner's frozen SQL checks it as a hash's length, `SHARED`'s reason, now naming the
     client's columns (reviews 6153b, 6153c);
   - the device test parsed `SOURCE_ID`'s source for its width; it now holds the pattern to
@@ -217,7 +218,8 @@ The sealed route's figure (review 6153a), `contract/guards/wire.test.ts`:
 | `PRINCIPAL_CHARS` raised to 1024, `routeMax` as built | passes: the route follows the name |
 | `SHA256_HEX`, the thirty-first, taken off its audit line (review 6153c) | fails: `platform/contract/src/ids.ts: SHA256_HEX is 64, in no row of the limits audit and not listed as no cap` |
 | `SHA256_HEX` moved to 65 (review 6153c) | fails: "takes a client's id as the hash makes it", a minted client's 64 refused, and "read back every URL the contract makes for a run, a sign-in and a connection" |
-| `rowsSum` without its `.slice(-SHA256_HEX)` (review 6153f) | fails: "sums two digests mod 2^256, in any order, as wide as a digest" |
+| `rowsSum` without its `.slice(-SHA256_HEX)` (review 6153f) | fails: `import/guards/window.test.ts` "sums two digests mod 2^256, in any order, as wide as a digest" |
+| `NO_ROWS` one zero short (review 6153g) | fails: `import/guards/window.test.ts` "sums two digests mod 2^256, in any order, as wide as a digest" |
 
 ## Owed
 

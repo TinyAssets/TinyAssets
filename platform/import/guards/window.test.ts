@@ -28,6 +28,7 @@ import {
   importMessage, type ImportMessage, macHolds, NO_ROWS, rehearsalName, rehearsalRun, type Row,
   rowLeaf, rowsSum, stagedName,
 } from "../../contract/src/import-message";
+import { SHA256_HEX } from "../../contract/src/ids";
 import { DEFAULT_POLICY_DIGEST, policyDigest } from "../../contract/src/policy-document";
 import { PLACE_BYTES } from "../../contract/src/limits";
 import { cut } from "../../contract/src/content";
@@ -288,6 +289,7 @@ describe("the window's order-free sum", () => {
     expect(rowsSum(top, top)).toBe("f".repeat(63) + "e");
     expect(rowsSum(NO_ROWS, one)).toBe(one);
     expect(rowsSum(NO_ROWS, NO_ROWS)).toBe(NO_ROWS);
+    expect(NO_ROWS).toBe("0".repeat(SHA256_HEX));
   });
 });
 

@@ -326,8 +326,11 @@ export function rowLeaf(collection: string, rowId: string, privateRow: 0 | 1,
     .update(`ta-import-row\0${collection}\0${rowId}\0${privateRow}\0${id}`).digest("hex");
 }
 
-/** The order-free digest of no rows. */
-export const NO_ROWS = "0".repeat(SHA256_HEX);
+/**
+ * The order-free digest of no rows: `SHA256_HEX` zeros, spelled, since a module-level call
+ * is state the module-state guard refuses; `import/guards/window.test.ts` holds its width.
+ */
+export const NO_ROWS = "0000000000000000000000000000000000000000000000000000000000000000";
 
 /**
  * Two order-free digests summed (each a sum of leaves, mod 2^256): the same in any order. A
