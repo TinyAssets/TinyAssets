@@ -415,11 +415,8 @@ function visitLevel(dir: Buffer, rules: Level, where: string, visit: LevelVisit,
       problems.push(refusedEntry("unknown_entry", unknownAt(where, name), path, rules, backup));
       continue;
     }
-    const rule: EntryRule | null = ruleOf(rules, value);
+    const rule: EntryRule | null = ruleOf(rules, value) ?? leftByMove(rules, path);
     if (rule === null) {
-      if (moveLeft(rules) !== null && foldersAlone(path)) {
-        continue;
-      }
       if (visit.other === undefined) {
         problems.push(refusedEntry("unknown_entry", unknownAt(where, name), path, rules, backup));
       } else {
@@ -476,6 +473,12 @@ function hollowFiles(path: Buffer, where: string, level: Level | null, problems:
       problems.push(refusedEntry("unknown_entry", unknownAt(where, name), child, null, backup));
     }
   }
+}
+
+/** `MOVE_LEFT` for a folder of folders where `level` takes it, else null. */
+function leftByMove(level: Level, path: Buffer): EntryRule | null {
+  const left = moveLeft(level);
+  return left !== null && foldersAlone(path) ? left : null;
 }
 
 /** Whether `path` is a folder every entry below which, at any depth, is a folder (`MOVE_LEFT`). */

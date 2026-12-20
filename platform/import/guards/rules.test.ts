@@ -157,7 +157,7 @@ describe("rule 0", () => {
 
   it("leaves a folder the move emptied of every file at the shared root to one named rule " +
      "(`MOVE_LEFT`), there alone, never a default", () => {
-    expect(MOVE_LEFT.kind).toBe("hollow");
+    expect(MOVE_LEFT.kind).toBe("drop");
     expect(moveLeft(SHARED)).toBe(MOVE_LEFT);
     for (const level of [ACCOUNT, ROOT, CENTER, SESSIONS]) {
       expect(moveLeft(level)).toBeNull();

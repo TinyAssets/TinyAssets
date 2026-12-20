@@ -424,9 +424,10 @@ const SHARED_OWN: Level = level([
                                     "`published`): they drop with the commons, as each " +
                                     "image's `blobs` do")],
 ], named("wiki .wiki", drop("the commons wiki the move kept in place (`classify`: " +
-                            "`published`): its pages name no author and the move dropped " +
-                            "`commons_writers`, so no page has an owner to carry it to; the " +
-                            "commons is gone, as `.published/.tinyassets.db` drops")),
+                            "`published`): its pages name no author and no `commons_writers` " +
+                            "row survived (the move refuses while one exists), so no page has " +
+                            "an owner to carry it to; the commons is gone, as " +
+                            "`.published/.tinyassets.db` drops")),
    named(".auth.db .hosted-model-auth.db", store("drop", CREDENTIALS)),
    named(".inbound-routing.sqlite3 .remote-ta-receipts.sqlite3 metering.db",
          store("drop", RUNTIME)),
@@ -942,16 +943,17 @@ export function ownerNamed(at: Level, name: string): UserRule | null {
  * below it, at any depth, is a folder: what the owner-box move left of a folder it could not
  * place (`box_layout_migration.py` `classify`: an `unknown_dir`'s every file `dropped`, which
  * `_publish_cutover` unlinked, its folders kept). Its name may be an owner's, but nothing in it
- * is a file. A folder holding any file, link or other entry is refused as before.
+ * is a file, so it drops whole. A folder holding any file, link or other entry is refused as
+ * before.
  */
-export const MOVE_LEFT: HollowRule = hollow("what the owner-box move left of a folder it could " +
+export const MOVE_LEFT: DropRule = drop("what the owner-box move left of a folder it could " +
   "not place, its files unlinked: folders alone, kept in the final backup");
 
 /**
  * `MOVE_LEFT` where it holds (the shared root, the old data root), else `null`. `ruleOf` never
  * answers it: the walk takes it only for a folder that holds folders alone.
  */
-export function moveLeft(at: Level): HollowRule | null {
+export function moveLeft(at: Level): DropRule | null {
   return at === SHARED ? MOVE_LEFT : null;
 }
 

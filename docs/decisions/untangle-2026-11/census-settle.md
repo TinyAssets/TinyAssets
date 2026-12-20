@@ -70,7 +70,8 @@ read only) and its full history (`git log -S`, the repository unshallowed for it
   `commons_pages`: pages record no author; each write records its last writer in
   `.storage_accounting.db` `commons_writers` ("founder 2026-09-30, Q3"), and a page with no
   record is the platform's. (This bullet first said the move put each writer's
-  `commons_writers` rows in their image; it did not: see "The commons wiki's writers", below.)
+  `commons_writers` rows in their image, and a later draft that it dropped them; neither: see
+  "Where those rows went", below.)
 - **The three shared folders holding no file.** The move's `classify` reads a folder at the
   data root that is no center, no account, no `ROOT_ENTRIES` name, `runs` or `.published` as
   `unknown_dir`, and every file below it as `dropped`; `_publish_cutover` unlinks each dropped
@@ -119,23 +120,28 @@ writer, researched first. Read at `7e0d0fdfc`:
   Rows exist only since 2ffb29aef (2026-10-01): a page last written before has none. The log
   (`log.md`) has none by design (`record_commons_log` counts bytes per writer in
   `commons_log_bytes`), nor does `index.md`, which the wiki code rewrites.
-- **Where those rows went.** The move ruled `commons_writers` `owner` with no key column
-  (`box_layout_migration.py`: `add(".storage_accounting.db", "pending commons_writers",
-  "owner")`, no `principals`, `centers` or `references`, and it is in no list the later
-  "historical joins" widen). Its `evidence` then finds no candidate and gives the reason
-  `no_owner_key`, so `row_owners` answers `{None}` and each row's target is `dropped`
-  (`_census`, its table loop); the data root's `.storage_accounting.db` is not in the
-  shared stage, so `_publish_cutover` unlinks it. No image received a row. A row an image's
-  `.storage_accounting.db` holds now was written in the box since, by the same code with the
-  image root as its data root, so its `rel_path` is a page of that image's own `wiki` (which
-  `ROOT` carries as the owner's), not of the shared one.
+- **Where those rows went: there were none.** The move rules `commons_writers` `owner` with
+  no key column (`box_layout_migration.py`: `add(".storage_accounting.db", "pending
+  commons_writers", "owner")`, no `principals`, `centers` or `references`, and it is in no list
+  the later "historical joins" widen). Its census's table loop counts
+  `refusals["attribution_rule_pending"]` for such a table whenever it holds a row; `ready` is
+  `not any(refusals.values())`; `_build_cutover` (and `_owner_plan` before it) raises `cutover
+  census refused` when not `ready`, and `_publish_cutover` runs only after it. So a completed
+  move found the table empty (as of cea945a5f, the move's first version, unchanged since): no
+  page of the shared wiki has a writer record, in an image or in the copy the move began
+  from. The move's own report shows the count per copy: `.owner-
+  cutover.json` (the journal at the shared root, which `SHARED` drops) keeps the census report
+  (`journal.update(..., report=report)`), whose `tables` row
+  `.storage_accounting.db/commons_writers` `total` is 0, or absent with the table. A row an
+  image's `.storage_accounting.db` holds now was written in the box since, by the same code
+  with the image root as its data root, so its `rel_path` is a page of that image's own `wiki`
+  (which `ROOT` carries as the owner's), not of the shared one.
 - **So per-page archiving cannot be done soundly in this PR.** The copy the census reads holds
   no record of who last wrote any shared page. A row of an image's own wiki can match a shared
   page only where the same text sits at the same path, which says the image's owner wrote that
   text in their wiki, not who wrote the commons page. Each of the 1489 files would be refused,
-  `index.md` and `log.md` always. The record survives, if anywhere, in a backup taken before
-  the move, which the census does not read (its one input is the newest manifest), and there
-  only for pages last written from 2026-10-01.
+  `index.md` and `log.md` always. The copy the move began from held none either: the move
+  would not run while one existed.
 
 ### At the coordinator's call on the commons wiki (option a)
 
@@ -158,6 +164,28 @@ Read at `bd70ae52d`, before the rule:
   may choose"): a name any `user` rule gives is an owner's word, never `published`, whatever
   another level's rule does with it. With no overlap today, that changes nothing but these two.
 
+### At review (`29e8cf386`)
+
+The review's two findings, each checked against the code before any change:
+
+- **The account of the move was untrue.** Read at main's `tinyassets/box_layout_migration.py`:
+  `commons_writers` is `owner` with no key (line 254); the table loop counts
+  `attribution_rule_pending` whenever such a table holds a row (702 to 704); `ready` is `not
+  any(refusals.values())` (863); `_build_cutover` raises `cutover census refused` when not
+  `ready` (2370 to 2372), and `_publish_cutover` runs only after it (2676 to 2677). It holds:
+  the move never ran with a writer row present, so it dropped none; it found the table empty.
+  Corrected in "Where those rows went", decision 5, `rules.ts`'s wiki reason and the PR body.
+  The census report sits in `.owner-cutover.json` (`journal.update(..., report=report)`,
+  2530), so the move's own `tables` row shows the count per copy. The drop stands: no page
+  has a recorded owner either way. The restore pointer read a table a completed move proves
+  empty; decision 5 now says what a page asked back comes from.
+- **`MOVE_LEFT` was typed `hollow`, but the walk dropped the folder whole.** It holds: a
+  `hollow` rule elsewhere walks its folder and refuses each file by place, and `visitLevel`
+  read only that `moveLeft` answered. `MOVE_LEFT` is now a `drop`, and `visitLevel` takes it
+  through its one rule lookup (`ruleOf(...) ?? leftByMove(...)`), so its kind is what the
+  walk does with it. The test that named its kind failed first (it expected `drop`); the six
+  `MOVE_LEFT` mutations were run again on the new shape, each failing as many tests as before.
+
 ## Decisions
 
 1. **The consents store set aside is the store's own rule** (`rules.ts` `CENTER`,
@@ -176,24 +204,25 @@ Read at `bd70ae52d`, before the rule:
    (`<32 hex>.json`) the same family already drops. Settles the 2 `sessions/#`.
 4. **At the shared root, a folder no rule names whose whole tree holds folders alone is the
    move's leftover, dropped** (the coordinator's call, engineering: nothing is lost, the final
-   backup keeps it). `rules.ts` `MOVE_LEFT`, a `hollow` rule, where `moveLeft(at)` holds (the
+   backup keeps it). `rules.ts` `MOVE_LEFT`, a `drop` rule, where `moveLeft(at)` holds (the
    shared root alone), taken by `visitLevel` only for a folder every entry below which, at
-   any depth, is a folder. It is `rules.ts`'s second exception to "no default", beside
-   `OWNER_NAMED`, and narrows decision 8 at the shared root to that shape. A folder holding any
-   file, link or other entry, a file, a link and a name not UTF-8 are refused there as before,
-   whatever the name. Settles the 3 `shared/#` folders holding no file.
+   any depth, is a folder (`survey.ts` `leftByMove`, asked where `ruleOf` answers none), and
+   then read as any `drop` is: left unread, whole. It is `rules.ts`'s second exception to "no
+   default", beside `OWNER_NAMED`, and narrows decision 8 at the shared root to that shape. A
+   folder holding any file, link or other entry, a file, a link and a name not UTF-8 are
+   refused there as before, whatever the name. Settles the 3 `shared/#` folders holding no file.
 5. **The commons wiki drops whole as the commons'** (the coordinator's call, option a):
    `wiki` and `.wiki` at the shared root, a `drop` in `SHARED_OWN`, the shape
    `.published/.tinyassets.db`, the commons' definitions, has; unread, carried to no one, kept
-   verbatim in the final backup. Why, as the coordinator gave it: no writer record reached any
-   image (Research, "The commons wiki's writers"), so no page has an owner to carry it to;
+   verbatim in the final backup. Why, as the coordinator gave it: no writer record of a shared
+   page survived the move (Research, "Where those rows went": it refuses while one exists), so
+   no page has an owner to carry it to;
    naming one owner would hand every writer's text to a person who did not write it; the
    commons is no longer a product surface (`AGENTS.md` Direction drops the global goals
    engine); and nothing is lost, the final backup keeping it through its 14-day hold
    (`platform/deploy/platform.json` `final_backup`; deleted after it only on the founder's
-   word). If anyone asks for a page back, a restore would read the last backup taken before
-   the move: its data root's `.storage_accounting.db` `commons_writers`, a row holding only
-   where its digest matches the page (`_commons_pages`' own test). Not owed work.
+   word). A page asked back comes from that backup verbatim; no record names its writer, so
+   who receives it is the founder's word. Not owed work.
 6. **A name any `user` rule gives is never `published`** (`rules.ts` `PUBLISHED_NAMES`,
    `OWNER_RULED`): it stays an owner's word, whatever another level's platform rule does
    with it, so `wiki` and `.wiki`, dropped at the shared root, are neither printed nor a
@@ -204,10 +233,10 @@ Read at `bd70ae52d`, before the rule:
 
 - **1, the commons wiki** (a name an owner's rule gives; a folder of 1489 files in 32 folders,
   1 MiB to 1 GiB, `index.md` and `log.md` at its top). The old stack's global wiki, which the
-  move kept in place for the commons. Its pages name no author, and the move dropped the record
-  of each page's last writer (Research). Settled by decision 5. The shapes weighed: drop it
-  whole (taken); archive it whole to one owner; per page from a backup taken before the move
-  (what a restore would use, decision 5).
+  move kept in place for the commons. Its pages name no author, and no record of a page's
+  last writer exists (Research). Settled by decision 5. The shapes weighed: drop it whole
+  (taken); archive it whole to one owner; per page from the copy the move began from (it
+  held no record: the move would not run while one existed).
 - **3, folders holding no file** (two dotted names no rule gives, one empty and one holding 3
   empty folders; one of a center id's characters holding 1 empty folder; 0 bytes each). What
   the move left of a folder it could not place (`unknown_dir`, every file unlinked), or a
@@ -296,8 +325,9 @@ checked unchanged after); each failed a test:
 - One shape for a folder the move left, named once: `MOVE_LEFT` in `rules.ts` beside
   `OWNER_NAMED`, held where `moveLeft(at)` says, as `ownerNamed(at, name)` is; `visitLevel`,
   the one walk the census and the bundle builder share (`fleetStores`), asks it for a name no
-  rule gives. `ruleOf` never answers it, so nothing that asks whether a rule claims a name is
-  misled. `rules.ts`'s header names both exceptions.
+  rule gives, through the same rule lookup, so a `drop` it is read as every `drop` is.
+  `ruleOf` never answers it, so nothing that asks whether a rule claims a name is misled.
+  `rules.ts`'s header names both exceptions.
 - The commons wiki is one `named` row in `SHARED_OWN`, beside the commons' other drops. The
   one statement of what an owner's word is (`OWNER_RULED`, every `user` rule's name) is
   now what `PUBLISHED_NAMES` is read against, so the two cannot overlap and no name is both
