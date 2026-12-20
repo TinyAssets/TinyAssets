@@ -223,7 +223,7 @@ from git:
 | `spelledTables` not throwing | fails: "expected [Function] to throw" |
 | `agent_cards.request` at a byte a character | fails: the doc's worst case (4,614,494,807) |
 | `limits-audit.md` at ffa3c38e5's worst case | fails: "is the worst case limits-audit.md states" |
-| `outside_agents.source_ref` the figure 64 | fails: the doc's worst case |
+| `outside_agents.source_ref` the figure 64 | survives: the row takes a whole page at worst fill either way, so no cost moves, and no frozen bound is spelled in the table for `unmoved` to double; `CLIENT_REF_CHARS` (#6171) is spelled in no migration, so the second of #6168 and #6171 to land holds it by reading `F.CLIENT_REF_CHARS` (5, above) |
 | `outside_agents.disabled_reason` not named | fails: `outside_agents: disabled_reason is not named` |
 
 ## Checked and left
@@ -307,10 +307,11 @@ The review blocked on four findings, each fixed in 5a76a5a08; a fifth came from 
    (`SOURCE_REF_CHARS`, read from `ledger.ts` as the room and message ids are), four bytes a
    character, and `outside_agents` names its every column (`record`). Naming them found one
    more: `disabled_reason`, counted at 64, is 200 code points (`ledger.ts`' `disable`, no
-   CHECK), now `4 * REASON_CHARS`. `outside_agents` moves 4.1 to 5.1 MB (`agent_cards` does
-   not: its row's page share holds it), the worst case to 4,617,977,157 bytes (46.18%, 382.0 MB
-   under half); `limits-audit.md` states it, and its `maxAgentRows` row (`outside_agents`
-   5.1 MB, `native_agents` 1.3 MB, stale at 1.5 since 061520ec6). Whichever of #6168 and #6171
+   CHECK), now `4 * REASON_CHARS`. `outside_agents` moves 4.1 to 5.1 MB, the worst case to
+   4,617,977,157 bytes (46.18%, 382.0 MB under half): its row (863 to 3,647 bytes) now takes a
+   whole page at worst fill, which the reason alone does; the source reference moves no cost by
+   itself, nor in `agent_cards` (its row past a page already). `limits-audit.md` states it,
+   and its `maxAgentRows` row (`outside_agents` 5.1 MB, `native_agents` 1.3 MB, stale at 1.5 since 061520ec6). Whichever of #6168 and #6171
    lands second makes both terms read `F.CLIENT_REF_CHARS` in place of `SOURCE_REF_CHARS`, as
    it makes `sandbox_live` read `F.SANDBOX_ID_CHARS` for #6166; once the bound is in
    `SPELLED` (no migration spells it yet), `unmoved` names any term that does not.
