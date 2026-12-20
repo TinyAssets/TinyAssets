@@ -647,18 +647,20 @@ export class SandboxControl extends DurableObject<SandboxEnv> {
   }
 
   /**
-   * The owner's start got its sandbox: out of the line, its next rung (logged on fault). A
+   * A start consumed a slot. Pass the turn and report occupancy before any further setup
+   * can fail. Only a start admitted by the line does this, never a background resume. A
    * start that resumed or made a sandbox is never failed for it, since a refusal of the start
    * says nothing began (`refusal.ts`), and the line's own back-off rings the owner, which
    * leaves once no run of its waits (`sandboxRung`).
    */
-  async #took(): Promise<void> {
+  async #took(taken: number | null, ceilings: SandboxCeilings): Promise<void> {
     try {
       await this.#slots().took(this.#owner);
     } catch (error) {
       console.error("the sandbox line did not take a start's leave; its own back-off rings " +
                     "the owner", error);
     }
+    await this.#read(taken, ceilings, false);
   }
 
   /**
@@ -923,22 +925,24 @@ export class SandboxControl extends DurableObject<SandboxEnv> {
     this.#sql.exec("UPDATE sandboxes SET prepared = 1 WHERE sandbox_id = ?", box.sandboxID);
   }
 
+  /** A resume on an existing slot skips the queue, even if the owner has another wait. */
+  async #resumeHeld(row: Row, found: SandboxInfo, network: NetworkDocument | null,
+                    ceilings: SandboxCeilings): Promise<Box | null> {
+    const connected = await this.#connect(row, found, ceilings);
+    return connected === null ? null : this.#finishResume(row, found, network, connected);
+  }
+
   /**
    * A paused sandbox resumed (memory restored, or rebooted when E2B kept its files only):
-   * prepared again, and its runs told (`renewed`) or restarted from disk (`recover`). Null
-   * when E2B has it no more. E2B's refusal for room is thrown (`noRoom`). Every resume, a
+   * prepared again, and its runs told (`renewed`) or restarted from disk (`recover`). Every resume, a
    * start's or the look's, makes its runner one this Worker speaks to first (`#speaking`): one
    * resumed with its memory and no renewal pending adopts this Worker's when nothing lives, so
    * the one `prepare` is the adopted runner's; a rebooted one's runs restart under the runner
    * that launched them, and a renewal's runs go on under theirs.
    */
-  async #resume(row: Row, found: SandboxInfo, network: NetworkDocument | null,
-                ceilings: SandboxCeilings): Promise<Box | null> {
-    const woken = await this.#wake(row, found, network, ceilings);
-    if (woken === null) {
-      return null;
-    }
-    const { handle, applied } = woken;
+  async #finishResume(row: Row, found: SandboxInfo, network: NetworkDocument | null,
+                      connected: Box): Promise<Box> {
+    const { handle, applied } = await this.#wake(row, found, network, connected);
     await this.#prepare(handle, applied ?? liveNetwork(found));
     if (found.pauseMode === "filesystem") {
       await this.#run(handle, [COMMAND.recover]);  // rebooted: its runs restart from disk
@@ -954,15 +958,12 @@ export class SandboxControl extends DurableObject<SandboxEnv> {
   }
 
   /**
-   * A paused sandbox running again, unprepared (`#resume` prepares it; a move's old one runs
+   * A paused sandbox running again, unprepared (`#finishResume` prepares it; a move's old one runs
    * nothing but root's carry, and the next resume prepares it): its row marked unprepared
-   * before the resume is sent, then running, its runner unheard, a renewal's slot owed back;
-   * a re-apply kept for it applied; its runner made one this Worker speaks to (`#speaking`).
+   * before the resume is sent, then running, its runner unheard, a renewal's slot owed back.
    * Null when E2B has it no more.
    */
-  async #wake(row: Row, found: SandboxInfo, network: NetworkDocument | null,
-              ceilings: SandboxCeilings):
-      Promise<{ handle: Box; applied: NetworkDocument | null } | null> {
+  async #connect(row: Row, found: SandboxInfo, ceilings: SandboxCeilings): Promise<Box | null> {
     const e2b = this.#e2b();
     this.#ended(found);  // a pause E2B made on its own is logged before the resume
     // Unprepared before the resume is sent: one E2B makes whose answer never comes here (a
@@ -984,16 +985,20 @@ export class SandboxControl extends DurableObject<SandboxEnv> {
                    row.authority);
     this.#owe(resumed.sandboxID);
     // Its own runner: the one that wrote its disk and launched its runs.
-    let handle: Box = { sandboxID: resumed.sandboxID, envdAccessToken: resumed.envdAccessToken,
-                        runner: row.runner };
+    return { sandboxID: resumed.sandboxID, envdAccessToken: resumed.envdAccessToken,
+             runner: row.runner };
+  }
+
+  async #wake(row: Row, found: SandboxInfo, network: NetworkDocument | null, connected: Box):
+      Promise<{ handle: Box; applied: NetworkDocument | null }> {
     const applied = network ?? this.#due(row.authority, found);
     if (applied !== null) {
-      await e2b.network(resumed.sandboxID, applied);
+      await this.#e2b().network(connected.sandboxID, applied);
       this.#sql.exec("UPDATE sandboxes SET network_due = NULL WHERE authority = ?",
                      row.authority);
     }
-    handle = await this.#speaking(row.authority, handle,
-                                  found.pauseMode !== "filesystem" && row.renewing === 0, found);
+    const handle = await this.#speaking(row.authority, connected,
+                                        found.pauseMode !== "filesystem" && row.renewing === 0, found);
     return { handle, applied };
   }
 
@@ -1038,7 +1043,7 @@ export class SandboxControl extends DurableObject<SandboxEnv> {
     };
     if (row !== null && row.renewing === 1 && found !== null) {
       // A renewal's own sandbox keeps its slot: resumed without its turn.
-      const handle = await this.#resume(row, found, network, ceilings);
+      const handle = await this.#resumeHeld(row, found, network, ceilings);
       return handle === null ? "lost" : { handle };
     }
     const { turn, reserved } = await slots.turn(this.#owner);
@@ -1056,11 +1061,11 @@ export class SandboxControl extends DurableObject<SandboxEnv> {
       }
       const got = taken === null ? null : taken + 1;
       if (found !== null) {
-        const handle = await this.#resume(row!, found, network, ceilings);
-        if (handle !== null) {
-          await this.#took();
-          await this.#read(got, ceilings, false);
-          return { handle };
+        const connected = await this.#connect(row!, found, ceilings);
+        if (connected !== null) {
+          // The slot is in use even if the network or runner cannot be prepared.
+          await this.#took(got, ceilings);
+          return { handle: await this.#finishResume(row!, found, network, connected) };
         }
         if (network === null) {
           return "lost";
@@ -1072,13 +1077,12 @@ export class SandboxControl extends DurableObject<SandboxEnv> {
       // E2B's read says it to the moment.
       this.#forget(authority);
       this.#made(authority, created.sandboxID, Date.now() + ceilings.runtime_ceiling_s * 1000, 0);
+      await this.#took(got, ceilings);
       const info = await e2b.info(created.sandboxID);
       if (info !== null) {
         this.#sql.exec("UPDATE sandboxes SET end_at = ? WHERE sandbox_id = ?",
                        Date.parse(info.endAt), created.sandboxID);
       }
-      await this.#took();
-      await this.#read(got, ceilings, false);
       // The template holds no runner: this Worker's, installed before its first command.
       const box = { ...created, runner: this.#digest };
       await this.#install(box);
@@ -1175,7 +1179,7 @@ export class SandboxControl extends DurableObject<SandboxEnv> {
    * 1. its try charged (`moveBackoff`) before anything is sent, so every try that ends short of
    *    the move backs off and counts (`#moveFailed`); its turn and room in the platform's line
    *    (`roomForOne`) for one running sandbox;
-   * 2. the old one woken (`#wake`: marked unprepared before it is sent, memory kept, its runner
+   * 2. the old one woken (`#connect`, `#wake`: marked unprepared before it is sent, memory kept, its runner
    *    made this Worker's where nothing lives; not prepared, nothing of the owner's running in
    *    it); its runner packs what no sync holds (`carry-out`: the sign-ins, the session copies
    *    the owner's files lack, the mirror's session rows, the workspace's folders, its links and
@@ -1222,12 +1226,12 @@ export class SandboxControl extends DurableObject<SandboxEnv> {
         this.#moveFailed(authority, tries, "the platform's line has no room for it");
         return;
       }
-      const woken = await this.#wake(row, found, null, ceilings);
-      if (woken === null) {
+      const connected = await this.#connect(row, found, ceilings);
+      if (connected === null) {
         this.#moveFailed(authority, tries, "E2B has it no more");
         return;
       }
-      const old = woken.handle;
+      const { handle: old } = await this.#wake(row, found, null, connected);
       // The slot its wake owed back, given back now as a resume's is, so no look is armed at
       // once behind the move.
       await this.#giveBack();
@@ -1978,7 +1982,7 @@ export class SandboxControl extends DurableObject<SandboxEnv> {
       // off, and is the founder's alert.
       await this.#hold(found.sandboxID);
       try {
-        if (await this.#resume(row, found, null, ceilings) === null) {
+        if (await this.#resumeHeld(row, found, null, ceilings) === null) {
           this.#forget(row.authority);
           return Number.POSITIVE_INFINITY;
         }
@@ -2107,7 +2111,7 @@ export class SandboxControl extends DurableObject<SandboxEnv> {
       return;
     }
     try {
-      await this.#resume({ ...row, renewing: 1 }, found, null, ceilings);
+      await this.#resumeHeld({ ...row, renewing: 1 }, found, null, ceilings);
     } catch (error) {
       if (!noRoom(error)) {
         throw error;
