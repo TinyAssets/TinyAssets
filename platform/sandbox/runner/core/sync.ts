@@ -742,21 +742,7 @@ async function fetchInto(client: SyncClient, path: string, base: string, local: 
     throw error;
   }
   return { version: entry.version, size, sha256: hash.digest("hex"),
-           put: () => { committed(out); }, drop: () => { out.abort(); } };
-}
-
-/**
- * `out` put in place; where that is refused (its rename over a file a run flagged immutable, or
- * another user's in a sticky folder), its temporary file let go, as `fsafe.ts` leaves it
- * there, and each later try would leave another.
- */
-function committed(out: ReturnType<typeof safeStream>): void {
-  try {
-    out.commit();
-  } catch (error) {
-    out.abort();
-    throw error;
-  }
+           put: () => { out.commit(); }, drop: () => { out.abort(); } };
 }
 
 /** A row for a path this sandbox holds no bytes of and has read no version of. */
@@ -1238,9 +1224,10 @@ function owned(rec: Served, home: SessionHome, copies: ReadonlyMap<string, Hashe
  * the CLI would write claiming its id for `folder` (`folderMarks`), so it reads them there.
  * The one place a resume writes a session's copy into a home. A write its user is refused
  * (`refusal`: a run made the folder read-only) fails the resume, naming the session and the
- * path refused, no mode changed, its temporary file let go (`committed`): what the home holds
- * there is not the session's latest, and its CLI would resume it as if it were, its turns then
- * sent over the newer (`device-sync.md`'s trace 1, a copy let go behind its row), into a
+ * path refused, no mode changed, its temporary file let go, or named in the failure where that
+ * too is refused (`safeStream`): what the home holds there is not the session's latest, and
+ * its CLI would resume it as if it were, its turns then sent over the newer (`device-sync.md`'s
+ * trace 1, a copy let go behind its row), into a
  * conflict copy no resume reads, or left a second copy every later resume fails on (`gather`;
  * `untangle-2026-11/sync-unwritable.md`). The markers, which can sit in another folder (Gemini's
  * `history/<id>/`), are written before the copy, so a refused write places no copy: the home
@@ -1257,9 +1244,7 @@ function placeIn(session: string, rec: Served, home: SessionHome, folder: string
     safeDirs("/", home.dir, 0o700);
     for (const [at, content] of writes) {
       writing = at;
-      const out = safeStream(home.dir, at, 0o600);
-      out.append(content);
-      committed(out);
+      safeWrite(home.dir, at, content, 0o600);
     }
   } catch (error) {
     if (!refusal(error)) {
@@ -1269,7 +1254,9 @@ function placeIn(session: string, rec: Served, home: SessionHome, folder: string
                     `(${(error as NodeJS.ErrnoException).code}), a folder of it read-only, ` +
                     "so its latest copy may not go where its CLI reads it, and the copy there " +
                     "is not resumed in its place; once that folder is writable, a resume puts " +
-                    "it there", { cause: error });
+                    // The refusal's own words, which name a temporary file it could not let go
+                    // (`safeStream`): the runner reports this message, not its cause.
+                    `it there: ${(error as Error).message}`, { cause: error });
   }
 }
 

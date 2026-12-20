@@ -13,7 +13,7 @@
  */
 import { HEARTBEAT_MS, LEASE_TTL_S } from "../../../contract/src/limits";
 import {
-  EVENT_FRAMES_MAX, EVENTS_BODY_MAX, FRAME_UNITS_MAX, pointerTo,
+  EVENT_FRAMES_MAX, EVENTS_BODY_MAX, FRAME_UNITS_MAX, MATCH_TEXT_MAX, pointerTo, valueAt,
 } from "../../../contract/src/run-events";
 
 import { failureOf } from "./failure";
@@ -43,9 +43,13 @@ function fits(frame: PostedFrame): boolean {
  * a tool's output) is what is cut. `ta_cut` maps each cut string's JSON Pointer (RFC 6901,
  * `pointerTo`) to its length before. An event whose shape alone is past a frame (a list, or
  * more keys and items than one holds) is its type and the head of its JSON, `ta_cut` mapping
- * `""`, the whole event's pointer, to its length.
+ * `""`, the whole event's pointer, to its length, and, given `answer` (the record's
+ * `answerFields`), `kept`: its value at each of those paths a matcher could equal, so the
+ * owner reads it as an answer lost only where it could have been one (`run-events.ts`
+ * `answerLost`). With no `answer` (the runner's own events), or none that fits, no `kept`.
  */
-export function fitted(seq: number, at: number, event: unknown): PostedFrame {
+export function fitted(seq: number, at: number, event: unknown,
+                       answer: readonly string[] | null = null): PostedFrame {
   const whole = { seq, at, event };
   if (fits(whole)) {
     return whole;
@@ -84,17 +88,33 @@ export function fitted(seq: number, at: number, event: unknown): PostedFrame {
   }
   const type = typeof event === "object" && event !== null && !Array.isArray(event)
     && typeof (event as { type?: unknown }).type === "string"
-    ? (event as { type: string }).type.slice(0, 128) : null;
+    ? (event as { type: string }).type.slice(0, MATCH_TEXT_MAX) : null;
   const text = JSON.stringify(event);
   const marker = { "": text.length };
   // Room for the frame's own fields and the marker, with the head's JSON escaping.
   let head = text.slice(0, FRAME_UNITS_MAX - 512);
-  let frame: PostedFrame = { seq, at, event: { ta_cut: marker, type, head } };
+  let kept = answer === null ? {} : { kept: keptAt(event, answer) };
+  const headed = (): PostedFrame => ({ seq, at, event: { ta_cut: marker, type, head, ...kept } });
+  let frame = headed();
+  // The head shortened first; past an empty one, its kept values dropped.
   while (!fits(frame)) {
-    head = head.slice(0, Math.floor(head.length * 0.9));
-    frame = { seq, at, event: { ta_cut: marker, type, head } };
+    [head, kept] = head === "" ? [head, {}] : [head.slice(0, Math.floor(head.length * 0.9)), kept];
+    frame = headed();
   }
   return frame;
+}
+
+/**
+ * `event`'s value at each of `paths` a matcher's `match` could equal: null, a boolean, a number,
+ * or a string of at most `MATCH_TEXT_MAX` units (the record check's bound). A path it lacks or
+ * holds anything else at is none.
+ */
+function keptAt(event: unknown, paths: readonly string[]): Record<string, unknown> {
+  return Object.fromEntries(paths.flatMap((path) => {
+    const value = valueAt(event, path);
+    return value === null || typeof value === "boolean" || typeof value === "number"
+      || (typeof value === "string" && value.length <= MATCH_TEXT_MAX) ? [[path, value]] : [];
+  }));
 }
 
 /**
@@ -171,9 +191,10 @@ export class Outbox {
     return this.#queue.length;
   }
 
-  push(event: unknown, at = Date.now()): PostedFrame {
+  /** `event` as the next frame, `answer` the paths an event cut whole keeps (`fitted`). */
+  push(event: unknown, at = Date.now(), answer: readonly string[] | null = null): PostedFrame {
     this.#seq += 1;
-    const frame = fitted(this.#seq, at, event);
+    const frame = fitted(this.#seq, at, event, answer);
     this.#queue.push(frame);
     return frame;
   }
