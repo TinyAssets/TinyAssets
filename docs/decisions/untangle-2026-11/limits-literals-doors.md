@@ -99,9 +99,14 @@ What else the reading found:
 - **An authorization code** (`connect.ts` `CODE_CHARS`, 2,048): the gateway's own bound
   (`gateway/src/oauth.ts` `CODE`), which it checks only after the doors spend the flow, so the
   doors hold the code to it first, as a twin: its row's class `none (owed to
-  untangle/limits-literals-rest)`. No fact forces either (RFC 6749 §4.1.2), so both go
-  together on the gateway's slice (owed below). Test: "takes a code as wide as the gateway's
-  bound to its exchange, and refuses a wider one before the flow is spent".
+  untangle/limits-literals-rest)`. No fact forces either (RFC 6749 §4.1.2), and #6171
+  (`untangle/limits-literals-rest`, open) drops the gateway's. Chosen so the doors hold
+  whichever of the two merges first: until the gateway's width is gone, a code wider than it
+  takes never spends a flow; once both are on `main`, the second to land drops this twin,
+  its row and its test's wider half (owed below). Removing it here instead would spend flows
+  until #6171 lands; one name both read would name a bound #6171 shows no fact forces.
+  Test: "takes a code as wide as the gateway's bound to its exchange, and refuses a wider one
+  before the flow is spent".
 
 ### 2. Removed: no fact forces them (Fact 15)
 
@@ -152,10 +157,10 @@ What else the reading found:
 
 ## Owed
 
-- [ ] `untangle/limits-literals-rest`: the gateway's authorization code width (its oauth
-  module's `CODE`) and the doors' twin (the connect module's `CODE_CHARS`) removed together,
-  no fact forcing either (RFC 6749 §4.1.2), so a provider's wider code reaches its exchange; or,
-  if research finds a bound, one name both read.
+- [ ] `untangle/limits-literals-rest`: #6171 drops the gateway's authorization code width (its
+  oauth module's `CODE`), no fact forcing it (RFC 6749 §4.1.2); whichever of #6171 and #6166
+  lands second drops the doors' twin too (the connect module's `CODE_CHARS`, its audit row and
+  its test's wider half), so a provider's wider code reaches its exchange.
 - [ ] `untangle/limits-literals-owner`: when the owner's `billedEvent` drops its width on an
   E2B event's and execution's id, the doors' lifecycle hook drops it too (its `ID`, held to
   `SANDBOX_ID_CHARS` for now), in the same change.
@@ -163,6 +168,14 @@ What else the reading found:
   `SANDBOX_ID_CHARS` (#6168's `F.SANDBOX_ID_CHARS`) in its row (`ROW + 128 + 8 + NUMBER`) and its
   age index (`key(128)`). #6168 is open: whichever of #6166 and #6168 lands second makes the
   term read the bound.
+
+The E2B sandbox id's 128, which #6171 owes anew on a line of its own for this branch (closing
+`limits-literals-frozen.md`'s line in part, its model half done there), is this log's
+`SANDBOX_ID_CHARS` (decision 1). Whichever of #6166 and #6171 lands second ticks that new line,
+or, if #6166 lands first, `limits-literals-frozen.md`'s line itself, citing this log. Both also
+edit `owner/guards/frozen-bounds.test.ts`: this adds `SANDBOX_ID_CHARS` to `SPELLED`
+(`SHARED`'s 128 to 2, places 906 to 907), #6171 `MODEL_NAME_CHARS` (`SHARED`'s 256, places
+906 to 913); the second to land recomputes them.
 
 ## Mutations
 

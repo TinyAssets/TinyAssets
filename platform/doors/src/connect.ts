@@ -107,8 +107,9 @@ interface ConnectContext {
 
 const STATE = /^[A-Za-z0-9_-]{43}$/;
 /**
- * An authorization code's width at most: the gateway's own (`gateway/src/oauth.ts` `CODE`),
- * which it checks only after `flowFinish` has spent the flow, so the doors check it first.
+ * An authorization code's width at most: the twin of the gateway's own (its oauth module's
+ * `CODE`), which it checks only after `flowFinish` has spent the flow, so the doors check it
+ * first. #6171 drops the gateway's; whichever of it and #6166 lands second drops this.
  */
 export const CODE_CHARS = 2048;
 const CODE = new RegExp(`^[\\x21-\\x7e]{1,${CODE_CHARS}}$`);
