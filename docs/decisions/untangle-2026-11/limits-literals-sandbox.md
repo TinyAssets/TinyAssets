@@ -11,8 +11,9 @@ files. Read at main 33580e163 (#6153), with #6163's line ticked and its branch o
 - Hidden links fixed, each now one name:
   - a chunk read's most: the runner's sync paged a large file's chunks by 2, a copy of the
     owner's `BATCH_CHUNKS` (`BATCH_BYTES / CHUNK_BYTES`), past which its `chunks` door refuses
-    a read (`owner/src/files.ts`, `many > BATCH_CHUNKS`); `BATCH_CHUNKS` moves to
-    `contract/src/limits.ts`, read by both;
+    a read (`owner/src/files.ts`, `many > BATCH_CHUNKS`), itself a copy of the files plane's
+    `GET_READS` (`contract/src/files.ts`, the same quotient); the door, its test and the sync
+    read `GET_READS`, and `BATCH_CHUNKS` is removed (review 6173);
   - a carry's budget: its digits' `{1,9}` stood in for the most a timer waits, unsaid. A
     10-digit budget, once taken, fired the carry's sync agent's stop at once (Node's
     `setTimeout` fires a delay past 2^31 - 1 ms at once): `withinOf` now holds a budget to
@@ -43,7 +44,7 @@ Each finding, what bounds it, and the decision. Each claim about our code is at 
 | `runner/core/install.ts` the unpack | `512` (`header.byteLength`) | the same block, spelled again by the unpack and the padding | layout: `TAR_BLOCK` |
 | `runner/core/install.ts` the verify refusal | `slice(0, 300)` | how much of a failed check's output its refusal shows | shown: `VERIFY_SHOWN` |
 | `runner/core/pid-lock.ts` `LSTART` | `{1,2}`, a day of the month | C's `%e`; `lstartBegan` writes the date back (`cDate`) and refuses any text that is not that, so the width checks nothing the round trip does not | written with no figure (`[0-9]+`) |
-| `runner/core/sync.ts` `fetchInto` | `Math.min(2, …)`, `first += 2` | a hidden link: the owner's `chunks` door refuses a read of more than `BATCH_CHUNKS` (`owner/src/files.ts`, `many > BATCH_CHUNKS`); the runner held a copy | one name: `BATCH_CHUNKS`, moved to `contract/src/limits.ts` |
+| `runner/core/sync.ts` `fetchInto` | `Math.min(2, …)`, `first += 2` | a hidden link: the owner's `chunks` door refuses a read of more than `BATCH_CHUNKS` (`owner/src/files.ts`, `many > BATCH_CHUNKS`), a copy of `contract/src/files.ts` `GET_READS`; the runner held a third | one name: `GET_READS`, `BATCH_CHUNKS` removed |
 | `runner/egress-probe.ts` `dnsAnswered` | `message.length >= 2` | a DNS message's ID, its first 16 bits (RFC 1035 §4.1.1) | layout: `DNS_ID_BYTES` |
 | `runner/runner.ts` `prepare` | `[0-9]{1,3}` twice | an IPv4 address's octets, which the pattern spelled loosely (`256.1.1.1` passed); the resolvers are the platform's pins (`contract/src/egress.ts` `DNS_SERVERS`) | removed: `node:net` `isIPv4`, the runtime's own dotted-decimal parser, no figure; it refuses an octet past 255, which a resolver cannot have |
 | `runner/runner.ts` `withinOf` | `{1,9}` | a carry's budget in ms, which the Worker sends (`sandbox/src/control.ts` `budget`), and which `atUntil` waits on with `setTimeout`: Node fires a delay past 2^31 - 1 ms at once (https://nodejs.org/api/timers.html) | its reason named: `TIMER_MOST_MS`, the contract's (a technical ceiling with its row); the digits' width goes |
@@ -51,8 +52,8 @@ Each finding, what bounds it, and the decision. Each claim about our code is at 
 | `src/control.ts` `ownerTag` | `slice(0, 32)` | the owner's tag in each sandbox's E2B metadata, which the erasure lists strays by: a minted id's width, held by every sandbox already made with it | layout: `OWNER_TAG_HEX` |
 | `src/e2b.ts` `running` | `{1,9}` | E2B's `X-Total-Running` count, advisory (its doc comment); E2B documents no width, and no fact of ours bounds its digits | removed (Fact 15): a count of any width is read |
 
-No name in `contract/src/limits.ts` is the same thing as any of these but `BATCH_CHUNKS`, which
-the owner held, and `contract/src/deadline.ts` `TIMER_MOST_MS`; no other site spells a ustar
+No name in the contract is the same thing as any of these but `contract/src/files.ts`
+`GET_READS` and `contract/src/deadline.ts` `TIMER_MOST_MS`; no other site spells a ustar
 field, a DNS id or an owner tag.
 
 ## Decisions
@@ -61,13 +62,17 @@ field, a DNS id or an owner tag.
    first byte and the byte past its last, and `TAR_BLOCK` the block; the checksum walk reads
    `USTAR.checksum`, so the field the sum blanks and the field it compares are one. Both are
    layout Not caps (the audit's `install.ts` line).
-2. **A chunk read's most is the contract's.** `BATCH_CHUNKS` moves from `owner/src/files.ts`
-   to `contract/src/limits.ts`; the owner's door (`owner/src/files.ts`, `many > BATCH_CHUNKS`
-   refused) and its test read it there, and the runner's sync pages a large file's chunks by
-   it. Its Not caps line moves with it (page). This reverses `limits-literals.md`, which kept
-   it out of the contract so the runner's bundle and the image stayed unchanged: the runner's
-   sync held a copied 2 meanwhile, and the image moves in this PR anyway (decision 7). That
-   line is corrected in place.
+2. **A chunk read's most is the files plane's `GET_READS`.** `contract/src/files.ts`
+   `GET_READS` (`BATCH_BYTES / CHUNK_BYTES`, a `getChunks` call's most reads) is the fact;
+   the owner's `BATCH_CHUNKS` was its copy, and the runner's sync a copy of that. The owner's
+   door (`owner/src/files.ts`, `many > GET_READS` refused) and its test, and the runner's sync,
+   read `GET_READS`; `BATCH_CHUNKS` and its Not caps line are removed. This PR does the owner's
+   part too, so no `BATCH_CHUNKS` is left whatever #6173 (the owner's slice, landing after)
+   does. `contract/src/files.ts` imports only the checks, limits, ids and refusal modules, so
+   the runner takes it. This reverses `limits-literals.md`, which kept `BATCH_CHUNKS` out of
+   `contract/src/limits.ts` so the runner's bundle and the image stayed unchanged: the
+   runner's sync held a copied 2 meanwhile, and the image moves in this PR anyway (decision 7).
+   That line is corrected in place (review 6173).
 3. **A carry's budget is held to the timer's most.** The `{1,9}` (999,999,999 ms) kept every
    budget a timer could wait on, unsaid; `withinOf` now refuses a budget past
    `TIMER_MOST_MS` and takes any whole count of ms up to it. `TIMER_MOST_MS`' row names it.
@@ -79,7 +84,8 @@ field, a DNS id or an owner tag.
    `DNS_ID_BYTES`, `OWNER_TAG_HEX`.
 7. **The image moves.** The engines' install bundle, which the image bakes in, carries
    `install.ts`: `sandbox/guards/template.test.ts` `RECIPE` moves from main's `1f104491…`
-   (#6153's) to `4fb459ab…` at this branch's 89e9ccb5a. No template is built or pinned here:
+   (#6153's) to `4daeeb97…` (`4fb459ab…` at 89e9ccb5a, before review 6173's `GET_READS`
+   change moved the contract again). No template is built or pinned here:
    the build `limits-literals-rest.md` owed ran on `1f104491…` (run 50580121913, #6165's
    pin), so this recipe owes a build of its own (below). #6167 (`untangle/image-limits-link`)
    also changes the `RECIPE` line: whichever of the two merges second recomputes it.
@@ -103,7 +109,7 @@ built tree, alone, restored from git after.
 | `USTAR.name`, `.checksum`, `.type`, `.magic` one byte later | fails: 4, 15, 13 and 29 of `install.test.ts`' 33 |
 | `USTAR.mode`, `.size`, `.prefix` one byte earlier | fails: 29, 29 and 7 of 33 |
 | `USTAR.mode`, `.size`, `.prefix` one byte later | passes, as it should: a ustar octal field is zero-padded, so a shifted read of a well-formed archive drops a leading zero, and the prefix's first byte is the top folder's, which an install drops |
-| on #6163's tree with this line ticked: each of the 7 new Not caps lines taken out, in one run of the limits guard | fails, a finding each (`USTAR` one per field): `… is <figure>, in no row of the limits audit and not listed as no cap` |
+| on #6163's tree with this line ticked: each of the 7 new Not caps lines taken out (`BATCH_CHUNKS` one of them, removed since), in one run of the limits guard | fails, a finding each (`USTAR` one per field): `… is <figure>, in no row of the limits audit and not listed as no cap` |
 | the sync's clamp spelling 2 again, on that tree | fails: `platform/sandbox/runner/core/sync.ts:733: 2 clamps (Math.min)` |
 | the sync's step spelling `+= 2` again, alone | passes: the net reads no loop step (owed below) |
 
@@ -127,7 +133,7 @@ branch's line, and this branch ticks it when #6163 has merged.
   (a loop's step, `first += 2`), as it reads a clamp's; a step spelling a page's figure
   survived alone here.
 - [ ] `land/template-pin-limits-literals-sandbox`: `sandbox-template.yml mode=build` on `main`
-  after this PR merges, at its recipe (`4fb459ab…`) or a later one, then that run's
+  after this PR merges, at its recipe (`4daeeb97…`) or a later one, then that run's
   `passed-json` artifact as `template/passed.json`'s new entry, the `sandbox/wrangler.jsonc`
   pin and the next `deploy/platform.json` `forward.changes` entry naming the sandbox, in a
   section of `template-pin.md`. The build `limits-literals-rest.md` owed ran on `1f104491…`

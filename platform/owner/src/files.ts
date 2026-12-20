@@ -86,7 +86,7 @@ import { chunkedId, chunkPlan, cut, inlineId } from "../../contract/src/content"
 import { sha256Hex, sha256Stream } from "../../contract/src/digest";
 import { blobMax, KEY_BYTES, parseBlob } from "../../contract/src/envelope";
 import {
-  BATCH_BYTES, BATCH_CHUNKS, CHUNK_BYTES, DELETE_BATCH, GC_GRACE_S, INLINE_BYTES, INTENT_ID_BYTES,
+  BATCH_BYTES, CHUNK_BYTES, DELETE_BATCH, GC_GRACE_S, INLINE_BYTES, INTENT_ID_BYTES,
   LEASE_TTL_S, MAX_INTENT_CHUNKS, MAX_LIST, MAX_PATH_BYTES, MAX_SYNC_OPS,
 } from "../../contract/src/limits";
 
@@ -4055,10 +4055,10 @@ export const filesDoors = Object.freeze({
       const first = r["first"];
       const many = r["count"];
       if (typeof first !== "number" || typeof many !== "number" || !Number.isSafeInteger(first)
-          || !Number.isSafeInteger(many) || first < 0 || many < 1 || many > BATCH_CHUNKS
+          || !Number.isSafeInteger(many) || first < 0 || many < 1 || many > GET_READS
           || first + many > chunks.length) {
         throw new Refusal("invalid",
-          `first and count name 1 to ${BATCH_CHUNKS} of the version's chunks`);
+          `first and count name 1 to ${GET_READS} of the version's chunks`);
       }
       return chunks.slice(first, first + many).map(({ sha256 }) => ({ sha256 }));
     });

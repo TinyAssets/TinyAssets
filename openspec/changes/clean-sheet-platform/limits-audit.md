@@ -687,7 +687,6 @@ added later too, so a record is listed by name only where every field it may hol
 | `contract/src/limits.ts` | `RUN_ID_CHARS`, `CONVERSATION_ID_CHARS`, `SCHEDULE_ID_CHARS` | layout |
 | `contract/src/limits.ts` | `MESSAGE_ID_CHARS`, `NATIVE_ID_CHARS`, `AUTHORITY_CHARS` | layout |
 | `contract/src/limits.ts` | `BATCH_BYTES`, `DELETE_BATCH`, `RUN_WAIT_MS` | page |
-| `contract/src/limits.ts` | `BATCH_CHUNKS` | page |
 | `contract/src/limits.ts` | `CLIENT_WAIT_MS`, `PROBE_KEY_S` | timing |
 | `contract/src/model-record.ts` | `JPEG_QUALITY_MAX` | protocol |
 | `contract/src/operator-message.ts` | `LOCATE_PAGE` | page |
