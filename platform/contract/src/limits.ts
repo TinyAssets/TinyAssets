@@ -20,6 +20,11 @@ export const CHUNK_BYTES = 4 * 1024 * 1024;
  * 32 MiB, so no call holds much of the isolate's memory.
  */
 export const BATCH_BYTES = 2 * CHUNK_BYTES;
+/**
+ * The chunks one `FILES` call moves, `BATCH_BYTES` in whole chunks: a chunk read's most, which
+ * the owner's door holds a read to and the sync pages a file's chunks by.
+ */
+export const BATCH_CHUNKS = BATCH_BYTES / CHUNK_BYTES;
 /** R2's most keys in one delete, and so the most chunks one alarm run deletes. */
 export const DELETE_BATCH = 1000;
 /**

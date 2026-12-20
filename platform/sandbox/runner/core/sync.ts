@@ -91,7 +91,7 @@ import { type SYNC_DOORS, type SyncDoor } from "../../../contract/src/egress";
 import type { RelayedAnswer } from "../../../contract/src/owner";
 import { CLIENT_READ_ONLY, WORKSPACE } from "../../../contract/src/paths";
 import {
-  CHUNK_BYTES, INLINE_BYTES, INTENT_ID_BYTES, MAX_LIST, MAX_SYNC_OPS, SYNC_BODY_MAX,
+  BATCH_CHUNKS, CHUNK_BYTES, INLINE_BYTES, INTENT_ID_BYTES, MAX_LIST, MAX_SYNC_OPS, SYNC_BODY_MAX,
 } from "../../../contract/src/limits";
 import {
   AUTOMATON_STATES, defaultSyncIgnore, ignoredBy, type Kind, LIST_BYTES, SYNC_IGNORE,
@@ -729,9 +729,9 @@ async function fetchInto(client: SyncClient, path: string, base: string, local: 
       take(new Uint8Array(Buffer.from(read.inline, "base64")));
     } else {
       const chunks = (read.chunks ?? []) as { sha256: string; size: number }[];
-      for (let first = 0; first < chunks.length; first += 2) {
-        const got = await client.post("chunks", { path, version: entry.version, first,
-                                                   count: Math.min(2, chunks.length - first) });
+      for (let first = 0; first < chunks.length; first += BATCH_CHUNKS) {
+        const count = Math.min(BATCH_CHUNKS, chunks.length - first);
+        const got = await client.post("chunks", { path, version: entry.version, first, count });
         for (const part of got.chunks) {
           take(new Uint8Array(Buffer.from(part, "base64")));
         }

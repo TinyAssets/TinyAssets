@@ -8,9 +8,9 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
 
 import { sqlIn } from "../../ci/workerd";
-import { CHUNK_BYTES, INLINE_BYTES } from "../../contract/src/limits";
+import { BATCH_CHUNKS, CHUNK_BYTES, INLINE_BYTES } from "../../contract/src/limits";
 import {
-  BATCH_CHUNKS, CHANGED_IN, type Entry, FILE_CONFLICT, FOLDER_ENTRIES, UPLOAD_LARGER,
+  CHANGED_IN, type Entry, FILE_CONFLICT, FOLDER_ENTRIES, UPLOAD_LARGER,
 } from "../src/files";
 import { sha256Hex } from "../../contract/src/digest";
 import type { OwnerDO } from "../src/owner-do";

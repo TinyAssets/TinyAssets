@@ -86,7 +86,7 @@ import { chunkedId, chunkPlan, cut, inlineId } from "../../contract/src/content"
 import { sha256Hex, sha256Stream } from "../../contract/src/digest";
 import { blobMax, KEY_BYTES, parseBlob } from "../../contract/src/envelope";
 import {
-  BATCH_BYTES, CHUNK_BYTES, DELETE_BATCH, GC_GRACE_S, INLINE_BYTES, INTENT_ID_BYTES,
+  BATCH_BYTES, BATCH_CHUNKS, CHUNK_BYTES, DELETE_BATCH, GC_GRACE_S, INLINE_BYTES, INTENT_ID_BYTES,
   LEASE_TTL_S, MAX_INTENT_CHUNKS, MAX_LIST, MAX_PATH_BYTES, MAX_SYNC_OPS,
 } from "../../contract/src/limits";
 
@@ -219,8 +219,6 @@ function bands(live: boolean, limits: FileLimits): { keep: number; cap: number |
 }
 /** Rows one alarm run prunes or expires per kind, and paths it re-marks for retention. */
 const HOUSEKEEPING_BATCH = 500;
-/** The chunks one `FILES` call moves, `BATCH_BYTES` in whole chunks: a chunk read's most. */
-export const BATCH_CHUNKS = BATCH_BYTES / CHUNK_BYTES;
 /** Open upload intents, and the chunks they hold in all. */
 export const MAX_OPEN_INTENTS = 64;
 export const MAX_HELD_CHUNKS = 20_000;
