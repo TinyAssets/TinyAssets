@@ -29,11 +29,19 @@
  * protocol, the contract deploy may come alone: it writes F+1 and reads F, and the runner
  * before, meeting F+1, refuses it by name at `adopt`, so the Worker keeps that sandbox's
  * runner (`control.ts` `#adopt`) and a rollback leaves it on the newer one (formats 2 and 3,
- * `claude-quiet-stop.md`). The protocol (`protocol.ts`: the commands and the documents)
- * moves the same way: the Worker speaks `SPEAKS`, its runner's protocol and at most the ones
- * either side of it. Its `state` answer never moves: every protocol gives it alike, so the
- * Worker reads any runner's protocol, and adopts its own over one nothing lives on whatever
- * that one speaks.
+ * `claude-quiet-stop.md`). The protocol (`protocol.ts`: the commands and the documents) moves
+ * the same way. The Worker speaks `SPEAKS`, its runner's protocol and at most the ones either
+ * side of it, and launches nothing on a runner speaking another, refusing loudly. Each document
+ * it writes holds every field a protocol it speaks reads (one a newer protocol added, one it
+ * dropped), so any of their runners reads it. A change ships in two deploys: the first Worker
+ * speaks both while its runner speaks the old one, and the second runner speaks the new one; a
+ * later Worker speaks the new one alone, dropping what only the old one read. The two deploys
+ * keep a run that lives across one, or across its rollback, on a Worker that speaks its
+ * runner's protocol. Where no run can (no owner has a sandbox before the cutover's routes), one
+ * deploy carries all three, and a sandbox whose runner outlived it is refused by name at its
+ * next start while anything lives on it, or for good once rebooted (`control.ts` `#speaking`).
+ * Its `state` answer never moves: every protocol gives it alike, so the Worker reads any
+ * runner's protocol, and adopts its own over one nothing lives on whatever that one speaks.
  *
  * `state-format.json` records each format (the mirror's schema, and each persisted file's
  * fields and their types) and `protocol.json` each protocol; both are frozen once recorded
