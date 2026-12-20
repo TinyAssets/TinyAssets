@@ -7,6 +7,7 @@
  * And, in their own section below, the bounds the owner's frozen migrations spell
  * (`owner/src/schema.ts`): frozen with that SQL text.
  */
+import { SHA256_HEX } from "./ids.ts";
 
 /**
  * A chunk's most bytes, the files plane's unit: the owner's chunker cuts files at exactly
@@ -317,9 +318,9 @@ export const PLACE_BYTES = 2048;
  */
 export const GC_GRACE_S = 30 * 86_400;
 /** A backup part's entry in its generation's list: its hash, a colon, its size, a comma. */
-export const PART_ENTRY = 64 + 1 + 7 + 1;
+export const PART_ENTRY = SHA256_HEX + 1 + 7 + 1;
 /** A segment's entry: its span (two seqs and a dash), a colon, its hash, size and comma. */
-export const SEGMENT_ENTRY = 16 + 1 + 16 + 1 + 64 + 1 + 7 + 1;
+export const SEGMENT_ENTRY = 16 + 1 + 16 + 1 + SHA256_HEX + 1 + 7 + 1;
 /**
  * An export cursor's most characters: past the widest key it can hold (a file entry's parent
  * path, at most 4 KiB, and its name), as base64url JSON.

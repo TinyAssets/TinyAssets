@@ -35,7 +35,9 @@ new open `untangle/limits-literals-rest` line in `limits-literals.md`.
     SHA-256 as hex, so its 64 is the hash's, no bound: `ids.ts` names it once, builds
     `HEX64`, `AUTHORITY`, the inbound routes and the import's content parts
     (`import-message.ts` `HASHED_PART`) from it, and the wire test holds it to
-    `sha256Hex`'s output (review 6153d);
+    `sha256Hex`'s output (review 6153d); a backup part's and a segment's entry
+    (`limits.ts` `PART_ENTRY`, `SEGMENT_ENTRY`) and the order-free digest's width
+    (`import-message.ts` `NO_ROWS`, `rowsSum`) read it too (review 6153e);
     the owner's frozen SQL checks it as a hash's length, `SHARED`'s reason, now naming the
     client's columns (reviews 6153b, 6153c);
   - the device test parsed `SOURCE_ID`'s source for its width; it now holds the pattern to
@@ -154,9 +156,10 @@ was compared with the literal it replaced on strings at and past each edge (ever
 The engines' install bundle, which the image bakes in, reads `contract/src/text.ts` and
 `contract/src/limits.ts`, so the built `SOURCE_ID` (a `RegExp` of a template, no longer a
 literal) moves its bytes though no behaviour changes: `sandbox/guards/template.test.ts`
-`RECIPE` moves from main's `9802d1ba…` (#6150's, at 303d1606f) to `86c0fe96…`, and the
-tree's image tag to `tinyassets-sandbox:sb66cd1c18befcddc`, on this PR's merge with main
-303d1606f, and still on its merge with fe0ba3fb1 (on its base, 1b148735d, it moved
+`RECIPE` moves from main's `9802d1ba…` (#6150's, at 303d1606f) to `1f104491…`, and the
+tree's image tag to `tinyassets-sandbox:s5a015cb6e45fe005`, on this PR's merge with
+fe0ba3fb1 once `PART_ENTRY` and `NO_ROWS` read `SHA256_HEX` (before that, `86c0fe96…` on its
+merges with 303d1606f and fe0ba3fb1; on its base, 1b148735d, it moved
 `4efc0280…` to `179960ce…`, and on the merge with 2be6b0f09 `6e0d177d…` to `6729d39e…`; a
 later merge of `main` that moves either file moves it again, and the recipe test then prints
 the figure).
