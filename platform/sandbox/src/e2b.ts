@@ -111,7 +111,7 @@ export class E2b extends E2bTransport {
   async running(): Promise<number | null> {
     const { headers } = await this.api("GET", "/v2/sandboxes?state=running&limit=1");
     const total = headers.get("x-total-running");
-    return total !== null && /^[0-9]{1,9}$/.test(total) ? Number(total) : null;
+    return total !== null && /^[0-9]+$/.test(total) ? Number(total) : null;
   }
 
   /** Every sandbox of the team, running or paused, whose metadata holds `key`=`value`: the ids. */
