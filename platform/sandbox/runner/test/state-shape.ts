@@ -79,8 +79,9 @@ export function sample(shape: Shape, over: Record<string, unknown> = {}): Record
 }
 
 /**
- * A document as the Worker writes it (`protocol.ts`): every field each protocol it speaks
- * (`speaks`) records, of the types every one recording it reads, so a runner of each reads it.
+ * A document as the Worker writes it (its types `protocol.ts`', the rule `state-format.ts`'):
+ * every field each protocol it speaks (`speaks`) records, of the types every one recording it
+ * reads, so a runner of each reads it.
  */
 export function spokenShape(kind: keyof Protocol["documents"], speaks: readonly number[]):
     Shape {

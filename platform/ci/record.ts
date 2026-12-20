@@ -32,13 +32,15 @@ import { join, resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { finished } from "node:stream/promises";
 
+import { exitDrained } from "../sandbox/runner/core/exit.ts";
 import { PLATFORM, REPO } from "./paths.ts";
 
 /**
  * A workspace's recorders' folder: its `*.record.ts`, which no project's `include` names, and
  * the config that runs them, `record.config.ts` (`project.ts` `recording`). This runner loads
  * before any install (its job runs it on a bare checkout, and it installs each tree itself), so
- * it imports nothing but Node's and its own files: `project.ts` imports this, not the reverse.
+ * it imports nothing but Node's, its own files and the drained exit (`exitDrained`, which imports
+ * nothing): `project.ts` imports this, not the reverse.
  */
 export const RECORDS = "test/record";
 
@@ -397,9 +399,10 @@ if (import.meta.main) {
   const [command, base, shard, body] = process.argv.slice(2);
   if (command !== "check" || base === undefined || shard === undefined || body === undefined) {
     console.error("usage: npm run record:check -- <base-commit> <k>/<n> <body-file>");
-    process.exit(2);
+    exitDrained(2);
+  } else {
+    const file = resolve(process.env["INIT_CWD"] ?? process.cwd(), body);
+    exitDrained(await stopping(DEADLINE_MINUTES * 60_000,
+                               (stop) => check(base, shardOf(shard), file, stop)));
   }
-  const file = resolve(process.env["INIT_CWD"] ?? process.cwd(), body);
-  process.exit(await stopping(DEADLINE_MINUTES * 60_000,
-                              (stop) => check(base, shardOf(shard), file, stop)));
 }

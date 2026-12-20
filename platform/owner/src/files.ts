@@ -523,6 +523,18 @@ const BOUNDS: readonly Bound[] = Object.freeze([
 
 type Intent = { size: number; chunks: string[]; pending: string[]; writer: string };
 
+/**
+ * One entry of a copy as a stage holds it (`Files.stage`): a directory, a small file's bytes,
+ * or the file an open upload sent, by its intent.
+ */
+export type StagedEntry = { readonly kind: "dir" }
+  | { readonly kind: "file"; readonly mode: number; readonly bytes: Uint8Array }
+  | { readonly kind: "file"; readonly mode: number; readonly intent: string };
+
+/** A staged row as `land` reads it. */
+type StagedRow = { path: string; kind: FileKind; size: number; mode: number;
+                   inline: ArrayBuffer | null; chunks: string; writer: string };
+
 function etag(e: { version: number; kind: string; content_id: string | null; mode: number }):
     string {
   return sha256Hex(`${e.version}:${e.kind}:${e.content_id ?? ""}:${e.mode}`);
@@ -905,6 +917,13 @@ export class Files {
     }
     const found = this.#entry(at);
     return found === undefined ? null : shown(found);
+  }
+
+  /** `exists` where anything is at `path`: the one refusal of a copy's or a stage's target. */
+  vacant(path: string): void {
+    if (this.#entry(path) !== undefined) {
+      throw new FileFault("exists", `${path} is there already`);
+    }
   }
 
   #dir(path: string): Entry {
@@ -1914,13 +1933,22 @@ export class Files {
    * else holds become garbage, held by the scope that let them go last.
    */
   #release(intentId: string): void {
-    const sql = this.#sql;
-    const row = sql.exec<{ chunks: string; writer: string }>(
+    const row = this.#sql.exec<{ chunks: string; writer: string }>(
       "DELETE FROM file_intents WHERE intent_id = ? RETURNING chunks, writer", intentId)
       .toArray()[0];
-    for (const sha256 of new Set(hashes(row?.chunks ?? ""))) {
-      this.#chunkRef(row!.writer, sha256, -1);
-      sql.exec("UPDATE file_chunks SET holds = holds - 1 WHERE sha256 = ?", sha256);
+    if (row !== undefined) {
+      this.#letGo(row.chunks, row.writer);
+    }
+  }
+
+  /**
+   * In a unit: what an upload or a staged file held let go, each chunk of `chunks` once: its
+   * writer's scope references, then its hold.
+   */
+  #letGo(chunks: string, writer: string): void {
+    for (const sha256 of new Set(hashes(chunks))) {
+      this.#chunkRef(writer, sha256, -1);
+      this.#sql.exec("UPDATE file_chunks SET holds = holds - 1 WHERE sha256 = ?", sha256);
     }
   }
 
@@ -1973,23 +2001,10 @@ export class Files {
    */
   #fromIntent(intent: Intent): { contentId: string; size: number } {
     const sql = this.#sql;
+    this.#sentAll(intent);
     for (const sha256 of new Set(intent.chunks)) {
-      const row = sql.exec<{ stored: number }>(
-        "SELECT stored FROM file_chunks WHERE sha256 = ?", sha256).toArray()[0];
-      if (row?.stored !== 1) {
-        throw new Refusal("refused",
-                          "a chunk of this commit was never stored; send its bytes first");
-      }
       sql.exec("UPDATE file_chunks SET state = 'live' WHERE sha256 = ? AND state = 'uploading'",
                sha256);
-    }
-    // Each chunk this upload was to send it sent, or its writer's scope holds it now.
-    const own = scopesOf(intent.writer).at(-1)!;
-    const uploading = this.#uploading(own);
-    if (intent.pending.some((sha256) => !this.#possessed(own, sha256, uploading))) {
-      throw new Refusal("refused",
-                        "a chunk of this commit was not sent by its upload; send its bytes " +
-                        "first");
     }
     const contentId = chunkedId(intent.size, intent.chunks);
     if (!this.#known(contentId, intent.size, null, intent.chunks)) {
@@ -2000,6 +2015,28 @@ export class Files {
         contentId, index, sha256));
     }
     return { contentId, size: intent.size };
+  }
+
+  /**
+   * Refused unless an upload sent everything it declared: each chunk stored, and each it was
+   * to send sent, or its writer's scope holds it now.
+   */
+  #sentAll(intent: Intent): void {
+    for (const sha256 of new Set(intent.chunks)) {
+      const row = this.#sql.exec<{ stored: number }>(
+        "SELECT stored FROM file_chunks WHERE sha256 = ?", sha256).toArray()[0];
+      if (row?.stored !== 1) {
+        throw new Refusal("refused",
+                          "a chunk of this commit was never stored; send its bytes first");
+      }
+    }
+    const own = scopesOf(intent.writer).at(-1)!;
+    const uploading = this.#uploading(own);
+    if (intent.pending.some((sha256) => !this.#possessed(own, sha256, uploading))) {
+      throw new Refusal("refused",
+                        "a chunk of this commit was not sent by its upload; send its bytes " +
+                        "first");
+    }
   }
 
   /** Commit an upload as `path`'s next version; the intent ends with it. */
@@ -2033,6 +2070,114 @@ export class Files {
       this.#release(intentId);
       return name(contentId);
     });
+  }
+
+  // -- A STAGE ------------------------------------------------------------------
+
+  /**
+   * In a unit, `entry` staged at `path` under the stage `stage` (a 32-hex id its caller
+   * makes), for `land` to make it a file of the copy (`package-directory-3.md` decision 2): a
+   * directory, a small file's bytes, or the file an upload of `writer`'s sent, every byte it
+   * declared (as its commit refuses otherwise), whose chunks the staged row then holds as the
+   * upload did, the upload ended in the same unit. The row is charged to the file index as an
+   * entry is (`STAGED_BYTES`), so the index's ceiling bounds a stage, and names no content, so
+   * nothing a restore counts; it is never exported. A path staged twice is refused (`invalid`).
+   */
+  stage(stage: string, path: string, writer: string, entry: StagedEntry): void {
+    if (!HEX32.test(stage)) {
+      throw new Error("a stage is named by 32 lowercase hex characters");
+    }
+    const at = storedPath(path);
+    this.#change(writer, (now) => {
+      const sql = this.#sql;
+      if (sql.exec("SELECT 1 FROM file_staged WHERE stage = ? AND path = ?", stage, at)
+            .toArray().length > 0) {
+        throw new Refusal("invalid", `${at} is staged once`);
+      }
+      const row = (kind: FileKind, size: number, mode: number, inline: Uint8Array | null,
+                   chunks: string) => sql.exec(
+        "INSERT INTO file_staged (stage, path, kind, size, mode, inline, chunks, writer) " +
+          "VALUES (?, ?, ?, ?, ?, ?, ?, ?)", stage, at, kind, size, mode,
+        inline === null ? null : buffer(inline), chunks, writer);
+      if (entry.kind === "dir") {
+        row("dir", 0, 0, null, "");
+      } else if ("bytes" in entry) {
+        if (entry.bytes.byteLength > INLINE_BYTES) {
+          throw new Error(`a staged file's bytes are at most ${INLINE_BYTES}: past them, ` +
+                          "its upload's");
+        }
+        row("file", entry.bytes.byteLength, modeOf(entry.mode) ?? 0, entry.bytes, "");
+      } else {
+        const intent = this.#intent(entry.intent, now);
+        if (intent.writer !== writer) {
+          throw new Error("a stage takes its own writer's upload");
+        }
+        this.#sentAll(intent);
+        // The upload's holds and scope references pass to the staged row, unchanged.
+        sql.exec("DELETE FROM file_intents WHERE intent_id = ?", entry.intent);
+        row("file", intent.size, modeOf(entry.mode) ?? 0, null, intent.chunks.join(""));
+      }
+    });
+  }
+
+  /**
+   * The stage `stage` landed at `target`, where nothing is, in one unit: the directory, then
+   * every staged entry below it, a folder before what it holds, each file's content made as an
+   * upload's commit or a small write makes it, written as `writer`'s and held to its quota as
+   * any write; then the stage ends, its holds let go. So a copy lands whole or not at all, and
+   * never over anything (`exists`). A staged entry outside `target`, or missing its folder, is
+   * refused, nothing written.
+   */
+  land(stage: string, target: string, writer: string): Entry {
+    const at = storedPath(target);
+    return this.#change(writer, (now) => {
+      this.vacant(at);
+      const made = this.#mkdir(at, "", false, writer, now);
+      const rows = this.#sql.exec<StagedRow>(
+        "SELECT path, kind, size, mode, inline, chunks, writer FROM file_staged WHERE stage = ? " +
+          "ORDER BY path", stage).toArray();
+      for (const row of rows) {
+        if (row.path === at || !within(row.path, at) || row.writer !== writer) {
+          throw new Error("a stage lands its own writer's entries below its target alone");
+        }
+        if (row.kind === "dir") {
+          this.#mkdir(row.path, "", false, writer, now);
+          continue;
+        }
+        const { contentId } = row.inline !== null
+          ? { contentId: this.#inline(new Uint8Array(row.inline)) }
+          : this.#fromIntent({ size: row.size, chunks: hashes(row.chunks), pending: [], writer });
+        this.#commit(row.path, "", contentId, row.size, row.mode, writer, "write", false, now);
+      }
+      this.#end(stage);
+      return made;
+    });
+  }
+
+  /** The stage `stage` ended unlanded, in a unit; whether it held anything. */
+  unstage(stage: string): { ended: boolean } {
+    return this.#change(null, () => ({ ended: this.#end(stage) > 0 }), true);
+  }
+
+  /**
+   * In the caller's unit: every stage ended, what the object's start does, so a stage an
+   * install of an earlier instance left (none of this instance holds it) holds nothing.
+   */
+  unstageAll(): void {
+    for (const { stage } of this.#sql.exec<{ stage: string }>(
+           "SELECT DISTINCT stage FROM file_staged").toArray()) {
+      this.#end(stage);
+    }
+  }
+
+  /** In a unit: a stage's rows gone, each one's chunks let go; how many it had. */
+  #end(stage: string): number {
+    const rows = this.#sql.exec<{ chunks: string; writer: string }>(
+      "DELETE FROM file_staged WHERE stage = ? RETURNING chunks, writer", stage).toArray();
+    for (const row of rows) {
+      this.#letGo(row.chunks, row.writer);
+    }
+    return rows.length;
   }
 
   /** Make a directory; an existing one is no error unless `expected` says otherwise. */
@@ -2213,9 +2358,7 @@ export class Files {
           throw new Refusal("conflict", `${path} changed as it was copied; copy it again`);
         }
       }
-      if (this.#entry(target) !== undefined) {
-        throw new FileFault("exists", `${target} is there already`);
-      }
+      this.vacant(target);
       const below = this.#below(source).sort((a, b) => pathOf(a) < pathOf(b) ? -1 : 1);
       const paths = below.map((entry) =>
         rebased(target, pathOf(entry).slice(source.length), pastPathBytes));
@@ -2907,12 +3050,16 @@ export class Files {
   /**
    * In a unit, once a restore has loaded the rows (`restore.ts`): the version allocator past
    * every version they name, so none is given again, and the change feed's floor there, so
-   * every reader's cursor is behind it and reads again whole.
+   * every reader's cursor is behind it and reads again whole. And each chunk's holds let go:
+   * what held one at E (an open upload, a stage) is never exported, so nothing holds it now,
+   * and one no content names goes to garbage (`file_chunks_released`), as its holder's end
+   * would have let it go.
    */
   restored(): void {
     this.#sql.exec("UPDATE file_space SET seq = max(seq, coalesce((SELECT max(version) FROM " +
                      "file_entries), 0), coalesce((SELECT max(version) FROM file_history), 0))");
     this.#sql.exec("UPDATE file_space SET feed_floor = max(feed_floor, seq)");
+    this.#sql.exec("UPDATE file_chunks SET holds = 0 WHERE holds > 0");
   }
 
   /** The owner's namespace, or null when nothing was ever stored. A read. */
