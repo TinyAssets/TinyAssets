@@ -50,6 +50,21 @@ describe("the owner's notices", () => {
     expect(seen.after).toEqual(["probe"]);
   });
 
+  it("keep a type whole, the platform's own name: one wider than its column fails loudly, " +
+     "never cut into another's", async () => {
+    const r = await rig();
+    const type = "t".repeat(64);
+    const seen = await runInDurableObject(r.stub, async (_instance: OwnerDO, state) => {
+      const gate = new WriteGate(state.storage);
+      const notices = new Notices(gate.storage);
+      await gate.write(() => notices.add(type, "kept", 1));
+      const wider = await failure(() => gate.write(() => notices.once(`${type}t`, "never", 2)));
+      return { types: notices.types(), wider: wider.message };
+    });
+    expect(seen.types).toEqual([type]);
+    expect(seen.wider).toMatch(/CHECK constraint failed/);
+  });
+
   it("keep one notice of a refusal, which its repeat moves to the newest, dated then, with " +
      "the newest refusal's words", async () => {
     const r = await rig();

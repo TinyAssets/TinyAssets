@@ -32,7 +32,6 @@ import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer as createHttpServer, type IncomingMessage } from "node:http";
 import { dirname, join } from "node:path";
-import { createInterface } from "node:readline";
 
 import { DECLARED_PROVIDER, type ModelScope, type Upstream } from "../../contract/src/egress-scope";
 import { ALL_TRAFFIC, closedNetwork, DNS_SERVERS, egressBaseUrl, runUrls, sandboxEnv,
@@ -61,6 +60,7 @@ import { type Layout, scratchOf } from "./core/layout";
 import { agentFolder, skillsOf } from "./core/project";
 import { engineEnv } from "./core/engine-env";
 import { homeOf, record, sortedWalk, storeDir, systemOf } from "./core/session";
+import { spawnFollowed, stdoutOf } from "./core/follow";
 import { spawnBounded } from "./core/spawn";
 import { COMMAND_MS, EXIT, RUNNERS, type StartDoc, STATE_DIR } from "./protocol";
 import { type Captured, mcpLeg, mcpReply, outsideConnects, PROBE_TOOL, reply, type Reply,
@@ -487,23 +487,14 @@ async function probeRoute(rec: Served, provider: string, api: string, model: str
         }
         giveTree(call.cwd, as);
         const argv = [call.argv[0]!, ...extra, ...call.argv.slice(1)];
-        const probe = spawnBounded(["strace", "-f", "-qq", "-e", "trace=connect", "-o", trace,
-                                    "--", ...asUser(as, [shared()], argv)], {
-          cwd: call.cwd, env: call.env,
-          stdio: [call.stdin === null ? "ignore" : "pipe", "pipe", "pipe"] }, ROUTE_PROBE_MS);
-        const { child } = probe;
         let session: string | null = null;
         let said = false;
         let answer = NO_ANSWER;
         let stderr = "";
-        child.stderr!.on("data", (data: Buffer) => {
-          stderr = (stderr + data.toString("utf8")).slice(-STDERR_TAIL);
-        });
-        if (call.stdin !== null) {
-          child.stdin!.on("error", () => undefined);
-          child.stdin!.end(call.stdin);
-        }
-        createInterface({ input: child.stdout! }).on("line", (line) => {
+        const probe = spawnFollowed(["strace", "-f", "-qq", "-e", "trace=connect", "-o", trace,
+                                     "--", ...asUser(as, [shared()], argv)], {
+          cwd: call.cwd, env: call.env, stdin: call.stdin === null ? "ignore" : "pipe" },
+        ROUTE_PROBE_MS, stdoutOf(SANDBOX, name), (line) => {
           if (line.trim() === "") {
             return;
           }
@@ -512,6 +503,14 @@ async function probeRoute(rec: Served, provider: string, api: string, model: str
           answer = answerAfter(answer, read);
           said ||= answer.text?.includes("OK") === true;
         });
+        const { child } = probe;
+        child.stderr!.on("data", (data: Buffer) => {
+          stderr = (stderr + data.toString("utf8")).slice(-STDERR_TAIL);
+        });
+        if (call.stdin !== null) {
+          child.stdin!.on("error", () => undefined);
+          child.stdin!.end(call.stdin);
+        }
         const exit = await probe.exit;
         return { cwd: call.cwd, stderr, exit, session_id: session,
                  answered: said && !answer.unfinished, resumed: call.resumed,
