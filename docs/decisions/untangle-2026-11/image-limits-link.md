@@ -114,7 +114,7 @@ same link holds for every module the install's imports reach, not `limits.ts` al
   whole (the case beside it holds that a change to the install moves the tag); `RECIPE`
   moves.
 
-### What moved, at 4fc1107c6 and at this branch's build commit
+### What moved, at 4fc1107c6 and at 3c6b93cec
 
 | bundle | bytes before | bytes after |
 |---|---|---|
