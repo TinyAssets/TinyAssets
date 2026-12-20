@@ -77,6 +77,10 @@ function secretBearing(value: unknown, what: string): string {
   return url;
 }
 
+/** `UPSTREAM`'s client id at most: the platform's own sign-in client (`operator`). */
+const UPSTREAM_CLIENT_ID_CHARS = 256;
+const UPSTREAM_CLIENT_ID = new RegExp(`^[\\x21-\\x7e]{1,${UPSTREAM_CLIENT_ID_CHARS}}$`);
+
 /** The `UPSTREAM` record checked whole, or a throw naming what is wrong. */
 export function upstreamConfig(text: string): UpstreamConfig {
   let record: unknown;
@@ -92,7 +96,7 @@ export function upstreamConfig(text: string): UpstreamConfig {
     throw new Error(`UPSTREAM holds only ${KEYS.join(", ")}`);
   }
   const clientId = record["client_id"];
-  if (typeof clientId !== "string" || !/^[\x21-\x7e]{1,256}$/.test(clientId)) {
+  if (typeof clientId !== "string" || !UPSTREAM_CLIENT_ID.test(clientId)) {
     throw new Error("UPSTREAM's client_id is visible ASCII");
   }
   const userDelete = secretBearing(record["user_delete"], "user_delete");

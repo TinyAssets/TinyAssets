@@ -149,8 +149,18 @@ export function withEgressToken<N extends { readonly rules: object }>(network: N
   return withDoorHeader(network, SANDBOX_HEADER, token);
 }
 
+/**
+ * A generation's most decimal digits: every number of 15 digits is below 2^53, so the one
+ * read back is the one written.
+ */
+const GENERATION_DIGITS = 15;
 /** A generation as `GENERATION_HEADER` carries it: a whole number from 1, in decimal. */
-const GENERATION_TEXT = /^[1-9][0-9]{0,14}$/;
+const GENERATION_TEXT = new RegExp(`^(?=.{1,${GENERATION_DIGITS}}$)[1-9][0-9]*$`);
+/** A placeholder key's random part (`sandboxEnv`): hex we mint, of these widths. */
+const PLACEHOLDER_HEX_LEAST = 16;
+const PLACEHOLDER_HEX_MOST = 64;
+const PLACEHOLDER_PART =
+  new RegExp(`^[0-9a-f]{${PLACEHOLDER_HEX_LEAST},${PLACEHOLDER_HEX_MOST}}$`);
 
 /**
  * The egress generation a `GENERATION_HEADER` value names, or null: the one reader of its
@@ -294,8 +304,9 @@ export function egressDoor(path: string): EgressDoor | null {
     return { door: "mcp", run, secret };
   }
   const connection = rest[1] ?? "";
-  return rest.length >= 3 && rest[0] === CONNECTION_SEGMENT && CONNECTION_ID.test(connection)
-    ? { door: "model", run, secret, connection, path: `/${rest.slice(2).join("/")}` } : null;
+  const segments = rest.slice(2);
+  return segments.length > 0 && rest[0] === CONNECTION_SEGMENT && CONNECTION_ID.test(connection)
+    ? { door: "model", run, secret, connection, path: `/${segments.join("/")}` } : null;
 }
 
 /**
@@ -512,8 +523,9 @@ export function sandboxEnv(connections: readonly Egressible[], random: () => str
   const inPath = run.secret_header === undefined ? run.secret : undefined;
   const base = egressBaseUrl(connection, sealedBase(egress, run.api), run.run, inPath);
   const part = random();
-  if (!/^[0-9a-f]{16,64}$/.test(part)) {
-    throw new Error("a placeholder's random part is 16 to 64 hex");
+  if (!PLACEHOLDER_PART.test(part)) {
+    throw new Error(`a placeholder's random part is ${PLACEHOLDER_HEX_LEAST} to ` +
+                    `${PLACEHOLDER_HEX_MOST} hex`);
   }
   const placeholder = `ta_ph_${connection}_${part}`;
   set(`TA_${envStem(connection)}_BASE_URL`, base);
