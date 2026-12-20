@@ -128,6 +128,9 @@ export interface DoorRequests {
   readonly packageCopy:
     | { readonly package: string; readonly agent: string }
     | { readonly package: string; readonly agent: string };
+  readonly packageList:
+    | { readonly owner: string }
+    | { readonly owner: string };
   readonly publishedFiles: {
     readonly package: string;
     readonly after?: string;
@@ -645,6 +648,7 @@ export interface ToolDoors {
   readonly file_rename: "fileRename";
   readonly file_restore: "fileRestore";
   readonly package_copy: "packageCopy";
+  readonly package_list: "packageList";
   readonly converse: "agentSubmit";
   readonly run_start: "agentRun";
   readonly run_status: "agentStatus";

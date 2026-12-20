@@ -135,11 +135,16 @@ export function doorsConfigProblems(config: Config, platform: ReadonlyMap<string
     }
   }
   const others = [...platform].filter(([worker]) => worker !== CONFIG.worker);
-  const consumers = (config["queues"] as { consumers?: { queue: string }[] } | undefined)
-    ?.consumers ?? [];
-  const everyProduced = new Set([config, ...others.map(([, other]) => other)].flatMap(produced));
-  if (!same(consumers.map((each) => each.queue).sort(), [...everyProduced].sort())) {
-    problems.push("the doors consume exactly the queues the platform's Workers produce onto");
+  // The doors consume every queue the platform's Workers produce onto, but the one another
+  // Worker consumes: the owner objects' ring of the postmaster (its own guard holds it).
+  const consumed = (each: Config) => ((each["queues"] as
+    { consumers?: { queue: string }[] } | undefined)?.consumers ?? []).map(({ queue }) => queue);
+  const elsewhere = new Set(others.flatMap(([, other]) => consumed(other)));
+  const everyProduced = new Set([config, ...others.map(([, other]) => other)].flatMap(produced)
+    .filter((queue) => !elsewhere.has(queue)));
+  if (!same(consumed(config).sort(), [...everyProduced].sort())) {
+    problems.push("the doors consume exactly the queues the platform's Workers produce onto, " +
+                  "but those another Worker consumes");
   }
   for (const [worker, other] of others) {
     for (const bucket of bucketNames(other).filter((name) => bucketNames(config).includes(name))) {
@@ -262,6 +267,9 @@ configTests(CONFIG, {
       each["queue"] !== produced(platform.get("sandbox")!)[0]) } }],
     ["another queue's consumer", { queues: { ...QUEUES, consumers: [...QUEUES.consumers,
                                                                     { queue: "q" }] } }],
+    ["the postmaster's ring consumed", { queues: { ...QUEUES, consumers: [...QUEUES.consumers,
+      ((platform.get("owner")!["queues"] as { producers: Config[] }).producers
+        .find((each) => each["binding"] === "POSTMASTER"))!] } }],
     ["a migration", { migrations: [{ tag: "v1", new_sqlite_classes: ["X"] }] }],
     ["a rate limit", { ratelimits: [{ name: "KEY_RL", namespace_id: "1",
                                       simple: { limit: 120, period: 60 } }] }],
