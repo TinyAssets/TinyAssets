@@ -108,7 +108,8 @@ The rewrites with no figure were compared with the code they replaced (as #6153'
 
 At 89e9ccb5a and this log's head: `tsc --noEmit` clean; `npm run test -w ci` 563 passed, 1
 failed, the guard's "finds no literal cap" (below); contract 816 passed; owner workerd 2035
-passed, its guards 456, `test:memory` ok; sandbox workerd 126, guards 68, root (see the PR).
+passed, its guards 456, `test:memory` ok; sandbox workerd 126, guards 68, root 574 (its 25
+large ones filtered, as `test:root` does).
 The failing guard test names this branch's nine files as held on main's
 `untangle/limits-literals-rest` line though they hold no cap: #6163 moves them to this
 branch's line, and this branch ticks it when #6163 has merged.
