@@ -4,6 +4,8 @@
  * Worker checks an id by its grammar here, never by a copy of it.
  */
 
+import { AUTHORITY_HEX } from "./limits.ts";
+
 /** 256 bits as hex: a digest, a secret, a client's or a family's id. */
 export const HEX64 = /^[0-9a-f]{64}$/;
 /** 128 bits as hex: an inbound binding's, a lease's, a files namespace's id. */
@@ -36,11 +38,10 @@ export const INBOUND_ROUTE = new RegExp(`^(?:${CAPABILITY_ROUTE}|${APP_ROUTE})$`
  * which the deploy kit's key rotation lists to reach every owner (`deploy/operator.ts`).
  */
 export const OWNER_ENTRY = "o:";
-/** An outside client's authority: its id, as hex. */
-export const AUTHORITY_HEX = 64;
 /**
  * Whose authority a sandbox runs under: the owner's own work (`owner`), or an outside
- * client's, by its 64-hex id. One sandbox an authority (`contract/src/sandbox.ts`).
+ * client's, by its id of `AUTHORITY_HEX` hex. One sandbox an authority
+ * (`contract/src/sandbox.ts`).
  */
 export const AUTHORITY = new RegExp(`^(?:owner|[0-9a-f]{${AUTHORITY_HEX}})$`);
 

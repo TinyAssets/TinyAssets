@@ -452,3 +452,8 @@ export const RUN_CONNECTORS_CHARS = 2048;
 export const MESSAGE_ID_CHARS = 36;
 export const NATIVE_ID_CHARS = 19;
 export const AUTHORITY_CHARS = 240;
+/**
+ * An outside client's authority, its id as hex: what `ids.ts` `AUTHORITY` takes beside
+ * `owner`, and the width the owner's frozen lease and sign-in tables check.
+ */
+export const AUTHORITY_HEX = 64;

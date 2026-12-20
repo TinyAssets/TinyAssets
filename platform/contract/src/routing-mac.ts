@@ -44,7 +44,8 @@ import { sha256Hex } from "./digest.ts";
 import {
   blobMax, type Domain, openBlob, parseRing, type Ring, sealBlob,
 } from "./envelope.ts";
-import { AUTHORITY, AUTHORITY_HEX } from "./ids.ts";
+import { AUTHORITY } from "./ids.ts";
+import { AUTHORITY_HEX } from "./limits.ts";
 import { principal, PRINCIPAL_CHARS, utf8Text } from "./text.ts";
 
 /**
