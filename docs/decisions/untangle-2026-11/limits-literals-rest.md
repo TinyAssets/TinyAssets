@@ -225,8 +225,8 @@ The sealed route's figure (review 6153a), `contract/guards/wire.test.ts`:
 ## Owed
 
 On the new open `untangle/limits-literals-rest` line in `limits-literals.md`: the contract's
-three left (Untangle check), the gateway's and the sources' (the next slice), then the rest
-it names. And the image (decision 6):
+four left, in three files (Untangle check), the gateway's and the sources' (the next slice),
+then the rest it names. And the image (decision 6):
 
 - [ ] `sandbox-template.yml mode=build` on `main`, a build after #6150's (run 50562968932),
   builds the tree's image tag at this PR's merge, or a later recipe's, and passes its standing
