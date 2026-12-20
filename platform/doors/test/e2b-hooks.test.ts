@@ -145,18 +145,26 @@ describe("E2B's lifecycle webhook", () => {
     expect(lifecycleEvent(JSON.stringify(unnamed))).toBeNull();
   });
 
-  it("holds an event's ids and billed time to what the owner keeps", async () => {
+  it("holds a sandbox's id and the billed time to what the owner keeps, and no other id",
+     async () => {
     // At each bound: counted by the object.
     const who = await admitted();
-    const widest = await event(who, { id: "e".repeat(SANDBOX_ID_CHARS),
-                                      sandbox_execution_id: "x".repeat(SANDBOX_ID_CHARS),
-                                      sandbox_id: "s".repeat(SANDBOX_ID_CHARS) });
+    const widest = await event(who, { sandbox_id: "s".repeat(SANDBOX_ID_CHARS) });
     widest.event_data.execution.execution_time = EXECUTION_MAX_MS;
     expect(await (await deliver(JSON.stringify(widest))).json()).toEqual({ counted: true });
-    // One past any of them: refused at the doors, out of shape, before the object.
+    // An event's and an execution's id past the sandbox's width: taken, and handed on whole.
+    const wide = await event(who, { id: "e".repeat(SANDBOX_ID_CHARS + 1),
+                                    sandbox_execution_id: "x".repeat(4 * SANDBOX_ID_CHARS) });
+    expect(lifecycleEvent(JSON.stringify(wide))).toMatchObject(
+      { id: wide.id, execution_id: wide.sandbox_execution_id });
+    await deliver(JSON.stringify(wide)).catch(() => null);  // the owner's answer: its slice's
+    expect((await env.OWNER_GATE.seen(who)).filter((each) => each.method === "sandboxBilled")
+      .map((each) => (each.args as [{ id: string; execution_id: string }])[0])
+      .filter((each) => each.id === wide.id)).toMatchObject(
+        [{ id: wide.id, execution_id: wide.sandbox_execution_id }]);
+    // A sandbox's id or the billed time one past its bound: refused at the doors, out of
+    // shape, before the object.
     const past: ((each: Awaited<ReturnType<typeof event>>) => void)[] = [
-      (each) => { each.id = "e".repeat(SANDBOX_ID_CHARS + 1); },
-      (each) => { each.sandbox_execution_id = "x".repeat(SANDBOX_ID_CHARS + 1); },
       (each) => { each.sandbox_id = "s".repeat(SANDBOX_ID_CHARS + 1); },
       (each) => { each.event_data.execution.execution_time = EXECUTION_MAX_MS + 1; },
     ];

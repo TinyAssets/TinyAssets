@@ -54,10 +54,16 @@ export function signed(secret: string, body: string, signature: string | null): 
 }
 
 /**
- * An event's, an execution's and a sandbox's id, each at the frozen bound the owner's
- * `billedEvent` holds all three to, a sandbox's as `sandbox_live` keeps it.
+ * An event's, an execution's or a sandbox's id: an id's characters, with no width of its own.
+ * The event's is kept nowhere and the execution's only as its digest, inside the body's
+ * `HOOK_BODY_MAX`; only a sandbox's is held, by `sandbox_live`'s frozen CHECK (`sandboxId`).
  */
-const ID = new RegExp(`^[A-Za-z0-9._:-]{1,${SANDBOX_ID_CHARS}}$`);
+const ID = /^[A-Za-z0-9._:-]+$/;
+
+/** A sandbox's id, as `sandbox_live` keeps it: an id of at most `SANDBOX_ID_CHARS`. */
+function sandboxId(value: unknown): value is string {
+  return typeof value === "string" && ID.test(value) && value.length <= SANDBOX_ID_CHARS;
+}
 /** A day, in ms: the owner's meter writes an execution a UTC day at a time. */
 const DAY_MS = 86_400_000;
 /**
@@ -90,7 +96,7 @@ export function lifecycleEvent(body: string):
   const execution_id = parsed["sandbox_execution_id"];
   const sandbox_id = parsed["sandbox_id"];
   if (!Number.isFinite(at) || at < 0 || typeof execution_id !== "string"
-      || !ID.test(execution_id) || typeof sandbox_id !== "string" || !ID.test(sandbox_id)) {
+      || !ID.test(execution_id) || !sandboxId(sandbox_id)) {
     return null;
   }
   const data = parsed["event_data"];
