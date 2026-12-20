@@ -166,8 +166,9 @@ describe("a model pattern", () => {
                                         [...router.models, ...router.to])]),
     ];
     // And the shapes a part found in order must get right: parts that overlap, a head and
-    // tail that overlap, stars side by side, a part that recurs.
-    const shapes = ["*aba*aba*", "ab*ba", "a**b", "**", "*", "a*a*a", "*-*-*", "x/*"];
+    // tail that overlap, stars side by side, a part that recurs, and a `?`, itself here.
+    const shapes = ["*aba*aba*", "ab*ba", "a**b", "**", "*", "a*a*a", "*-*-*", "x/*",
+                    "*?*"];
     const patterns = [...new Set([...shippedPatterns, ...shapes])];
     expect(shippedPatterns.length).toBeGreaterThan(shipped.tiers.flat().length);
     const filled = patterns.flatMap((pattern) =>
