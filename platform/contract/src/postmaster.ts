@@ -11,24 +11,30 @@ import { CLIENT_WAIT_MS } from "./limits.ts";
 import { Refusal, refusalOf } from "./refusal.ts";
 
 /**
- * A message waiting in a sender's outbox: its id there, the owner it goes to, and the door of
- * the recipient's object it calls.
+ * A message waiting in a sender's outbox: its id there, the owner it goes to, the door of the
+ * recipient's object it calls, and that door's request (null for a door that takes none), as
+ * the postmaster hands it (`doors.ts` `requestFor`).
  */
 export interface Posted {
   readonly id: string;
   readonly recipient: string;
   readonly door: string;
+  readonly request: object | null;
 }
 
 /**
- * A message as the postmaster reads it from an outbox: exactly its three names, or `invalid`.
+ * A message as the postmaster reads it from an outbox: exactly its four names, or `invalid`.
  */
 export function posted(value: unknown): Posted {
-  if (keyed(value, ["id", "recipient", "door"]) && typeof value["id"] === "string"
+  if (keyed(value, ["id", "recipient", "door", "request"]) && typeof value["id"] === "string"
       && typeof value["recipient"] === "string" && typeof value["door"] === "string") {
-    return { id: value["id"], recipient: value["recipient"], door: value["door"] };
+    const request = value["request"];
+    if (request === null || typeof request === "object") {
+      return { id: value["id"], recipient: value["recipient"], door: value["door"], request };
+    }
   }
-  throw new Refusal("invalid", "an outbox's message is its id, its recipient and its door");
+  throw new Refusal("invalid", "an outbox's message is its id, its recipient, its door and " +
+                    "its request");
 }
 
 /**

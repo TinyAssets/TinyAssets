@@ -14,6 +14,8 @@ import { describe, expect, it } from "vitest";
 import { OPEN_RECORD } from "../../ci/fixtures";
 import { type Binding, PLATFORM_CALLER } from "../../contract/src/binding";
 import type { OwnerDoors } from "../../contract/src/owner-doors";
+import { CHUNK_BYTES } from "../../contract/src/limits";
+import { cut } from "../../contract/src/content";
 import { CARRY_FAILED, CARRY_LEASE_MS, NO_OWNER } from "../../contract/src/postmaster";
 import { putOwner } from "../../contract/src/owner-record";
 import { QUEUES } from "../../contract/src/queue-names";
@@ -76,7 +78,98 @@ async function publish(owner: string, packages: string[]): Promise<void> {
     path, expected_etag: entry?.etag ?? null, content: JSON.stringify({ packages }) });
 }
 
+/** `owner`'s own account in a session it opened, as its owner app's calls are. */
+async function inSession(owner: string): Promise<Binding> {
+  const { session } = await OWNER.getByName(owner).sessionOpen(
+    { ...own(owner), authenticated_at: Math.floor(Date.now() / 1000) });
+  return { ...own(owner), session };
+}
+
+/**
+ * Each entry below `dir` in `owner`'s files, by its path there: its kind and mode, and a
+ * file's content as the files plane holds it (its bytes kept inline, or its chunks' hashes).
+ */
+async function tree(owner: string, dir: string): Promise<Map<string, unknown>> {
+  const stub = OWNER.getByName(owner);
+  const found = new Map<string, unknown>();
+  const walk = async (at: string): Promise<void> => {
+    const { entries } = await stub.fileList(own(owner), { dir: at, limit: 1000 }) as unknown as
+      { entries: { path: string; kind: string; mode: number }[] };
+    for (const entry of entries) {
+      const path = entry.path.slice(dir.length + 1);
+      if (entry.kind === "dir") {
+        found.set(path, { kind: "dir" });
+        await walk(entry.path);
+        continue;
+      }
+      const read = await stub.fileRead(own(owner), { path: entry.path }) as
+        { inline?: Uint8Array; chunks?: { sha256: string }[] };
+      found.set(path, { kind: "file", mode: entry.mode,
+                        content: read.inline === undefined ? read.chunks!.map((c) => c.sha256)
+                          : [...read.inline] });
+    }
+  };
+  await walk(dir);
+  return found;
+}
+
+/** `owner` uploads `bytes` as `path`, a chunk at a time, in its session. */
+async function uploaded(owner: string, path: string, bytes: Uint8Array): Promise<void> {
+  const stub = OWNER.getByName(owner);
+  const chunks = cut(bytes);
+  const { intent_id } = await stub.fileUploadBegin(own(owner), {
+    size: bytes.length, chunks: chunks.map((chunk) => chunk.sha256) }) as unknown as
+    { intent_id: string };
+  for (const chunk of chunks) {
+    await stub.fileUploadChunks(own(owner), { intent_id, chunks: [
+      { sha256: chunk.sha256, bytes: chunk.bytes.slice() }] });
+  }
+  await stub.fileUploadCommit(await inSession(owner),
+                              { intent_id, path, expected_etag: null });
+}
+
 describe("the postmaster", () => {
+  it("copies another owner's published package whole, verbatim and its own, as that owner " +
+     "visiting", async () => {
+    const [alice, bob] = [await admitted(), await admitted()];
+    const main = "/workspace/agents/main";
+    // Three chunks, the last short, across two pages, and bytes no text decoder keeps.
+    await uploaded(alice, `${main}/data/big.bin`,
+                   new Uint8Array(2 * CHUNK_BYTES + 7).map((_, at) => (at * 31 + 7) % 256));
+    await OWNER.getByName(alice).fileWrite(await inSession(alice), {
+      path: `${main}/bin/post.sh`, expected_etag: null, content: "#!/bin/sh\necho posted",
+      mode: 1 });
+    await publish(alice, ["main"]);
+    const copy = (agent: string) => OWNER.getByName(bob).packageCopy(
+      own(bob), { owner: alice, package: "main", agent });
+    const sessioned = async (agent: string) => OWNER.getByName(bob).packageCopy(
+      await inSession(bob), { owner: alice, package: "main", agent });
+    // The caller's authority over its agents' folder is checked before any page is asked.
+    expect((await refused(() => copy("writer")))[0]).toBe("refused");
+    const { agent, entry } = await sessioned("writer") as unknown as
+      { agent: string; entry: { path: string } };
+    expect([agent, entry.path]).toEqual(["writer", "/workspace/agents/writer"]);
+    const published = await tree(alice, main);
+    expect([...published.keys()]).toEqual(expect.arrayContaining(["data/big.bin", "bin/post.sh",
+                                                                  "agent.json"]));
+    expect(await tree(bob, "/workspace/agents/writer")).toEqual(published);
+    // The copy is bob's own: his writer wrote it, and his change leaves alice's as it was.
+    const stat = async (owner: string, path: string) => (await OWNER.getByName(owner).fileStat(
+      own(owner), { path }) as { entry: { etag: string; writer: string } | null }).entry;
+    expect((await stat(bob, "/workspace/agents/writer/agent.json"))!.writer).toBe("owner");
+    await OWNER.getByName(bob).fileWrite(await inSession(bob), {
+      path: "/workspace/agents/writer/AGENTS.md", expected_etag: null, content: "bob's own" });
+    expect(await tree(alice, main)).toEqual(published);
+    // Never over an agent: the second copy of one name is refused, the first left as it was.
+    expect(await refused(() => sessioned("writer")))
+      .toEqual(["exists", "exists: /workspace/agents/writer is there already"]);
+    // Withdrawn, it is gone, and nothing is written.
+    await publish(alice, []);
+    expect(await refused(() => sessioned("later"))).toEqual(["not_found",
+                                                            "no published package main"]);
+    expect(await stat(bob, "/workspace/agents/later")).toBeNull();
+  });
+
   it("carries one owner's listing of another's published packages, as that owner visiting",
      async () => {
     const [alice, bob] = [await admitted(), await admitted()];
@@ -118,7 +211,8 @@ describe("the postmaster", () => {
 });
 
 /** A message as an outbox holds it. */
-type Message = { readonly id: string; readonly recipient: string; readonly door: string };
+type Message = { readonly id: string; readonly recipient: string; readonly door: string;
+                 readonly request: object | null };
 
 /**
  * The owners' objects as the queue handler reaches them, stood in for: `outboxes` the messages
@@ -162,7 +256,7 @@ describe("the postmaster's queue", () => {
   it("reads the outbox of the owner its ring names alone, as the postmaster, and carries each " +
      "message as that owner visiting", async () => {
     const { env: stood, calls } = stand({ "user_a": [
-      { id: "m1", recipient: "user_b", door: "publishedPackages" }] });
+      { id: "m1", recipient: "user_b", door: "publishedPackages", request: null }] });
     const { rings, settled } = batch({ owner: "user_a" });
     await postmaster.queue(rings, stood);
     expect(settled).toEqual(["ack 0"]);
@@ -177,11 +271,27 @@ describe("the postmaster's queue", () => {
     ]);
   });
 
+  it("hands a door the request its act gave, and a door that takes none nothing",
+     async () => {
+    const asked = { package: "main", after: "data/big.bin", offset: 4, state: "f".repeat(64) };
+    const { env: stood, calls } = stand({ "user_a": [
+      { id: "m1", recipient: "user_b", door: "publishedFiles", request: asked },
+      { id: "m2", recipient: "user_b", door: "publishedPackages", request: null },
+      { id: "m3", recipient: "user_b", door: "publishedPackages", request: { owner: "x" } }] });
+    await postmaster.queue(batch({ owner: "user_a" }).rings, stood);
+    const visiting = { owner: "user_b", caller: "user_a", origin: null };
+    expect(calls.filter((call) => call.owner === "user_b")).toEqual([
+      { owner: "user_b", door: "publishedFiles", args: [visiting, asked] },
+      { owner: "user_b", door: "publishedPackages", args: [visiting] }]);
+    expect(calls.filter((call) => call.door === "outboxAnswer").map((call) => call.args[1])[2])
+      .toMatchObject({ id: "m3", refused: { code: "invalid" } });
+  });
+
   it("carries an owner's bound doors alone: never its fetch, alarm or unbound doors",
      async () => {
     const doors = ["fetch", "alarm", "sandboxBilled", "devicePairClaim", "constructor"];
     const { env: stood, calls } = stand({ "user_a": doors.map((door): Message =>
-      ({ id: door, recipient: "user_b", door })) });
+      ({ id: door, recipient: "user_b", door, request: null })) });
     await postmaster.queue(batch({ owner: "user_a" }).rings, stood);
     expect(calls.filter((call) => call.owner === "user_b")).toEqual([]);
     expect(calls.filter((call) => call.door === "outboxAnswer").map((call) => call.args[1]))
@@ -191,7 +301,7 @@ describe("the postmaster's queue", () => {
 
   it("carries nothing as the platform: a ring naming it reaches no recipient", async () => {
     const { env: stood, calls } = stand({ [PLATFORM_CALLER]: [
-      { id: "m1", recipient: "user_b", door: "publishedPackages" }] });
+      { id: "m1", recipient: "user_b", door: "publishedPackages", request: null }] });
     const { rings, settled } = batch({ owner: PLATFORM_CALLER });
     await postmaster.queue(rings, stood);
     expect(settled).toEqual(["ack 0"]);
@@ -205,10 +315,10 @@ describe("the postmaster's queue", () => {
      async () => {
     let lost = 1;
     const { env: stood, calls } = stand({
-      "user_a": [{ id: "m1", recipient: "user_x", door: "publishedPackages" },
-                 { id: "m2", recipient: "user_b", door: "publishedPackages" }],
-      "user_c": [{ id: "m3", recipient: "user_b", door: "publishedPackages" },
-                 { id: "m4", recipient: "user_b", door: "publishedPackages" }],
+      "user_a": [{ id: "m1", recipient: "user_x", door: "publishedPackages", request: null },
+                 { id: "m2", recipient: "user_b", door: "publishedPackages", request: null }],
+      "user_c": [{ id: "m3", recipient: "user_b", door: "publishedPackages", request: null },
+                 { id: "m4", recipient: "user_b", door: "publishedPackages", request: null }],
     }, (owner, door) => owner === "user_x"
       || (owner === "user_c" && door === "outboxAnswer" && lost-- > 0));
     const { rings, settled } = batch({ owner: "user_a" }, { owner: "user_c" });

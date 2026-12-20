@@ -1,0 +1,107 @@
+# package-directory-3 as built (2026-12-20)
+
+`untangle/package-directory-3`, owed by `package-directory-2.md` (Found 4), `packages.md` and
+`tasks.md` Step 5 item 9's copy: `package_copy` from another owner, the installer paging
+through the publisher's `publishedFiles` through the outbox and landing the copy whole,
+verbatim and its own; then the commitments table's `packages` row proven by test.
+
+## Research first (Fact 14)
+
+Each read 2026-12-20.
+- S3's multipart upload is the shape for many parts landing as one object: each part is put
+  under an upload id and is no object until one complete call assembles them, and an
+  incomplete upload's parts are billed until it is completed or stopped, a lifecycle rule
+  stopping the ones left (docs.aws.amazon.com/AmazonS3/latest/userguide/mpuoverview.html).
+  Restic and git land many objects the same way: bytes first, then one index or ref write
+  that names them all (the files plane already writes an upload in restic's order,
+  `files.ts`).
+- A Durable Object's SQLite holds a string, BLOB or row of at most 8 MB, a statement of at most
+  100 KB, and an unlimited number of rows a table; a request's CPU is 30 s by default
+  (developers.cloudflare.com/durable-objects/platform/limits/). The files plane's `copy`
+  already lands a whole folder in one unit.
+- A Durable Object's method runs to completion when its call is canceled, and its pending I/O
+  belongs to the object, not the call
+  (developers.cloudflare.com/workers/runtime-apis/rpc/lifecycle/). So an install that outlasts
+  its caller's wait (`CLIENT_WAIT_MS`, the MCP SDK's 60 s) still lands or fails whole; the
+  caller asking again meets `exists` once it landed.
+- The files Worker checks each put chunk's bytes against its hash and R2 verifies them in
+  transit (`files/src/index.ts` `putChunks`), so bytes put under a hash are that hash's.
+- The repo: `Files.begin` takes a file's whole chunk list before any byte is put (every object
+  in the bucket has a row first), a chunk is put only under an open upload, and at most
+  `MAX_OPEN_INTENTS` (64) are open. An upload holds its chunks (`holds`, and its writer's scope
+  references) and is never exported, so a restore never reads it. A row that names a content
+  (an entry, a history row, a placed body) counts on it, and a restore rebuilds and checks
+  that count from the exported rows: a row that named content and was not exported would make
+  a generation that fails its check. The outbox carries a door and no request
+  (`Posted`), and the postmaster calls a door with its binding alone.
+
+## Found
+
+1. A page names a chunked file's bytes a piece at a time, and its hashes nowhere: the installer
+   cannot begin its upload at the file's first piece.
+2. Nothing holds a finished file's bytes between pages but its open upload: 64 of them is a
+   package of 64 files past one chunk, and committing each as it ends shows a half copy.
+3. The outbox cannot carry a request, so a next page (its cursor) cannot be asked for.
+
+## Decisions
+
+1. **A page names a chunked file's chunk list at its first piece** (`publishedFiles`,
+   `chunks` beside `offset` 0): the hashes of the bytes the pages send, nothing else of the
+   publisher's. The installer checks each piece it is sent against its hash before anything
+   is put, so the copy is the bytes sent, whatever the list says.
+2. **A stage** (owner migration 60, `file_staged`; `Files.stage`, `land`, `unstage`): the
+   files plane's multipart upload for a folder. A staged row is one entry of the copy, at its
+   path in the target: a folder, a small file's bytes, or a chunked file's chunk list, which
+   it holds as an upload does (`holds`, its writer's scope references), taken over from the
+   file's upload in the unit that ends it, so at most one upload is open for an install at a
+   time. A row names no content, so no restore counts on it; it is never exported (a copy in
+   flight is no part of the owner's data). Its bytes are charged to the file index as an
+   entry's are (`STAGED_BYTES`), so the index's ceiling bounds a stage, and its chunks to the
+   owner's storage from their upload's begin, as S3 bills a part. `land` makes the target and
+   every staged entry in one unit, never over anything (`exists`), its contents made as an
+   upload's commit makes them, and ends the stage; `unstage` ends one unlanded. A stage lives
+   while its install runs: the install ends it whatever came of it, and the object's start
+   ends every stage an earlier instance left (no install of this instance holds it).
+3. **The outbox carries a request** (migration 60, `outbox.request`; `Posted.request`), the
+   door's request as the act gives it, which the postmaster hands the recipient's door as the
+   doors' `callDoor` does (`requestFor`, `takesRequest`). Its width is a frozen bound,
+   `POST_REQUEST_CHARS`: a page's request, its cursor a path at JSON's widest escape.
+4. **`package_copy` takes `owner`**: with it, `package` is the name the publisher publishes it
+   under (`package_list`), and the copy comes through the outbox: the first page, then each
+   `next`, each piece staged as it comes (a folder, a small file, or a chunked file's pieces
+   put under its upload, staged at its last piece), every piece's path checked to stay below
+   the copy, in order and once. The agent's definition files are read from the pages and
+   checked as the local install checks them (`folderPackage`, `checkDefinitionFile`), then the
+   stage lands as the caller's write in the owner's trees (`ownersTree`), in the unit that
+   checks it. A refusal at any page, the publisher's or the postmaster's, fails the install
+   loudly with nothing written (Fact 8).
+5. Checked against Directions 2, 3 and 8, ADR-032 d2 (only the postmaster names two owners),
+   Fact 9 (the copy is the bytes sent, each checked against its hash) and Fact 15: the new
+   bound is `POST_REQUEST_CHARS`, a technical ceiling with its audit row; a stage is held to
+   the file index's ceiling and the owner's storage, which bound everything the files plane
+   holds; an open upload's ceiling (64) is met once an install at most.
+
+## Found while building
+
+4. A restore loads each chunk's `holds` as it stood at E (`file_chunks` is exported), and what
+   held one then (an open upload, and now a stage) is never exported: a chunk an upload held at
+   E stayed `uploading`, held by nothing, never garbage, counted in the owner's storage for
+   good. Fixed here, since a stage holds as an upload does: the restore's last unit lets every
+   hold go (`Files.restored`), and a chunk no content names goes to garbage by its trigger.
+
+## As built
+
+- `owner/src/files.ts`: `stage`, `land`, `unstage`, `unstageAll`; `#letGo` is the one release of
+  what an upload or a staged file held, `#sentAll` the one check that an upload sent all it
+  declared (a commit's and a stage's).
+- `owner/src/packages.ts`: `publishedFiles` names a larger file's chunks at its first piece;
+  `packageCopy` with `owner` runs `copiedFrom`. A piece's path is held below the copy by
+  `storedPath` alone (no empty, `.` or `..` component), so no second check repeats it.
+- `owner/src/outbox.ts`: `post` takes the door's request; `read` hands it out.
+- `postmaster/src/index.ts`: a carried door gets its message's request, as `requestFor` hands
+  any caller's.
+- `owner/src/owner-do.ts`: the start unit ends every stage (`unstageAll`).
+- Tests failing on main: the postmaster's "copies another owner's published package whole,
+  verbatim and its own, as that owner visiting" (main refuses `owner`, `invalid`), and the
+  owner suite's new "another owner's package, copied", "the files plane's stage" and the
+  restore's "lets go of a chunk an open upload held at E, which no restored row holds".
