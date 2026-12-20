@@ -21,3 +21,17 @@ byte after the segment trailer. For each single-hash request, require one
 matching label and use the contract digest on the decoded bytes before
 joining the parts. Keep the record and body comparisons as separate checks
 of the reconstructed mail.
+
+The single-room fixture still passed with purge filtering disabled.
+Move mail from two rooms into one segment and delete one room before
+capture ends. Retire the live segment and clear the completed purge
+after capture. A reader that ignores the captured deletion or consults
+the live purge list now returns a deleted message alongside the 4,000
+retained ones. This exercises the existing replay rule without changing
+the export format or any production code.
+
+The large segment test also mixed archived rows from the export with
+unarchived messages from live SQL. A post after capture changed its answer
+from six messages to seven. Read the unarchived IDs from the same replay
+as the segment links. Keep one unread message on each side of capture so
+the check requires the earlier one and excludes the later one.

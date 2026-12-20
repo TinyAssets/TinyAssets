@@ -154,7 +154,7 @@ export async function exportArchived(r: Rig) {
       }
     }
   }
-  return { lines, atE, archived };
+  return { lines, atE, rows, archived };
 }
 
 /**
