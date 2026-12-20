@@ -114,6 +114,13 @@ const TESTS_MAY = Object.freeze(["platform/<ws>/**", "platform/contract/**", "pl
 export const SHARED: readonly (readonly string[])[] =
   Object.freeze([CONTRACT, SOURCES, NOT_TESTS, TESTS_MAY]);
 
+/**
+ * How our Node commands end, once their output is written (`runner-exit-drained.md`): of the
+ * runner's core, the one module that imports nothing, which the deploy kit, the ci kit and the
+ * memory legs may import without the rest of the core (`ci-exit-drained.md`).
+ */
+export const DRAINED_EXIT = "platform/sandbox/runner/core/exit.ts";
+
 export const LAYERS: readonly Layer[] = Object.freeze([
   {
     name: "the contract",
@@ -376,7 +383,7 @@ export const LAYERS: readonly Layer[] = Object.freeze([
             "!platform/deploy/vitest.config.ts", ...NOT_TESTS],
     may: ["platform/deploy/**", "!platform/deploy/guards/**", ...CONTRACT, ...SOURCES,
           "platform/sandbox/e2b/**", "platform/sandbox/template/pair.ts",
-          "platform/sandbox/runner/core/exit.ts",
+          DRAINED_EXIT,
           "platform/ci/{paths,wrangler,history}.ts", "platform/ci/kit/locks.ts",
           "platform/sandbox/runner/{protocol,speaks,runner-speaks}.json",
           ...NOT_TESTS],
@@ -420,7 +427,7 @@ export const LAYERS: readonly Layer[] = Object.freeze([
     name: "the ci kit",
     files: ["platform/ci/**", "!platform/ci/guards/**", "!platform/ci/{paths,wrangler}.ts"],
     may: ["platform/ci/**", "!platform/ci/guards/**", ...CONTRACT, "platform/deploy/control.json",
-          "platform/cutover.json"],
+          "platform/cutover.json", DRAINED_EXIT],
     computed: true,
     packages: { unlisted: "it runs the tests and checks in CI, never shipped" },
   },
@@ -450,7 +457,7 @@ export const LAYERS: readonly Layer[] = Object.freeze([
             "platform/<ws>/**/test/**", "platform/<ws>/**/*.test.*",
             "platform/<ws>/memory/**", "!platform/<ws>/guards/**", "!platform/ci/**",
             "!platform/desktop/test/**", "!platform/desktop/runner/**/*.test.*"],
-    may: TESTS_MAY,
+    may: [...TESTS_MAY, DRAINED_EXIT],
     inherits: true,
     packages: { unlisted: "they are tests, never shipped" },
   },
