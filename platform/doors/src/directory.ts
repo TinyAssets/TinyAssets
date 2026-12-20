@@ -12,7 +12,8 @@
  *
  * Its entries: `k:` (API keys); `o:` (owners: the platform's record of each owner it
  * admitted at sign-up, and of each it erased, which the erasure writes first, so no sign-in
- * resolves an erased owner's name again and the platform never admits it again); `h:` (an
+ * resolves an erased owner's name again and the platform never admits it again; read and
+ * written by `contract/src/owner-record.ts`, which the postmaster reads too); `h:` (an
  * inbound capability URL's token, by its SHA-256) and `i:` (a shared app's installation),
  * each routing to its owner's inbound binding at a revision (`/hooks/inbound`). A sandbox's
  * tokens have no entry: each names its owner itself (`routing-mac.ts`, its MAC verified at
@@ -20,7 +21,7 @@
  * cookie or its hash to an owner (the binder guard).
  */
 import { keyed } from "../../contract/src/checks";
-import { HEX16, HEX32, HEX64, INBOUND_ROUTE, OWNER_ENTRY } from "../../contract/src/ids";
+import { HEX16, HEX32, HEX64, INBOUND_ROUTE } from "../../contract/src/ids";
 import { principal } from "../../contract/src/text";
 
 import type { DoorsEnv } from "./env";
@@ -35,15 +36,6 @@ export interface KeyEntry {
 }
 
 /**
- * `o:<owner>`: the platform's record of an owner: admitted at sign-up (`admitted`), or
- * erased (`erased`), with when. An owner with no record has never signed up.
- */
-interface OwnerEntry {
-  readonly s: "admitted" | "erased";
-  readonly t: number;
-}
-
-/**
  * `h:<sha256 of the token>` or `i:<app>:<kind>:<sha256 of the installation id>`: the owner
  * an inbound route names, its binding there (`owner/src/inbound.ts`) and the binding's
  * revision when the entry was written.
@@ -52,27 +44,6 @@ export interface RouteEntry {
   readonly o: string;
   readonly b: string;
   readonly r: number;
-}
-
-function ownerName(owner: string): string {
-  return `${OWNER_ENTRY}${principal(owner)}`;
-}
-
-/** The platform's record of `owner`, or null when it never signed up. Malformed throws. */
-export async function readOwner(env: DoorsEnv, owner: string): Promise<OwnerEntry | null> {
-  const value: unknown = await env.DIRECTORY.get(ownerName(owner), { type: "json" });
-  if (value === null) {
-    return null;
-  }
-  if (!keyed(value, ["s", "t"]) || (value["s"] !== "admitted" && value["s"] !== "erased")
-      || typeof value["t"] !== "number" || !Number.isSafeInteger(value["t"])) {
-    throw new Error("the directory's record of an owner is malformed");
-  }
-  return { s: value["s"], t: value["t"] };
-}
-
-export async function putOwner(env: DoorsEnv, owner: string, entry: OwnerEntry): Promise<void> {
-  await env.DIRECTORY.put(ownerName(owner), JSON.stringify({ s: entry.s, t: entry.t }));
 }
 
 function routeName(route: string): string {

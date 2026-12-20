@@ -76,7 +76,7 @@ import { bindImport, bindPlatformFor, type Bound } from "../binder";
 import { namedSecret, now } from "../config";
 import type { DoorsEnv } from "../env";
 import { controlRead } from "../control";
-import { putOwner, readOwner } from "../directory";
+import { deleteOwner, putOwner, readOwner } from "../../../contract/src/owner-record";
 import { held, putChunk } from "../file-bytes";
 
 /** A delivery's slice: at most this long, or this many bytes moved, then its continuation. */
@@ -510,6 +510,13 @@ export async function importOne(env: DoorsEnv, body: unknown,
     if (message.op === "discard") {
       const { binding, stub } = bindImport(env, message.owner, message.bundle,
                                            await controlRead(env));
+      // A rehearsal's record first, as an erasure writes its own first: an object ended with
+      // no tombstone leaves no record that admits a visit to it (`owner-record.ts`). Only a
+      // rehearsal's: any other name `recorded` let through on no record, so a record there
+      // now is an admit's since, whose owner the object refuses to discard.
+      if (rehearsalRun(message.owner) !== null) {
+        await deleteOwner(env, message.owner);
+      }
       const { namespace } = await stub.importDiscard(binding);
       await answer(env, answerName(message.prefix, ask), { op: "discard",
                                                            bundle: message.bundle,

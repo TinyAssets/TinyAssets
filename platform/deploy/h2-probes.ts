@@ -37,6 +37,7 @@ import { fileURLToPath } from "node:url";
 
 import { closedToAll } from "../contract/src/control.ts";
 import { ORIGIN } from "../contract/src/identity.ts";
+import { exitDrained } from "../sandbox/runner/core/exit.ts";
 import {
   controlOf, mintProbeKey, platformOf, type ProbeWorld, revokeProbeKey,
 } from "./probe-keys.ts";
@@ -184,6 +185,6 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
          sleep: (ms) => new Promise((done) => setTimeout(done, ms)) })
     .catch((error: Error) => {
       console.error(`H2 stopped: ${error.message}`);
-      process.exit(1);
+      exitDrained(1);
     });
 }

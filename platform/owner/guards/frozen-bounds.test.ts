@@ -203,6 +203,7 @@ export const SPELLED: Readonly<Record<string, readonly Place[]>> = Object.freeze
                    ...TABLE("vendor_limits", (n) => `${WIDE("agent")(n)})`)],
   SESSION_ID_CHARS: TABLE("conversations", (n) => `${WIDE("session_id")(n)} AND session_id NOT`),
   GRANT_ID_CHARS: TABLE("socket_tickets", (n) => `${WIDE("grant_id")(n)})`),
+  PRINCIPAL_CHARS: TABLE("outbox", (n) => `${WIDE("recipient")(n)}),`),
   AUTHORITY_CHARS: TABLE("ledger_messages", (n) => `length(authority) <= ${n} `),
   RESULT_BYTES: MADE("runs", 4, (n) => `length(CAST(result AS BLOB)) <= ${n})`),
   ERROR_BYTES: MADE("runs", 4, (n) => `length(CAST(error AS BLOB)) <= ${n})`),
@@ -291,9 +292,13 @@ export const SPELLED: Readonly<Record<string, readonly Place[]>> = Object.freeze
  *   list, in both makes of its table (migrations 1 and 53); the width migration 1's make
  *   gave its agent, which migration 53's drops (an agent id's is `AGENT_ID_CHARS`): frozen
  *   text; and a notice's type, the platform's own names, which no code cuts: one wider fails
- *   loudly at its column (`notices.ts`).
+ *   loudly at its column (`notices.ts`); and an outbox message's door (migration 59), the
+ *   door the object's own act names (`packages.ts`' `publishedPackages`), which no caller
+ *   gives: one wider fails loudly at its column (`outbox.ts`);
+ * - 512 a run grant's scopes (`run_grants`), the JSON of the run capabilities the object's
+ *   own launch writes (`runs.ts`), which no caller gives.
  */
-const SHARED: Values = Object.freeze({ 16: 16, 35: 1, 36: 13, 64: 313, 128: 3, 256: 10,
+const SHARED: Values = Object.freeze({ 16: 16, 35: 1, 36: 13, 64: 314, 128: 3, 256: 10, 512: 1,
                                        1000: 8, 1024: 9, 2048: 1, 4096: 356 });
 
 /**
@@ -528,7 +533,7 @@ describe("the owner's frozen bounds", () => {
       }
     }
     // Every place of every bound, the products of two counted with each.
-    expect(places).toBe(905);
+    expect(places).toBe(906);
   });
 
   it("see a bound changed without its SQL, a place more or less, or a number left over", () => {

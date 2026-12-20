@@ -37,6 +37,7 @@ import type { NetworkDocument } from "../../contract/src/sandbox";
 import { E2bAdmin } from "../e2b/admin";
 import { install } from "../e2b/install";
 import { type Handle, runtimeFetch } from "../e2b/transport";
+import { exitDrained } from "../runner/core/exit";
 import { COMMAND, EXIT, LOADER } from "../runner/protocol";
 import type { Plan, PlanSandbox, PlanStep } from "../runner/probes";
 
@@ -265,8 +266,8 @@ export async function main(argv: readonly string[]): Promise<number> {
 
 if (process.argv[1] !== undefined
     && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  main(process.argv.slice(2)).then((code) => process.exit(code), (error: unknown) => {
+  main(process.argv.slice(2)).then(exitDrained, (error: unknown) => {
     process.stderr.write(`checks: ${error instanceof Error ? error.message : String(error)}\n`);
-    process.exit(1);
+    exitDrained(1);
   });
 }
