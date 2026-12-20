@@ -270,7 +270,7 @@ export const LAYERS: readonly Layer[] = Object.freeze([
              "platform/desktop/install/system.ts": ["SYSTEMS", "keychainPlist"],
              "platform/desktop/install/env.ts": ["runnerPath"] },
     packages: ["electron", "node:child_process", "node:crypto", "node:events", "node:fs",
-               "node:net", "node:os", "node:path", "node:readline", "node:stream"],
+               "node:net", "node:os", "node:path", "node:stream"],
   },
   {
     // The device runner's bundle, by the workspace's esbuild, from its entry named by path;
@@ -320,8 +320,7 @@ export const LAYERS: readonly Layer[] = Object.freeze([
     may: ["platform/sandbox/runner/**",
           "!platform/sandbox/runner/{probes,route,door-probe,egress-probe}.ts", ...CONTRACT,
           ...SOURCES, ...NOT_TESTS],
-    packages: ["node:child_process", "node:fs", "node:net", "node:path", "node:readline",
-               "node:tls", "undici"],
+    packages: ["node:child_process", "node:fs", "node:net", "node:path", "node:tls", "undici"],
   },
   {
     // The plan names each sealed API's model from the gateway's own catalog, the one the
@@ -331,8 +330,7 @@ export const LAYERS: readonly Layer[] = Object.freeze([
     may: ["platform/sandbox/runner/**", "platform/gateway/src/catalog.ts", ...CONTRACT,
           ...SOURCES, ...NOT_TESTS],
     packages: ["node:child_process", "node:crypto", "node:dgram", "node:dns", "node:fs",
-               "node:http", "node:net", "node:path", "node:readline", "node:stream",
-               "node:tls"],
+               "node:http", "node:net", "node:path", "node:stream", "node:tls"],
   },
   {
     // E2B's client outside a Worker's runtime: the transport, the tools' calls and a
