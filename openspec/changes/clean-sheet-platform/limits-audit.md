@@ -77,7 +77,7 @@ Not listed, since none refuses or truncates what a user does:
   maintenance gate's canary owners and its pages, the pinned engine packages, the catalog's
   source records' CLI templates, the import's staged objects and runs, the acts and doors
   tables, the apps and wake kinds files, the inbound apps, the operator's messages, the sign-in
-  upstream's client). An owner writes source records of their own, but
+  upstream's client, a ring's wake id). An owner writes source records of their own, but
   `ownerRecord` refuses any that runs a CLI (it is a declared endpoint alone), so a template
   bound (`TEMPLATE_MAX`) refuses nothing an owner's record could hold, and nor does a bound on
   a field only the platform's records carry (`catalog.ts` `PLATFORM_ONLY`, `VENDOR_KEYS`: a
@@ -653,7 +653,7 @@ added later too, so a record is listed by name only where every field it may hol
 | `contract/src/egress.ts` | `EGRESS_BEAT_S` | timing |
 | `contract/src/egress.ts` | `GENERATION_DIGITS`, `PLACEHOLDER_HEX_LEAST` | layout |
 | `contract/src/egress.ts` | `PLACEHOLDER_HEX_MOST` | layout |
-| `contract/src/gateway.ts` | `EVENT_ID_CHARS` | layout |
+| `contract/src/gateway.ts` | `EVENT_ID_CHARS` | operator |
 | `contract/src/ids.ts` | `SUBSCRIPTION_HEX` | layout |
 | `contract/src/ids.ts` | `INBOUND_APP_CHARS` | operator |
 | `contract/src/encoded.ts` | `FIT_SLACK` | derived |
@@ -689,6 +689,7 @@ added later too, so a record is listed by name only where every field it may hol
 | `contract/src/routing-mac.ts` | `EXPIRY_DIGITS_LEAST`, `EXPIRY_DIGITS_MOST` | layout |
 | `contract/src/signin.ts` | `UPSTREAM_CLIENT_ID_CHARS` | operator |
 | `contract/src/run-events.ts` | `FRAME_VERSION` | protocol |
+| `contract/src/run-events.ts` | `MATCH_TEXT_MAX` | operator |
 | `contract/src/socket-shape.ts` | `SOCKET_VERSION` | protocol |
 | `contract/src/source-lines.ts` | `WIDTH` | layout |
 | `contract/src/sync-ignore.ts` | `REMEMBERED_NAME_BYTES`, `NAME_ENTRY_BYTES` | cache |

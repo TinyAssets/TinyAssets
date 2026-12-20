@@ -5,16 +5,17 @@ guard's net (`ci/guards/limits.test.ts` `literalCaps`) finds in the contract's s
 brief's slice was the contract's, the gateway's and the sources' source (but
 `contract/src/run-events.ts`, the frozen widths' and `sources/src/ranking.ts`); its 166
 findings are past a reviewable PR, so the contract's, one coherent part, lands here: 71
-findings on main 1b148735d, 4 left, each owed by name. The gateway's (5) and the sources'
-(`sources/src/check.ts`, `sources/src/signin.ts`) are owed anew with the rest, on the new open
-`untangle/limits-literals-rest` line in `limits-literals.md`.
+findings on main 1b148735d, four left, in three files, each owed by name. Merged with main
+at 2be6b0f09 (#6145, #6149), the rest is 213 findings in 49 files. The gateway's (5) and
+the sources' (`sources/src/check.ts`, `sources/src/signin.ts`) are owed anew with the rest,
+on the new open `untangle/limits-literals-rest` line in `limits-literals.md`.
 
 ## Untangle check
 
 - Hidden links fixed, each twin one name now:
   - a DNS label: `contract/src/policy-document.ts`' and `contract/src/wake-records.ts`' own
-    `LABEL` patterns and the egress scope's are one, `egress-scope.ts` `DNS_LABEL`, of
-    `limits.ts` `DNS_LABEL_MAX`;
+    `LABEL` patterns, twins, are one, `egress-scope.ts` `DNS_LABEL`, placed beside
+    `outsideHost`, of `limits.ts` `DNS_LABEL_MAX`;
   - a wake room's name is a collection's (`wake-kinds.ts`, `text.ts` `NAME_CHARS`);
   - a doorbell subscription's hex is one width where it is minted and where it is read
     (`wake-kinds.ts` `subscriptionId`, `ids.ts` `SUBSCRIPTION_ID`: `SUBSCRIPTION_HEX`);
@@ -96,12 +97,14 @@ Each with its test first, which failed before the change and passes after.
   of up to 250 characters"); `doors.ts` `DOOR_NAME_CHARS`; `ids.ts` `INBOUND_APP_CHARS`;
   `import-message.ts` `RUN_CHARS`, `PAGE_DIGITS`; `operator-message.ts` `OP_CHARS`,
   `ARG_CHARS`; `signin.ts` `UPSTREAM_CLIENT_ID_CHARS`; `wake-records.ts` `ID_CHARS`,
-  `HEADER_CHARS`, `EVENT_NAME_CHARS`, `BODY_LEAST_BYTES`. The operator kind's text names
-  each new source.
+  `HEADER_CHARS`, `EVENT_NAME_CHARS`, `BODY_LEAST_BYTES`; `gateway.ts` `EVENT_ID_CHARS`,
+  the room a ring's wake id (`webhook-id`) is given above the 37 characters the owner's
+  object mints (`wake_` and 32 hex, `owner/src/ledger.ts`), which no user writes (review
+  6153: not the minted id's layout). The operator kind's text names each new source.
 - **layout**, a value's fixed shape: `device.ts` `FINGERPRINT_BYTES` (80 bits, 16 base32
   characters); `egress.ts` `GENERATION_DIGITS` (every 15-digit number is below 2^53, so a
   generation reads back as written), `PLACEHOLDER_HEX_LEAST`, `PLACEHOLDER_HEX_MOST`;
-  `gateway.ts` `EVENT_ID_CHARS`; `ids.ts` `SUBSCRIPTION_HEX`; `import-message.ts`
+  `ids.ts` `SUBSCRIPTION_HEX`; `import-message.ts`
   `REHEARSAL_HEX`; `routing-mac.ts` `EXPIRY_DIGITS_LEAST`, `EXPIRY_DIGITS_MOST`.
 - **protocol**: `model-record.ts` `JPEG_QUALITY_MAX` (100, the top of a JPEG encoder's
   quality scale, which a resize's `jpegQuality` is on).
@@ -139,13 +142,15 @@ was compared with the literal it replaced on strings at and past each edge (ever
 The engines' install bundle, which the image bakes in, reads `contract/src/text.ts` and
 `contract/src/limits.ts`, so the built `SOURCE_ID` (a `RegExp` of a template, no longer a
 literal) moves its bytes though no behaviour changes: `sandbox/guards/template.test.ts`
-`RECIPE` moves from `4efc0280…` to `179960ce…`, and the tree's image tag from
-`tinyassets-sandbox:s3f36f8dae01ad1cd` to `tinyassets-sandbox:sda803ca1c58e7018` (at this PR's
-base, 1b148735d; a merge of `main` that moves either file moves it again). The recipe passes
-at the base and fails on this tree until moved, so it is this PR's. Keeping the literal would
-keep an unnamed cap, which the guard fails. The runner bundles more of the contract, so the
-runner's bytes, and the sandbox pair, move too. As every recipe change has, the build and the
-pin follow on `main` (owed below); until then the deploy kit plans and refuses an apply.
+`RECIPE` moves from main's `6e0d177d…` (#6149's, at 2be6b0f09) to `6729d39e…`, and the
+tree's image tag to `tinyassets-sandbox:sbc8f4d7a3427ba1a`, on this PR's merge with main
+2be6b0f09 (on its base, 1b148735d, it moved `4efc0280…` to `179960ce…`; a later merge of
+`main` that moves either file moves it again, and the recipe test then prints the figure).
+The recipe passes at the base and fails on this tree until moved, so it is this PR's.
+Keeping the literal would keep an unnamed cap, which the guard fails. The runner bundles more
+of the contract, so the runner's bytes, and the sandbox pair, move too. As every recipe change
+has, the build and the pin follow on `main` (owed below); until then the deploy kit plans and
+refuses an apply.
 
 ## Mutations
 
@@ -177,6 +182,13 @@ The removals and rewritten checks, each alone, its test run:
 | the mint's most expiry digits dropped | fails: the same test, by `99_999_999_999_999` |
 | the parse's expiry width `{9,10}` put back | passes, as it should: the mint holds the width and the MAC covers the expiry, so no token the doors read differs ("is refused forged, altered (its expiry and kid too)" holds an altered expiry) |
 
+The open owed line, on the merge with main 2be6b0f09 (review 6153), in one run of the limits guard:
+
+| Mutation | Result |
+|---|---|
+| `sandbox/runner/core/frames.ts` put back on the line (#6145 named its 128) | fails: `platform/sandbox/runner/core/frames.ts: an open owed line of untangle/limits-literals-rest names it, but it holds no literal cap` |
+| `owner/src/wakes.ts` taken off the line | fails: `platform/owner/src/wakes.ts:190: 15 bounds a quantifier {1,15}: name it, …` |
+
 ## Owed
 
 On the new open `untangle/limits-literals-rest` line in `limits-literals.md`: the contract's
@@ -189,7 +201,8 @@ it names. And the image (decision 6):
   `deploy/platform.json` `forward.changes` entry naming the sandbox, in `template-pin.md`'s
   section for it (`land/template-pin-limits-literals`). The build runs on `main` alone with the
   `production` environment's E2B key, and spends: a founder-approved dispatch, which one build
-  can share with any other recipe change merged before it.
+  can share with any other recipe change merged before it (#6149's
+  `land/template-pin-fsafe-commit-temp` among them).
 
 ## Sources
 

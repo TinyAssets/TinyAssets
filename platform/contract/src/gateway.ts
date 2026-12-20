@@ -284,7 +284,10 @@ export interface RingRequest {
   readonly event_id: string;
 }
 
-/** A wake's own id at most, which the owner's object mints (`wakes.ts`, `wake_id`). */
+/**
+ * The room a ring's wake id (`webhook-id`) is given, above the 37 characters the owner's object
+ * mints (`wake_` and 32 hex, `owner/src/ledger.ts`): the platform's own value, no user's.
+ */
 const EVENT_ID_CHARS = 128;
 /** A wake's own id, as a ring sends it (`webhook-id`). */
 export const EVENT_ID = new RegExp(`^[A-Za-z0-9_-]{1,${EVENT_ID_CHARS}}$`);

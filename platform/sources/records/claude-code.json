@@ -195,15 +195,44 @@
         "final_text": [
           {
             "match": {
-              "type": "result"
+              "type": "assistant",
+              "parent_tool_use_id": null
             },
-            "path": "result"
+            "path": "message.content",
+            "accumulate": true
           }
         ],
         "finished": [
           {
             "match": {
               "type": "result"
+            },
+            "path": ""
+          },
+          {
+            "match": {
+              "type": "stream_event",
+              "parent_tool_use_id": null,
+              "event.type": "message_delta",
+              "event.delta.stop_reason": "end_turn"
+            },
+            "path": ""
+          },
+          {
+            "match": {
+              "type": "stream_event",
+              "parent_tool_use_id": null,
+              "event.type": "message_delta",
+              "event.delta.stop_reason": "tool_use"
+            },
+            "path": ""
+          },
+          {
+            "match": {
+              "type": "stream_event",
+              "parent_tool_use_id": null,
+              "event.type": "message_delta",
+              "event.delta.stop_reason": "refusal"
             },
             "path": ""
           }
