@@ -1460,26 +1460,32 @@ function literalCaps(files: ReadonlyMap<string, string>): Literal[] {
 
 /**
  * Each literal cap of `found` in no file an unticked owed line of a `LITERALS` branch names
- * (`owed`, by `owedBranches`), each `LITERALS` branch no unticked owed line owes, and each
+ * (`owed`, by `owedBranches`), each `LITERALS` branch no unticked owed line owes, each source
+ * file more than one branch owes (its slice could finish with the file's caps left), and each
  * file of `sources` (the source the net read) such a line names that holds no literal cap: a
  * stale excuse, or a path the line names for another reason (where widths should go), which
  * would excuse a cap written there next.
  */
 function unnamedCaps(found: readonly Literal[], owed: ReadonlyMap<string, ReadonlySet<string>>,
-                     sources: ReadonlySet<string>): string[] {
-  const files = new Set(LITERALS.flatMap((branch) => [...owed.get(branch) ?? []]));
+                     sources: ReadonlySet<string>,
+                     branches: readonly string[] = LITERALS): string[] {
+  const files = new Set(branches.flatMap((branch) => [...owed.get(branch) ?? []]));
   const holding = new Set(found.map((each) => each.file));
+  const owing = (file: string) => branches.filter((branch) => owed.get(branch)?.has(file));
   return [
-    ...LITERALS.filter((branch) => !owed.has(branch)).map((branch) =>
+    ...branches.filter((branch) => !owed.has(branch)).map((branch) =>
       `LITERALS names ${branch}, which no unticked owed line owes: take it out`),
+    ...[...files].filter((file) => sources.has(file) && owing(file).length > 1).sort()
+      .map((file) => `platform/${file}: open owed lines of ${owing(file).join(", ")} each name ` +
+        "it: owe it on one, and name it on the others without a code span"),
     ...[...files].filter((file) => sources.has(file) && !holding.has(file)).sort().map((file) =>
-      `platform/${file}: an open owed line of ${LITERALS.filter((branch) =>
-        owed.get(branch)?.has(file)).join(", ")} names it, but it holds no literal cap: take ` +
+      `platform/${file}: an open owed line of ${owing(file).join(", ")} names it, but it holds ` +
+      "no literal cap: take " +
       "it off the line, or write the line so no code span names it"),
     ...found.filter((each) => !files.has(each.file)).map((each) =>
       `platform/${each.file}:${each.line}: ${each.figure} ${each.how}: name it, a constant ` +
       "the limits audit ties or lists as no cap, or owe its file on an unticked owed line of " +
-      LITERALS.join(", ")),
+      branches.join(", ")),
   ];
 }
 
@@ -2533,8 +2539,9 @@ describe("the limits guard", () => {
     const found = literalCaps(files);
     const sourced = new Set(files.keys());
     const owing = (lines: readonly string[]) => owedBranches([lines.join("\n")]);
-    // Each branch names `w/src/a.ts`, which holds a cap, and a file that is no source.
-    const all = LITERALS.map((branch) => `- [ ] ${branch}: \`w/src/a.ts\`, \`w/guards/g.ts\``);
+    // The first branch names `w/src/a.ts`, which holds a cap; each names a file that is no source.
+    const all = LITERALS.map((branch, at) =>
+      `- [ ] ${branch}: ${at === 0 ? "\`w/src/a.ts\`, " : ""}\`w/guards/g.ts\``);
     expect(unnamedCaps(found, owing(all), sourced)).toEqual([
       "platform/w/src/b.ts:1: 64 ends a cut (slice): name it, a constant the limits audit " +
         "ties or lists as no cap, or owe its file on an unticked owed line of " +
@@ -2550,6 +2557,13 @@ describe("the limits guard", () => {
           "code span names it",
         expect.stringMatching(/^platform\/w\/src\/b\.ts:1: 64 ends a cut \(slice\): /),
       ]);
+    // A source file two branches owe: one slice could finish with the file's caps left.
+    expect(unnamedCaps(found, owing(["- [ ] untangle/x: `w/src/a.ts`",
+                                     "- [ ] untangle/y: `w/src/a.ts`, `w/src/b.ts`"]), sourced,
+                       ["untangle/x", "untangle/y"])).toEqual([
+      "platform/w/src/a.ts: open owed lines of untangle/x, untangle/y each name it: owe it " +
+        "on one, and name it on the others without a code span",
+    ]);
     // A ticked line, or another branch's, owes nothing; a branch no line owes is stale.
     expect(unnamedCaps(found, owing(["- [x] untangle/limits-literals-rest: `w/src/a.ts`",
                                      "- [ ] untangle/other: `w/src/b.ts`"]), sourced)).toEqual([

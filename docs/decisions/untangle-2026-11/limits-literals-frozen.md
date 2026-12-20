@@ -143,14 +143,16 @@ on the built tree, restored after:
 
 ## Owed
 
-- [ ] `untangle/limits-literals-rest`: the frozen widths whose code twin sits in a file of its
+- [x] ~~`untangle/limits-literals-rest`: the frozen widths whose code twin sits in a file of its
   line, each a frozen bound in the contract's limits module held by the frozen-bounds guard
   (`SPELLED`, out of `SHARED`), or its code cap removed where no fact forces it: an E2B
   sandbox's id's 128, `sandbox_live.sandbox_id` (`doors/src/e2b-hooks.ts` `ID`, and its copy in
   `owner/src/sandbox-time.ts` `billedEvent`, which also bound an event's and an execution's
   id, kept by no column); and a model's 256, `runs.model`, `model_reservations.model`,
   `egress_reservations.served` and `connection_records.model` (`contract/src/gateway.ts`
-  `MODEL_NAME`).
+  `MODEL_NAME`).~~ Owed anew, each with its file, on `limits-literals.md`'s split lines: the
+  E2B id's 128 to the doors' slice (its `ID`) and the owner's (its copy), the model's 256 to
+  the rest's.
 - [ ] `untangle/owner-bound-widths`: the owner-bound guard's terms read each width a frozen
   bound names from it (an agent's, a session id's, a grant id's, a connection's name), each
   figure's column named, so a migration that changes a bound moves its cost.

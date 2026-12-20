@@ -379,13 +379,18 @@ from a constant. Then each mutation, run once on the built tree, restored by `se
   workspace into the four lines below, each its own branch of the guard's `LITERALS`, so
   each slice lands apart:
 - [ ] `untangle/limits-literals-rest`: name, or remove where no fact forces it, every literal cap
-  the limits guard's net finds in these files, as the closed line above says of each:
+  the limits guard's net finds in these files, as follows: a cap with its row, as a constant the
+  guard ties; a shape (a digest's prefix, a date's parts, an address's octets, a list's arity) as a
+  constant the audit's Not caps lists under its kind, or written with no figure. A twin in another
+  slice's file is named there without a code span, so each file is owed on one line:
   `contract/src/acts.ts` (`TOOL_MATCHER`'s 64 and 128, a server's and a tool's name: the MCP
   specification's tool names and each engine's bound on a server's, read first),
-  `contract/src/binding.ts` (an MCP client's `ref`, 512, a twin of `owner/src/ledger.ts`'
+  `contract/src/binding.ts` (an MCP client's `ref`, 512, a twin of the owner's ledger's
   `source_ref`: one name, with what bounds the OAuth provider's client ids),
-  `contract/src/gateway.ts` (`MODEL_NAME`'s 256, a model's width the owner's frozen SQL spells: a
-  frozen bound, as `limits-literals-frozen.md`'s owed line says), `gateway/src/forward.ts`,
+  `contract/src/gateway.ts` (`MODEL_NAME`'s 256, the width of `runs.model`,
+  `model_reservations.model`, `egress_reservations.served` and `connection_records.model`: a frozen
+  bound in the contract's limits module held by the frozen-bounds guard (`SPELLED`, out of
+  `SHARED`), or its cap removed where no fact forces it), `gateway/src/forward.ts`,
   `gateway/src/meter.ts`, `gateway/src/oauth.ts`, `sources/src/check.ts` (every literal count or
   width it still spells, each on a platform record: `cli.secret_paths`' count, `argv`'s and
   `check.strings`' counts, `CLIENT_ID`'s width, a `{home}` path's), `sources/src/signin.ts`. Done
@@ -393,25 +398,35 @@ from a constant. Then each mutation, run once on the built tree, restored by `se
   and its branch out of `LITERALS` (`ci/guards/limits.test.ts`); the guard, not this list, says what
   is left.
 - [ ] `untangle/limits-literals-doors`: name, or remove where no fact forces it, every literal cap
-  the limits guard's net finds in these files, as the closed line above says of each:
-  `doors/src/api.ts`, `doors/src/binder.ts`, `doors/src/connect.ts`, `doors/src/e2b-hooks.ts` (an
-  E2B sandbox's id's 128, a frozen bound, which also bounds an event's and an execution's id, as its
-  copy in `owner/src/sandbox-time.ts` does: `limits-literals-frozen.md`'s owed line),
-  `doors/src/egress.ts`, `doors/src/file-bytes.ts`, `doors/src/import/index.ts`,
-  `doors/src/inbound.ts` (an app's id, a twin of the contract's `INBOUND_APP_CHARS`, and a route
-  token's width, `TOKEN`, against what `randomToken` mints), `doors/src/oidc.ts`,
-  `doors/src/pages.ts`, `doors/src/session.ts` (a validator's width: the contract's name where one
-  holds the same thing, `NAME_CHARS`, `PRINCIPAL_CHARS`, `AGENT_ID_CHARS`). Done when the guard's
-  "finds no literal cap in Worker and runner source" passes with this line ticked and its branch out
-  of `LITERALS` (`ci/guards/limits.test.ts`); the guard, not this list, says what is left.
+  the limits guard's net finds in these files, as follows: a cap with its row, as a constant the
+  guard ties; a shape (a digest's prefix, a date's parts, an address's octets, a list's arity) as a
+  constant the audit's Not caps lists under its kind, or written with no figure. A twin in another
+  slice's file is named there without a code span, so each file is owed on one line:
+  `doors/src/api.ts`, `doors/src/binder.ts`, `doors/src/connect.ts`, `doors/src/e2b-hooks.ts` (`ID`,
+  an E2B sandbox's id's 128, `sandbox_live.sandbox_id`, which also bounds an event's and an
+  execution's id: a frozen bound in the contract's limits module held by the frozen-bounds guard
+  (`SPELLED`, out of `SHARED`), or its cap removed where no fact forces it; the owner's sandbox-time
+  copy takes the same name), `doors/src/egress.ts`, `doors/src/file-bytes.ts`,
+  `doors/src/import/index.ts`, `doors/src/inbound.ts` (an app's id, a twin of the contract's
+  `INBOUND_APP_CHARS`, and a route token's width, `TOKEN`, against what `randomToken` mints),
+  `doors/src/oidc.ts`, `doors/src/pages.ts`, `doors/src/session.ts` (a validator's width: the
+  contract's name where one holds the same thing, `NAME_CHARS`, `PRINCIPAL_CHARS`,
+  `AGENT_ID_CHARS`). Done when the guard's "finds no literal cap in Worker and runner source" passes
+  with this line ticked and its branch out of `LITERALS` (`ci/guards/limits.test.ts`); the guard,
+  not this list, says what is left.
 - [ ] `untangle/limits-literals-owner`: name, or remove where no fact forces it, every literal cap
-  the limits guard's net finds in these files, as the closed line above says of each:
+  the limits guard's net finds in these files, as follows: a cap with its row, as a constant the
+  guard ties; a shape (a digest's prefix, a date's parts, an address's octets, a list's arity) as a
+  constant the audit's Not caps lists under its kind, or written with no figure. A twin in another
+  slice's file is named there without a code span, so each file is owed on one line:
   `owner/src/actions.ts`, `owner/src/archive.ts`, `owner/src/backup.ts`, `owner/src/collections.ts`,
   `owner/src/connections.ts`, `owner/src/cron.ts`, `owner/src/erase.ts`, `owner/src/export.ts`
   (128), `owner/src/file-search.ts`, `owner/src/files.ts`, `owner/src/grants.ts`,
   `owner/src/ledger.ts` (the contract's `binding.ts` `ref` twin, and a display name's 80, a dead
   cut), `owner/src/money.ts`, `owner/src/ordered.ts`, `owner/src/pages.ts`, `owner/src/policy.ts`,
-  `owner/src/runs.ts`, `owner/src/sandbox-time.ts`, `owner/src/sandbox.ts`, `owner/src/sessions.ts`,
+  `owner/src/runs.ts`, `owner/src/sandbox-time.ts` (`billedEvent`'s copy of the E2B id's 128, which
+  also bound an event's and an execution's id, kept by no column: it takes the frozen bound the
+  doors' slice makes for `ID`), `owner/src/sandbox.ts`, `owner/src/sessions.ts`,
   `owner/src/wakes.ts`. The validators' widths among them (`owner/src/grants.ts`,
   `owner/src/collections.ts`, `owner/src/policy.ts`, `owner/src/sessions.ts`) take the contract's
   names where one holds the same thing (`NAME_CHARS`, `PRINCIPAL_CHARS`, `AGENT_ID_CHARS`). The two
@@ -420,7 +435,10 @@ from a constant. Then each mutation, run once on the built tree, restored by `se
   passes with this line ticked and its branch out of `LITERALS` (`ci/guards/limits.test.ts`); the
   guard, not this list, says what is left.
 - [ ] `untangle/limits-literals-sandbox`: name, or remove where no fact forces it, every literal cap
-  the limits guard's net finds in these files, as the closed line above says of each:
+  the limits guard's net finds in these files, as follows: a cap with its row, as a constant the
+  guard ties; a shape (a digest's prefix, a date's parts, an address's octets, a list's arity) as a
+  constant the audit's Not caps lists under its kind, or written with no figure. A twin in another
+  slice's file is named there without a code span, so each file is owed on one line:
   `sandbox/runner/core/decide.ts`, `sandbox/runner/core/guards.ts`,
   `sandbox/runner/core/install.ts`, `sandbox/runner/core/pid-lock.ts`,
   `sandbox/runner/core/sync.ts`, `sandbox/runner/egress-probe.ts`, `sandbox/runner/runner.ts`,
