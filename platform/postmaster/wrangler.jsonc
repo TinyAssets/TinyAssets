@@ -1,8 +1,9 @@
 // The postmaster Worker (ADR-032 decision 2; `docs/decisions/untangle-2026-11/postmaster.md`,
 // `postmaster-worker.md`): the one carrier of traffic between owners, and the one Worker
 // beside the doors' binder that names an owner's object. It binds OWNER, the owner Worker's
-// `OwnerDO` namespace by that Worker's own name as `script_name`, and nothing else: no
-// service, no bucket, no store, no secret, so it holds no owner's data and reaches nothing
+// `OwnerDO` namespace by that Worker's own name as `script_name`, and DIRECTORY, the owner
+// directory it reads (`package-directory-2.md` decision 1), and nothing else: no service, no
+// bucket, no secret, so it keeps no owner's data and reaches nothing
 // but the objects it reads an outbox of and delivers a visitor's call to. It serves no URL (no
 // route, no workers.dev or preview URL) and no Worker binds it: only its queue reaches it, the
 // owner objects' ring (`tinyassets-postmaster`, each message `{owner}`, the sender's own name),
