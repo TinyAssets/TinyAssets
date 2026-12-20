@@ -83,7 +83,10 @@ new open `untangle/limits-literals-rest` line in `limits-literals.md`.
 
 ### 2. Removed: no fact forces them (Fact 15)
 
-Each with its test first, which failed before the change and passes after.
+Three had a test fail first and pass after (the user code's, the level value's and the
+query's, under Mutations). The other two change no behaviour: the inputs' arity is held by
+the each-once test, and the parse's expiry width by `owner/test/network.test.ts`' mint
+expiries.
 
 - **A typed user code's 32** (`device.ts` `userCodeOf`). The code is cleaned of separators and
   case before it is matched, and the match is exact (`USER_CODE_LENGTH`), so a longer typing

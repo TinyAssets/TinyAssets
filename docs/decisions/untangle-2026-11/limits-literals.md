@@ -341,8 +341,8 @@ from a constant. Then each mutation, run once on the built tree, restored by `se
   cap the limits guard's net (`limits-literals-guard.md`) finds in these files: a cap with its
   row, as a constant the guard ties; a shape (a digest's prefix, a date's parts, an address's
   octets, a list's arity) as a constant the audit's Not caps lists under its kind, or written
-  with no figure. The contract's four left by slice 1, in three files, then the rest, on main
-  303d1606f with slice 1 210 in 49 files (the next slice the gateway's and the sources'):
+  with no figure. The contract's four left by slice 1, in three files, then the rest, 210 in
+  49 files at slice 1's 6a630f8e7 (the next slice the gateway's and the sources'):
   `contract/src/acts.ts` (`TOOL_MATCHER`'s 64 and 128, a server's and a tool's name: the MCP
   specification's tool names and each engine's bound on a server's, read first),
   `contract/src/binding.ts` (an MCP client's `ref`, 512, a twin of `owner/src/ledger.ts`'
