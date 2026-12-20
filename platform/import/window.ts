@@ -415,10 +415,10 @@ async function stagedIndexes(window: Window, prefix: string):
  * `wipe`: each owner whose index is still staged discarded (its namespace kept in the record,
  * so a run again proves it too, and its `o:` record deleted by the doors before its wipe), then
  * any of the rehearsal's `o:` records left (a discard by doors from before they deleted it)
- * and the staging prefix deleted, then each listing read and proved empty. It refuses first, changing nothing, while
- * the run's staging holds an index its `out` names no bundle of (the run bundled again, on a
- * new host, since it staged it): deleting it would leave that owner's data with no index, so
- * `close` would read it as discarded.
+ * and the staging prefix deleted, then each listing read and proved empty. It refuses first,
+ * changing nothing, while the run's staging holds an index its `out` names no bundle of (the
+ * run bundled again, on a new host, since it staged it): deleting it would leave that owner's
+ * data with no index, so `close` would read it as discarded.
  */
 export async function wipe(out: string, run: string, window: Window, recordFile: string,
                            print: (line: string) => void): Promise<WipeProof> {

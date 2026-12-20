@@ -14,8 +14,9 @@
  * record (`contract/src/owner-record.ts`, the owner directory) holds an owner it admitted under
  * that name, so a visit makes no object, and no storage, under a name no owner holds: one
  * the platform never admitted, erased, or discarded at the import (its record deleted), is
- * refused `not_found` (`NO_OWNER`) in the same words. Which doors take a visitor, and what a visitor may do there, is the recipient's own
- * steps' (`owner/doors.json`), so it carries any door of the contract that takes a binding.
+ * refused `not_found` (`NO_OWNER`) in the same words. Which doors take a visitor, and what
+ * a visitor may do there, is the recipient's own steps' (`owner/doors.json`), so it carries
+ * any door of the contract that takes a binding.
  *
  * It answers the sender with the recipient's answer or refusal, unchanged (Fact 8). A carry
  * that fails with no refusal (an outage, a disconnect) is logged and answered `unavailable`
