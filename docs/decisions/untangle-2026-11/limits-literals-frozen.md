@@ -156,7 +156,8 @@ on the built tree, restored after:
   `sandbox_live.sandbox_id` (`doors/src/e2b-hooks.ts` `ID`, which also bounds an event's and an
   execution's id, kept by no column), a frozen bound in the contract's limits module,
   `SANDBOX_ID_CHARS`, held by the frozen-bounds guard (`SPELLED`, out of `SHARED`); the owner's
-  sandbox-time copy takes the same name on the owner's line.
+  sandbox-time copy takes the same name in untangle/limits-literals-owner (#6173), which lands
+  after #6166.
 - [ ] `untangle/owner-bound-widths`: the owner-bound guard's terms read each width a frozen
   bound names from it (an agent's, a session id's, a grant id's, a connection's name), each
   figure's column named, so a migration that changes a bound moves its cost.

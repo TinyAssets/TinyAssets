@@ -63,8 +63,8 @@ Each claim about our code read at main 4fc1107c6; each outside fact cited under 
   number past it (refused the same) or one written with leading zeros, which RFC 9110 §8.6
   allows (`1*DIGIT`). It goes; the shape is digits. Its twin, the doors' sandbox egress
   `LENGTH` (doors/src/egress.ts, `{1,15}` too, past `EGRESS_BODY_MAX` refused 413), is the
-  doors' slice's: #6166 writes it as digits alone (`untangle/limits-literals-doors` at
-  21f3a51a3).
+  doors' slice's: #6166 (`untangle/limits-literals-doors`), which lands after this PR,
+  writes it as digits alone.
 - **`meter.ts`, `segments.length > 2`.** The path split at the model's mark: the mark at most
   once, a list's arity, written as the marks' count.
 - **`oauth.ts` `CODE`'s 2,048.** An authorization code is the provider's, of no size RFC 6749
@@ -75,8 +75,8 @@ Each claim about our code read at main 4fc1107c6; each outside fact cited under 
   `connections/oauth/finish`), which refuses first, so the gateway's going is safe but takes
   no wider code from a user until the doors' goes too. That file is owed on
   `limits-literals.md`'s `untangle/limits-literals-doors` line (after #6163's split): the
-  doors keep their width until the gateway's is gone, and whichever of #6166 and this PR
-  lands second drops it (#6166 at 21f3a51a3 already writes it with no width).
+  doors keep their width until the gateway's is gone, and #6166, which lands after this PR,
+  drops the doors' copy.
 - **`oauth.ts` `VERIFIER`'s 43 to 128.** RFC 7636 §4.1: a code verifier is 43 to 128
   unreserved characters. The owner's lane mints it (`connections.ts`, 32 random bytes, 43
   characters), so no user is refused: protocol, `VERIFIER_LEAST` and `VERIFIER_MOST`.
@@ -127,7 +127,7 @@ Each with a test that failed first and passes after (Mutations):
 - a metered call's `content-length` digits (`forward.ts`): the declared length alone bounds it.
 - an authorization code's width (`oauth.ts`): the gateway exchanges a code of any width. End
   to end, from the provider to the gateway, that holds once the doors' twin (connect.ts's
-  `CODE`, the doors' line) goes too, which whichever of #6166 and this PR lands second does.
+  `CODE`, the doors' line) goes too: #6166 lands after this PR and drops it.
 - a sign-in URL's free value's width (`signin.ts`): any width the URL's holds.
 - `markers.dirs`' 500 (`check.ts`): `homePath`'s width alone.
 
@@ -197,13 +197,15 @@ the tree of 94dc56768.
 | M12 | the audit's `JWT_PART_LEAST` entry renamed | the same |
 | M13 | `HTTP_ERROR_MOST` off its Not caps entry | the same |
 
-The meter's change is a name for the marks' count (`inPath`), behaviour unchanged. The 16
-rewritten patterns' sources differ from the literals they replace (`HOST`, `DOTTED`,
-`SEGMENT`, `RESUME_SEGMENT`, `SHARED_PATH` among them): equal in the language they match,
-which the run shows, each matching as its literal did on 27,846 strings at and past each
-edge. String equality compared only the four split in the build (`HOST`, `DOTTED`,
-`RESUME_SEGMENT`, `SHARED_PATH`, each one template of named parts) with the concatenations
-the run had checked.
+The meter's change is a name for the marks' count (`inPath`), behaviour unchanged. Of the
+patterns rewritten, two are widened on purpose: a login's `MODEL_ID` (128 to `NAME_UNITS`,
+M6) and `markers.dirs` (`.{1,500}` to `.+`, `homePath` bounding it, M5). The 16 whose form
+changed besides (`HOST`, `DOTTED`, `SEGMENT`, `RESUME_SEGMENT`, `SHARED_PATH` among them)
+have sources that differ from their literals but are equal in the language they match,
+which the run shows: each matched as its literal did on 27,846 strings at and past each
+edge. The rest only spell a figure as its name. String equality compared only the four
+split in the build (`HOST`, `DOTTED`, `RESUME_SEGMENT`, `SHARED_PATH`, each one template
+of named parts) with the concatenations the run had checked.
 
 ## Owed
 
@@ -215,8 +217,8 @@ the run had checked.
   60-character name took 36 s (research above), CPU the owner's object spends.
 - [ ] `untangle/owner-bound-widths` (#6168): the owner-bound guard
   (`owner/guards/owner-bound.test.ts`) counts an outside agent's row and an agent card's ref
-  at its true width, the most the binder hands, not 64 bytes; whichever of #6168 and this PR
-  lands second makes that term read `F.CLIENT_REF_CHARS`. The owner's ledger's own copy of
+  at its true width, the most the binder hands, not 64 bytes: #6168 lands after this PR and
+  makes its terms read `F.CLIENT_REF_CHARS`. The owner's ledger's own copy of
   the width is the owner slice's, on its line in `limits-literals.md`.
 
 ## Sources

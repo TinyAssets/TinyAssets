@@ -279,8 +279,8 @@ export const SPELLED: Readonly<Record<string, readonly Place[]>> = Object.freeze
  * - 256 the checks on an origin's (three tables);
  * - 128 a lease's holder, the object's own name (`sandbox`), which no code bounds but its
  *   column; an E2B sandbox's id (`sandbox_live`), owed a frozen bound
- *   (`untangle-2026-11/limits-literals.md`, the doors' line); and a
- *   segment's members, 128 hex exactly: a shape;
+ *   (`untangle-2026-11/limits-literals-frozen.md`, `untangle/limits-literals-doors`, #6166);
+ *   and a segment's members, 128 hex exactly: a shape;
  * - 1024 a stamp's (three tables), an inbound binding's profile (its table made twice, by
  *   migrations 1 and 53) and the tier record, the same;
  * A number inside a name (`sha256`) is no number: only one standing alone is counted.
