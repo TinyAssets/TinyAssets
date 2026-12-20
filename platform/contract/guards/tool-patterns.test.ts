@@ -109,11 +109,12 @@ describe("a tool matcher", () => {
   });
 
   it("is matched in time no star grows, by the door and by a CLI's hook", () => {
-    // Its regular-expression reading took 10.6 s here on these 8 stars against a name of 60
-    // characters (`tool-matcher-linear.md`), so it fails this test's timeout and then ends.
+    // Its regular-expression reading took 10.6 s here on 8 stars against a name of 60
+    // characters, each star about six times the last (`tool-matcher-linear.md`), so on 9 it
+    // fails this test's class budget and then ends.
     const [, names] = ENGINES.find(([id]) => id === "claude-code")!;
     const name = `mcp__${"a".repeat(55)}`;
-    for (const stars of [8, 100]) {
+    for (const stars of [8, 9, 100]) {
       const [pattern] = toolPatterns(names, [], [`mcp:${"*a".repeat(stars)}:*`]);
       expect(matchesTool([pattern!], name)).toBe(false);
       expect(matchesTool([pattern!], `${name}__x`)).toBe(stars <= 55);

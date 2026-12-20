@@ -155,11 +155,12 @@ met at each place of a 256-character name, 124 µs.
   reading agree on every one, and the CLI's expression takes every name `matchesTool` does.
 - "hands a CLI the matcher it read before, for a pattern of one star or none": for each
   record, its kinds and four such tools, `hookAlternative` is main's expression.
-- "is matched in time no star grows, by the door and by a CLI's hook": 8 and 100 stars against
-  60 and 63 characters, the any-one part above, and 100,000 stars against 256 characters,
-  within the test's class budget.
+- "is matched in time no star grows, by the door and by a CLI's hook": 8, 9 and 100 stars
+  against 60 and 63 characters, the any-one part above, and 100,000 stars against 256
+  characters, within the test's class budget.
 
-`sources/guards/ranking.test.ts` holds the model reading (unchanged), and
+`sources/guards/ranking.test.ts` holds the model reading, now with a `?` among its shapes (a
+model pattern's `?` is itself, which the shared reading's `one` could break), and
 `sandbox/runner/core/sync.test.ts` the kept paths.
 
 ## Mutations
