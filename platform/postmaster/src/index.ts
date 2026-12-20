@@ -16,7 +16,8 @@
  * the platform never admitted, erased, or discarded at the import (its record deleted), is
  * refused `not_found` (`NO_OWNER`) in the same words. Which doors take a visitor, and what
  * a visitor may do there, is the recipient's own steps' (`owner/doors.json`), so it carries
- * any door of the contract that takes a binding.
+ * any door of the contract that takes a binding, with the request its act gave, handed as the
+ * doors hand a caller's (`requestFor`): a door that takes none gets none.
  *
  * It answers the sender with the recipient's answer or refusal, unchanged (Fact 8). A carry
  * that fails with no refusal (an outage, a disconnect) is logged and answered `unavailable`
@@ -32,7 +33,9 @@
 import {
   handBinding, PLATFORM_CALLER, postmasterBinding, visitorBinding,
 } from "../../contract/src/binding";
-import { doorTable, UNBOUND_DOORS } from "../../contract/src/doors";
+import {
+  doorTable, requestFor, takesRequest, UNBOUND_DOORS,
+} from "../../contract/src/doors";
 import {
   CARRY_FAILED, CARRY_LEASE_MS, NO_OWNER, outboxRead, type PostAnswer, type Posted,
   refusedAnswer,
@@ -52,15 +55,17 @@ async function carried(env: PostmasterEnv, sender: string, message: Posted):
   try {
     const binding = handBinding("visitor", visitorBinding({ owner: message.recipient,
                                                            caller: sender, origin: null }));
-    if (!doorTable().some((row) => row.door === message.door)
-        || UNBOUND_DOORS.includes(message.door)) {
+    const row = doorTable().find((each) => each.door === message.door);
+    if (row === undefined || UNBOUND_DOORS.includes(message.door)) {
       throw new Refusal("invalid", "the postmaster carries an owner's bound doors alone");
     }
+    const request = requestFor(row, message.request);
     if ((await readOwner(env, binding.owner))?.s !== "admitted") {
       throw new Refusal("not_found", NO_OWNER);
     }
     const doors = env.OWNER.getByName(binding.owner) as unknown as Doors;
-    return { id: message.id, answer: await doors[message.door]!(binding) };
+    return { id: message.id, answer: await doors[message.door]!(
+      binding, ...takesRequest(row) ? [request] : []) };
   } catch (error) {
     const refused = refusedAnswer(error);
     if (refused === null) {

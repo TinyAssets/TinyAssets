@@ -794,10 +794,12 @@ export class OwnerDO extends DurableObject<OwnerEnv> implements OwnerDoors {
       await unit(() => migrate(storage, MIGRATIONS, LOCK));
       // This code may be a new deploy's: its records and orders (`objectStarted`), and its
       // models read's code and source records, which a connection's blob is brought forward
-      // to (`readCodeMoved`).
+      // to (`readCodeMoved`). A stage an earlier instance's install left ends: no install of
+      // this instance holds it (`Files.unstageAll`).
       await write(() => {
         objectStarted(storage.sql, this.#notices, clock());
         this.#connections.readCodeMoved(clock());
+        this.#files.unstageAll();
       });
       if (erasing(storage)) {
         // An erasure a crash cut short, from its recorded step: its alarm may be gone.
