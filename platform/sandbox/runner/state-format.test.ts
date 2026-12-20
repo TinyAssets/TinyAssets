@@ -4,10 +4,10 @@
  * past entry is never edited, only a new one added); what this runner writes is exactly
  * its format's record (the mirror here, the run's and sign-in's `state.json` and the kept
  * snapshot in `runner.test.ts`, written by the real runner), and it reads every format it
- * says it reads, as recorded. The runner one deploy away passed the same reading test
- * against the same frozen record, so it reads what this one writes. The rule itself: a
- * runner reads its format and the ones either side at most, the marker is never lowered,
- * and a rollback across a format change starts. The protocol: the commands the runner
+ * says it reads, as recorded. The rule is `state-format.ts`'s (the one copy, with its
+ * contract deploy that ships alone); what this file holds of it: a runner reads at most one
+ * format ahead of the one it writes, format 1 is kept (`READS`), the marker is never
+ * lowered, and a rollback across a format change starts. The protocol: the commands the runner
  * takes and the Worker sends, the exit codes, the paths and the answers the Worker reads
  * are the recorded ones (the documents the Worker writes and the answers the real runner
  * gives are held to the same record by the Worker's tests and `runner.test.ts`).
