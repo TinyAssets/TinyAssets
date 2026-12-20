@@ -100,7 +100,8 @@ import type { Definition } from "../../sources/src/schema";
 import { type Served, served, signsIn } from "../../sources/src/served";
 import { SIGNIN_REFUSALS, type SigninRefusal, signinShape } from "../../sources/src/signin";
 import { DECIDE_HEADER, decideDoor, RUNNER_HEADER, SYNC_HEADER } from "../../contract/src/egress";
-import { CHUNK_BYTES, HEARTBEAT_MS, SIGNIN_PASTE_MAX } from "../../contract/src/limits";
+import { HEARTBEAT_MS } from "../../contract/src/lease";
+import { CHUNK_BYTES, SIGNIN_PASTE_MAX } from "../../contract/src/limits";
 import { WORKSPACE } from "../../contract/src/paths";
 import { answerFields, FRAME_UNITS_MAX, readEvent } from "../../contract/src/run-events";
 

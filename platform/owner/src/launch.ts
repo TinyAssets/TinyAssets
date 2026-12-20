@@ -37,7 +37,8 @@ import {
   type Egressible, runUrls, sandboxEnv, withEgressToken,
 } from "../../contract/src/egress";
 import type { PlacesPolicy, PolicyDocument } from "../../contract/src/policy-document";
-import { LEASE_TTL_S, PLACE_BYTES } from "../../contract/src/limits";
+import { LEASE_TTL_S } from "../../contract/src/lease";
+import { PLACE_BYTES } from "../../contract/src/limits";
 import { slotted } from "../../contract/src/slots";
 import { Refusal, refusalOf } from "../../contract/src/refusal";
 import { DECLARED_PROVIDER, modelApi } from "../../contract/src/egress-scope";
