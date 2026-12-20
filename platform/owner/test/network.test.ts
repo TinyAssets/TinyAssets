@@ -232,7 +232,7 @@ describe("a sandbox token", () => {
       .toEqual({ owner, expires: EXPIRES, hash: minted.hash });
     expect(minted.hash).toBe(tokenHash(secret!));
     expect(mintToken(KEY, "egress", owner, EXPIRES).hash).not.toBe(minted.hash);
-    for (const bad of [1.5, -1, 99_999_999_999_999]) {
+    for (const bad of [1.5, -1, 999_999_999, 99_999_999_999_999]) {
       expect(() => mintToken(KEY, "egress", owner, bad)).toThrow(/expiry/);
     }
     // A lease's token has no expiry of its own (its lease's); a socket ticket always has.

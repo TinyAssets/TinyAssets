@@ -35,7 +35,7 @@ import * as CONTRACT from "../../contract/src/limits";
 import { PLATFORM } from "../../ci/paths";
 import {
   CHUNK_ROW_BYTES, CLIENT_WRITER, CLIENTS, CONTENT_BYTES, ENTRY_BYTES, HISTORY_BYTES,
-  SCOPE_REF_BYTES, SHARE_BYTES,
+  SCOPE_REF_BYTES, SHARE_BYTES, STAGED_BYTES,
 } from "../src/manifest";
 import { OWNER } from "../src/authority";
 import { MAIN_AGENT } from "../../contract/src/text";
@@ -204,6 +204,8 @@ export const SPELLED: Readonly<Record<string, readonly Place[]>> = Object.freeze
   SESSION_ID_CHARS: TABLE("conversations", (n) => `${WIDE("session_id")(n)} AND session_id NOT`),
   GRANT_ID_CHARS: TABLE("socket_tickets", (n) => `${WIDE("grant_id")(n)})`),
   PRINCIPAL_CHARS: TABLE("outbox", (n) => `${WIDE("recipient")(n)}),`),
+  POST_REQUEST_BYTES: [["ALTER TABLE outbox ADD COLUMN request", 1,
+                        (n) => `length(CAST(request AS BLOB)) <= ${n})`]],
   AUTHORITY_CHARS: TABLE("ledger_messages", (n) => `length(authority) <= ${n} `),
   RESULT_BYTES: MADE("runs", 4, (n) => `length(CAST(result AS BLOB)) <= ${n})`),
   ERROR_BYTES: MADE("runs", 4, (n) => `length(CAST(error AS BLOB)) <= ${n})`),
@@ -224,7 +226,8 @@ export const SPELLED: Readonly<Record<string, readonly Place[]>> = Object.freeze
                           (n) => `CHECK (length(connectors) <= ${n})`]],
   // The bounds the old builder never interpolated: the SQL spelled each as a plain number,
   // its twin in code a constant of its own, now one bound.
-  INLINE_BYTES: TABLE("file_contents", (n) => `CHECK (inline IS NULL OR size <= ${n})`),
+  INLINE_BYTES: [...TABLE("file_contents", (n) => `CHECK (inline IS NULL OR size <= ${n})`),
+                 ...TABLE("file_staged", (n) => `inline IS NULL OR (size <= ${n} AND`)],
   CONNECTION_BLOB_MAX: TABLE("connection_secrets", (n) => `CHECK (length(blob) <= ${n})`),
   MODELS_JSON_MAX: [...TABLE("connections", (n) => `length(CAST(models AS BLOB)) <= ${n})`),
                     ...TABLE("connection_strength",
@@ -264,7 +267,9 @@ export const SPELLED: Readonly<Record<string, readonly Place[]>> = Object.freeze
 /**
  * The numbers the SQL spells for reasons of its own as well as at a bound's places, each with
  * how many times it is left once every place is set aside. A new one, or one more, fails:
- * - 4096 the manifest's page and 64 a hash's or a content id's length, in every charge;
+ * - 4096 the manifest's page and 64 a hash's or a content id's length, in every charge; an
+ *   outside client's id, a family's, and a client's authority (a lease's, a sign-in's, a
+ *   span's) are hashes too, `contract/src/ids.ts` `SHA256_HEX`, which the hash fixes;
  * - 256 the checks on a model's (a run's, made four times, and an open model call's), a
  *   served model's, a kept model's (`connection_records`, its id within `MODEL_ID`) and an
  *   origin's (three tables); a model's and a served model's are `contract/src/gateway.ts`
@@ -298,8 +303,8 @@ export const SPELLED: Readonly<Record<string, readonly Place[]>> = Object.freeze
  * - 512 a run grant's scopes (`run_grants`), the JSON of the run capabilities the object's
  *   own launch writes (`runs.ts`), which no caller gives.
  */
-const SHARED: Values = Object.freeze({ 16: 16, 35: 1, 36: 13, 64: 314, 128: 3, 256: 10, 512: 1,
-                                       1000: 8, 1024: 9, 2048: 1, 4096: 356 });
+const SHARED: Values = Object.freeze({ 16: 16, 35: 1, 36: 13, 64: 315, 128: 3, 256: 10, 512: 1,
+                                       1000: 8, 1024: 9, 2048: 1, 4096: 364 });
 
 /**
  * The owner modules' names and charges the SQL spells: each place's statements, how many
@@ -321,6 +326,8 @@ export const NAMED: readonly (readonly [Head, number, string])[] = Object.freeze
   ["ALTER TABLE outside_clients ADD COLUMN agent", 1, `DEFAULT '${MAIN_AGENT}'`],
   ["CREATE TRIGGER file_entries_added", 2, ENTRY_BYTES("NEW")],
   ["CREATE TRIGGER file_entries_removed", 2, ENTRY_BYTES("OLD")],
+  ["CREATE TRIGGER file_staged_added", 2, STAGED_BYTES("NEW")],
+  ["CREATE TRIGGER file_staged_removed", 2, STAGED_BYTES("OLD")],
   ["CREATE TRIGGER file_history_added", 2, HISTORY_BYTES("NEW")],
   ["CREATE TRIGGER file_history_removed", 2, HISTORY_BYTES("OLD")],
   ["CREATE TRIGGER file_contents_added", 1, CONTENT_BYTES("NEW")],
@@ -533,7 +540,7 @@ describe("the owner's frozen bounds", () => {
       }
     }
     // Every place of every bound, the products of two counted with each.
-    expect(places).toBe(906);
+    expect(places).toBe(908);
   });
 
   it("see a bound changed without its SQL, a place more or less, or a number left over", () => {

@@ -1239,8 +1239,9 @@ function engineSpec(check: ReturnType<typeof checker>, value: unknown, argv: Arg
   }
   // Every matcher kind `EngineEvents` names, each once: the type refuses one missing or extra,
   // since the record is read as `EngineEvents` below.
-  const kinds = Object.keys({ session_id: 0, final_text: 0, finished: 0, error: 0, usage: 0,
-                              tool_call: 0, deferred: 0, vendor_limit: 0, retry: 0 } satisfies
+  const kinds = Object.keys({ session_id: 0, final_text: 0, finished: 0, request: 0, error: 0,
+                              usage: 0, tool_call: 0, deferred: 0, vendor_limit: 0,
+                              retry: 0 } satisfies
     Record<Exclude<keyof EngineEvents, "format">, 0>);
   const events = check.keys(fields["events"], "cli.engine.events", ["format", ...kinds]);
   if (events["format"] !== "jsonl" && events["format"] !== "json") {
@@ -1255,6 +1256,10 @@ function engineSpec(check: ReturnType<typeof checker>, value: unknown, argv: Arg
   if ((events["finished"] as unknown[]).length === 0) {
     check.fail("cli.engine.events.finished has at least one matcher: an answer stands once its " +
                "engine says it finished");
+  }
+  if ((events["request"] as unknown[]).length === 0) {
+    check.fail("cli.engine.events.request has at least one matcher: a finished word stands for " +
+               "a pause between its model's requests only until the next is sent");
   }
   if ((events["session_id"] as unknown[]).length === 0) {
     check.fail("cli.engine.events.session_id has at least one matcher: a run resumes by it");

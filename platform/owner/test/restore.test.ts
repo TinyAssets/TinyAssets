@@ -353,6 +353,24 @@ describe("a restore", () => {
                           "UTF-8." }]);
   });
 
+  it("lets go of a chunk an open upload held at E, which no restored row holds", async () => {
+    const o = await owner();
+    await shaped(o);
+    const bytes = filled(INLINE_BYTES + 10, 5);
+    const sha256 = sha256Hex(bytes);
+    const { intent_id } = await o.stub.fileUploadBegin(o.bind(), {
+      size: bytes.length, chunks: [sha256] }) as unknown as { intent_id: string };
+    await o.stub.fileUploadChunks(o.bind(), { intent_id, chunks: [{ sha256, bytes }] });
+    const held = "SELECT state, holds FROM file_chunks WHERE sha256 = ?";
+    expect(await sqlIn(o.stub, held, sha256)).toEqual([{ state: "uploading", holds: 1 }]);
+    const gen = await generate(o.stub);
+    const [space] = await sqlIn(o.stub, "SELECT ns FROM file_space");
+    const stub = await lose(o);
+    await stub.restoreBegin(platform(o.name), { namespace: space!["ns"] as string, gen: gen.gen });
+    expect((await stepped(stub, o.name)).at(-1)).toMatchObject({ step: "done" });
+    expect(await sqlIn(stub, held, sha256)).toEqual([{ state: "garbage", holds: 0 }]);
+  });
+
   it("loads a run live at E with a lease held by no one, which the runs lane settles lost once " +
      "the owner is admitted", async () => {
     const o = await owner();
