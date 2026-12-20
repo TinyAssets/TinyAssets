@@ -141,7 +141,7 @@ import { describe, expect, it } from "vitest";
 
 import { readerProgram, SERVED } from "../kit/answer-reads";
 import {
-  closure, pathLoads, unwrapped, walk, wrapper,
+  closure, loadsOf, unwrapped, walk, wrapper,
 } from "../kit/imports";
 import { type Hit, type Site, siteProblems, where } from "../kit/sites";
 import { KINDS, parse, platformConfigs, treeFiles, workerSources } from "../kit/sources";
@@ -371,7 +371,7 @@ function sources(): ReadonlyMap<string, string> {
 }
 
 /**
- * Whether a module `path` reaches by its loads in `all` (`pathLoads`), itself among them,
+ * Whether a module `path` reaches by its loads in `all` (`loadsOf`), itself among them,
  * names one of `CALLS`' packages: only there can the compiler resolve a member to that
  * package's own.
  */
@@ -388,7 +388,7 @@ function reachesCalls(path: string, all: ReadonlyMap<string, string>): boolean {
     if ([...CALLS.keys()].some((name) => text.includes(name))) {
       return true;
     }
-    queue.push(...pathLoads(at, text, (each) => all.has(each), "platform"));
+    queue.push(...loadsOf(at, text, (each) => all.has(each), "platform").paths);
   }
   return false;
 }

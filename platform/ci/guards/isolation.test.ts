@@ -11,7 +11,7 @@ import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-import { closure, inlineImports, layerProblems, layersOf, pathLoads, repoLinks, repoScripts }
+import { closure, inlineImports, layerProblems, layersOf, loadsOf, repoLinks, repoScripts }
   from "../kit/imports";
 import { INLINE, type Layer, LAYERS, type WorkerAlso } from "../kit/layers";
 import { type Owed, owedLists, ratchet, unheld } from "../kit/owed";
@@ -639,12 +639,13 @@ describe("the loads the exits guard, the model-calls guard and the dry run read"
     const text = ['import "./probe-x";', 'import ".";', 'import "@tinyassets/ci/probe-x";',
                   'import "@tinyassets/contract/src/ids.ts";', 'import "vitest";'].join("\n");
     const has = (keys: readonly string[]) => (path: string) => keys.includes(path);
-    expect(pathLoads("platform/ci/a.ts", text,
-                     has(["platform/ci/probe-x.ts", "platform/ci.ts", "platform/ci/index.ts"]),
-                     ""))
-      .toEqual(["platform/ci/probe-x.ts", "platform/ci/index.ts", "platform/ci/probe-x.ts",
-                "platform/contract/src/ids.ts"]);
-    expect(pathLoads("ci/a.ts", text, has(["ci/probe-x.ts", "ci/index.ts"]), "platform"))
-      .toEqual(["ci/probe-x.ts", "ci/index.ts", "ci/probe-x.ts", "contract/src/ids.ts"]);
+    expect(loadsOf("platform/ci/a.ts", text,
+                   has(["platform/ci/probe-x.ts", "platform/ci.ts", "platform/ci/index.ts"]), ""))
+      .toEqual({ paths: ["platform/ci/probe-x.ts", "platform/ci/index.ts",
+                         "platform/ci/probe-x.ts", "platform/contract/src/ids.ts"],
+                 packages: ["vitest"] });
+    expect(loadsOf("ci/a.ts", text, has(["ci/probe-x.ts", "ci/index.ts"]), "platform"))
+      .toEqual({ paths: ["ci/probe-x.ts", "ci/index.ts", "ci/probe-x.ts", "contract/src/ids.ts"],
+                 packages: ["vitest"] });
   });
 });

@@ -20,7 +20,7 @@ import { dirname, join } from "node:path";
 
 import { exitDrained } from "../sandbox/runner/core/exit.ts";
 import { dryRun, dryRunLegs, type Leg, pythonLoads } from "./kit/cutover.ts";
-import { pathLoads } from "./kit/imports.ts";
+import { loadsOf } from "./kit/imports.ts";
 import { treeFiles } from "./kit/sources.ts";
 import { PLATFORM, REPO } from "./paths.ts";
 import { workflow } from "./workflows.ts";
@@ -38,7 +38,7 @@ function apply(): string[] {
   const tracks = (path: string) => has.has(path);
   const loads = (path: string) => !tracks(path) ? []
     : path.endsWith(".py") ? pythonLoads(path, files.get(path) ?? "", tracks)
-    : pathLoads(path, files.get(path) ?? "", tracks, "");
+    : loadsOf(path, files.get(path) ?? "", tracks, "").paths;
   const before = workspaces();
   const run = dryRun(tracked, files, loads);
   for (const [from, to] of run.carried) {

@@ -377,7 +377,7 @@ export interface DryRun {
 
 /**
  * The dry run over `tracked`, the checkout's files from the repository root, by `files`, the text
- * of each one that is text, each file's loads by `loads` (`imports.ts` `pathLoads`).
+ * of each one that is text, each file's loads by `loads` (`imports.ts` `loadsOf`).
  */
 export function dryRun(tracked: readonly string[], files: ReadonlyMap<string, string>,
                        loads: (path: string) => readonly string[],

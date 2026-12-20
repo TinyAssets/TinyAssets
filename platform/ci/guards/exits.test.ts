@@ -23,7 +23,7 @@ import { extname } from "node:path";
 import ts from "typescript";
 import { describe, expect, it } from "vitest";
 
-import { pathLoads } from "../kit/imports";
+import { loadsOf } from "../kit/imports";
 import { DRAINED_EXIT } from "../kit/layers";
 import { type Hit, type Site, siteProblems } from "../kit/sites";
 import { KINDS, parse, treeFiles } from "../kit/sources";
@@ -115,7 +115,7 @@ function exits(files: ReadonlyMap<string, string>): Hit[] {
 /** Each module of `all` (from the repository root) that loads `exitDrained`, from `platform/`. */
 const drainers = (all: ReadonlyMap<string, string>): string[] => [...all]
   .filter(([path, text]) => extname(path) in KINDS
-          && pathLoads(path, text, (each) => all.has(each), "").includes(DRAINED_EXIT))
+          && loadsOf(path, text, (each) => all.has(each), "").paths.includes(DRAINED_EXIT))
   .map(([path]) => path.slice("platform/".length));
 
 /** Of `drainers(all)`, each that `sources()` does not read and that is no test. */

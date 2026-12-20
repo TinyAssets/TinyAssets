@@ -668,19 +668,18 @@ function pathOf(from: string, specifier: string, has: (path: string) => boolean)
 }
 
 /**
- * The files `source`, at `from`, loads by every specifier that names a path, each where
- * `pathOf` lands it, as the layer table holds it: relative, or naming a workspace by its
- * package. `root` is the folder, from the repository root, its caller keys files from (`""`,
- * the root itself, or `"platform"`): `from`, each path `has` is asked and each returned.
+ * What `source`, at `from`, loads, as the layer table reads it (`parted`): the files its
+ * specifiers name a path to, each where `pathOf` lands it (relative, or naming a workspace by
+ * its package), and the packages it names. `root` is the folder, from the repository root, its
+ * caller keys files from (`""`, the root itself, or `"platform"`): `from`, each path `has` is
+ * asked and each returned.
  */
-export function pathLoads(from: string, source: string, has: (path: string) => boolean,
-                          root: string): string[] {
+export function loadsOf(from: string, source: string, has: (path: string) => boolean,
+                        root: string): { paths: string[]; packages: string[] } {
   const keyed = (path: string) => posix.relative(`/${root}`, `/${path}`);
-  return specifiers(from, source).flatMap((specifier) => {
-    const to = specifier === null ? null
-      : pathOf(posix.join(root, from), specifier, (path) => has(keyed(path)));
-    return to === null ? [] : [keyed(to)];
-  });
+  const { packages, paths } = parted(posix.join(root, from), specifiers(from, source),
+                                     (path) => has(keyed(path)));
+  return { paths: paths.map(keyed), packages };
 }
 
 /**
