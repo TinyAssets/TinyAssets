@@ -135,16 +135,31 @@ met at each place of a 256-character name, 124 µs.
 
 ## Decided
 
+Each fix above the problems it removes (the untangle skill's step 2 and 3):
+
 1. **`globMatcher`** (`contract/src/glob.ts`) is the one reading of a `*` glob: parts in order,
    each at its first place, `one` the any-one character or none.
+   - Three copies of the reading: `ranking.ts` `matcher` (linear), `engine.ts` `matches`
+     (a backtracking `RegExp` of `[^/]*`) and the tool patterns' `.*`, each with its own
+     cost.
 2. **`toolPatterns`** writes globs of the CLI's names; **`matchesTool`** is the one match of
    them, read by `decideTool` and the dispatcher; the run's hooks file carries the patterns
    (`RunHook.tools`), not an expression.
+   - `decideTool` and `dispatch` each compiled the pattern text into a `RegExp` themselves,
+     relying on how `toolPatterns` spelled it (a hidden link), and backtracked on its stars.
 3. **`hookAlternative`** writes a pattern as a CLI's matcher's alternative, its stars one
    `.*`, and `hookTools` answers those; **`hookMatcher`** (`decide.ts` `matcherOf`, moved
    beside it) anchors them, and its test moves to the contract's with it.
+   - The CLI's matcher was the owner's patterns verbatim, so three engines backtracked on them.
+   - Its alternatives were written in the contract and anchored in the runner: one matcher in
+     two modules.
 4. **`sources/src/ranking.ts` `matcher`** and the kept paths (`isKept`, `keptFiles`) read
-   through `globMatcher`; `ranking.ts`'s own copy and `engine.ts` `matches` go.
+   through `globMatcher`; `ranking.ts`'s own copy and `engine.ts` `matches` (then a
+   one-line wrapper) go.
+
+Left: none. The diff adds no shim, alias, copy, one-caller parameter, test-only hook, optional
+binding or special case; `globMatcher`'s two searches are each a cost the system needs (a
+part with no any-one character searched in linear time, for a model id of any length).
 
 ## Proof
 
@@ -167,9 +182,9 @@ model pattern's `?` is itself, which the shared reading's `one` could break), an
 
 ## Mutations
 
-Each run once on the built tree at `2212552f2`, restored from git after
-(`ta-work/tool-matcher-linear/mutate.py`). The tests fail first by the first row: it is main's
-reading.
+Each run once on the built tree (`2212552f2`; `hookMatcher`'s row at `0db23062e`), restored
+from git after (`ta-work/tool-matcher-linear/mutate.py`). The tests fail first by the first
+row: it is main's reading.
 
 | Mutation | Result |
 |---|---|
@@ -179,6 +194,7 @@ reading.
 | a head and tail that overlap taken (`end < head.length` dropped) | fails: the reading test |
 | a part with no any-one character searched at each place (`indexOf` not used) | fails: the ranking's "reads the id once" (`Test timed out in 6000ms`) |
 | a tool pattern's any-one character read as itself (`matchesTool`'s `one` null) | fails: the reading test |
+| `hookMatcher` unanchored | fails: "hands a CLI the matcher it read before ..." |
 | `decideTool` back to `new RegExp(^(?:p)$)` of each pattern | fails: `owner/test/actions.test.ts` "decides the call as each act it is ..." and "tells the owner once an asker and act ..." |
 | `hookTools` answering the patterns, not the CLI's alternatives | fails: `owner/test/actions.test.ts` "names the tools the hook matches ..." |
 | the dispatcher back to one `RegExp` of its hook's patterns | fails: `sandbox/runner/core/hooks.test.ts` "runs a tool event's hook only on the calls its match names" |
