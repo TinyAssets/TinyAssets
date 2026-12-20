@@ -94,11 +94,6 @@ export async function hookTools(url: string, credential: string, send: Send):
   return { tools: tools as string[], generation };
 }
 
-/** The pattern a hook's matcher holds: exactly one of `tools`. */
-export function matcherOf(tools: readonly string[]): string {
-  return `^(?:${tools.join("|")})$`;
-}
-
 /**
  * The helper's argv: the hook program of the runner of `digest` at `layout`, by the Node the
  * runner runs on (this process's), Node's own warnings off, so the reason a refusal writes

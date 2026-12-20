@@ -14,6 +14,7 @@
 import raw from "../acts.json" with { type: "json" };
 
 import { keyed, object } from "./checks.ts";
+import { globMatcher } from "./glob.ts";
 
 /** A CLI's own tool kind whose every call is the act (`kinds`). */
 export type HookKind = keyof typeof raw.kinds;
@@ -128,6 +129,9 @@ export interface ToolNames {
   readonly mcp: { readonly prefix: string; readonly join: string };
 }
 
+/** In a tool pattern (`toolPatterns`), any one character of a CLI's tool name. */
+const ANY_ONE = "?";
+
 /**
  * A pattern of a name part a `TOOL_MATCHER` writes: each `*` any run of characters, each
  * character but a letter, a digit or `_` any one (a CLI rewrites those in its own names, each
@@ -135,7 +139,7 @@ export interface ToolNames {
  * never fewer.
  */
 function partPattern(glob: string): string {
-  return [...glob].map((char) => char === "*" ? ".*" : /[A-Za-z0-9_]/.test(char) ? char : ".")
+  return [...glob].map((char) => char === "*" || /[A-Za-z0-9_]/.test(char) ? char : ANY_ONE)
     .join("");
 }
 
@@ -148,13 +152,41 @@ export function toolName(names: ToolNames["mcp"], server: string, tool: string):
  * The patterns of a CLI's own tool names (`names`) that are one of `kinds` or match one of
  * `tools` (`TOOL_MATCHER`s): an owner's rule's, which its decide hook matches, and an agent's
  * own hook's, which its dispatcher matches, by this one rule. A kind the CLI lacks adds none.
+ * A pattern is a glob of the name (`matchesTool`): a kind's names (a record's are letters,
+ * digits, `_`, `.` and `-`) and the MCP prefix and join themselves, a part's `*` any run.
  */
 export function toolPatterns(names: ToolNames, kinds: readonly HookKind[],
                              tools: readonly string[]): string[] {
-  return [...kinds.flatMap((kind) => (names.kinds[kind] ?? [])
-    .map((name) => name.replaceAll(".", "\\."))),
+  return [...kinds.flatMap((kind) => names.kinds[kind] ?? []),
           ...tools.map((matcher) => {
     const [, server, tool] = matcher.split(":") as [string, string, string];
     return toolName(names.mcp, partPattern(server), partPattern(tool));
   })];
+}
+
+/** Whether a CLI's tool `name` matches any of `patterns` (`toolPatterns`), in linear time. */
+export function matchesTool(patterns: readonly string[], name: string): boolean {
+  return patterns.some((pattern) => globMatcher(pattern, ANY_ONE)(name));
+}
+
+/**
+ * A tool pattern as an alternative of a CLI hook's own matcher (`hookMatcher`): a regular
+ * expression every engine's reads alike (Claude Code's, Gemini's and our pi hook's JavaScript
+ * `RegExp`, Codex's Rust `regex`), taking every name the pattern does. A backtracking
+ * engine's time on a pattern of k stars grows as the name to the k, so the stars and all
+ * between the first and last are one `.*`: a call it takes beyond the pattern's reaches the
+ * hook, whose door decides by the pattern itself (`matchesTool`).
+ */
+export function hookAlternative(pattern: string): string {
+  const literal = (text: string) => [...text].map((char) =>
+    char === ANY_ONE ? "." : char.replace(/[.+^${}()|[\]\\]/g, "\\$&")).join("");
+  const first = pattern.indexOf("*");
+  const last = pattern.lastIndexOf("*");
+  return first === -1 ? literal(pattern)
+    : `${literal(pattern.slice(0, first))}.*${literal(pattern.slice(last + 1))}`;
+}
+
+/** A CLI hook's own matcher: a name that is exactly one of `alternatives` (`hookAlternative`). */
+export function hookMatcher(alternatives: readonly string[]): string {
+  return `^(?:${alternatives.join("|")})$`;
 }
