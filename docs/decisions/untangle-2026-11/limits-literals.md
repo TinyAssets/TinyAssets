@@ -422,7 +422,7 @@ from a constant. Then each mutation, run once on the built tree, restored by `se
   `owner/src/actions.ts`, `owner/src/archive.ts`, `owner/src/backup.ts`, `owner/src/collections.ts`,
   `owner/src/connections.ts`, `owner/src/cron.ts`, `owner/src/erase.ts`, `owner/src/export.ts`
   (128), `owner/src/file-search.ts`, `owner/src/files.ts`, `owner/src/grants.ts`,
-  `owner/src/ledger.ts` (the contract's `binding.ts` `ref` twin, and a display name's 80, a dead
+  `owner/src/ledger.ts` (a twin of the contract's binding `ref`, and a display name's 80, a dead
   cut), `owner/src/money.ts`, `owner/src/ordered.ts`, `owner/src/pages.ts`, `owner/src/policy.ts`,
   `owner/src/runs.ts`, `owner/src/sandbox-time.ts` (`billedEvent`'s copy of the E2B id's 128, which
   also bound an event's and an execution's id, kept by no column: it takes the frozen bound the
