@@ -151,9 +151,13 @@ on the built tree, restored after:
   id, kept by no column); and a model's 256, `runs.model`, `model_reservations.model`,
   `egress_reservations.served` and `connection_records.model` (`contract/src/gateway.ts`
   `MODEL_NAME`).
-- [ ] `untangle/owner-bound-widths`: the owner-bound guard's terms read each width a frozen
+- [x] ~~`untangle/owner-bound-widths`: the owner-bound guard's terms read each width a frozen
   bound names from it (an agent's, a session id's, a grant id's, a connection's name), each
-  figure's column named, so a migration that changes a bound moves its cost.
+  figure's column named, so a migration that changes a bound moves its cost.~~ Done
+  (`owner-bound-widths.md`): every term reads each frozen bound from `termsFor`'s
+  `Bounds.frozen`, the terms that held one name each column (`columns`), and the guard's
+  `unmoved` doubles every bound `SPELLED` lists and fails each live table whose row does not
+  widen; the worst case is 4,614,494,807 bytes with the columns it had left out.
 - [x] Its image built and pinned: the contract files this change moves are bundled in the
   sandbox image, so `sandbox/guards/template.test.ts` `RECIPE` moves (after #6149, to
   `9802d1ba...`); it rides `fsafe-commit-temp.md`'s owed build, which takes the tag of

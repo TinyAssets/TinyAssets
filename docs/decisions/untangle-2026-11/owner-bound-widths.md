@@ -1,9 +1,51 @@
-# owner-bound-widths (2026-12-20)
+# owner-bound-widths as built (2026-12-20)
 
 `untangle/owner-bound-widths`, the open owed line of `limits-literals-frozen.md`: the
 owner-bound guard's terms read each width a frozen bound names from it (an agent's, a session
 id's, a grant id's, a connection's name), each figure's column named, so a migration that
-changes a bound moves its cost. Read at main 4fc1107c6 (#6159).
+changes a bound moves its cost. Read at main 4fc1107c6 (#6159); research 5bcdddfed, build
+361e6612c and 061520ec6.
+
+## Untangle check
+
+What the guard's terms held, each under the fix that removes it:
+
+- One width, one place: every frozen bound a term reads, it reads from `termsFor`'s `F` (the
+  contract's frozen bounds under `Bounds.frozen`), never an import, a figure or an alias.
+  - Figures: an agent's 128 in seven terms (`outside_clients`, `native_agents`,
+    `action_receipts`, `vendor_limits`, `inbound_bindings`, `conversations`, and inside the
+    runs' `512`), a session id's 256, a grant id's `4 * 128`, a schedule's last error's
+    `4 * 256`, a conversation id's 35, a run id's 36 and a starter path's `4 * KIB`.
+  - Copies: the guard's `MESSAGE_ID = 36` (`MESSAGE_ID_CHARS`), and the aliases
+    `MODELS_BYTES`, `BLOB_CHARS`, `EGRESS_BYTES` and `SCOPES_BYTES`.
+  - Module limits read for a column's width: `CARD_LIMITS.maxRequest` (`CARD_REQUEST_MAX`) and
+    `Math.min(GRANT_LIMITS.maxScopesBytes, SCOPES_BYTES)`: the column's frozen bound is its
+    widest, so the term reads it; `Bounds.notices.detail`, a second way to move
+    `NOTICE_DETAIL`, goes, and `maxRequest` and `maxScopesBytes` leave the overrides.
+  - The guard imports the contract's limits once, as `FROZEN`.
+- Each figure's column named: the terms that held a frozen width are written as
+  `columns({ <column>: <width>, ... })`, every column of the table's live make by its name.
+  Naming them showed columns no figure counted, now counted: `connections.display_name`,
+  `conversations`' `session_place`, `id` and `last_run`, `run_schedules`' `id`, `agent`,
+  `cron`, `client`, `last_run` and `due_s`, `run_grants.run`, `sandbox_leases.unnamed_at`, and
+  the runs' twenty numbers; `connection_flows.redirect_uri` at four bytes a character, not
+  inside 4 KiB.
+- A name for two things: the guard's `AGENT_ID = 22` (a ledger agent's minted id) beside
+  `text.ts`' `AGENT_ID` (an agent's 128-character name) is `LEDGER_AGENT_ID`.
+- An assumption no check held: `owner_backups` counted its lists at `SEGMENT_ENTRY`, "a
+  segment's entry the wider"; it reads the wider of the two, and the manifest test's row
+  check is the term's own row (`TERMS["owner_backups"].bytes`), not a second sum.
+- Held from now: `unmoved` doubles each frozen bound and requires every live table its frozen
+  SQL spells it in to widen its term's row, so a figure, a copy or an uncounted column fails
+  the guard by name; a bound added to `SPELLED` later (a model's, an E2B sandbox id's) fails
+  it until its terms read it.
+
+The diff adds no shim, alias, copy, test-only hook or special case: it removes four aliases,
+a copy (`MESSAGE_ID`), four second reads of contract bounds through their modules' source
+(`MAX_KEYS`, `MAX_DEVICES`, `MAX_PAIRINGS`, `MAX_INTENT_CHUNKS`, now `F`'s), an unused
+import (`ENGINE_SIGNINS`) and a second override. `Bounds.frozen` is `termsFor`'s input as
+the module limits are, and `unmoved(terms)` takes its terms as the guard's other checks take
+theirs (`covered(terms)`, `ownerTables(schema)`), so its own test can show it sees a figure.
 
 ## Research (Fact 14)
 
@@ -61,7 +103,9 @@ figure that names none (a lump):
   connection's, a 25-character id.
 - `runs`: `512` covers the ids, sources, codes and enums without naming one; twenty numbers
   (counters, flags and times) are counted as none.
-- `sandbox_leases.signins` (`SIGNIN_LIST_CHARS`): not counted.
+- `sandbox_leases.signins` (`SIGNIN_LIST_CHARS`): not counted. Corrected by the build: the
+  research's dump left out `ALTER TABLE ... DROP COLUMN`, and migration 38 drops it; the check
+  found the place, and now passes a place whose column a later migration drops.
 - `connection_flows.redirect_uri` (`REDIRECT_URI_MAX`): inside `4 * KIB` with five other
   columns; `connections.ts` `redirectUri` keeps the caller's text whole (any code point a
   URL takes), so it is up to four bytes a character, 8 KiB alone.
@@ -84,8 +128,11 @@ figure that names none (a lump):
   triggers charge, not widths, and a dropped table has no term: both are no width.
 - **What a move is.** `termBytes` lays a row out at page granularity, so a wider column may
   not move it; the term's own widths (its row's bytes and its index keys) are what a width
-  feeds, so the check reads those. The bound is doubled, not raised by one, so a term that
-  counts the wider of two bounds (`owner_backups`' lists) shows the move too.
+  feeds, so the check reads those. Corrected by the build (061520ec6): an index key holds a
+  column too, so a term whose row spelled `MESSAGE_ID_CHARS` as 36 passed on its index alone
+  (the mutation table below); the row holds every column, so the check reads the row. The
+  bound is doubled, not raised by one, so a term that counts the wider of two bounds
+  (`owner_backups`' lists) shows the move too.
 - **What it does not reach.** A width with no frozen bound stays a figure, named: a model's
   256 (`runs.model`, `egress_reservations.served`, `connection_records.model`) and an E2B
   sandbox's id's 128 (`sandbox_live.sandbox_id`) are owed frozen bounds on
@@ -99,3 +146,103 @@ or its one validator holds visible ASCII (an agent id, `AGENT_ID`'s `[A-Za-z0-9.
 session id, `[!-~]`; a cron, `cron.ts`' fields), four where any code point is kept (a grant
 id, a schedule's last error, a connection's name, a redirect URI). `vendor_limits` keeps its
 agent at four bytes a character, as it was: more than its ASCII needs, never less.
+
+## Decisions
+
+1. **The frozen bounds are an input of `termsFor`** (`Bounds.frozen`, read as `F`), as the
+   module limits a raise overrides are. Every term reads every contract bound from `F`; the
+   guard imports the contract's limits once (`FROZEN`), for its other checks.
+2. **One check, from `SPELLED`, not a list of widths** (`unmoved`): each frozen bound doubled,
+   every live table one of its places names must widen its term's row. A term charged in
+   bytes, a dropped table and a dropped column are no width. It failed first, at 361e6612c's
+   mechanism with main's terms, on 22 places: `PART_ENTRY: owner_backups`,
+   `CRON_MAX_CHARS` and `SCHEDULE_ERROR_CHARS: run_schedules`, `RUN_ID_CHARS` on `run_inputs`,
+   `run_grants`, `conversations` and `run_schedules`, `CONVERSATION_ID_CHARS: socket_tickets`,
+   `PLACE_CHARS: conversations`, `AGENT_ID_CHARS` on `runs`, `conversations`, `run_schedules`,
+   `native_agents`, `action_receipts`, `outside_clients` and `vendor_limits`,
+   `SESSION_ID_CHARS: conversations`, `GRANT_ID_CHARS: socket_tickets`,
+   `SIGNIN_LIST_CHARS: sandbox_leases` (a dropped column: the check's fix, decision 4),
+   `REDIRECT_URI_MAX: connection_flows`, `CONNECTION_NAME_CHARS: connections` and
+   `MAX_PATH_BYTES: starter_receipts`.
+3. **Each term that held a frozen width names every column** (`columns({...})`), each at the
+   widest its column or its validator holds, in the unit the term used (Units, above). A
+   number is `NUMBER` (9), the guard's own unit; a fixed id or hash its length.
+4. **A dropped column spells no width** (`dropped`): migration 38 drops `sandbox_leases.signins`
+   (`SIGNIN_LIST_CHARS`), which migration 1's frozen text still spells.
+5. **The worst case moves**, every figure the guard prints, at 061520ec6:
+   4,588,915,757 to 4,614,494,807 bytes (45.89% to 46.14% of the 10 GB, 411.1 to 385.5 MB
+   under half). `conversations` takes 25.6 MB of it (33.9 to 59.5 MB): with its id, last run
+   and session's place counted, its widest record passes the 1,002 bytes a `WITHOUT ROWID`
+   page keeps in place, so each spills an overflow page. `connection_flows` 0.30 to 0.51 MB,
+   `native_agents` 1.53 to 1.32 MB (its three numbers at `NUMBER`, not `4 * 8`); every other
+   term's cost is unchanged, its row a few bytes wider or narrower within its page share.
+   `limits-audit.md` states the new worst case (the guard holds it equal), and its rows for
+   `conversations`' share, `connection_flows`' share, `REDIRECT_URI_MAX` and
+   `SIGNIN_LIST_CHARS` (frozen text alone since migration 38) are corrected. The room left
+   holds: `limits-audit.test.ts` passes (STORE's quarter, the hot ceiling, the log's share).
+6. **No owner source, contract file or migration changes**: the sandbox recipe does not move.
+
+## Mutations
+
+Each run alone on 061520ec6 (or, for the first, its parent's tree), the owner-bound guard
+run, then restored from git:
+
+| Mutation | Result |
+|---|---|
+| main's terms under the new check (361e6612c's mechanism) | fails: the 22 places of decision 2 |
+| `conversations.session_id` the figure 256 | fails: `SESSION_ID_CHARS: conversations` |
+| `socket_tickets.grant_id` the figure `4 * 128` | fails: `GRANT_ID_CHARS: socket_tickets` |
+| `runs.agent` the figure 128 | fails: `AGENT_ID_CHARS: runs` |
+| `connections.display_name` not counted | fails: `CONNECTION_NAME_CHARS: connections`, and "counts the bounds the sources hold" (672000, not 672512) |
+| `conversations.session_place` not counted | fails: `PLACE_CHARS: conversations`, and the doc's worst case (4,588,902,307) |
+| `connection_flows.redirect_uri` the figure `4 * 2048` | fails: `REDIRECT_URI_MAX: connection_flows` |
+| `run_schedules.last_error` the figure `4 * 256` | fails: `SCHEDULE_ERROR_CHARS: run_schedules` |
+| `owner_backups`' lists at `SEGMENT_ENTRY` alone | fails: `PART_ENTRY: owner_backups` |
+| `run_offers.handed` the figure 36 | fails: `MESSAGE_ID_CHARS: run_offers` (at 361e6612c, which read index keys too, it passed: decision 2's row) |
+| `agent_cards.request` the figure 4096 | fails: `CARD_REQUEST_MAX: agent_cards` |
+| `dropped` finding none | fails: `SIGNIN_LIST_CHARS: sandbox_leases` |
+| charged terms checked too | fails: `PLACE_BYTES` on `collection_rows` and `collection_history`, `CHUNK_BYTES: file_chunks`, `INLINE_BYTES: file_contents` |
+| `tableOf` asking a space after a table's name | fails: the self-test (`PLACE_CHARS: conversations` alone, no `CREATE TABLE` head read) |
+| `limits-audit.md` at main's worst case | fails: "is the worst case limits-audit.md states" |
+
+## Checked and left
+
+- Fact 17: no process change (skill, gate or doc rule), so no retro-check is owed. The check
+  is a guard's: it is the retro-check of the built work, run over every frozen bound.
+- `vendor_limits` keeps its agent at four bytes a character (Units): more than needed.
+- The check holds a bound to a table, not to each of its columns: a table with two columns
+  at one bound passes when one moves. Two have two today, and each term reads the bound for
+  both: `wake_callbacks` (`blob`, `previous_blob`: `2 * DOORBELL_BLOB_CHARS`) and
+  `owner_notices` (`detail`, `said`: `2 * NOTICE_DETAIL * 4`). Counting places would not
+  tell columns: `message_bodies` spells `PLACE_BYTES` twice for its one body.
+- A term's columns with no frozen bound and no figure (`connections`' id, source, provider,
+  status, lease and times) stay within `ROW`, as before: no figure names them, and `ROW` is the
+  guard's allowance for a row's own overhead.
+- `Bounds`' module overrides (`collections`, `ledger`, ...) have no caller but `termsFor`'s
+  default; `frozen` is now passed (`unmoved`), the same mechanism.
+- Importing `SPELLED` runs the frozen-bounds guard's tests inside the owner-bound file, as
+  `limits-audit.test.ts` runs the owner-bound one's: the three files run in 4.5 s (vitest's
+  duration, 67 tests), 7.8 s with start-up.
+- The other builders: no bound of theirs is needed. When `untangle/limits-literals-doors` or
+  `untangle/limits-literals-rest` puts an E2B sandbox id's or a model's bound in `SPELLED`,
+  `unmoved` names `sandbox_live`, `runs`, `egress_reservations` and `connection_records`
+  until their terms read it (`MODEL_NAME_BYTES`, and `sandbox_live`'s 128).
+
+## Owed
+
+- [ ] Its next contract change (`untangle/limits-literals-doors` adds a bound beside it): the
+  doc comment of `contract/src/limits.ts` `SIGNIN_LIST_CHARS` names `platform_signins`, a table
+  migration 28 dropped, and a lease's list migration 38 dropped; it bounds frozen text alone.
+  Say so without naming a table. Left here because a contract file moves the sandbox recipe,
+  which this guard-only change does not.
+
+## Sources
+
+- `owner/guards/owner-bound.test.ts`, `frozen-bounds.test.ts` and `limits-audit.test.ts`,
+  `contract/src/limits.ts`, `owner/src/schema.ts` at 4fc1107c6; every `CREATE TABLE`,
+  `ADD COLUMN`, `DROP COLUMN`, `RENAME` and `DROP TABLE` dumped from `MIGRATIONS` in order.
+- `owner/src/connections.ts` `redirectUri` and `#beginFlow` (a flow's columns),
+  `owner/src/cron.ts` `parseCron` and `field` (a cron's ASCII), `owner/src/runs.ts` `#keep`.
+- SQLite's file format, B-tree pages: an index page's most local payload,
+  `(U-12)*64/255-23`, 1,002 bytes at a 4,096-byte page
+  (https://www.sqlite.org/fileformat2.html#b_tree_pages, as `manifest.ts` `INDEX_KEPT` holds).
