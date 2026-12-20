@@ -258,6 +258,32 @@ Each applied alone, its test run, then restored from git (the index, or the name
 | at 7244f07ce: `import "./ids.ts";` atop `contract/src/lease.ts` | fails: side-effects "is held by a src/ that imports nothing for its effect alone" (`lease.ts:1`); `module-state.test.ts` passes, the gap review 6167a found |
 | at 7244f07ce: `import * as undici from "undici";` atop `sources/src/run-env.ts` | fails: side-effects (`run-env.ts:1`, taken whole from outside a flagged src/) |
 | at 7244f07ce: the guard's report of an import that binds nothing removed | fails: side-effects "finds an import for its effect alone…" (`import "./polyfill.ts"` not found) |
+| at 36598e4d6, before this round: the four texts built by a call at load | fails: module-state "finds no module-level mutable state…" (`egress-scope.ts:190`, `codemode.ts:183`, `paths.ts:25`, `runs.ts:935`) |
+| at 1a6b9e903: a template's spans not read | fails: module-state, 11 cases (`${f()}`, `${K}` of a class, the cross-file read, …) |
+| at 1a6b9e903: a computed key not read | fails: module-state, 4 cases (`[f()]()`, `` [`${f()}`] = 1 ``, …) |
+| at 1a6b9e903: a class's heritage not read | fails: module-state (`extends mixin()`, `extends Base.Inner`) |
+| at 1a6b9e903: decorators passed | fails: module-state, 4 cases (a class's, a member's, a parameter's, a constructor parameter's) |
+| at 1a6b9e903: an import from outside `src/` read as a primitive | fails: module-state, 5 cases (the cross-file read, a JSON import without its attribute, …) |
+| at 1a6b9e903: a shadowed `Object`, `RegExp` or `Symbol` taken for the built-in | fails: module-state, 3 cases |
+| at 1a6b9e903: no hooks | fails: module-state, 6 cases (static `toString`, `[Symbol.toPrimitive]`, a literal's, …) |
+| at 1a6b9e903: a literal's getter passed | fails: module-state, 2 cases |
+| at 1a6b9e903: a pattern passed | fails: module-state (`const { a } = CONFIG`, `const [a] = LIST`) |
+| at 1a6b9e903: `ModuleDeclaration`, `JsxText` or `IndexSignature` dropped from its table | fails: module-state "names every kind…" (each alone) |
+| at 1a6b9e903: `!=` no longer read as making primitives | fails: module-state "allows … `A != 2` …" (refused: the tables are default-deny) |
+| at 1a6b9e903: `==` read plain | fails: module-state (`A == B2`) |
+| at 1a6b9e903: `+=`, `\|\|=`, `??=` read plain | fails: module-state, 3 cases |
+| at 1a6b9e903: a JSON import without its attribute read as data | fails: module-state (`` `${x}` `` of `./x.json`) |
+| at 1a6b9e903: a source outside `src/` resolved | fails: module-state "reads a name back through its imports…" (`w/lib/x.ts`) |
+| at 1a6b9e903: one module's cycle followed | fails: module-state (`` const A = `${B}`; const B = `${A}` ``: the stack overflows) |
+| at 1a6b9e903: a member read of JSON data held whole | fails: module-state (`export const O = id.first`) |
+| at 1a6b9e903: an unseen computed key's value not read | fails: module-state, 2 cases (`[NAME]` of `` `to${'String'}` ``) |
+| at 1a6b9e903: a class's static hook allowed | fails: module-state, 3 cases |
+| at 1a6b9e903: a spread of anything | fails: module-state (`...BASE` from a package) |
+| at 1a6b9e903: a field read past a spread that lacks it | fails: module-state (`R.k` of `{ k: 'y', ...S }`, `S.k` a function) |
+| at 1a6b9e903: an import that binds nothing let be | fails: side-effects "finds an import or export-from for its effect alone…" |
+| at 1a6b9e903: an export-from never read | fails: side-effects, the same case (lines 11 to 14) |
+| at 1a6b9e903: `export *` read as binding names | fails: side-effects, the same case (lines 13, 14) |
+| at 1a6b9e903: an import of types alone read as binding | fails: side-effects, the same case (line 10) |
 
 ## Left, with reasons
 
@@ -268,7 +294,8 @@ Each applied alone, its test run, then restored from git (the index, or the name
   link; the list changes seldom. Decided to keep it.
 - `contract/guards/handed.test.ts` "every reference to a method in SENDS…" timed out once in
   the whole contract run on the shared host (28 s against 18 s), and passed alone in 4.6 s:
-  load, not this change, which touches no file it reads but `limits.ts`' imports.
+  load, not this change, which touches no file it reads but `limits.ts`' imports. At
+  1a6b9e903 it timed out the same way (20 s, load average 11) and passed alone again.
 
 ## Owed
 
