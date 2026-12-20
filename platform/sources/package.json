@@ -2,6 +2,7 @@
   "name": "@tinyassets/sources",
   "private": true,
   "type": "module",
+  "sideEffects": ["./*", "./guards/**", "./test/**"],
   "scripts": {
     "test": "vitest run --tags-filter=!large"
   },
