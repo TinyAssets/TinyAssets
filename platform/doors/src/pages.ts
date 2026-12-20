@@ -84,8 +84,8 @@ function escaped(text: string): string {
 
 /** "a, b and c". */
 function listed(items: readonly string[]): string {
-  return items.length < 2 ? items.join("")
-    : `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]!}`;
+  const rest = items.slice(0, -1);
+  return rest.length === 0 ? items.join("") : `${rest.join(", ")} and ${items.at(-1)!}`;
 }
 
 /** An app's section of the connect page: its link, its steps, then the text they say is below. */

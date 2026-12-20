@@ -625,6 +625,8 @@ a user does:
 | `contract/src/control.ts` `CONTROL_TEXT_MAX` | <!--CONTROL_TEXT_MAX-->64 KiB | the control record's text | a longer record is malformed: the kit writes none, and a reader refuses it | technical ceiling | What each reader's kept copy is costed for in the owner's database (`owner/guards/owner-bound.test.ts`), far past any record (a few KiB). |
 | none in source (standard, NIST SP 800-38D): `contract/src/envelope.ts` `sealObject`, one data key | at most 2^32 seals a key (NIST SP 800-38D §8.3, random 96-bit nonces) | objects the files Worker seals under one owner's data key | nothing: an owner's chunks are created once each, far fewer than 4 billion (a 250 GB owner at 4 MiB a chunk is 60,000; tiny files are inline), and a night's manifest seals a part per 4 MiB of rows, a segment per shipped log and one root | technical ceiling | The nonce-collision bound of random IVs. An unverified range read is charged a whole chunk against `BATCH_BYTES`, since the Worker fetches and opens it whole. |
 | `contract/src/limits.ts` `HOOK_BODY_MAX` | <!--HOOK_BODY_MAX-->64 KiB | one E2B lifecycle event | an oversized one refused `413` | technical ceiling | An event is a few hundred bytes, its metadata ours. |
+| `contract/src/limits.ts` `SANDBOX_ID_CHARS` | <!--SANDBOX_ID_CHARS-->128 characters | an E2B lifecycle event's sandbox id (`doors/src/e2b-hooks.ts` `lifecycleEvent`) | a wider one refused `400`, out of shape | technical ceiling | Inside `sandbox_live`, which keeps each live sandbox's last billed execution by its id; frozen: the owner's migration spells it, and the frozen-bounds guard holds the two equal (`owner/guards/frozen-bounds.test.ts`). An event's and an execution's id have no width: the execution's is kept as 8 bytes of its hash, the event's not at all. |
+| `doors/src/e2b-hooks.ts` `EXECUTION_MAX_MS` | <!--EXECUTION_MAX_MS-->31 days | one E2B execution's billed time | an event billing longer refused `400`, out of shape | technical ceiling | The owner's meter writes one row a UTC day an execution ran (`owner/src/sandbox-time.ts` `billed`), so this holds one event's writes to 32; E2B's longest session is 24 hours (Pro, e2b.dev/pricing). Its vCPUs and memory have no bound of ours: E2B's own plans bound what it bills. |
 | `sandbox/runner/core/hooks.ts` `HOOK_ANSWER_BYTES` | <!--HOOK_ANSWER_BYTES-->1 MiB | one hook's stdout and stderr together | the hook has failed (`answered past 1048576 bytes`) | technical ceiling | The dispatcher reads an answer whole, in the runner's memory, to parse it; no engine takes more than a fraction of it as context (Claude Code keeps 10,000 characters). |
 | `contract/src/agent-definition.ts` `CUT_MARGIN_MS` | <!--CUT_MARGIN_MS-->10 s | how long before its engine's cut of its entry (`cut_s`) the dispatcher answers; a record's `cut_s` is longer (`sources/src/check.ts`) | each hook still running stopped and failed (`neared its engine's cut`), so a blocking event holds; a record whose `cut_s` is no longer refused | technical ceiling | The dispatcher's own start after its engine's timer starts (a shell, then Node) and its answer fit in it, so it answers before the engine ends it: past that cut Codex and Gemini CLI let the call through. |
 | `sources/records/{claude-code,codex,gemini}.json` `cli.definition.hooks.cut_s` | Claude Code <!--claude-code.json:cli.definition.hooks.cut_s-->2,147,483 s, Codex <!--codex.json:cli.definition.hooks.cut_s-->2,147,483 s, Gemini CLI <!--gemini.json:cli.definition.hooks.cut_s-->2,147,483 s (about 24.8 days) | the engine's cut of the dispatcher's entry: one event's hooks, a hook's own `timeout_s` none | each hook still running stopped and failed `CUT_MARGIN_MS` before it, so a blocking event holds | technical ceiling | `CUT_MOST_S`, the most the dispatcher's own timer and Gemini CLI's (`hookRunner.ts` `setTimeout`, v0.66.0) take, the shortest of the engines': Codex takes any whole seconds (`Duration::from_secs`, rust-v0.166.0), Claude Code took 99,999,999,999 (2.1.353, probed 2026-12-19). |
@@ -720,15 +722,19 @@ added later too, so a record is listed by name only where every field it may hol
 | `desktop/runner/relay.ts` | `NO_BODY` | protocol |
 | `desktop/runner/stop.ts` | `END_MS` | timing |
 | `doors/src/authorize.ts` | `UPSTREAM_SAID_MAX` | shown |
+| `doors/src/binder.ts` | `ISSUER_HEX` | layout |
 | `doors/src/config.ts` | `CLOCK_MARGIN_S` | timing |
 | `doors/src/connect.ts` | `DOORBELL_VERSION` | protocol |
+| `doors/src/e2b-hooks.ts` | `SECRET_LEAST` | operator |
 | `doors/src/egress.ts` | `OUTCOME_WAIT_MS` | timing |
 | `doors/src/events.ts` | `PARAMS` | protocol |
 | `doors/src/import/index.ts` | `IMPORT_HOLD_BYTES` | operator |
 | `doors/src/import/index.ts` | `SLICE_MS`, `SLICE_BYTES` | page |
-| `doors/src/oidc.ts` | `REFUSAL_MAX` | shown |
+| `doors/src/import/index.ts` | `PREFIX_SHOWN` | shown |
+| `doors/src/oidc.ts` | `REFUSAL_MAX`, `SHOWN_CHARS` | shown |
 | `doors/src/refused.ts` | `EVENT_ERRORS` | protocol |
 | `doors/src/revoke.ts` | `GRANT_PAGE` | page |
+| `doors/src/session.ts` | `FLOW_NAME_HEX` | layout |
 | `gateway/src/forward.ts` | `UPLOAD_SLICE` | page |
 | `gateway/src/forward.ts` | `DROPS_SHOWN`, `DROP_NAME_SHOWN`, `CREDIT_ANSWER_MAX` | shown |
 | `gateway/src/forward.ts` | `REFUSAL_ANSWER_MAX` | shown |

@@ -11,8 +11,8 @@ import { describe, expect, it, vi } from "vitest";
 
 import { E2B_HOOK_PATH } from "../src/config";
 import type { DoorsEnv } from "../src/env";
-import { lifecycleEvent, signed } from "../src/e2b-hooks";
-import { HOOK_BODY_MAX } from "../../contract/src/limits";
+import { EXECUTION_MAX_MS, lifecycleEvent, signed } from "../src/e2b-hooks";
+import { HOOK_BODY_MAX, SANDBOX_ID_CHARS } from "../../contract/src/limits";
 import { parseRing, ringText } from "../../contract/src/envelope";
 import { openRoute, sealRoute } from "../../contract/src/routing-mac";
 import {
@@ -141,6 +141,22 @@ describe("E2B's lifecycle webhook", () => {
     expect(lifecycleEvent(JSON.stringify(untimed))).toBeNull();
     const { sandbox_execution_id: _x, ...unnamed } = await event(who);
     expect(lifecycleEvent(JSON.stringify(unnamed))).toBeNull();
+  });
+
+  it("takes an event's and an execution's id, vCPUs and memory as E2B bills them, and a " +
+     "sandbox's id as wide as its column", async () => {
+    const who = owner();
+    const wide = await event(who, { id: "e".repeat(4096), sandbox_execution_id: "x".repeat(4096),
+                                    sandbox_id: "s".repeat(SANDBOX_ID_CHARS) });
+    wide.event_data.execution.vcpu_count = 4096;
+    wide.event_data.execution.memory_mb = 2 ** 40;
+    expect(lifecycleEvent(JSON.stringify(wide))).toMatchObject(
+      { id: wide.id, execution_id: wide.sandbox_execution_id, vcpu: 4096, memory_mb: 2 ** 40 });
+    const wider = await event(who, { sandbox_id: "s".repeat(SANDBOX_ID_CHARS + 1) });
+    expect(lifecycleEvent(JSON.stringify(wider))).toBeNull();
+    const long = await event(who);
+    long.event_data.execution.execution_time = EXECUTION_MAX_MS + 1;
+    expect(lifecycleEvent(JSON.stringify(long))).toBeNull();
   });
 
   it("reads a body no further than its bound, with or without a length",

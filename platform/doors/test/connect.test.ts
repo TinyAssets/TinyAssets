@@ -642,6 +642,16 @@ describe("an OAuth connect", () => {
     await keptFromObject(app.owner, ["good-code", "at-good", "rt-good"], calls, text);
   });
 
+  it("hands on a code as wide as the provider issues it (RFC 6749 leaves its size open)",
+     async () => {
+    const app = await signedIn();
+    const started = await begin(app, "test_oauth");
+    const code = "c".repeat(4096);
+    const back = await callback("/test_oauth", `code=${code}&state=${started.state}&${ISS}`,
+                                [started.binding]);
+    expect(handed(back)).toEqual({ state: started.state, code, redirect_uri: TEST_CALLBACK });
+  });
+
   it("takes a hosted preset's key exchange the same way, its state in its callback's path",
      async () => {
     const app = await signedIn();

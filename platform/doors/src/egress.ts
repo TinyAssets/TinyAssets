@@ -85,7 +85,7 @@ function secretOf(request: Request, inPath: string | undefined): string | undefi
   return header !== null && HEX64.test(header) ? header : undefined;
 }
 
-const LENGTH = /^[0-9]{1,15}$/;
+const LENGTH = /^[0-9]+$/;
 const EGRESS_DEADLINE_MS = EGRESS_DEADLINE_S * 1000;
 /**
  * How long the gateway's answer and its metered outcome (`spendOf`) are waited for, together,
@@ -384,7 +384,7 @@ function base64(bytes: Uint8Array): string {
 
 /** Base64 as its bytes, or null for anything else, which the object's own check refuses. */
 function bytesOf(text: unknown): Uint8Array | null {
-  return typeof text === "string" && /^[A-Za-z0-9+/]*={0,2}$/.test(text)
+  return typeof text === "string" && /^[A-Za-z0-9+/]*(?:==?)?$/.test(text)
     ? new Uint8Array(Buffer.from(text, "base64")) : null;
 }
 

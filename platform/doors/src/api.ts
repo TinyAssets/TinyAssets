@@ -22,7 +22,7 @@ import { profileOf } from "./mcp";
 import { answered, asJson } from "./refused";
 import { callDoor } from "./tools";
 
-const TOOL_PATH = /^\/api\/tools\/([a-z_]{1,64})$/;
+const TOOL_PATH = /^\/api\/tools\/([a-z_]+)$/;
 
 export async function serveApi(request: Request, env: DoorsEnv): Promise<Response> {
   const bound = await presentedKey(env, request);

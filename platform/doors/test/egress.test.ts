@@ -463,6 +463,10 @@ describe("the egress door", () => {
     const large = await send(egressRequest(other, COMPLETIONS, {
       headers: { "content-length": String(EGRESS_BODY_MAX + 1) } }));
     expect([large.status, await codeOf(large)]).toEqual([413, "egress_too_large"]);
+    // However many digits it has (RFC 9110 §8.6 sets no width on a length).
+    const wide = await send(egressRequest(other, COMPLETIONS, {
+      headers: { "content-length": `1${"0".repeat(20)}` } }));
+    expect([wide.status, await codeOf(wide)]).toEqual([413, "egress_too_large"]);
     expect(await forwarded()).toEqual([]);
   });
 

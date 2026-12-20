@@ -39,6 +39,7 @@ import { EGRESS_BODY_MAX } from "../../contract/src/limits";
 import { type Profile, profile as checkedProfile, proves } from "../../contract/src/inbound-proof";
 import type { DoorAnswer, JsonBody } from "../../contract/src/owner";
 import { Refusal } from "../../contract/src/refusal";
+import { INBOUND_APP_CHARS } from "../../contract/src/ids";
 
 import apps from "../shared-apps.json" with { type: "json" };
 
@@ -52,7 +53,8 @@ import { deleteRoute, putRoute, readRoute } from "./directory";
 import { answer, boundedBytes, mediaType, randomToken } from "./kit";
 import { answered, asInbound, asShared } from "./refused";
 
-const TOKEN = /^[A-Za-z0-9_-]{1,128}$/;
+/** A route token: one `randomToken` minted (`hooks/create`), or a shared app's endpoint. */
+const TOKEN = /^[A-Za-z0-9_-]+$/;
 /**
  * An event's time: its digits, a whole number JavaScript holds exactly (`whole`), in whatever
  * unit its sender stamps. An event's time, id, installation and setup challenge have no width
@@ -60,6 +62,8 @@ const TOKEN = /^[A-Za-z0-9_-]{1,128}$/;
  * body's `EGRESS_BODY_MAX`), and is hashed, echoed or carried in mail the ledger bounds.
  */
 const STAMP = /^[0-9]+$/;
+/** A shared app's id, as its `i:` routes hold it (`contract/src/ids.ts` `INBOUND_ROUTE`). */
+const APP_ID = new RegExp(`^(?=.{1,${INBOUND_APP_CHARS}}$)[a-z][a-z0-9_]*$`);
 /** The headers an event carries to the object (its owner-held proof may name any). */
 const HEADERS_MAX = 64;
 const HEADER_VALUE_MAX = 8 * 1024;
@@ -94,9 +98,9 @@ export function sharedApps(): readonly SharedApp[] {
     const { id, endpoint, secret, profile, envelope } = app;
     const fields = envelope as Record<string, unknown> | null;
     if (!keyed(app, ["endpoint", "envelope", "id", "profile", "secret"])
-        || typeof id !== "string" || !/^[a-z][a-z0-9_]{0,31}$/.test(id)
-        || typeof endpoint !== "string" || !/^[a-z][a-z0-9_-]{0,31}$/.test(endpoint)
-        || typeof secret !== "string" || !/^[A-Z][A-Z0-9_]{0,63}$/.test(secret)
+        || typeof id !== "string" || !APP_ID.test(id)
+        || typeof endpoint !== "string" || !/^[a-z][a-z0-9_-]*$/.test(endpoint)
+        || typeof secret !== "string" || !/^[A-Z][A-Z0-9_]*$/.test(secret)
         || typeof fields !== "object" || fields === null
         || !Array.isArray(fields["require_false"])
         || ["setup_type", "challenge", "event_type", "event_id", "event_time", "installations",
