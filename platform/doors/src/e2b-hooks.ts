@@ -53,17 +53,25 @@ export function signed(secret: string, body: string, signature: string | null): 
   return given.byteLength === wanted.byteLength && timingSafeEqual(given, wanted);
 }
 
-const ID = /^[A-Za-z0-9._:-]+$/;
+/**
+ * An event's, an execution's and a sandbox's id: a sandbox's as wide as `sandbox_live` keeps
+ * it; the others held to the owner's `billedEvent` width too, which refuses a wider one.
+ */
+const ID = new RegExp(`^[A-Za-z0-9._:-]{1,${SANDBOX_ID_CHARS}}$`);
+/** A day, in ms: the owner's meter writes an execution a UTC day at a time. */
+const DAY_MS = 86_400_000;
 /**
  * An execution's billed time at most: the owner's meter writes one row a UTC day an
  * execution ran (`owner/src/sandbox-time.ts` `billed`), so this holds those writes to 32.
  * E2B's longest session is 24 hours (Pro; e2b.dev/pricing, read 2026-12-20), far inside.
  */
-export const EXECUTION_MAX_MS = 31 * 86_400_000;
-
-function count(value: unknown, most?: number): number | null {
-  return whole(value, 0, most) ? value : null;
-}
+export const EXECUTION_MAX_MS = 31 * DAY_MS;
+/**
+ * An execution's vCPUs, or its memory in MB, at most: the meter multiplies each by its ms in
+ * a day (`vcpu_ms`, `mb_ms`), which stays a safe integer, so exact. E2B's largest sandbox
+ * (32 vCPUs, 32 GiB; e2b.dev/pricing) is far inside.
+ */
+export const BILLED_UNITS_MAX = Math.floor(Number.MAX_SAFE_INTEGER / DAY_MS);
 
 /**
  * A delivered event, checked: the billed execution and the sealed route it names, `ignored`
@@ -88,8 +96,7 @@ export function lifecycleEvent(body: string):
   const execution_id = parsed["sandbox_execution_id"];
   const sandbox_id = parsed["sandbox_id"];
   if (!Number.isFinite(at) || at < 0 || typeof execution_id !== "string"
-      || !ID.test(execution_id) || typeof sandbox_id !== "string" || !ID.test(sandbox_id)
-      || sandbox_id.length > SANDBOX_ID_CHARS) {
+      || !ID.test(execution_id) || typeof sandbox_id !== "string" || !ID.test(sandbox_id)) {
     return null;
   }
   const data = parsed["event_data"];
@@ -99,11 +106,11 @@ export function lifecycleEvent(body: string):
     return null;
   }
   const started = Date.parse(execution["started_at"]);
-  const ms = count(execution["execution_time"], EXECUTION_MAX_MS);
-  const vcpu = count(execution["vcpu_count"]);
-  const memory = count(execution["memory_mb"]);
-  if (!Number.isFinite(started) || started < 0 || ms === null || vcpu === null
-      || memory === null) {
+  const ms = execution["execution_time"];
+  const vcpu = execution["vcpu_count"];
+  const memory = execution["memory_mb"];
+  if (!Number.isFinite(started) || started < 0 || !whole(ms, 0, EXECUTION_MAX_MS)
+      || !whole(vcpu, 0, BILLED_UNITS_MAX) || !whole(memory, 0, BILLED_UNITS_MAX)) {
     return null;
   }
   return { id: parsed["id"], execution_id, sandbox_id, at,

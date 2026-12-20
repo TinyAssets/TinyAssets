@@ -14,6 +14,7 @@ import { env } from "cloudflare:test";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { CONNECT_CALLBACK, CONNECTED_PAGE } from "../src/config";
+import { CODE_CHARS } from "../src/connect";
 import { base64url } from "../../contract/src/envelope";
 import { ORIGIN } from "../../contract/src/identity";
 import {
@@ -642,14 +643,38 @@ describe("an OAuth connect", () => {
     await keptFromObject(app.owner, ["good-code", "at-good", "rt-good"], calls, text);
   });
 
-  it("hands on a code as wide as the provider issues it (RFC 6749 leaves its size open)",
-     async () => {
+  it("takes a code as wide as the gateway's bound to its exchange, and refuses a wider one " +
+     "before the flow is spent", async () => {
     const app = await signedIn();
+    // At the bound: handed on, finished, and exchanged at the provider, which refuses it.
+    const widest = await begin(app, "test_oauth");
+    const code = "c".repeat(CODE_CHARS);
+    const back = await callback("/test_oauth", `code=${code}&state=${widest.state}&${ISS}`,
+                                [widest.binding]);
+    const given = handed(back);
+    expect(given).toEqual({ state: widest.state, code, redirect_uri: TEST_CALLBACK });
+    const exchanged = await post(app, "connections/oauth/finish", given, doorsEnv,
+                                 [widest.binding]);
+    expect([exchanged.status, await exchanged.json()])
+      .toEqual([502, { error: "oauth_invalid_grant" }]);
+    expect(new URLSearchParams((await received())[0]!.body).get("code")).toBe(code);
+    // Past it: denied at the callback, refused at the finish before any object call, and the
+    // flow still finishes with the provider's real code.
     const started = await begin(app, "test_oauth");
-    const code = "c".repeat(4096);
-    const back = await callback("/test_oauth", `code=${code}&state=${started.state}&${ISS}`,
-                                [started.binding]);
-    expect(handed(back)).toEqual({ state: started.state, code, redirect_uri: TEST_CALLBACK });
+    const wider = "c".repeat(CODE_CHARS + 1);
+    expect(handed(await callback("/test_oauth", `code=${wider}&state=${started.state}&${ISS}`,
+                                 [started.binding])))
+      .toEqual({ state: started.state, error: "access_denied", redirect_uri: TEST_CALLBACK });
+    const { environment, calls } = spied();
+    const refused = await post(app, "connections/oauth/finish",
+                               { state: started.state, code: wider, redirect_uri: TEST_CALLBACK },
+                               environment, [started.binding]);
+    expect(refused.status).toBe(400);
+    expect(calls).toEqual([]);
+    const finished = await post(app, "connections/oauth/finish",
+                                { state: started.state, code: "good-code",
+                                  redirect_uri: TEST_CALLBACK }, doorsEnv, [started.binding]);
+    expect(finished.status, await finished.text()).toBe(200);
   });
 
   it("takes a hosted preset's key exchange the same way, its state in its callback's path",

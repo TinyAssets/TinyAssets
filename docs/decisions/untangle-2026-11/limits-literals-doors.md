@@ -14,14 +14,21 @@ this line at #6163's a86d5a104.
   E2B sandbox's id is one frozen bound, `SANDBOX_ID_CHARS`, which the frozen-bounds guard
   holds to `sandbox_live`'s CHECK (the owner's copy is that slice's, by the same name); the
   doors' session cookie no longer copies a width the object owns.
-- Surplus removed: eleven widths no fact forces (decision 2), five with a test that failed
+- Hidden links held, each named and owed where its other half is another slice's (review
+  6166): an authorization code's width, `connect.ts` `CODE_CHARS`, the twin of the gateway's
+  own `CODE` (its slice's file, on the rest's line), so the doors never spend a flow on a code
+  the gateway refuses; an E2B event's and execution's id, held to the owner's `billedEvent`
+  width (`SANDBOX_ID_CHARS`, that slice's name for its copy), so the doors never hand on an
+  event the object refuses with a 5xx; the owner-bound guard's `sandbox_live` term, which
+  still costs the id at a literal 128 (owed below, to `untangle/owner-bound-widths`).
+- Surplus removed: eight widths no fact forces (decision 2), three with a test that failed
   first.
-- Special cases: none added. `count`'s bound is optional, as `whole`'s is: only an
-  execution's time has one.
+- Special cases: none added; `count`, a wrapper with a bound only one caller passed, is gone.
 - Left, each with its reason: the app id's class, also spelled in `ids.ts` `APP_ROUTE`
   (decision 1: folding it moves the sandbox image for no change of behaviour); `connect.ts`
   `STATE`'s exact 43 (no cap). The owner's copies of the cookie's and the E2B ids' widths sit on
-  the owner's line (`untangle/limits-literals-owner`).
+  the owner's line (`untangle/limits-literals-owner`); a day's sum of many executions in the
+  owner's meter is that slice's (decision 1).
 - The diff adds none of the four kinds.
 
 ## Research (Fact 14)
@@ -33,10 +40,10 @@ Each finding, what bounds it, and the decision (numbers below):
 | `api.ts:25` | a tool's name in `/api/tools/<name>`, `{1,64}` | the key's profile: a name no tool holds is `404 no such tool`, and every name `TOOL_PATH` admits is looked up | removed (2) |
 | `binder.ts:213` | a loopback IPv4 host's octets, `\d{1,3}` three times | the URL parser: a `URL`'s IPv4 host is serialized as four decimal numbers 0 to 255 (WHATWG URL, IPv4 serializer), and a part past 255 fails the parse | shape, no figure (4) |
 | `binder.ts:259` | a foreign issuer's mark in its owners' names, `slice(0, 32)` | its owners' names: an owner's name is kept once minted, so the mark's width is frozen layout | named, layout (3) |
-| `connect.ts:109` | a provider's authorization code, `{1,2048}` | none of ours: RFC 6749 §4.1.2 leaves a code's size undefined ("The authorization server SHOULD document the size of any value it issues"); the callback's URL and the finish's body are bounded already (Cloudflare's URL limit, `EGRESS_BODY_MAX`) | removed (2) |
-| `e2b-hooks.ts:56` | an event's, an execution's and a sandbox's id, `{1,128}` | a sandbox's: `sandbox_live.sandbox_id`'s frozen CHECK, 128; an execution's is kept as 8 bytes of its SHA-256 (`sandbox_billed`, `sandbox_live.digest`), an event's not at all, each inside `HOOK_BODY_MAX` | a sandbox's a frozen bound (1); the others removed (2) |
+| `connect.ts:109` | a provider's authorization code, `{1,2048}` | no standard: RFC 6749 §4.1.2 leaves a code's size to its issuer ("The authorization server SHOULD document the size of any value it issues"). But the gateway holds the code to the same 2,048 (`gateway/src/oauth.ts` `CODE`, in `authorizationGrant`), and refuses a wider one `invalid_request` only after the doors' `flowFinish` has spent the flow (review 6166) | named, the gateway's twin, owed (1) |
+| `e2b-hooks.ts:56` | an event's, an execution's and a sandbox's id, `{1,128}` | a sandbox's: `sandbox_live.sandbox_id`'s frozen CHECK, 128; an execution's is kept as 8 bytes of its SHA-256 (`sandbox_billed`, `sandbox_live.digest`), an event's not at all, each inside `HOOK_BODY_MAX` | a sandbox's a frozen bound (1); the others held to the owner's width until it drops it (2) |
 | `e2b-hooks.ts:95` | an execution's billed time, 31 days | the owner's meter, one row written a UTC day an execution ran (`owner/src/sandbox-time.ts` `billed`); E2B's longest session is 24 hours (Pro: "up to 24 hours per sandbox session", e2b.dev/pricing) | named, a technical ceiling (1) |
-| `e2b-hooks.ts:96`, `:97` | an execution's vCPUs, 1,024, and memory, 16 TiB in MB | E2B's plans (8 vCPUs and 8 GiB, 32 of each on request or on Enterprise, e2b.dev/pricing): what E2B bills is what ran; the meter only adds | removed (2) |
+| `e2b-hooks.ts:96`, `:97` | an execution's vCPUs, 1,024, and memory, 16 TiB in MB | E2B's plans bound what runs (8 vCPUs and 8 GiB, 32 of each on request or on Enterprise, e2b.dev/pricing), but not what an event says. The owner's meter multiplies each by an execution's ms in a day, at most 86,400,000 (`owner/src/sandbox-time.ts` `billed`, `vcpu_ms`, `mb_ms`): past 104,249,991 the product leaves the safe integers, and is written inexact with no error (Fact 8; review 6166) | named, a technical ceiling (1) |
 | `e2b-hooks.ts:117` | the webhook's signature secret, at least 16 characters | the platform's own secret, which the deploy kit registers with E2B: a shorter one is a misconfiguration, refused `503` as none | named, operator (3) |
 | `egress.ts:88` | a call's `Content-Length`, `{1,15}` digits | RFC 9110 §8.6: any length is valid, and a recipient must anticipate large numerals without overflow; the door compares the length with `EGRESS_BODY_MAX` | removed (2) |
 | `egress.ts:387` | base64's padding, `={0,2}` | RFC 4648 §4: at most two `=` | shape, no figure (4) |
@@ -59,8 +66,10 @@ What else the reading found:
 - **The doors' only pattern for an app's id** was a hand copy of the contract's route part
   (`ids.ts` `APP_ROUTE`): the same class and width, written twice.
 - **The E2B ids' twin.** The owner's `billedEvent` (`owner/src/sandbox-time.ts`) holds the same
-  three ids to its own 128, on the owner's line; that slice reads `SANDBOX_ID_CHARS` for the
-  sandbox's id there (the coordinator's call).
+  three ids to its own 128, on the owner's line, and refuses a wider one with a plain `Error`,
+  which E2B gets as a 5xx and retries; that slice reads `SANDBOX_ID_CHARS` there.
+- **The owner-bound guard** (`owner/guards/owner-bound.test.ts`) costs `sandbox_live`'s row
+  and its age index at a literal 128, the sandbox id's width (review 6166).
 - **`connect.ts` `STATE`'s 43** and a session cookie's 43 are what 32 random bytes are in
   base64url. `STATE` is an exact quantifier, no cap the net reads; left (no width to name).
 
@@ -81,14 +90,23 @@ What else the reading found:
   (the recipe test passes with it).
 - **An execution's billed time** (`e2b-hooks.ts` `EXECUTION_MAX_MS`, 31 days): a technical
   ceiling, the owner's meter's writes a day an execution ran, held to 32.
+- **An execution's vCPUs and memory** (`e2b-hooks.ts` `BILLED_UNITS_MAX`, 104,249,991 vCPUs
+  or MB): a technical ceiling, beside `EXECUTION_MAX_MS`: each times a day's ms
+  (`DAY_MS`, the meter's own day) stays a safe integer, so the meter's `vcpu_ms` and `mb_ms`
+  for one execution's day are exact. E2B's largest sandbox (32 vCPUs, 32 GiB) is far inside.
+  A day's sum over many executions is the owner meter's own (its slice's line). Test: "holds
+  an event's ids, vCPUs and memory to what the owner's meter keeps exact".
+- **An authorization code** (`connect.ts` `CODE_CHARS`, 2,048): the gateway's own bound
+  (`gateway/src/oauth.ts` `CODE`), which it checks only after the doors spend the flow, so the
+  doors hold the code to it first, as a twin: its row's class `none (owed to
+  untangle/limits-literals-rest)`. No fact forces either (RFC 6749 §4.1.2), so both go
+  together on the gateway's slice (owed below). Test: "takes a code as wide as the gateway's
+  bound to its exchange, and refuses a wider one before the flow is spent".
 
 ### 2. Removed: no fact forces them (Fact 15)
 
 - **A tool's name** (`api.ts` `TOOL_PATH`): `[a-z_]+`. Behaviour unchanged: a name past 64 was
   `404 no such tool` before the lookup, and is now after it.
-- **An authorization code** (`connect.ts` `CODE`): `[\x21-\x7e]+`. A provider issuing a code past
-  2,048 characters had its sign-in handed on as `access_denied`. Test: "hands on a code as wide
-  as the provider issues it".
 - **A call's declared length** (`egress.ts`): any decimal `Content-Length` is read, and one past
   `EGRESS_BODY_MAX` is refused `egress_too_large` at the door, however many digits; a length
   of 16 digits or more was taken as no hint and the call opened. Test: "refuses a declared
@@ -102,11 +120,13 @@ What else the reading found:
 - **A shared app's endpoint and secret's name** (`sharedApps`): `[a-z][a-z0-9_-]*` and
   `[A-Z][A-Z0-9_]*`. Only the platform's own file meets them (Slack's `slack`,
   `INBOUND_SLACK_SIGNING_SECRET`), so no request changes what they admit.
-- **An event's and an execution's id, vCPUs and memory** (`e2b-hooks.ts`): an id is
-  `[A-Za-z0-9._:-]+`, a count any whole number. Each was refused `400` past its literal. Test:
-  "takes an event's and an execution's id, vCPUs and memory as E2B bills them". Until the
-  owner's slice drops its copy's 128 on the event's and execution's ids, one wider would be
-  refused there instead, loudly; E2B's ids are far shorter (a UUID's 36).
+- **An event's and an execution's id**: no fact forces a width (the execution's is kept as its
+  hash's 8 bytes, the event's not at all), but the owner's `billedEvent` still holds both to
+  128 and answers a wider one with a 5xx E2B retries. So the doors hold all three ids to the
+  owner's width, `SANDBOX_ID_CHARS`, and refuse a wider one `400`, out of shape, until the
+  owner's slice drops its width on the two; both drop together (owed below). Behaviour
+  unchanged from main; the test holds the agreement end to end: an event of ids at the width
+  is counted by the object, one past it is refused at the doors.
 - **The session cookie's width** (`session.ts` `cookieValue`): the one value, unless empty. The
   object, which minted it and keeps its hash, refuses any other (`live`, `SESSION_REQUIRED`);
   a widening without a live session is refused there as before. Test: "the session is
@@ -128,6 +148,20 @@ What else the reading found:
 - `egress.ts` `bytesOf`: base64's padding is `(?:==?)?` (RFC 4648 §4), as slice 1 wrote it in
   `inbound-proof.ts`.
 - `pages.ts` `listed`: the last item, and the rest before it joined by commas; no count.
+
+## Owed
+
+- [ ] `untangle/limits-literals-rest`: the gateway's authorization code width (its oauth
+  module's `CODE`) and the doors' twin (the connect module's `CODE_CHARS`) removed together,
+  no fact forcing either (RFC 6749 §4.1.2), so a provider's wider code reaches its exchange; or,
+  if research finds a bound, one name both read.
+- [ ] `untangle/limits-literals-owner`: when the owner's `billedEvent` drops its width on an
+  E2B event's and execution's id, the doors' lifecycle hook drops it too (its `ID`, held to
+  `SANDBOX_ID_CHARS` for now), in the same change.
+- [ ] `untangle/owner-bound-widths`: `owner/guards/owner-bound.test.ts`' `sandbox_live` term reads
+  `SANDBOX_ID_CHARS` (#6168's `F.SANDBOX_ID_CHARS`) in its row (`ROW + 128 + 8 + NUMBER`) and its
+  age index (`key(128)`). #6168 is open: whichever of #6166 and #6168 lands second makes the
+  term read the bound.
 
 ## Mutations
 

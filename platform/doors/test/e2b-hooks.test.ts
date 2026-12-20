@@ -11,7 +11,9 @@ import { describe, expect, it, vi } from "vitest";
 
 import { E2B_HOOK_PATH } from "../src/config";
 import type { DoorsEnv } from "../src/env";
-import { EXECUTION_MAX_MS, lifecycleEvent, signed } from "../src/e2b-hooks";
+import {
+  BILLED_UNITS_MAX, EXECUTION_MAX_MS, lifecycleEvent, signed,
+} from "../src/e2b-hooks";
 import { HOOK_BODY_MAX, SANDBOX_ID_CHARS } from "../../contract/src/limits";
 import { parseRing, ringText } from "../../contract/src/envelope";
 import { openRoute, sealRoute } from "../../contract/src/routing-mac";
@@ -143,20 +145,31 @@ describe("E2B's lifecycle webhook", () => {
     expect(lifecycleEvent(JSON.stringify(unnamed))).toBeNull();
   });
 
-  it("takes an event's and an execution's id, vCPUs and memory as E2B bills them, and a " +
-     "sandbox's id as wide as its column", async () => {
-    const who = owner();
-    const wide = await event(who, { id: "e".repeat(4096), sandbox_execution_id: "x".repeat(4096),
-                                    sandbox_id: "s".repeat(SANDBOX_ID_CHARS) });
-    wide.event_data.execution.vcpu_count = 4096;
-    wide.event_data.execution.memory_mb = 2 ** 40;
-    expect(lifecycleEvent(JSON.stringify(wide))).toMatchObject(
-      { id: wide.id, execution_id: wide.sandbox_execution_id, vcpu: 4096, memory_mb: 2 ** 40 });
-    const wider = await event(who, { sandbox_id: "s".repeat(SANDBOX_ID_CHARS + 1) });
-    expect(lifecycleEvent(JSON.stringify(wider))).toBeNull();
-    const long = await event(who);
-    long.event_data.execution.execution_time = EXECUTION_MAX_MS + 1;
-    expect(lifecycleEvent(JSON.stringify(long))).toBeNull();
+  it("holds an event's ids, vCPUs and memory to what the owner's meter keeps exact", async () => {
+    // At each bound: counted by the object, each day's vCPU-ms and MB-ms a safe integer.
+    const who = await admitted();
+    const widest = await event(who, { id: "e".repeat(SANDBOX_ID_CHARS),
+                                      sandbox_execution_id: "x".repeat(SANDBOX_ID_CHARS),
+                                      sandbox_id: "s".repeat(SANDBOX_ID_CHARS) });
+    widest.event_data.execution.vcpu_count = BILLED_UNITS_MAX;
+    widest.event_data.execution.memory_mb = BILLED_UNITS_MAX;
+    expect(Number.isSafeInteger(BILLED_UNITS_MAX * 86_400_000)).toBe(true);
+    expect(await (await deliver(JSON.stringify(widest))).json()).toEqual({ counted: true });
+    // One past any of them: refused at the doors, out of shape, before the object.
+    const past: ((each: Awaited<ReturnType<typeof event>>) => void)[] = [
+      (each) => { each.id = "e".repeat(SANDBOX_ID_CHARS + 1); },
+      (each) => { each.sandbox_execution_id = "x".repeat(SANDBOX_ID_CHARS + 1); },
+      (each) => { each.sandbox_id = "s".repeat(SANDBOX_ID_CHARS + 1); },
+      (each) => { each.event_data.execution.vcpu_count = BILLED_UNITS_MAX + 1; },
+      (each) => { each.event_data.execution.memory_mb = BILLED_UNITS_MAX + 1; },
+      (each) => { each.event_data.execution.execution_time = EXECUTION_MAX_MS + 1; },
+    ];
+    for (const change of past) {
+      const wider = await event(who);
+      change(wider);
+      expect(lifecycleEvent(JSON.stringify(wider))).toBeNull();
+      expect((await deliver(JSON.stringify(wider))).status).toBe(400);
+    }
   });
 
   it("reads a body no further than its bound, with or without a length",

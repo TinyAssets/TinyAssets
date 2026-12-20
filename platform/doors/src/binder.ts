@@ -234,6 +234,9 @@ export function installationOf(redirectUri: string): string {
   return redirectUri;
 }
 
+/** A foreign issuer's mark in its owners' names: its SHA-256's first hex, kept once minted. */
+const ISSUER_HEX = 32;
+
 /**
  * The owner a verified upstream sign-in names, from its issuer and subject, against an
  * explicit allow-list. The owner issuer's (AuthKit's) subject is the owner id as it
@@ -243,9 +246,6 @@ export function installationOf(redirectUri: string): string {
  * Any other issuer is refused loudly, so an `iss` that differs from the configured one
  * by so much as a trailing slash can never move an owner into a new, empty account.
  */
-/** A foreign issuer's mark in its owners' names: its SHA-256's first hex, kept once minted. */
-const ISSUER_HEX = 32;
-
 export async function ownerOf(env: DoorsEnv, issuer: string, subject: string): Promise<string> {
   if (typeof issuer !== "string" || !issuer || typeof subject !== "string") {
     throw new Error("a sign-in names its issuer and subject");
