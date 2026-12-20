@@ -44,8 +44,8 @@ new open `untangle/limits-literals-rest` line in `limits-literals.md`.
     client's columns (reviews 6153b, 6153c);
   - the device test parsed `SOURCE_ID`'s source for its width; it now holds the pattern to
     `SOURCE_ID_CHARS` by what it takes (`contract/guards/device.test.ts`).
-- Surplus removed: five widths no fact forces (decisions 2), and the device test's third
-  capture, which only the old `SOURCE_ID` spelling needed.
+- Surplus removed: six widths no fact forces, in five removals (decision 2), and the device
+  test's third capture, which only the old `SOURCE_ID` spelling needed.
 - Special cases: none added. Every pattern a width now builds is a `RegExp` of one template,
   so the module-state guard reads it as immutable, as it does a literal (decision 5).
 - Left, owed (each on the new open `untangle/limits-literals-rest` line): `acts.ts`
