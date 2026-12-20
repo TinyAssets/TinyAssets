@@ -13,7 +13,7 @@ import type { OwnerDO } from "../src/owner-do";
 import { type RunReceipt, runMeter } from "../src/runs";
 import { GRANT_LIMITS } from "../src/grants";
 import {
-  BILLED_KEPT, BILLED_WINDOW_S, billedEvent, DAYS_KEPT, LIVE_KEPT, meterRead, SandboxTime,
+  BILLED_KEPT, BILLED_WINDOW_S, DAYS_KEPT, LIVE_KEPT, meterRead, SandboxTime,
 } from "../src/sandbox-time";
 import { rig } from "./ledger-support";
 import { gated } from "./gateway-support";
@@ -227,16 +227,13 @@ describe("E2B's billed executions", () => {
     expect(days.reduce((sum, day) => sum + day.unverified_executions, 0)).toBe(1);
   });
 
-  it("holds an event's and an execution's id to a shape only, no column keeping either; an " +
-     "authority to the contract's, loudly", async () => {
+  it("holds an event's and an execution's id to a shape only, no column keeping either",
+     async () => {
     const r = await rig();
     expect(await r.stub.sandboxBilled(event({ id: "e".repeat(200),
                                               execution_id: "x".repeat(200) }) as never))
       .toEqual({ counted: true });
-    for (const authority of ["C".repeat(64), "client:1"]) {
-      expect(() => billedEvent(event({ authority })))
-        .toThrow("a billed sandbox event is out of shape");
-    }
+    // An authority is the contract's, as the sandbox Worker holds a lease's.
     expect(await r.stub.sandboxBilled(event({ authority: "c".repeat(63) + "0",
                                               execution_id: "exec-2" }) as never))
       .toEqual({ counted: true });

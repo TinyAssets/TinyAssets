@@ -43,7 +43,8 @@ spells (`owner/src/schema.ts`, read at 33580e163); "costed" is a width the owner
   checked whole after: no fact; removed.
 - **`export.ts`, 2**: an export's chunks a call, `BATCH_BYTES` in whole chunks, the files
   plane's one call: `GET_READS` (`contract/src/files.ts`), which `owner/src/files.ts`
-  `BATCH_CHUNKS` copies; the copy goes.
+  `BATCH_CHUNKS` copies; the copy goes. The door's shape refusal in `contract/doors.json`
+  said the same count in words ("one or two"): it now names the fields alone.
 - **`file-search.ts`, 2; `pages.ts`, 4, 2, 2; `files.ts`, 8 (`room < 8`)**: JSON's own sizes:
   an empty string's quotes, `null`'s four letters, the widest one character a JSON string
   holds (`"\u0000"`, eight bytes); `room - meta + 2 < 2` is `room < meta`. Written with no
@@ -105,17 +106,38 @@ spells (`owner/src/schema.ts`, read at 33580e163); "costed" is a width the owner
 - **`sandbox-time.ts` `billedEvent`, 128 for three ids**: an E2B event's id and execution id
   are kept by no column (the execution only as its digest), so no fact forces their width:
   removed. Its sandbox id is kept (`sandbox_live.sandbox_id`, frozen 128): it takes the frozen
-  bound the doors' slice makes for its E2B `ID`, owed below until that lands.
+  bound the doors' slice makes for its E2B `ID`, `SANDBOX_ID_CHARS` in the contract's limits
+  module (draft #6166 at 21f3a51a3, not on main), owed below until that lands. The authority
+  was its own pattern (`[A-Za-z0-9._:-]{1,64}`), wider than what the sandbox Worker holds a
+  lease's authority to (`sandbox/src/control.ts`, the contract's): now that one.
 - **`sandbox.ts`, 31**: a value shown in a log only in a contract code's shape: shown,
   `CODE_SHOWN` (32).
 - **`sessions.ts`, 32 and 512**: a session cookie's width. The object mints it (32 random
   bytes, base64url) and reads it only by its hash's row: any other value finds no row and is
-  refused alike. No fact; removed. The doors hold the same width on the cookie they forward,
-  in the doors' slice's session module.
+  refused alike. No fact; removed. The doors' slice removed the same width on the cookie it
+  forwards, in its session module (#6166).
 - **`wakes.ts`, 15**: a `Retry-After` in seconds, `delay-seconds = 1*DIGIT` (RFC 9110
   §10.2.3), no width; a value too large for a number is not finite and read as none. No fact;
   removed.
 
 ## Untangle check
 
-To be filled as built.
+- Found: 63 literal caps in the owner's twenty-one files at 33580e163 (the guard's net). Three
+  copies of one UTC-day function (`backup.ts`, `money.ts`, `sandbox-time.ts`); a copy of the
+  files plane's `GET_READS` (`files.ts` `BATCH_CHUNKS`) and of the contract's `AUTHORITY`
+  (`sandbox-time.ts`); twins of frozen SQL widths spelled as figures (`archive.ts`,
+  `connections.ts`, `files.ts`, `sandbox-time.ts`) and of `KEY_NAME_MAX` (`grants.ts`); an
+  HTTP status's range three times (`ledger.ts`, `egress.ts`, the frozen SQL); widths on values
+  only looked up or hashed (a room, a parent, a send id, a cookie, a cursor, a Retry-After, a
+  history op's 32, cron digits, an outcome's reason, an E2B event's and execution's id); a dead
+  cut (`displayName`); the owner-bound guard reading widths from source text and spelling a
+  display name's and a disabling reason's widths (the reason at 64, below its 200).
+- Fixed: each named, written with no figure, or removed as Research says; one helper for the
+  UTC day (`clock.ts`); the copies gone; the guard reads every width by name and costs a
+  room and a parent at what is kept. The audit's names row, two frozen rows and Not caps
+  changed with them; the worst case is restated (4,589,940,507 bytes, 45.90%).
+- Left, owed below: `actions.ts`' tool name (the rest's TOOL_MATCHER research), `ledger.ts`'
+  source ref (the rest's name for its binding twin), `sandbox-time.ts`' sandbox id (the doors'
+  `SANDBOX_ID_CHARS`, #6166).
+- The diff adds no hidden link, needless link, surplus or special case: each width it adds is
+  a constant its guard ties or the audit lists, each in one place, and no export for a test.

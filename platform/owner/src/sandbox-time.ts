@@ -340,7 +340,7 @@ export class SandboxTime {
 }
 
 /** A billed event as the doors handed it, checked whole: anything else fails loudly. */
-export function billedEvent(value: unknown): BilledEvent {
+function billedEvent(value: unknown): BilledEvent {
   // An event's and an execution's id are kept by no column (the execution only as its
   // digest); a sandbox's is (`sandbox_live`).
   const id = (v: unknown) => typeof v === "string" && /^[A-Za-z0-9._:-]+$/.test(v);
