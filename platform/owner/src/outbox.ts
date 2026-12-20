@@ -10,19 +10,24 @@
  * back (`outboxAnswer`). So a ring grants nothing: one naming this owner, from wherever it
  * came, carries this owner's own messages and no one else's.
  *
- * Rings run at once and side by side (the queue's consumers scale with its backlog), so each
- * read hands out only the messages no read handed out before, and marks them, in its unit
- * (`read`): a message is carried by one ring at a time, and K posts cost their recipients K
- * carries, never K(K+1)/2. A read also drops each row no act of this instance waits on (its
- * act's instance ended, so no answer reaches it), so such a row is neither carried nor kept.
- * The act registers its wait in the unit that writes its row, so no read finds one between.
+ * Rings run at once and side by side (the queue's consumers scale with its backlog), so a
+ * read hands out each message under a lease, in its unit (`read`): the messages whose lease
+ * has run out (or that none took yet), each leased again for `CARRY_LEASE_MS`. While a lease
+ * holds, no other read hands its message out, so a message is carried by one ring at a time,
+ * and K posts cost their recipients K carries, never K(K+1)/2. Once it runs out with no answer
+ * back (the ring that read it failed, or its answer back did not land), the next read takes it
+ * again: the postmaster retries a ring whose read or answer back failed once the lease has run
+ * out (`postmaster/src/index.ts`), so the retry carries what it failed on. A read also drops
+ * each row no act of this instance waits on (its act's instance ended, so no answer reaches
+ * it), so such a row is neither carried nor kept. The act registers its wait in the unit that
+ * writes its row, so no read finds one between.
  *
- * The queue delivers at least once, so a message may still be carried twice. Its answer lands
- * once: the first takes the act's waiter in this instance, handing it the answer, and deletes
- * its row; a second finds no waiter and is dropped (`taken: false`). The doors carried here
- * are reads, so a second carry changes nothing at the recipient; the recipient's own dedupe
- * of a visitor's write, on (sender, id) in that write's unit, is its first sender's
- * (`package-directory-2.md`, Owed).
+ * A message may still be carried twice: the queue delivers at least once, and a ring's carries
+ * may outlast the lease. Its answer lands once: the first takes the act's waiter in this
+ * instance, handing it the answer, and deletes its row; a second finds no waiter and is dropped
+ * (`taken: false`). The doors carried here are reads, so a second carry changes nothing at the
+ * recipient; the recipient's own dedupe of a visitor's write, on (sender, id) in that write's
+ * unit, is its first sender's (`package-directory-2.md`, Owed).
  *
  * The act waits on its answer at most `POST_WAIT_MS`, a liveness bound, then deletes its row
  * whatever came of it: a message never answered fails its act loudly (`unavailable`), its own
@@ -32,10 +37,10 @@
  */
 import { randomHex } from "../../contract/src/ids";
 import { CLIENT_WAIT_MS, MAX_LIST } from "../../contract/src/limits";
-import { type Posted, postAnswer } from "../../contract/src/postmaster";
+import { CARRY_LEASE_MS, type Posted, postAnswer } from "../../contract/src/postmaster";
 import type { OwnerMessage } from "../../contract/src/queues";
 import { Refusal } from "../../contract/src/refusal";
-import { inTime } from "./clock";
+import { clockMs, inTime } from "./clock";
 import { type Call, type DoorUnits, namedOwner, type ObjectReads } from "./door";
 
 /**
@@ -115,8 +120,9 @@ export class Outbox {
   }
 
   /**
-   * In a unit: the messages waiting that no read handed out yet, in the order they were posted,
-   * each marked handed out; each row no act of this instance waits on, dropped.
+   * In a unit: the messages waiting whose lease has run out (or that none took yet), in the
+   * order they were posted, each leased again for `CARRY_LEASE_MS`; each row no act of this
+   * instance waits on, dropped.
    */
   read(): Posted[] {
     for (const { id } of this.#sql.exec<{ id: string }>("SELECT id FROM outbox").toArray()) {
@@ -124,10 +130,12 @@ export class Outbox {
         this.#sql.exec("DELETE FROM outbox WHERE id = ?", id);
       }
     }
+    const now = clockMs();
     const messages = this.#sql.exec<{ id: string; recipient: string; door: string }>(
-      "SELECT id, recipient, door FROM outbox WHERE carried = 0 ORDER BY rowid").toArray()
-      .map(({ id, recipient, door }) => ({ id, recipient, door }));
-    this.#sql.exec("UPDATE outbox SET carried = 1 WHERE carried = 0");
+      "SELECT id, recipient, door FROM outbox WHERE leased_until <= ? ORDER BY rowid", now)
+      .toArray().map(({ id, recipient, door }) => ({ id, recipient, door }));
+    this.#sql.exec("UPDATE outbox SET leased_until = ? WHERE leased_until <= ?",
+                   now + CARRY_LEASE_MS, now);
     return messages;
   }
 

@@ -13,22 +13,28 @@
  * calling itself or the platform). It names a recipient's object only when the platform's
  * record (`contract/src/owner-record.ts`, the owner directory) holds an owner it admitted under
  * that name, so a visit makes no object, and no storage, under a name no owner holds: one
- * the platform never admitted, or erased, is refused `not_found` (`NO_OWNER`) in the same
- * words. Which doors take a visitor, and what a visitor may do there, is the recipient's own
+ * the platform never admitted, erased, or discarded at the import (its record deleted), is
+ * refused `not_found` (`NO_OWNER`) in the same words. Which doors take a visitor, and what a visitor may do there, is the recipient's own
  * steps' (`owner/doors.json`), so it carries any door of the contract that takes a binding.
  *
  * It answers the sender with the recipient's answer or refusal, unchanged (Fact 8). A carry
  * that fails with no refusal (an outage, a disconnect) is logged and answered `unavailable`
- * (`CARRY_FAILED`), that message's alone, and the rest of the outbox is carried. Only a failed
- * read of the outbox, or of an answer back, retries the ring (the queue's own): the sender
- * hands each message to one read alone (`outbox.ts`), and takes its first answer alone.
+ * (`CARRY_FAILED`), that message's alone, and the rest of the outbox is carried. An answer back
+ * that fails is logged and the rest are still carried and answered; then, as for a read of the
+ * outbox that fails, the queue retries the ring once a read's lease has run out
+ * (`CARRY_LEASE_MS`): the sender leases each message it hands out to that read alone, and hands
+ * out again one whose lease ran out with no answer back (`outbox.ts`), so the retried ring
+ * carries what this one failed on. The sender takes a message's first answer alone. A ring the
+ * queue has retried as often as it does (its `max_retries`) leaves what it failed on to its
+ * act's wait, which fails it loudly (`unavailable`).
  */
 import {
   handBinding, PLATFORM_CALLER, postmasterBinding, visitorBinding,
 } from "../../contract/src/binding";
 import { doorTable, UNBOUND_DOORS } from "../../contract/src/doors";
 import {
-  CARRY_FAILED, NO_OWNER, outboxRead, type PostAnswer, type Posted, refusedAnswer,
+  CARRY_FAILED, CARRY_LEASE_MS, NO_OWNER, outboxRead, type PostAnswer, type Posted,
+  refusedAnswer,
 } from "../../contract/src/postmaster";
 import { readOwner } from "../../contract/src/owner-record";
 import { ownerMessage } from "../../contract/src/queues";
@@ -64,21 +70,32 @@ async function carried(env: PostmasterEnv, sender: string, message: Posted):
   }
 }
 
-/** The ring of `sender`: each message its outbox holds, carried and answered back. */
-async function rung(env: PostmasterEnv, sender: string): Promise<void> {
+/**
+ * The ring of `sender`: each message its outbox hands out, carried and answered back; whether
+ * every answer landed. A failed read throws; a failed answer back is logged, and the rest go on.
+ */
+async function rung(env: PostmasterEnv, sender: string): Promise<boolean> {
   const binding = handBinding("postmaster", postmasterBinding({
     owner: sender, caller: PLATFORM_CALLER, origin: null, postmaster: true }));
   const outbox = env.OWNER.getByName(sender);
+  let landed = true;
   for (const message of outboxRead(await outbox.outboxRead(binding))) {
-    await outbox.outboxAnswer(binding, await carried(env, sender, message));
+    const answer = await carried(env, sender, message);
+    try {
+      await outbox.outboxAnswer(binding, answer);
+    } catch (error) {
+      console.error(`the answer to ${sender}'s message ${message.id} did not land`, error);
+      landed = false;
+    }
   }
+  return landed;
 }
 
 export default Object.freeze({
   /**
    * The ring queue's batch: each ring's outbox carried. A ring out of shape is dropped
-   * loudly, never guessed at; one whose outbox could not be read, or answered, is retried by
-   * the queue.
+   * loudly, never guessed at; one whose outbox could not be read, or an answer back of which
+   * did not land, is retried by the queue once a read's lease has run out.
    */
   async queue(batch: MessageBatch<unknown>, env: PostmasterEnv): Promise<void> {
     for (const message of batch.messages) {
@@ -90,12 +107,16 @@ export default Object.freeze({
         message.ack();
         continue;
       }
+      let landed = false;
       try {
-        await rung(env, sender);
-        message.ack();
+        landed = await rung(env, sender);
       } catch (error) {
-        console.error("a ring's outbox was not carried; the queue tries again", error);
-        message.retry();
+        console.error("a ring's outbox was not read", error);
+      }
+      if (landed) {
+        message.ack();
+      } else {
+        message.retry({ delaySeconds: CARRY_LEASE_MS / 1000 });
       }
     }
   },

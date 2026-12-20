@@ -37,7 +37,9 @@ Not listed, since none refuses or truncates what a user does:
   request timeout, Claude Code's per-request timer, ChatGPT's connectors as reported), well
   within which every wait a call meets answers, a message to another owner's wait on the
   postmaster among them (`POST_WAIT_MS`, half of it: past it the postmaster is down, and the
-  act fails loudly, `unavailable`, rather than outwait its client);
+  act fails loudly, `unavailable`, rather than outwait its client), and a read's lease on a
+  message it hands out (`CARRY_LEASE_MS`, a third of that wait: past it the next read, a
+  retried ring's, takes the message again);
 - **page**: pages a read returns, which the caller pages past, and the batches a call or a pass
   takes, the rest in the next: a pull, a mailbox or history read, a file list, a receipts list,
   a chunk read, a run door's wait;
@@ -668,6 +670,7 @@ added later too, so a record is listed by name only where every field it may hol
 | `contract/src/operator-message.ts` | `LOCATE_PAGE` | page |
 | `contract/src/operator-message.ts` | `OPERATOR_VERSION` | protocol |
 | `contract/src/operator-message.ts` | `OPERATOR_WINDOW_S` | timing |
+| `contract/src/postmaster.ts` | `CARRY_LEASE_MS` | timing |
 | `owner/src/policy.ts` | `POLICY_LIMITS.receiptsListed` | page |
 | `contract/src/refusal.ts` | `REFUSED`, `QUIET_REFUSED`, `QUIET_INVALID` | protocol |
 | `contract/src/refusal.ts` | `BAD_GATEWAY` | protocol |

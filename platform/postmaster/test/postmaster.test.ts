@@ -14,7 +14,7 @@ import { describe, expect, it } from "vitest";
 import { OPEN_RECORD } from "../../ci/fixtures";
 import { type Binding, PLATFORM_CALLER } from "../../contract/src/binding";
 import type { OwnerDoors } from "../../contract/src/owner-doors";
-import { CARRY_FAILED, NO_OWNER } from "../../contract/src/postmaster";
+import { CARRY_FAILED, CARRY_LEASE_MS, NO_OWNER } from "../../contract/src/postmaster";
 import { putOwner } from "../../contract/src/owner-record";
 import { QUEUES } from "../../contract/src/queue-names";
 import { refusalOf } from "../../contract/src/refusal";
@@ -145,12 +145,14 @@ function stand(outboxes: Readonly<Record<string, readonly unknown[]>>,
   return { env: { OWNER: objects, DIRECTORY: directory } as unknown as PostmasterEnv, calls };
 }
 
-/** A batch of rings, each recording whether it was acked or retried. */
+/** A batch of rings, each recording whether it was acked or retried, and after how long. */
 function batch(...bodies: unknown[]) {
   const settled: string[] = [];
   const messages = bodies.map((body, index) => ({
     id: String(index), timestamp: new Date(), attempts: 1, body,
-    ack: () => settled.push(`ack ${index}`), retry: () => settled.push(`retry ${index}`),
+    ack: () => settled.push(`ack ${index}`),
+    retry: (options?: QueueRetryOptions) =>
+      settled.push(`retry ${index} after ${options?.delaySeconds}`),
   }));
   return { rings: { queue: QUEUES.POSTMASTER, messages, ackAll: () => undefined,
                     retryAll: () => undefined } as unknown as MessageBatch<unknown>, settled };
@@ -198,20 +200,25 @@ describe("the postmaster's queue", () => {
       .toEqual([{ id: "m1", refused: { code: "invalid", message: "invalid visitor binding" } }]);
   });
 
-  it("carries the rest of an outbox past a message whose carry failed, answering that one " +
-     "unavailable, and retries a ring only for its outbox's read or an answer back", async () => {
+  it("carries the rest of an outbox past a message whose carry or answer back failed, and " +
+     "retries a ring only for its outbox's read or an answer back, once its lease runs out",
+     async () => {
+    let lost = 1;
     const { env: stood, calls } = stand({
       "user_a": [{ id: "m1", recipient: "user_x", door: "publishedPackages" },
                  { id: "m2", recipient: "user_b", door: "publishedPackages" }],
-      "user_c": [{ id: "m3", recipient: "user_b", door: "publishedPackages" }],
-    }, (owner, door) => owner === "user_x" || (owner === "user_c" && door === "outboxAnswer"));
+      "user_c": [{ id: "m3", recipient: "user_b", door: "publishedPackages" },
+                 { id: "m4", recipient: "user_b", door: "publishedPackages" }],
+    }, (owner, door) => owner === "user_x"
+      || (owner === "user_c" && door === "outboxAnswer" && lost-- > 0));
     const { rings, settled } = batch({ owner: "user_a" }, { owner: "user_c" });
     await postmaster.queue(rings, stood);
-    expect(settled).toEqual(["ack 0", "retry 1"]);
+    expect(settled).toEqual(["ack 0", `retry 1 after ${CARRY_LEASE_MS / 1000}`]);
     expect(calls.filter((call) => call.door === "outboxAnswer").map((call) => call.args[1]))
       .toEqual([{ id: "m1", refused: { code: "unavailable", message: CARRY_FAILED } },
                 { id: "m2", answer: { read: "user_b" } },
-                { id: "m3", answer: { read: "user_b" } }]);
+                { id: "m3", answer: { read: "user_b" } },
+                { id: "m4", answer: { read: "user_b" } }]);
   });
 
   it("drops a ring out of shape, and retries one whose outbox it could not carry", async () => {
@@ -220,7 +227,8 @@ describe("the postmaster's queue", () => {
     const { rings, settled } = batch({ owner: "user_a", extra: 1 }, "user_a",
                                      { owner: "user_a" }, { owner: "user_c" });
     await postmaster.queue(rings, stood);
-    expect(settled).toEqual(["ack 0", "ack 1", "retry 2", "retry 3"]);
+    expect(settled).toEqual(["ack 0", "ack 1", `retry 2 after ${CARRY_LEASE_MS / 1000}`,
+                             `retry 3 after ${CARRY_LEASE_MS / 1000}`]);
     expect(calls.map((call) => call.door)).toEqual(["outboxRead", "outboxRead"]);
   });
 });

@@ -21,7 +21,8 @@
  *   admits an owner the old stack never admitted (`absent`), nor a withheld one.
  * - `wipe`: one `discard` message an owner whose index is still staged (`importDiscard`: no
  *   tombstone, no erased record, no issuer's deletion), each answer's namespace kept in the
- *   record; then the directory's `o:rehearsal-<run>-` records deleted and the staging
+ *   record (the doors delete each one's `o:` record before its wipe); then any
+ *   `o:rehearsal-<run>-` record the directory still lists deleted, and the staging
  *   bucket's `<run>/` objects; then the proof: the `o:rehearsal-<run>-` listing, the `<run>/`
  *   listing, and each discarded namespace's listing in the files bucket, each empty. Durable
  *   Objects keep a point-in-time copy for 30 days (`owner/src/erasure.ts`), recoverable by
@@ -412,8 +413,9 @@ async function stagedIndexes(window: Window, prefix: string):
 
 /**
  * `wipe`: each owner whose index is still staged discarded (its namespace kept in the record,
- * so a run again proves it too), then the rehearsal's `o:` records and the staging prefix
- * deleted, then each listing read and proved empty. It refuses first, changing nothing, while
+ * so a run again proves it too, and its `o:` record deleted by the doors before its wipe), then
+ * any of the rehearsal's `o:` records left (a discard by doors from before they deleted it)
+ * and the staging prefix deleted, then each listing read and proved empty. It refuses first, changing nothing, while
  * the run's staging holds an index its `out` names no bundle of (the run bundled again, on a
  * new host, since it staged it): deleting it would leave that owner's data with no index, so
  * `close` would read it as discarded.

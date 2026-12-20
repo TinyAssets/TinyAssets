@@ -7,6 +7,7 @@
  * what that owner's own outbox holds, each message as that owner visiting its recipient.
  */
 import { keyed } from "./checks.ts";
+import { CLIENT_WAIT_MS } from "./limits.ts";
 import { Refusal, refusalOf } from "./refusal.ts";
 
 /**
@@ -48,6 +49,17 @@ export function outboxRead(value: unknown): readonly Posted[] {
  */
 export const NO_OWNER = "no owner the platform admitted has that name";
 export const CARRY_FAILED = "the postmaster could not carry this message; ask again";
+
+/**
+ * How long a read's hand-out of a message holds (`owner/src/outbox.ts` `read`): no other read
+ * hands it out again until it runs out, so a message is carried by one ring at a time; then the
+ * next read takes it again, the one a ring retried for an answer back that did not land, which
+ * the postmaster asks the queue for once this has run out (`postmaster/src/index.ts`). A third
+ * of an act's wait on its answer (`POST_WAIT_MS`, half the shortest client wait), so a retried
+ * ring answers inside that wait; a ring's carries that outlast it may carry a message twice,
+ * which its answer's dedupe absorbs. In whole seconds, as the queue delays a retry.
+ */
+export const CARRY_LEASE_MS = CLIENT_WAIT_MS / 6;
 
 /** A refusal as it crosses back: every field `Refusal` keeps. */
 export interface RefusedAnswer {

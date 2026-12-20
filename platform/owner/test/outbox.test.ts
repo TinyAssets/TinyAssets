@@ -2,8 +2,10 @@
  * The outbox (`src/outbox.ts`; ADR-032 d2, `package-directory-2.md`), as the postmaster meets
  * it: an act's message posted to it, the ring naming this owner alone, the message read and
  * answered under the postmaster's own binding, the act taking its first answer, or its
- * refusal, unchanged, once; each message handed to one read alone, and none whose act is gone;
- * and its doors taking the postmaster alone. The test is the postmaster here: the postmaster's
+ * refusal, unchanged, once; each message handed to one read while its lease holds, then to the
+ * next, and none whose act is gone; and its doors taking the postmaster alone. The test is the
+ * postmaster here, but for one case, which runs the postmaster's own queue handler against
+ * this outbox, to show a ring retried for a lost answer back carry it again; the postmaster's
  * own suite carries one through the queue.
  */
 import { env, runInDurableObject } from "cloudflare:test";
@@ -12,7 +14,10 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { until } from "../../ci/workerd";
 import { type Binding, PLATFORM_CALLER } from "../../contract/src/binding";
 import { MAX_LIST } from "../../contract/src/limits";
+import { CARRY_LEASE_MS } from "../../contract/src/postmaster";
 import { QUEUES } from "../../contract/src/queue-names";
+import postmasterWorker from "../../postmaster/src/index";
+import type { PostmasterEnv } from "../../postmaster/src/env";
 import { POST_WAIT_MS } from "../src/outbox";
 import { rig, type Rig } from "./ledger-support";
 import { failure } from "./support";
@@ -91,8 +96,8 @@ describe("the outbox", () => {
     expect(await settled).toBeNull();
   });
 
-  it("hands each message to one read alone, and none whose act is gone, which it drops",
-     async () => {
+  it("hands each message to one read while its lease holds, then to the next, and none whose " +
+     "act is gone, which it drops", async () => {
     const r = await rig();
     // A row no act of this instance waits on: its act's instance ended, so no answer reaches it.
     await r.sql("INSERT INTO outbox (id, recipient, door) VALUES (?, ?, ?)", "f".repeat(32),
@@ -103,9 +108,58 @@ describe("the outbox", () => {
     // A second ring's read, while the first carries it: nothing to carry twice.
     expect(await waiting(r)).toEqual([]);
     expect(await rows(r)).toBe(1);
+    // Its lease run out with no answer back: the next read takes it again.
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + CARRY_LEASE_MS });
+    expect(await waiting(r)).toEqual([message]);
+    expect(await waiting(r)).toEqual([]);
     expect(await r.stub.outboxAnswer(postmaster(r), { id: message.id, answer: DIRECTORY }))
       .toEqual({ taken: true });
     expect(await listed).toEqual(DIRECTORY);
+    expect(await rows(r)).toBe(0);
+  });
+
+  it("takes back a message whose answer did not land: an answer back fails once, then the " +
+     "retried ring answers both acts", async () => {
+    const r = await rig();
+    const first = r.stub.packageList(r.bind(null), { owner: "user_first" });
+    const second = r.stub.packageList(r.bind(null), { owner: "user_second" });
+    await until(async () => await rows(r) === 2, "both acts' messages");
+    // The postmaster itself, reaching this owner's real outbox, whose first answer back is
+    // lost; each recipient answers its own listing.
+    let lost = 1;
+    const objects = {
+      getByName: (name: string) => name === r.owner ? {
+        outboxRead: (binding: Binding) => r.stub.outboxRead(binding),
+        outboxAnswer: async (binding: Binding, answer: unknown) => {
+          if (lost-- > 0) {
+            throw new Error("the answer back was lost");
+          }
+          return r.stub.outboxAnswer(binding, answer);
+        },
+      } : { publishedPackages: async () => ({ packages: [{ package: name, description: "" }],
+                                                refused: [] }) },
+    };
+    const stood = { OWNER: objects, DIRECTORY: { get: async () => ({ s: "admitted", t: 1 }) } };
+    const ring = async () => {
+      const settled: string[] = [];
+      await postmasterWorker.queue({ queue: QUEUES.POSTMASTER, messages: [{
+        id: "0", timestamp: new Date(), attempts: 1, body: { owner: r.owner },
+        ack: () => settled.push("ack"),
+        retry: (options?: QueueRetryOptions) => settled.push(`retry ${options?.delaySeconds}`),
+      }] } as unknown as MessageBatch<unknown>, stood as unknown as PostmasterEnv);
+      return settled;
+    };
+    const listingOf = (name: string) => ({ packages: [{ package: name, description: "" }],
+                                           refused: [] });
+    expect(await ring()).toEqual([`retry ${CARRY_LEASE_MS / 1000}`]);
+    expect(await second).toEqual(listingOf("user_second"));
+    // Another ring before the lease runs out: the lost answer's message is still leased.
+    expect(await ring()).toEqual(["ack"]);
+    expect(await rows(r)).toBe(1);
+    // The retried ring, delivered once the lease has run out, carries it again.
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + CARRY_LEASE_MS });
+    expect(await ring()).toEqual(["ack"]);
+    expect(await first).toEqual(listingOf("user_first"));
     expect(await rows(r)).toBe(0);
   });
 
