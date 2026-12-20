@@ -237,5 +237,25 @@ owner's declared endpoint, #6120, the thirteenth), each ok with `mcp: "answered"
 that run's `passed-json` artifact byte for byte; `sandbox/wrangler.jsonc` pins the tag;
 `platform.json` `forward.changes` gains its eighth entry, the sixth naming the sandbox (`-f6`).
 
-- [ ] live: the next stage deploy runs its pair check on s3f36f8dae01ad1cd and deploys the
-  sandbox at 100% at once, marked `-f6`; the canary's full run then ends `completed`.
+- [x] live: the next stage deploy runs its pair check on s3f36f8dae01ad1cd and deploys the
+  sandbox at 100% at once, marked `-f6`; the canary's full run then ends `completed`. Done
+  (run 50550759829 on main 39382b672: the pair passed its standing checks, the sandbox served
+  at 100% at once as `-f6`, and the canary's full run 50552208881 passed).
+
+## The pin to s5b3331b3841fc566 (2026-12-20)
+
+`fsafe.ts` `commit` lets its temp file go where its close or rename is refused, so the sync's
+own `committed` went (#6149, `fsafe-commit-temp.md`), and the contract's frozen widths are
+named as frozen bounds, their code caps removed (#6150, `limits-literals-frozen.md`). Both are
+in the image's install bundle, so the image's tag moved. `sandbox-template.yml mode=build` on
+main 303d1606f (run 50562968932) built `tinyassets-sandbox:s5b3331b3841fc566` and passed every
+standing check: `door-probe` (485 ms, its forwarded leg 295 ms), three logins, the `egress`
+sandbox's `edge`, `hold` and `held` (`held_ms` 505), and all thirteen route probes, each ok
+with `mcp: "answered"`. The pair is
+`tinyassets-sandbox:s5b3331b3841fc566-r16c189b37246ca15-pc733b5fecdd89240`. `passed.json` is
+that run's `passed-json` artifact byte for byte; `sandbox/wrangler.jsonc` pins the tag;
+`platform.json` `forward.changes` gains its ninth entry, the seventh naming the sandbox
+(`-f7`).
+
+- [ ] live: the next stage deploy runs its pair check on s5b3331b3841fc566 and deploys the
+  sandbox at 100% at once, marked `-f7`; the canary's full run then ends `completed`.
