@@ -16,6 +16,7 @@ import {
   ownerObject, rows, setFiles, storesOn,
 } from "./support";
 import { PLACE_BYTES } from "../../contract/src/limits";
+import { NAME_CHARS } from "../../contract/src/text";
 import { Refusal } from "../../contract/src/refusal";
 import { migrate } from "../../contract/src/migrate";
 import type { OwnerDO } from "../src/owner-do";
@@ -348,6 +349,15 @@ describe("the primitive's history", () => {
                                                           undefined, 10)))
       .rows.map((row) => [row.row_id, row.deleted]))
       .toEqual([["a", true], ["b", true], ["a", false], ["c", false]]);
+  });
+
+  it("names a change by a name as wide as the contract's names, and no wider", async () => {
+    const o = await ownerObject();
+    const op = (width: number) => write(o, "bob", { row_id: "a", body: "1",
+                                                    history_op: "o".repeat(width) });
+    expect((await op(NAME_CHARS)).revision).toBe(1);
+    expect((await failure(() => op(NAME_CHARS + 1))).message)
+      .toBe(`history_op is a name of at most ${NAME_CHARS} characters`);
   });
 
   it("is bounded in bytes, oldest first, and a key with no entry left is made again new",

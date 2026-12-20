@@ -94,7 +94,9 @@ import { agentOfFile } from "../../contract/src/agent-definition";
 import { apiKeyOrigin, nativeId } from "../../contract/src/binding";
 import { clock } from "./clock";
 import type { Origin, Source } from "../../contract/src/binding";
-import { AGENT_ID, codePoints, printable, utf8Bytes, utf8Decoder } from "../../contract/src/text";
+import {
+  AGENT_ID, codePoints, printable, RETRY_KEY_CHARS, utf8Bytes, utf8Decoder,
+} from "../../contract/src/text";
 import { sha256Hex } from "../../contract/src/digest";
 import { canonical } from "../../contract/src/canonical";
 import { keyed, whole } from "../../contract/src/checks";
@@ -112,7 +114,9 @@ import {
 import { changeCursor, ROOM_PREFIX } from "./collections";
 import { jsonBytes } from "../../contract/src/encoded";
 import { exported } from "./export";
-import { NOT_AN_AGENT, Refusal, type RefusalCode } from "../../contract/src/refusal";
+import {
+  HTTP_STATUS_LEAST, HTTP_STATUS_MOST, NOT_AN_AGENT, Refusal, type RefusalCode,
+} from "../../contract/src/refusal";
 import type { OwnerStorage } from "./gate";
 import {
   agentsPage, asIs, bodied, contentsOf, type Cut, fitPage, headChars, heads, headWindow,
@@ -156,7 +160,25 @@ function membersKey(a: string, b: string): string {
  * pair's room is named (`agents_list`) before it is made, and found again by its members.
  */
 export function pairRoom(a: string, b: string): string {
-  return "rm_" + sha256Hex(`tinyassets-room\0${membersKey(a, b)}`).slice(0, 32);
+  return "rm_" + sha256Hex(`tinyassets-room\0${membersKey(a, b)}`).slice(0, ROOM_HEX);
+}
+
+/** A pair's room id's hex, after `rm_`, as a minted id's. */
+const ROOM_HEX = 32;
+/** An agent's display name, in code points: costed at it (`owner-bound.test.ts`). */
+export const DISPLAY_NAME_CHARS = 80;
+/** The reason the owner gives an agent's disabling, in code points, as its row keeps it. */
+export const DISABLE_REASON_CHARS = 200;
+
+/**
+ * An id a caller gives for something the object keeps (a room, a parent message): looked up
+ * as given, so no width of its own; one that names nothing is refused where it is looked up.
+ */
+function lookedUp(value: unknown, what: string): string {
+  if (typeof value !== "string" || value === "") {
+    throw new Refusal("invalid", `${what} is required`);
+  }
+  return value;
 }
 
 /**
@@ -238,7 +260,7 @@ const OPEN = "state IN ('pending', 'rate_limited')";
 /** The states a wake never leaves: its outcome is known, or unknown and never replayed. */
 const SETTLED: readonly string[] = Object.freeze(["sent", "unknown", "failed", "suppressed"]);
 const KEY_ID = HEX16;
-const REASON = /^[a-z_]{1,32}$/;
+const REASON = /^[a-z_]+$/;
 const SECRETISH = /(ta_key_|bearer|eyJ|sk-|sk_|https?[:/]|token[=:])/i;
 const LONE_SURROGATE = /\p{Cs}/u;
 
@@ -744,10 +766,11 @@ function rings(agent: Agent): boolean {
 
 /** An outside agent's display name: untrusted metadata, never a place to keep a secret. */
 export function displayName(value: unknown): string {
-  if (typeof value !== "string" || codePoints(value) > 80 || SECRETISH.test(value)) {
+  if (typeof value !== "string" || codePoints(value) > DISPLAY_NAME_CHARS
+      || SECRETISH.test(value)) {
     return "";
   }
-  return Array.from(value.replace(/[^\p{L}\p{N}_ .-]/gu, "").trim()).slice(0, 80).join("");
+  return value.replace(/[^\p{L}\p{N}_ .-]/gu, "").trim();
 }
 
 /** A binder's origin: null (the owner) or exactly a 64-hex client and family. */
@@ -806,7 +829,7 @@ export function outcome(value: unknown): Outcome {
   if (!states.includes(given["state"] as string)
       || !keys.every((k) => ["state", "status", "retry_after", "reason", "accepted"].includes(k))
       || ("accepted" in given && (typeof given["accepted"] !== "boolean" || given["state"] !== "rate_limited"))
-      || ("status" in given && !whole(given["status"], 100, 599))
+      || ("status" in given && !whole(given["status"], HTTP_STATUS_LEAST, HTTP_STATUS_MOST))
       || ("retry_after" in given && given["retry_after"] !== null && typeof given["retry_after"] !== "number")
       || ("reason" in given && (typeof given["reason"] !== "string" || !REASON.test(given["reason"])))) {
     throw new Refusal("invalid", "invalid wake outcome");
@@ -1389,7 +1412,7 @@ export class Ledger {
    * erased.
    */
   disable(agentId: string, reason: unknown, now: number = clock()): Agent {
-    printable(reason, 200, "reason");
+    printable(reason, DISABLE_REASON_CHARS, "reason");
     const sql = this.#sql;
     return this.#storage.transactionSync(() => {
       if (this.agent(agentId) === undefined) {
@@ -1630,7 +1653,7 @@ export class Ledger {
    */
   recipient(actor: Actor, roomId: unknown):
       { id: string; native: string | null; outside: boolean } {
-    const { members } = this.#room(printable(roomId, 128, "room_id"), actor);
+    const { members } = this.#room(lookedUp(roomId, "room_id"), actor);
     const sender = this.#sender(actor, members);
     const to = members.find((m) => m !== sender)!;
     return { id: to.id, native: to.kind === "native" ? to.native.agent : null,
@@ -1671,9 +1694,9 @@ export class Ledger {
                              kind: string; sender: string; recipient: string;
                              parent: StoredMessage | undefined; parentArchived: boolean;
                              stored: boolean } {
-    const room = printable(roomId, 128, "room_id");
-    const cmid = printable(clientMessageId, 128, "client_message_id");
-    const parentKey = parentId === null ? null : printable(parentId, 128, "parent_id");
+    const room = lookedUp(roomId, "room_id");
+    const cmid = printable(clientMessageId, RETRY_KEY_CHARS, "client_message_id");
+    const parentKey = parentId === null ? null : lookedUp(parentId, "parent_id");
     const sha = sha256Hex(body);
     const sql = this.#sql;
     const { members, stored } = this.#room(room, origin);

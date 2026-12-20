@@ -259,6 +259,11 @@ export const REDIRECT_URI_MAX = 2048;
 /** A connection's display name, the owner's, in characters (`owner/src/connections.ts`). */
 export const CONNECTION_NAME_CHARS = 128;
 /**
+ * A connection's provider, as its record names it, in characters (`owner/src/connections.ts`
+ * `PROVIDER`): the name a model call's provider goes by.
+ */
+export const PROVIDER_CHARS = 64;
+/**
  * An agent's id, in characters (`text.ts` `AGENT_ID`): its directory's name under
  * `/workspace/agents/`, kept by its runs, conversations, schedules, receipts and vendors'
  * limits, a native agent's row and an outside client's agent.
@@ -286,6 +291,8 @@ export const INBOUND_SECRET_MAX = 4096;
 export const INBOUND_ROUTE_MAX = 160;
 /** The characters a notice's detail keeps (`owner/src/notices.ts`). */
 export const NOTICE_DETAIL = 1024;
+/** The archive lane's last error, as the ledger's usage row keeps it (`owner/src/archive.ts`). */
+export const ARCHIVE_ERROR_CHARS = 200;
 /** A stored file path's UTF-8 bytes at most (`owner/src/paths.ts`), a starter receipt's too. */
 export const MAX_PATH_BYTES = 4096;
 /** A grant's scopes' JSON, in UTF-8 bytes, as its row keeps it (`GRANT_LIMITS`). */

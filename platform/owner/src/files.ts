@@ -219,8 +219,6 @@ function bands(live: boolean, limits: FileLimits): { keep: number; cap: number |
 }
 /** Rows one alarm run prunes or expires per kind, and paths it re-marks for retention. */
 const HOUSEKEEPING_BATCH = 500;
-/** The chunks one `FILES` call moves, `BATCH_BYTES` in whole chunks: a chunk read's most. */
-export const BATCH_CHUNKS = BATCH_BYTES / CHUNK_BYTES;
 /** Open upload intents, and the chunks they hold in all. */
 export const MAX_OPEN_INTENTS = 64;
 export const MAX_HELD_CHUNKS = 20_000;
@@ -3060,19 +3058,32 @@ export function whole(value: unknown, what: string, fallback: number, high: numb
 
 /**
  * A search's `next_cursor`: the stored path it resumes after, as base64url, an
- * opaque token at most 5,462 characters with nothing to escape, so a path of escaped
- * characters never makes an answer too wide to go on.
+ * opaque token with nothing to escape, so a path of escaped characters never makes an answer
+ * too wide to go on.
  */
 function pathCursor(path: string): string {
   return Buffer.from(path, "utf8").toString("base64url");
 }
 
+/** A path's widest cursor: `MAX_PATH_BYTES` as base64url, four characters a 3 bytes begun. */
+const PATH_CURSOR_CHARS = (4 * MAX_PATH_BYTES + 2 - (4 * MAX_PATH_BYTES + 2) % 3) / 3;
+const PATH_CURSOR = new RegExp(`^[A-Za-z0-9_-]{1,${PATH_CURSOR_CHARS}}$`);
+
 function cursorPath(cursor: unknown): string {
-  if (typeof cursor !== "string" || !/^[A-Za-z0-9_-]{1,5462}$/.test(cursor)) {
+  if (typeof cursor !== "string" || !PATH_CURSOR.test(cursor)) {
     throw cursorInvalid("cursor");
   }
   return Buffer.from(cursor, "base64url").toString("utf8");
 }
+
+/**
+ * A frontmatter's fields shown when they do not fit one answer beside its text, in bytes each:
+ * a title, a description, a type, each tag, and the tags shown.
+ */
+const FRONT_SHOWN = Object.freeze({ title: 1024, description: 4096, type: 256, tag: 256,
+                                    tags: 16 });
+/** A client's readable set's digest, as its lease row keeps it (`sandbox_leases.readable`). */
+const READABLE_HEX = 16;
 
 /** Files an append never changes: text put after their end breaks what they mean. */
 export const STRUCTURED = /\.(json|jsonc|json5|toml|ya?ml)$/i;
@@ -3549,6 +3560,10 @@ function syncIgnoreChanged(o: SyncIgnoreTold, present: boolean, now: number,
                        `the sandbox keeps out of your files follows it.${held}`, now);
 }
 
+/** The agents a receipt names, and how much of a nameless client's id it shows. */
+const AGENTS_SHOWN = 3;
+const CLIENT_SHOWN = 12;
+
 /**
  * Who a file change's writer is, in words the owner reads: the owner; the agents whose
  * runs hold the owner's sandbox lease it was synced under; or an outside client by name.
@@ -3556,16 +3571,18 @@ function syncIgnoreChanged(o: SyncIgnoreTold, present: boolean, now: number,
 function writerNamed(o: SyncIgnoreTold, writer: string): string {
   const epoch = /^lease:([0-9]+)$/.exec(writer)?.[1];
   if (epoch !== undefined) {
-    // The agents named at most three, so the receipt stays its size.
-    const agents = o.agentsAt(Number(epoch), 4);
+    // The agents named at most so many, so the receipt stays its size; one more read says
+    // whether there are others.
+    const agents = o.agentsAt(Number(epoch), AGENTS_SHOWN + 1);
     return agents.length === 0 ? "a run in your sandbox"
-      : `a run of your agent${agents.length === 1 ? "" : "s"} ${agents.slice(0, 3).join(", ")}${
-        agents.length > 3 ? " and others" : ""}`;
+      : `a run of your agent${agents.length === 1 ? "" : "s"} ${
+        agents.slice(0, AGENTS_SHOWN).join(", ")}${
+        agents.length > AGENTS_SHOWN ? " and others" : ""}`;
   }
   const client = /^client:(.+)$/.exec(writer)?.[1];
   if (client !== undefined) {
     const name = o.grants.name(client);
-    return `the outside client ${name !== "" ? `"${name}"` : client.slice(0, 12)}`;
+    return `the outside client ${name !== "" ? `"${name}"` : client.slice(0, CLIENT_SHOWN)}`;
   }
   return writer === OWNER ? "you" : writer;
 }
@@ -3604,7 +3621,8 @@ export const filesDoors = Object.freeze({
     // One answer holds the window (`pages.ts`): its text cut to what the entry leaves.
     const room = PAGE_BYTES - jsonBytes({ entry: content.entry, offset, text: "",
                                           next_offset: content.entry.size }) + 2;
-    if (room < 8) {
+    // The least room a text takes: one character at its widest in JSON (`\u0000`).
+    if (room < jsonBytes("\u0000")) {
       throw new Refusal("result_too_large", RESULT_TOO_LARGE);
     }
     const read = await textWindow(o, content, offset, Math.min(max, room));
@@ -3662,18 +3680,18 @@ export const filesDoors = Object.freeze({
                   ...(read.text === null || next === null ? {} : { next_offset: next }) },
     });
     let room = PAGE_BYTES - jsonBytes(answer("", content.entry.size)) + 2;
-    if (room < 8) {
+    if (room < jsonBytes("\u0000")) {
       // Its metadata's path is its id's; its frontmatter's fields, a few KiB each at most.
       cut = true;
       const { title, description, type } = found;
-      front = { ...(title === undefined ? {} : { title: fitted(title, 1024).text }),
+      front = { ...(title === undefined ? {} : { title: fitted(title, FRONT_SHOWN.title).text }),
                 ...(description === undefined ? {}
-                  : { description: fitted(description, 4096).text }),
-                ...(type === undefined ? {} : { type: fitted(type, 256).text }),
-                tags: found.tags.filter((_, index) => index < 16)
-                  .map((tag) => fitted(tag, 256).text) };
+                  : { description: fitted(description, FRONT_SHOWN.description).text }),
+                ...(type === undefined ? {} : { type: fitted(type, FRONT_SHOWN.type).text }),
+                tags: found.tags.filter((_, index) => index < FRONT_SHOWN.tags)
+                  .map((tag) => fitted(tag, FRONT_SHOWN.tag).text) };
       room = PAGE_BYTES - jsonBytes(answer("", content.entry.size)) + 2;
-      if (room < 8) {
+      if (room < jsonBytes("\u0000")) {
         throw new Refusal("result_too_large", RESULT_TOO_LARGE);
       }
     }
@@ -4057,10 +4075,10 @@ export const filesDoors = Object.freeze({
       const first = r["first"];
       const many = r["count"];
       if (typeof first !== "number" || typeof many !== "number" || !Number.isSafeInteger(first)
-          || !Number.isSafeInteger(many) || first < 0 || many < 1 || many > BATCH_CHUNKS
+          || !Number.isSafeInteger(many) || first < 0 || many < 1 || many > GET_READS
           || first + many > chunks.length) {
         throw new Refusal("invalid",
-          `first and count name 1 to ${BATCH_CHUNKS} of the version's chunks`);
+          `first and count name 1 to ${GET_READS} of the version's chunks`);
       }
       return chunks.slice(first, first + many).map(({ sha256 }) => ({ sha256 }));
     });
@@ -4113,8 +4131,7 @@ export const filesDoors = Object.freeze({
     // A client's sandbox whose readable set changed since its last read (a new agent's run,
     // a widened file scope) reads the feed again from its start: `reset`.
     const moved = readable.scope !== null && o.files.leaseReadable(
-      readable.lease, sha256Hex(readable.scope)
-        .slice(0, 16));
+      readable.lease, sha256Hex(readable.scope).slice(0, READABLE_HEX));
     const test = readable.test;
     return { ...changes, reset: changes.reset || moved,
              changes: changes.changes.filter((change) => test(change.path)) };

@@ -37,8 +37,9 @@
  * (a technical ceiling: years of an always-renewing sandbox); `DAYS_KEPT` days of sums.
  */
 import { sha256 } from "../../contract/src/digest";
+import { AUTHORITY } from "../../contract/src/ids";
 
-import { clock, clockMs, Deadline } from "./clock";
+import { clock, clockMs, Deadline, utcDay } from "./clock";
 import type { OwnerStorage, Write } from "./gate";
 import type { Call, Door, DoorUnits, ObjectReads } from "./door";
 import { keyed, whole } from "../../contract/src/checks";
@@ -92,13 +93,14 @@ export const BILLED_KEPT = 100_000;
  */
 export const LIVE_KEPT = 2_001;
 
-/** 8 bytes of an E2B execution id's SHA-256: what is kept to count it once. */
+/** The bytes of an E2B execution id's SHA-256 kept to count it once (the schema's `digest`). */
+const EXECUTION_DIGEST_BYTES = 8;
+
 function digest(executionId: string): ArrayBuffer {
-  return Uint8Array.from(sha256(executionId).subarray(0, 8)).buffer;
+  return Uint8Array.from(sha256(executionId).subarray(0, EXECUTION_DIGEST_BYTES)).buffer;
 }
 
 const KINDS = Object.freeze(["start", "resume", "pause", "kill"]);
-const AUTHORITY = /^[A-Za-z0-9._:-]{1,64}$/;
 
 /** A read of the log, checked whole: anything out of shape fails loudly. */
 export function meterRead(value: unknown, after: number): { events: MeterEvent[]; next: number } {
@@ -124,11 +126,6 @@ export function meterRead(value: unknown, after: number): { events: MeterEvent[]
 }
 
 const DAY_MS = 86_400_000;
-
-/** `YYYYMMDD` of the UTC day `at` (ms) falls in. */
-function dayOf(at: number): string {
-  return new Date(at).toISOString().slice(0, 10).replaceAll("-", "");
-}
 
 /** Where the `sandbox` lane reads the sandbox Worker's log, and the gate it writes through. */
 interface MeterSource {
@@ -232,7 +229,7 @@ export class SandboxTime {
     for (let at = from; at < to;) {
       const end = Math.min(to, Math.floor(at / DAY_MS) * DAY_MS + DAY_MS);
       this.#sql.exec("INSERT INTO sandbox_days (day, ms) VALUES (?, ?) ON CONFLICT (day) " +
-                       "DO UPDATE SET ms = ms + excluded.ms", dayOf(at), end - at);
+                       "DO UPDATE SET ms = ms + excluded.ms", utcDay(at), end - at);
       at = end;
     }
     this.#sql.exec("DELETE FROM sandbox_days WHERE day NOT IN (SELECT day FROM sandbox_days " +
@@ -305,7 +302,7 @@ export class SandboxTime {
       console.error("sandbox_billed is full inside its window; counted unverified");
       this.#sql.exec("INSERT INTO sandbox_days (day, ms, unverified) VALUES (?, 0, 1) ON " +
                        "CONFLICT (day) DO UPDATE SET unverified = unverified + 1",
-                     dayOf(event.at));
+                     utcDay(event.at));
     }
     const end = event.started_at + event.execution_ms;
     for (let at = event.started_at; at < end;) {
@@ -314,7 +311,7 @@ export class SandboxTime {
       this.#sql.exec("INSERT INTO sandbox_days (day, ms, billed_ms, vcpu_ms, mb_ms) VALUES " +
                        "(?, 0, ?, ?, ?) ON CONFLICT (day) DO UPDATE SET billed_ms = billed_ms + " +
                        "excluded.billed_ms, vcpu_ms = vcpu_ms + excluded.vcpu_ms, mb_ms = " +
-                       "mb_ms + excluded.mb_ms", dayOf(at), ms, ms * event.vcpu,
+                       "mb_ms + excluded.mb_ms", utcDay(at), ms, ms * event.vcpu,
                      ms * event.memory_mb);
       at = until;
     }
@@ -343,10 +340,14 @@ export class SandboxTime {
 }
 
 /** A billed event as the doors handed it, checked whole: anything else fails loudly. */
-function billedEvent(value: unknown): BilledEvent {
-  const id = (v: unknown) => typeof v === "string" && /^[A-Za-z0-9._:-]{1,128}$/.test(v);
+export function billedEvent(value: unknown): BilledEvent {
+  // An event's and an execution's id are kept by no column (the execution only as its
+  // digest); a sandbox's is (`sandbox_live`).
+  const id = (v: unknown) => typeof v === "string" && /^[A-Za-z0-9._:-]+$/.test(v);
   if (!keyed(value, ...taken("billed_event"))
-      || !id(value["id"]) || !id(value["execution_id"]) || !id(value["sandbox_id"])
+      || !id(value["id"]) || !id(value["execution_id"])
+      || typeof value["sandbox_id"] !== "string"
+      || !/^[A-Za-z0-9._:-]{1,128}$/.test(value["sandbox_id"])
       || !whole(value["at"], 0)
       || typeof value["authority"] !== "string" || !AUTHORITY.test(value["authority"])
       || (value["kind"] !== "paused" && value["kind"] !== "killed")

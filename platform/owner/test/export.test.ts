@@ -196,6 +196,12 @@ describe("the owner export", () => {
       const rest = await exportFrom(o, cursor, whole.exportId);
       expect(rest.lines).toEqual(objects.slice(at + 1).flat());
     }
+    // A cursor is checked whole, not by its width: one spelled out at length is the same place.
+    const spelled = Buffer.from(Buffer.from(whole.cursors[0]!, "base64url").toString("utf8")
+      .replaceAll(",", ",".padEnd(100))).toString("base64url");
+    expect(spelled.length).toBeGreaterThan(128);
+    expect((await exportFrom(o, spelled, whole.exportId)).lines)
+      .toEqual(objects.slice(1).flat());
     // A cursor names its export's generation; an unknown export, or a bad cursor, is refused.
     expect((await failure(() => o.stub.ownerExport(o.session(), {
       cursor: whole.cursors[0]!, export_id: "0".repeat(32) }))).message)

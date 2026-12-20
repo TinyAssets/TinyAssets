@@ -128,8 +128,8 @@ import { AGENTS_DIR, RANKING, WORKSPACE } from "../../contract/src/paths";
 import type { RunCapability } from "../../contract/src/capabilities";
 import { AUTHORITY_CHANGED, may, OWNER, type StandingGrant, type Stamped } from "./authority";
 import {
-  CONVERSATIONS_KEPT, ERROR_BYTES, INPUT_BYTES, LEASE_TTL_S, MAX_LIST, PLACE_BYTES, QUEUE_BYTES,
-  QUEUE_ROWS, RESULT_BYTES, RUN_WAIT_MS, SCHEDULE_ERROR_CHARS,
+  CONVERSATION_ID_CHARS, CONVERSATIONS_KEPT, ERROR_BYTES, INPUT_BYTES, LEASE_TTL_S, MAX_LIST,
+  PLACE_BYTES, QUEUE_BYTES, QUEUE_ROWS, RESULT_BYTES, RUN_WAIT_MS, SCHEDULE_ERROR_CHARS,
 } from "../../contract/src/limits";
 import { type Candidate, type Plan, ranked, type Usable } from "./auto";
 import { pickable, type Ranking } from "../../sources/src/ranking";
@@ -3766,9 +3766,12 @@ export type { ScheduleRow };
  * owner's own): one a thread, agent and authority, its key the triple's digest, so no index
  * finds it.
  */
+const MAIL_CONVERSATION = "cv_";
 export function mailConversation(agent: string, thread: string, client: string | null):
     string {
-  return "cv_" + sha256Hex(`tinyassets-mail-conversation\0${agent}\0${thread}\0${client ?? ""}`).slice(0, 32);
+  return MAIL_CONVERSATION + sha256Hex(
+    `tinyassets-mail-conversation\0${agent}\0${thread}\0${client ?? ""}`)
+    .slice(0, CONVERSATION_ID_CHARS - MAIL_CONVERSATION.length);
 }
 
 /** A run's input: well-formed text, at least a character; its size is the door's bound. */
@@ -3815,12 +3818,12 @@ function waitOf(value: unknown): number {
   return Math.min(value, RUN_WAIT_MS);
 }
 
-const SEND_ID = /^[A-Za-z0-9_-]{1,128}$/;
+const SEND_ID = /^[A-Za-z0-9_-]+$/;
 
 /** A request's retry key: the caller and its send id, hashed, so a retry is the same run. */
 function requestKey(client: string | null, sendId: unknown): string {
   if (typeof sendId !== "string" || !SEND_ID.test(sendId)) {
-    throw new Refusal("invalid", "client_send_id is 1 to 128 letters, digits, - and _");
+    throw new Refusal("invalid", "client_send_id is letters, digits, - and _");
   }
   return sha256Hex(`${client ?? OWNER}\0${sendId}`);
 }

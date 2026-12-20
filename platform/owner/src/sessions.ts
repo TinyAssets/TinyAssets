@@ -33,7 +33,6 @@ import { randomBytes } from "node:crypto";
 import { SESSION_TTL_S } from "../../contract/src/limits";
 import { Refusal } from "../../contract/src/refusal";
 import type { OwnerStorage } from "./gate";
-import { codePoints } from "../../contract/src/text";
 import {
   type Call, type Door, type DoorUnits, type OwnerSelf, proven,
 } from "./door";
@@ -56,10 +55,9 @@ export const SESSION_LIMITS: SessionLimits = Object.freeze({
 
 const SESSION_REQUIRED = "interactive owner session required";
 
-/** A cookie the browser presented: 32 to 512 characters. */
+/** A cookie the browser presented: read only by its hash's row, so no width of its own. */
 function proofOf(value: unknown): string | null {
-  return typeof value === "string" && codePoints(value) >= 32 && codePoints(value) <= 512
-    ? value : null;
+  return typeof value === "string" ? value : null;
 }
 
 export class Sessions {

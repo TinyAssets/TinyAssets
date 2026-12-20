@@ -155,6 +155,7 @@ export const SPELLED: Readonly<Record<string, readonly Place[]>> = Object.freeze
                (n) => `length(CAST(image AS BLOB)) <= ${n} THEN image ELSE `]],
   CRON_MAX_CHARS: TABLE("run_schedules", (n) => `length(cron) BETWEEN 1 AND ${n})`),
   SCHEDULE_ERROR_CHARS: TABLE("run_schedules", (n) => `${WIDE("last_error")(n)})`),
+  ARCHIVE_ERROR_CHARS: TABLE("ledger_usage", (n) => `length(archive_error) <= ${n})`),
   RUNS_CEILING: [
     ...TRIGGER("runs_live_full", (n) => `>= ${n} BEGIN`, (n) => `'runs_full: ${n} runs are live'`),
     ...TRIGGER("sandbox_leases_full", (n) => `>= ${n} BEGIN`,
@@ -238,6 +239,7 @@ export const SPELLED: Readonly<Record<string, readonly Place[]>> = Object.freeze
   EGRESS_JSON_MAX: TABLE("connections", (n) => `length(CAST(egress AS BLOB)) <= ${n})`),
   REDIRECT_URI_MAX: TABLE("connection_flows", (n) => `length(redirect_uri) <= ${n})`),
   CONNECTION_NAME_CHARS: TABLE("connections", (n) => `${WIDE("display_name")(n)})`),
+  PROVIDER_CHARS: TABLE("connections", (n) => `${WIDE("provider")(n)})`),
   EGRESS_PATH_MAX: TABLE("egress_reservations", (n) => `length(path) BETWEEN 1 AND ${n} AND`),
   KEY_NAME_MAX: [...TABLE("owner_keys", (n) => `length(name) BETWEEN 1 AND ${n})`),
                  ...TABLE("devices", (n) => `length(name) BETWEEN 1 AND ${n})`),
@@ -297,11 +299,13 @@ export const SPELLED: Readonly<Record<string, readonly Place[]>> = Object.freeze
  *   loudly at its column (`notices.ts`); and an outbox message's door (migration 59), the
  *   door the object's own act names (`packages.ts`' `publishedPackages`), which no caller
  *   gives: one wider fails loudly at its column (`outbox.ts`);
+ * - 200 also an HTTP status's 2xx, twice in the backfill of a run's vendor limit from its
+ *   model calls (`status < 200`): a protocol's figure;
  * - 512 a run grant's scopes (`run_grants`), the JSON of the run capabilities the object's
  *   own launch writes (`runs.ts`), which no caller gives.
  */
-const SHARED: Values = Object.freeze({ 16: 16, 35: 1, 36: 13, 64: 314, 128: 3, 256: 10, 512: 1,
-                                       1000: 8, 1024: 9, 2048: 1, 4096: 356 });
+const SHARED: Values = Object.freeze({ 16: 16, 35: 1, 36: 13, 64: 313, 128: 3, 200: 2, 256: 10,
+                                       512: 1, 1000: 8, 1024: 9, 2048: 1, 4096: 356 });
 
 /**
  * The owner modules' names and charges the SQL spells: each place's statements, how many
@@ -535,7 +539,7 @@ describe("the owner's frozen bounds", () => {
       }
     }
     // Every place of every bound, the products of two counted with each.
-    expect(places).toBe(906);
+    expect(places).toBe(908);
   });
 
   it("see a bound changed without its SQL, a place more or less, or a number left over", () => {

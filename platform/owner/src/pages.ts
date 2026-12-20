@@ -56,10 +56,10 @@ export function bodied<T extends { readonly body: string | null }>(
   // Its fields at their widest: `false` over `true`, and the wider of `null`
   // and the size's digits for where the rest starts.
   const meta = jsonBytes({ ...item, body: "", body_bytes: window.size,
-                           body_next_offset: String(window.size).length >= 4 ? window.size
-                             : null, truncated: false });
+                           body_next_offset: String(window.size).length >= jsonBytes(null)
+                             ? window.size : null, truncated: false });
   const part = fitted(window.text, room - meta + 2);
-  if (room - meta + 2 < 2 || (part.bytes === 0 && window.offset < window.size)) {
+  if (room < meta || (part.bytes === 0 && window.offset < window.size)) {
     throw new Refusal("result_too_large", RESULT_TOO_LARGE);
   }
   const next = window.offset + part.bytes;
@@ -207,7 +207,7 @@ export function heads(changes: Changes, chars: number, windows: ReadonlyMap<stri
       return fit;
     }
     const meta = jsonBytes({ ...row, head: "" });
-    if (room - meta + 2 < 2) {
+    if (room < meta) {
       throw new Refusal("result_too_large", RESULT_TOO_LARGE);
     }
     return asIs({ ...row, head: fitted(row.head, room - meta + 2).text }, room);

@@ -24,7 +24,7 @@ import {
 } from "agents/lifecycle";
 
 import {
-  ERASE_RETRY_MS, erasureStartedAt, erasureStep, markErasing, PUT_GRACE_MS, runsEnded,
+  ERASE_RETRY_MS, erasureStartedAt, everyRunEnded, markErasing, PUT_GRACE_MS, runsEnded,
 } from "./erasure";
 import { clock, clockMs } from "./clock";
 import type { OwnerStorage, Write } from "./gate";
@@ -145,7 +145,7 @@ export class Erasure extends LifecycleCapability {
     }
     const { storage, write, ended, mark, sandboxes, lifecycle, blobs, blobsAgain, wipe,
             outside } = this.#parts;
-    if (erasureStep(storage) < 2) {
+    if (!everyRunEnded(storage)) {
       // 1. The mark, and the job that resumes this after a crash (pushed again on a resume,
       // which also sets the alarm again).
       const jobs = this.lifecycle.jobs;

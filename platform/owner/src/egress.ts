@@ -108,7 +108,9 @@ import {
 import type {
   EgressOpened, EgressRefusal, EgressRequest, EgressReserved, ReserveRequest, RunLimit,
 } from "../../contract/src/owner";
-import { type EgressCode, Refusal } from "../../contract/src/refusal";
+import {
+  type EgressCode, HTTP_STATUS_LEAST, HTTP_STATUS_MOST, Refusal,
+} from "../../contract/src/refusal";
 import { EGRESS_PATH_MAX } from "../../contract/src/limits";
 import type { ModelRecord } from "../../contract/src/model-record";
 import type { Call, Door, DoorUnits } from "./door";
@@ -441,7 +443,7 @@ function settleRequest(value: unknown): SettleRequest {
   if (typeof reservation !== "string" || !HEX32.test(reservation)
       || typeof outcome !== "string" || !OUTCOMES.includes(outcome)
       || (status !== null && (typeof status !== "number" || !Number.isSafeInteger(status)
-                              || status < 100 || status > 599))
+                              || status < HTTP_STATUS_LEAST || status > HTTP_STATUS_MOST))
       || typeof bytes !== "number" || !Number.isSafeInteger(bytes) || bytes < 0) {
     throw new Refusal("invalid", "invalid egress settle");
   }

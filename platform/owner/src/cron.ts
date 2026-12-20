@@ -37,7 +37,7 @@ const FIELDS = Object.freeze([
   Object.freeze({ name: "month", low: 1, high: 12 }),
   Object.freeze({ name: "day of the week", low: 0, high: 6 }),
 ]);
-const ITEM = /^(\*|[0-9]{1,2}(?:-[0-9]{1,2})?)(?:\/([0-9]{1,2}))?$/;
+const ITEM = /^(\*|[0-9]+(?:-[0-9]+)?)(?:\/([0-9]+))?$/;
 
 /** A parsed expression: each field's matching values, and whether a day field is `*`. */
 export interface Cron {

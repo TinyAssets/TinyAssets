@@ -93,10 +93,9 @@ export function refuseErasing(storage: OwnerStorage): void {
   }
 }
 
-/** The step the owner's erasure recorded: 0 none, 1 marked, 2 every run ended. */
-export function erasureStep(storage: OwnerStorage): 0 | 1 | 2 {
-  return (storage.sql.exec<{ step: 1 | 2 }>("SELECT step FROM owner_erasure").toArray()[0]
-    ?.step ?? 0);
+/** Whether the owner's erasure recorded its step 2: every run ended (`runsEnded`). */
+export function everyRunEnded(storage: OwnerStorage): boolean {
+  return storage.sql.exec("SELECT 1 FROM owner_erasure WHERE step = 2").toArray().length > 0;
 }
 
 /** When the owner was marked erasing, in seconds; a read, the mark standing. */

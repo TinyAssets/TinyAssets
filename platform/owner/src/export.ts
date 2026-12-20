@@ -74,6 +74,7 @@ import { EXPORT_VERSION, type ExportHeader, headerLine } from "../../contract/sr
 import { HEX16 } from "../../contract/src/ids";
 import { Refusal } from "../../contract/src/refusal";
 import { CURSOR_CHARS } from "../../contract/src/limits";
+import { GET_READS } from "../../contract/src/files";
 import type { Backups } from "./backup";
 import type { Call, Door, DoorUnits } from "./door";
 import type { OwnerEnv } from "./env";
@@ -311,7 +312,7 @@ function encodeExportCursor(gen: string, index: number): string {
 function decodeExportCursor(text: unknown): { gen: string; index: number } {
   let parsed: unknown;
   try {
-    parsed = typeof text === "string" && text.length <= 128 && /^[A-Za-z0-9_-]+$/.test(text)
+    parsed = typeof text === "string" && /^[A-Za-z0-9_-]+$/.test(text)
       ? JSON.parse(Buffer.from(text, "base64url").toString("utf8")) : null;
   } catch {
     parsed = null;
@@ -578,9 +579,9 @@ export const exportDoors = Object.freeze({
     const wanted = await o.door(() => {
       door.check();
       if (!Array.isArray(door.request.sha256s) || door.request.sha256s.length < 1
-          || door.request.sha256s.length > 2) {
+          || door.request.sha256s.length > GET_READS) {
         throw new Refusal("invalid",
-                          "an export's chunks are its export_id and one or two sha256s");
+                          `an export's chunks are its export_id and 1 to ${GET_READS} sha256s`);
       }
       o.openExports.named(door.request.export_id, clock());
       return o.files.storedChunks(door.request.sha256s);

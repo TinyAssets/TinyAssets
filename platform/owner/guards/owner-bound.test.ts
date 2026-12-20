@@ -35,7 +35,8 @@ import { describe, expect, it } from "vitest";
 
 import { LIMITS as COLLECTIONS } from "../src/collections";
 import { exported } from "../src/export";
-import { LEDGER_LIMITS } from "../src/ledger";
+import { DISABLE_REASON_CHARS, DISPLAY_NAME_CHARS, LEDGER_LIMITS } from "../src/ledger";
+import { RETRY_KEY_CHARS } from "../../contract/src/text";
 import { served, signsIn } from "../../sources/src/served";
 import { REFUSALS } from "../../contract/src/refusal";
 import { ARCHIVE_SEGMENTS_MAX, BLOOM_BYTES, SEGMENT_LEAST_BYTES } from "../src/segments";
@@ -217,24 +218,17 @@ const MODELS_BYTES = MODELS_JSON_MAX;
 const MODEL_ID_BYTES = 256;
 const BLOB_CHARS = CONNECTION_BLOB_MAX;
 const EGRESS_BYTES = EGRESS_JSON_MAX;
-/** A scope's every field, and an owner-set client's name, in code points (`grants.ts`). */
-const SCOPE_FIELD = inline("grants", /codePoints\(v\) > ([0-9]+)/);
 /** A grant's scopes' JSON, in bytes: a frozen bound, which the schema's check spells. */
 const SCOPES_BYTES = SCOPES_JSON_MAX;
-/** A room id, in code points (`ledger.ts`), each up to four bytes. */
-const ROOM_CHARS = inline("ledger", /printable\(roomId, ([0-9]+), "room_id"\)/);
-/** A client message id and a parent id, in code points (`ledger.ts`). */
-const CMID_CHARS = inline("ledger", /printable\(clientMessageId, ([0-9]+), "client_message_id"\)/);
-const PARENT_CHARS = inline("ledger", /printable\(parentId, ([0-9]+), "parent_id"\)/);
-/** An agent's display name, in code points (`ledger.ts`'s `displayName`). */
-const AGENT_NAME_CHARS = 80;
+/** A client message id, in code points (`ledger.ts`): a caller's retry key. */
+const CMID_CHARS = RETRY_KEY_CHARS;
 /** Ids the object mints: an agent's (`agent_` and 16 hex), a message's (`msg_` and 32). */
 const AGENT_ID = 22;
 /** A room's id and a pair's members' key (ASCII), at the schema's widest (migration 19). */
 const ROOM_ID = Number(/length\(room_id\) BETWEEN 1 AND ([0-9]+) /.exec(SCHEMA)![1]);
 const MESSAGE_ID = 36;
-/** A proposal's or card's id, in code points (`policy.ts`). */
-const PROPOSAL_ID_CHARS = inline("policy", /codePoints\(value\) <= ([0-9]+)/);
+/** A proposal's or card's id, in code points (`policy.ts`): a caller's retry key. */
+const PROPOSAL_ID_CHARS = RETRY_KEY_CHARS;
 /** An integer's or a real's most bytes in a record. */
 const NUMBER = 9;
 /**
@@ -246,7 +240,8 @@ const FAILED_REASON = Math.max(...Object.keys(REFUSALS).map((code) => code.lengt
 const CONTENT_ID = 64;
 /** A row's files scope: `owner`, or `client:` and 64 hex. */
 const FILER = 71;
-const CLIENT_NAME = inline("grants", /codePoints\(name\) > ([0-9]+)/);
+/** An owner-set client's name, in code points (`grants.ts`): a key's name, as a mint gives it. */
+const CLIENT_NAME = KEY_NAME_MAX;
 
 /** The platform's limit on one object's database. */
 export const DATABASE_BYTES = 10_000_000_000;
@@ -414,8 +409,8 @@ export function termsFor(bounds: Bounds = {}): Readonly<Record<string, Term>> {
                       indexes: { sqlite_autoindex_owner_sessions_1: key(64),
                                  sessions_by_expiry: key(NUMBER) } },
     outside_agents: { rows: L.maxAgentRows,
-                      bytes: ROW + AGENT_ID + 2 * 64 + 64 + 4 * AGENT_NAME_CHARS + 64
-                        + NUMBER,
+                      bytes: ROW + AGENT_ID + 2 * 64 + 64 + 4 * DISPLAY_NAME_CHARS
+                        + 4 * DISABLE_REASON_CHARS + NUMBER,
                       by: "maxAgentRows, every row: a disabled agent's too; each its id, " +
                         "client, family, source, name, reason and wake counter " +
                         "(`wake_tat`) at the validators' widest",
@@ -438,8 +433,8 @@ export function termsFor(bounds: Bounds = {}): Readonly<Record<string, Term>> {
                     by: "a pair's two members a room",
                     indexes: { room_members_by_member: key(AGENT_ID, ROOM_ID) } },
     ledger_messages: { rows: L.maxMessages,
-                       bytes: ROW + MESSAGE_ID + 4 * ROOM_CHARS + AGENT_ID
-                         + 4 * CMID_CHARS + 64 + 4 * PARENT_CHARS + MESSAGE_ID + 7
+                       bytes: ROW + MESSAGE_ID + ROOM_ID + AGENT_ID
+                         + 4 * CMID_CHARS + 64 + MESSAGE_ID + MESSAGE_ID + 7
                          + AUTHORITY_CHARS + 8 + 8 + NUMBER,
                        by: "maxMessages (the hot ceiling: acked mail moves to archive " +
                          "segments), each its ids, room, client message id, " +
@@ -452,7 +447,7 @@ export function termsFor(bounds: Bounds = {}): Readonly<Record<string, Term>> {
                                   messages_done: key(NUMBER) } },
     // A body past PLACE_BYTES is placed in R2 (ADR-035): the row keeps at most that much.
     message_bodies: { rows: L.maxMessages,
-                      bytes: ROW + MESSAGE_ID + 4 * ROOM_CHARS + PLACE_BYTES + CONTENT_ID
+                      bytes: ROW + MESSAGE_ID + ROOM_ID + PLACE_BYTES + CONTENT_ID
                         + FILER + 8,
                       by: "maxMessages, each its room and its body inline up to PLACE_BYTES " +
                         "(a larger one placed in R2) or its content id, and its files scope",
@@ -1110,12 +1105,11 @@ describe("the owner's database bound", () => {
     expect([MAX_INTENT_CHUNKS, CHUNK_BYTES, constant("files", "KEEP_CEILING")])
       .toEqual([10_000, 4 * 1024 ** 2, 1000]);
     expect([SPEND_KEPT, MODELS_BYTES, BLOB_CHARS]).toEqual([500, 655_360, 65_536]);
-    expect([SCOPE_FIELD, CLIENT_NAME]).toEqual([512, 80]);
+    expect(CLIENT_NAME).toBe(80);
     // A grant's scopes are counted in bytes: the module's bound is the frozen bound the
     // schema's check spells.
     expect([GRANT_LIMITS.maxScopesBytes, SCOPES_BYTES]).toEqual([65_536, 65_536]);
-    expect([PLACE_BYTES, ROOM_CHARS, CMID_CHARS, PROPOSAL_ID_CHARS])
-      .toEqual([2048, 128, 128, 128]);
+    expect([PLACE_BYTES, CMID_CHARS, PROPOSAL_ID_CHARS]).toEqual([2048, 128, 128]);
     expect(TERMS["file_intents"]).toMatchObject({
       rows: MAX_OPEN_INTENTS, bytes: 256 + 64 + 2 * 640_000 });
     expect(TERMS["model_spend"]!.rows).toBe(500);
