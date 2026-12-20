@@ -777,6 +777,14 @@
     "hook_owners",
     "inbound_endpoints"
    ]
+  },
+  "SHARED:.published/.runs.db": {
+   "modules": [
+    "box_layout_migration.py (_build_databases: the public rows of .runs.db's branch_versions, at _database_target's .published/.runs.db)"
+   ],
+   "tables": [
+    "branch_versions"
+   ]
   }
  }
 }

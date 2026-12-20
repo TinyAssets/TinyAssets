@@ -9,7 +9,8 @@
  * limit, and each owner held for an app it published, is told in words (`refusalWords`).
  *
  * Its report is counts only: no principal, no name an owner chose, no secret, no key. The
- * per-owner table is keyed by `sha256(principal)[:16]` and is the caller's to keep 0600.
+ * per-owner table is keyed by `sha256(principal)[:16]` and is the caller's to keep 0600: it
+ * also says where each refused entry is in the copy (`placeIn`), for the operator's read.
  */
 import { lstatSync, readdirSync } from "node:fs";
 
@@ -18,7 +19,7 @@ import { INLINE_BYTES } from "../contract/src/limits";
 import { FILE_DEFAULTS } from "../contract/src/file-defaults";
 import { INDEX_BYTES } from "../owner/src/manifest";
 
-import { fileSha256, layout } from "./backup";
+import { fileSha256, layout, nameText } from "./backup";
 import { OwnerObject } from "./object";
 import { inMemory } from "./sqlite";
 import { type Built, buildTree, type Fit, fitOf, type PolicyImport, tierOf } from "./build";
@@ -191,6 +192,17 @@ const refusalWords = (): Partial<Record<Code, string>> => ({
     "an origin of its own and stops holding its slug",
 });
 
+/**
+ * Where `place` is in the copy, from its work folder, for the table on the host alone: as JSON
+ * text, or `hex:` and its bytes where it is not UTF-8. The operator reads the entry there.
+ */
+function placeIn(work: string, place: Buffer): string {
+  const from = Buffer.from(`${work}/`);
+  const path = place.subarray(0, from.length).equals(from) ? place.subarray(from.length) : place;
+  const text = nameText(path);
+  return text === null ? `hex:${path.toString("hex")}` : JSON.stringify(text);
+}
+
 const tally = <T extends string>(items: readonly T[]): Record<string, number> => {
   const found: Record<string, number> = {};
   for (const item of [...items].sort()) {
@@ -310,6 +322,9 @@ export function census(copy: Copy, tiers: Tiers): Census {
       not_carried: tally(mapped.flatMap((m) => m.notCarried.map((item) => item.why))),
     },
     stores,
+    // Each owned shared table's rows by where they went: archived to their owners (as many as
+    // the bundles copy), the platform's own and a withheld owner's dropped, refused.
+    shared_rows: fleet.sharedRows,
     problems: tally(problems.map((problem) => problem.code)),
     // Each entry no rule takes, by its level and its name when a rule elsewhere gives it,
     // else `<level>/#`: the per-owner table names that one by its digest.
@@ -363,10 +378,16 @@ export function census(copy: Copy, tiers: Tiers): Census {
     }
     for (const problem of owned.get(owner.key) ?? []) {
       row(`problem ${problem.code}`, problem.at);
+      if (problem.place !== undefined) {
+        row(`place ${problem.at}`, placeIn(copy.work, problem.place));
+      }
     }
   }
   for (const problem of [...copyProblems, ...fleet.problems]) {
     lines.push(`fleet\tproblem ${problem.code}\t${problem.at}`);
+    if (problem.place !== undefined) {
+      lines.push(`fleet\tplace ${problem.at}\t${placeIn(copy.work, problem.place)}`);
+    }
   }
   return { report, table: `${lines.join("\n")}\n`, ready: report.ready, fleet };
 }

@@ -1658,7 +1658,7 @@ const LITERAL_HEAD = /^a literal, owed its name: /;
  * last line is ticked.
  */
 const LITERALS: readonly string[] = Object.freeze([
-  "untangle/limits-literals-rest", "untangle/limits-literals-frozen"]);
+  "untangle/limits-literals-rest"]);
 
 /** A code span that is a path: a file a row's names are in. */
 const PATH = /^[\w.{},-]+(?:\/[\w.{},-]+)*\.(?:[cm]?[jt]sx?|jsonc?|toml|py|md)$/;
@@ -2541,10 +2541,10 @@ describe("the limits guard", () => {
     ]);
     // A source file a line names for another reason (where widths should go) excuses nothing:
     // it holds no cap, so the line is stale, and a cap written there later would fail.
-    expect(unnamedCaps(found, owing([...all, "- [ ] untangle/limits-literals-frozen: name " +
+    expect(unnamedCaps(found, owing([...all, "- [ ] untangle/limits-literals-rest: name " +
                                                "them in `w/src/limits.ts`"]), sourced))
       .toEqual([
-        "platform/w/src/limits.ts: an open owed line of untangle/limits-literals-frozen names " +
+        "platform/w/src/limits.ts: an open owed line of untangle/limits-literals-rest names " +
           "it, but it holds no literal cap: take it off the line, or write the line so no " +
           "code span names it",
         expect.stringMatching(/^platform\/w\/src\/b\.ts:1: 64 ends a cut \(slice\): /),

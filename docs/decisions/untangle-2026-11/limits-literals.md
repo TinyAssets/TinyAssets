@@ -219,13 +219,19 @@ from a constant. Then each mutation, run once on the built tree, restored by `se
   `limits-literals-guard.md` (review 6140): the limits guard reads each source path an
   open line of this branch names as a file it owes, and fails one that holds no literal
   cap, so the place the widths go is named in words, owed anew:
-- [ ] `untangle/limits-literals-frozen`: name, as frozen bounds in the contract's limits
+- [x] ~~`untangle/limits-literals-frozen`: name, as frozen bounds in the contract's limits
   module, held by `owner/guards/frozen-bounds.test.ts` (`SPELLED`, `SHARED` shrinking), the
   widths the owner's frozen SQL also spells: `contract/src/run-events.ts` (a session id's
   256), `owner/src/runs.ts` (an error's 256), `owner/src/notices.ts` (64),
   `owner/src/relay.ts` and `owner/src/tickets.ts` (a grant id's 128), `owner/src/files.ts`
   (a lease holder's 128), `owner/src/connections.ts` (a connection's name, 128), and any
-  other `SHARED` then shows; each with its row, or removed where no fact forces it.
+  other `SHARED` then shows; each with its row, or removed where no fact forces it.~~ Done in
+  part (`limits-literals-frozen.md`): a session id's, a schedule's last error's, a grant id's,
+  a connection's name's and an agent id's widths named, each a frozen bound with its row; a
+  notice's type's and a lease holder's code caps removed (the object's own names, which only
+  their columns bound); an E2B sandbox's id, which `SHARED` then showed, and a model's 256,
+  each a width in a file the rest's line names, owed anew in that log to
+  `untangle/limits-literals-rest`.
 - [x] ~~`untangle/limits-literals-rest`: name, or remove where no fact forces it, the rest of
   the line: `owner/src/export.ts` (128), `contract/src/binding.ts` and `owner/src/ledger.ts`
   (512, one twin of the other), `contract/src/device.ts` (32),
