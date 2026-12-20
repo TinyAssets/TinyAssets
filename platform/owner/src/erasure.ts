@@ -65,8 +65,9 @@ export function erasureAnswer(markedAt: number, wipedAt: number | null):
   const wipe = Math.max(markedAt + PUT_GRACE_MS / 1000, wipedAt ?? 0);
   return { erased: wipedAt !== null, complete_at: wipe + RECOVERY_WINDOW_S,
            note: "Every door is closed and the owner's data is being deleted. A platform " +
-             "recovery copy of the owner's database exists for 30 days after the deletion; " +
-             "past complete_at, nothing of it remains." };
+             "recovery copy of the owner's database exists for " +
+             `${RECOVERY_WINDOW_S / 86_400} days after the deletion; past complete_at, nothing ` +
+             "of it remains." };
 }
 
 /** How long an erasure waits before it is tried again, should an attempt fail. */
