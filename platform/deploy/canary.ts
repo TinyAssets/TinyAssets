@@ -121,6 +121,7 @@ import { KEY_OFFERED } from "../contract/src/placement.ts";
 import { VENDOR_LIMIT } from "../contract/src/run-events.ts";
 import { SOURCE_ID } from "../contract/src/text.ts";
 import { E2bAdmin } from "../sandbox/e2b/admin.ts";
+import { exitDrained } from "../sandbox/runner/core/exit.ts";
 import { pinned } from "../sandbox/template/pair.ts";
 import { github, type Reach, TOKEN } from "./actions.ts";
 import {
@@ -1464,8 +1465,8 @@ async function main(argv: readonly string[]): Promise<number> {
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  main(process.argv.slice(2)).then((code) => process.exit(code), (error: Error) => {
+  main(process.argv.slice(2)).then(exitDrained, (error: Error) => {
     console.error(`the platform canary stopped: ${error.message}`);
-    process.exit(1);
+    exitDrained(1);
   });
 }

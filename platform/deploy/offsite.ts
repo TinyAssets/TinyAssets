@@ -56,6 +56,7 @@ import {
 } from "../contract/src/files.ts";
 import { HEX32 } from "../contract/src/ids.ts";
 import { RECOVERY_WINDOW_S } from "../contract/src/limits.ts";
+import { exitDrained } from "../sandbox/runner/core/exit.ts";
 import { annotate, github, output, pages, type Reach, summarize } from "./actions.ts";
 import type { Cloudflare } from "./cloudflare.ts";
 import type { Io } from "./deploy.ts";
@@ -997,6 +998,6 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     }
   })().catch((error: Error) => {
     console.error(annotate(env, "error", title, error.message));
-    process.exit(1);
+    exitDrained(1);
   });
 }
