@@ -54,8 +54,8 @@ export function signed(secret: string, body: string, signature: string | null): 
 }
 
 /**
- * An event's, an execution's and a sandbox's id: a sandbox's as wide as `sandbox_live` keeps
- * it; the others held to the owner's `billedEvent` width too, which refuses a wider one.
+ * An event's, an execution's and a sandbox's id, each at the frozen bound the owner's
+ * `billedEvent` holds all three to, a sandbox's as `sandbox_live` keeps it.
  */
 const ID = new RegExp(`^[A-Za-z0-9._:-]{1,${SANDBOX_ID_CHARS}}$`);
 /** A day, in ms: the owner's meter writes an execution a UTC day at a time. */
@@ -68,8 +68,9 @@ const DAY_MS = 86_400_000;
 export const EXECUTION_MAX_MS = 31 * DAY_MS;
 /**
  * An execution's vCPUs, or its memory in MB, at most: the meter multiplies each by its ms in
- * a day (`vcpu_ms`, `mb_ms`), which stays a safe integer (at most 2^53 - 1), so exact.
- * E2B's largest sandbox (32 vCPUs, 32 GiB; e2b.dev/pricing) is far inside.
+ * a day (`vcpu_ms`, `mb_ms`), which stays a safe integer (at most 2^53 - 1), so exact; the
+ * meter refuses an event whose day's sum would pass it. E2B's largest sandbox (32 vCPUs,
+ * 32 GiB; e2b.dev/pricing) is far inside.
  */
 export const BILLED_UNITS_MAX = (2 ** 53 - 1 - (2 ** 53 - 1) % DAY_MS) / DAY_MS;
 
