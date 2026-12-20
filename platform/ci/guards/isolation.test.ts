@@ -684,4 +684,10 @@ describe("the loads the exits, model-calls and release guards and the dry run re
       ["gateway/src/probe.ts", "import { y } from '@tinyassets/contract/src/nope';"]])))
       .toThrow("gateway/src/probe.ts loads @tinyassets/contract/src/nope, which lands on no file");
   });
+
+  it("land, in a Worker's closure, a data file in a workspace's `src/` by its package", () => {
+    expect([...closure("gateway", new Map([["gateway/src/probe.ts",
+      "import r from '@tinyassets/sources/src/model-ranking.json' with { type: 'json' };"]]))
+      .keys()]).toEqual(["gateway/src/probe.ts"]);
+  });
 });

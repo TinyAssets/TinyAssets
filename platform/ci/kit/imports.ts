@@ -374,8 +374,10 @@ export function walk(all: ReadonlyMap<string, string>, queue: string[]): Map<str
     }
     reached.set(path, source);
     for (const specifier of pathImports(path, source)) {
+      // Any file a load may land on, a data file in a `src/` folder too, which `onDisk`
+      // never reads as a script.
       const at = resolved(path, specifier,
-                          (each) => all.has(each) || onDisk(each) !== undefined);
+                          (each) => all.has(each) || isFile(join(PLATFORM, each)));
       if (at === undefined) {
         throw new Error(`${path} loads ${specifier}, which lands on no file`);
       }

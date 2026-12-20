@@ -371,11 +371,22 @@ function sources(): ReadonlyMap<string, string> {
 }
 
 /**
- * Whether a module `path` reaches by its loads in `all` (`loadsOf`), itself among them,
- * names one of `CALLS`' packages: only there can the compiler resolve a member to that
- * package's own.
+ * Every file under `platform/`, by path from there: what a load may land on, a data file
+ * (`.json`) too, which `sources()` never reads as code.
  */
-function reachesCalls(path: string, all: ReadonlyMap<string, string>): boolean {
+let FILES: ReadonlySet<string> | null = null;
+function platformFiles(): ReadonlySet<string> {
+  return FILES ??= new Set([...treeFiles(["platform"]).keys()]
+    .map((path) => path.slice("platform/".length)));
+}
+
+/**
+ * Whether a module `path` reaches by its loads (`loadsOf`) over the files `has` holds, each
+ * read from `all`, itself among them, names one of `CALLS`' packages: only there can the
+ * compiler resolve a member to that package's own.
+ */
+function reachesCalls(path: string, all: ReadonlyMap<string, string>,
+                      has: (path: string) => boolean): boolean {
   const seen = new Set<string>();
   const queue = [path];
   while (queue.length > 0) {
@@ -388,7 +399,7 @@ function reachesCalls(path: string, all: ReadonlyMap<string, string>): boolean {
     if ([...CALLS.keys()].some((name) => text.includes(name))) {
       return true;
     }
-    queue.push(...loadsOf(at, text, (each) => all.has(each), "platform").paths);
+    queue.push(...loadsOf(at, text, has, "platform").paths);
   }
   return false;
 }
@@ -579,7 +590,8 @@ function modelCalls(files: ReadonlyMap<string, string>, at: Compiled): Call[] {
     if (!files.has(path)) {
       continue;
     }
-    const reaches = reachesCalls(path, all);
+    const reaches = reachesCalls(path, all,
+                                 (each) => all.has(each) || platformFiles().has(each));
     const visit = (node: ts.Node): void => {
       if (ts.isStringLiteralLike(node) && node.text === SAMPLING) {
         calls.push({ file: path, line: lineOf(file, node), what: SAMPLING, pkg: "sampling",
@@ -1685,6 +1697,27 @@ describe("the no-model-call guard", () => {
       .map((call) => `${call.file}:${call.line}: ${call.what} ${call.pkg}`)).toEqual([
       "gateway/src/probe-named.ts:2: complete unresolved",
       "gateway/src/probe-relative.ts:2: complete unresolved"]);
+  });
+
+  it("follows a module's loads past a data file of the tree (`.json`), which it reads as no code",
+     () => {
+    const overlay = {
+      "gateway/src/probe-data.ts": [
+        'import kinds from "../../contract/wake-kinds.json" with { type: "json" };',
+        'import "./catalog";',
+        "const loose: any = kinds; void loose.complete(1);",
+      ].join("\n"),
+      "sandbox/runner/probe-beside.ts": [
+        'import speaks from "./speaks.json" with { type: "json" };',
+        'import "../../gateway/src/catalog";',
+        "const loose: any = speaks; void loose.complete(1);",
+      ].join("\n"),
+    };
+    const files = new Map(Object.entries(overlay));
+    expect(modelCalls(files, compiled(files, overlay))
+      .map((call) => `${call.file}:${call.line}: ${call.what} ${call.pkg}`)).toEqual([
+      "gateway/src/probe-data.ts:3: complete unresolved",
+      "sandbox/runner/probe-beside.ts:3: complete unresolved"]);
   });
 
   it("finds each reach of the network by its type: a fetch whose body it does not read, called " +

@@ -22,6 +22,16 @@ its own step, and replaced (decision 2).
   - The model-calls guard's `reachesCalls` reads `sources()`: every Worker's bundle and the
     `OUTSIDE` folders' closure, keyed from `platform/`, as the whole kit (`walk`, `closure`)
     keys. So a load that lands at `platform/contract/src/x.ts` is `contract/src/x.ts` there.
+    `sources()` holds code alone (`KINDS`), so the files it reads are not the files a load
+    may land on: its tree test (`test:sizes`, a large one, outside `npm run test -w ci`)
+    refused `contract/src/wake-records.ts`' load of `../wake-kinds.json` once a load that
+    lands nowhere was refused (CI on 9e0ff0790). The resolver lands it
+    (`resolveJsonModule`); the guard's `has` did not hold it.
+  - Over every tracked script under `platform/` and `.github/`, with the tracked files as
+    `has`, every load lands: 4,773 on `.ts`, 91 on `.json`, 33 on `.mjs`, 1 on `.js`, none
+    refused (a scratch probe on 75a7ea3ac). No script loads a `.wasm`, `.txt`, `.sql` or
+    other data file by a path; `treeFiles` holds text alone, so a binary one would need the
+    callers that read it as `has` to hold it.
   - The release-signing guard's `loaded` reads the files under `platform/`, keyed from there.
 - **The hand-written resolution, and its holes.** `pathOf` (the layer table's edge check)
   turned a relative specifier into a path by `landing` (its own extension tries, by the
@@ -75,11 +85,17 @@ its own step, and replaced (decision 2).
   The limits guard's `Modules#resolve` (`ci/guards/limits.test.ts`) follows a constant's
   import by its own `startsWith(".")` test and tries, so a constant imported by its
   workspace's package is not followed (Owed: #6183 and #6185 hold that file).
-- **#6181's side.** It reads package-named specifiers in the closure walk (`pathImports`,
-  `resolved`, by `workspaceNamed`), and leaves `relativeLoads`, `pathOf` and `landing` as
-  main has them. This change touches none of its lines, so the two merge without a conflict,
-  and neither depends on the other; the merged tree needs the fixes owed below, which `tsc`
-  refuses it without (`workspaceNamed` is gone), so the merge queue lands neither broken.
+- **#6181's side.** #6181 merged first (e9bbb7348): it read package-named specifiers in the
+  closure walk (`pathImports`, `resolved`, by `workspaceNamed`, which this removes). Main is
+  merged here and the walk moved onto `isWorkspaceNamed` and `pathOf` (decision 9).
+- **Each caller's `has`, after review 6184d** (every `loadsOf`, `pathOf` and `resolved`
+  caller): the layer table's is its files or the disk; the ban's (`isolationProblems`) the
+  disk; the exits and release-signing guards' every text file under `platform/`
+  (`treeFiles`); the dry run's every tracked file. Two held less than a load may land on:
+  the model-calls guard's (`sources()`, code alone) and the closure walk's package-named
+  one (`onDisk`, which never reads a `<folder>/src/` file, so
+  `@tinyassets/sources/src/model-ranking.json` was refused while `./model-ranking.json`
+  was not).
 
 ## Decisions
 
@@ -113,13 +129,20 @@ its own step, and replaced (decision 2).
 5. **Every reader lands through `pathOf`** (review 6184): the name check takes the module
    `pathOf` lands, the edge check's own, so a package-named import of a limited module, and
    one by `.`, is name-checked.
-6. **The exits guard's check is a function** (`drainers`, `unread`), so its fixture runs the
+6. **A caller's `has` is the files that exist, not the texts it reads.** The model-calls
+   guard reads code (`sources()` and a fixture's overlay) but asks `has` of those and every
+   file under `platform/` (`platformFiles`), so a load of a data file lands and is not
+   followed as code; the closure walk asks its files or any file on disk (`isFile`), as
+   its data-file branch does; the other callers' `has` already held every file. Decision
+   3's refusal is what showed the gap: before it, the unlanded load was returned, unread,
+   and silently left out.
+7. **The exits guard's check is a function** (`drainers`, `unread`), so its fixture runs the
    tree's check.
-7. **The release-signing guard's `loaded` walks through `loadsOf`** (`root` `"platform"`,
+8. **The release-signing guard's `loaded` walks through `loadsOf`** (`root` `"platform"`,
    `has` by the files it is given, the files under `platform/` read once, `tree()`), and its
    regex is gone. A computed load fails it (no walk can follow one), as does a load of a file
    it does not hold.
-8. **The closure walk lands a package-named specifier through `pathOf`** (after #6181
+9. **The closure walk lands a package-named specifier through `pathOf`** (after #6181
    merged): `pathImports` takes a path by `isRelative` or `isWorkspaceNamed`, `resolved`
    lands a package-named one by `pathOf` over the caller's `has` (the walk's files or disk,
    the ban's disk), the walk refuses one that lands on no file, and `relativeImports`, with
@@ -164,6 +187,8 @@ one"; "exits" and "model-calls" are those guards' package-named cases.
 | `resolved` joins a package-named specifier as a relative one | the same two |
 | `resolved` lands a package-named specifier on disk alone, not the walk's `has` | gateway: "walks a module named by its workspace's package as the path it lands on" |
 | the walk passes a package-named load that lands on no file | ci isolation: "refuse, in a Worker's closure, a load by its workspace's package that lands on no file" |
+| the closure walk's `has` by `onDisk` (no file in a `src/` folder; `mutate-data.py`) | ci isolation: "land, in a Worker's closure, a data file in a workspace's `src/` by its package" |
+| the model-calls guard's `has` as the code it reads alone (`mutate-data.py`) | model-calls: "follows a module's loads past a data file of the tree (`.json`), which it reads as no code" (one in `contract/`, one beside its module); on the tree, its `test:sizes` case "finds a model call, …" (as CI on 9e0ff0790) |
 
 The dry run's call (`root` `""`, `has` the tracked files) is the loads case's first half; its
 `dryRun` takes `loads` injected, which `cutover.test.ts` already covers.
