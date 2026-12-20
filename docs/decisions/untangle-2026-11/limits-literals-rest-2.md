@@ -1,0 +1,166 @@
+# limits-literals-rest-2 as built (2026-12-20)
+
+Slice 2 of `untangle/limits-literals-rest` (`limits-literals.md`, the line #6163 split by
+workspace): the literal caps the limits guard's net (`ci/guards/limits.test.ts`
+`literalCaps`) finds in the contract's three files it names, the gateway's three and the
+sources' two. On main 4fc1107c6 the net finds 99 there: `contract/src/acts.ts` 2,
+`contract/src/binding.ts` 1, `contract/src/gateway.ts` 1, `gateway/src/forward.ts` 1,
+`gateway/src/meter.ts` 1, `gateway/src/oauth.ts` 3, `sources/src/check.ts` 86 and
+`sources/src/signin.ts` 4. Slice 1 is `limits-literals-rest.md` (#6153).
+
+## Research (Fact 14), before the build
+
+Each claim about our code read at main 4fc1107c6; each outside fact cited under Sources.
+
+### The contract's three
+
+- **`acts.ts` `TOOL_MATCHER`, a server's 64 and a tool's 128.** A matcher is a glob an
+  owner writes in a policy rule (`policy-document.ts`) or an agent's own hook
+  (`agent-definition.ts` `hookMatch`), and `serverName` holds an agent's `mcp.json` server
+  names to it. What the widths would mirror:
+  - the MCP specification (2025-11-25, "Tool Names") says a tool's name SHOULD be 1 to 128
+    characters; it says nothing of a server's name;
+  - no engine bounds a server's name alone: each joins it into the tool name it hands its
+    model (`mcp__<server>__<tool>` for Claude Code), and the model API bounds that whole
+    name (the Anthropic API's 64 characters, reported in Claude Code's issues as
+    `tools.N.custom.name: String should have at most 64 characters`), so a 64-character
+    server name already fails there with any tool, and a short one passes;
+  - a matcher's part is a pattern, not a name: one wider than any name never matches, a
+    rule of the owner's own document (`POLICY` file, the agent's `hooks.json`), whose files
+    the tier's storage bounds;
+  - nor do the widths bound a match's cost: `toolPatterns` turns each `*` into `.*` and the
+    engine and our dispatcher (`sandbox/runner/core/hooks.ts`) match with a backtracking
+    `RegExp`. Measured (Node 22, this host): `mcp__` and `*a` repeated 6 times, then `b__.*`,
+    against a 60-character name took 636 ms, and 8 times (16 characters, far inside the 64)
+    36 s. The cost is a match's, owed below, not the widths'.
+  So no fact forces either width (Fact 15): both go. `agent-definition.test.ts`'s "a name past
+  64 characters" refused is that test's copy of the width, and becomes a name of any width
+  taken.
+- **`binding.ts` an MCP client's `ref`, 512.** It is `token.clientId` from the OAuth provider
+  (`doors/src/binder.ts`), `@cloudflare/workers-oauth-provider` 1.2.4 (`doors/package.json`),
+  with client id metadata documents on (`doors/src/oauth.ts`): a registered client's id is
+  `generateRandomString(16)`, a CIMD client's its document's https URL, which the provider
+  checks for whitespace and controls only (`isClientIdMetadataDocumentUrl`; its 5 KiB,
+  `CIMD_MAX_SIZE_BYTES`, is the document's, not the URL's). The ref is kept on the owner's
+  registry rows (`outside_agents.source_ref`, `agent_cards.source_ref`, columns of no width),
+  so its width is a share of the owner's database: a technical ceiling, room for a CIMD URL
+  (Claude's is 51 characters). One name, `limits.ts` `CLIENT_REF_CHARS`; the owner's
+  ledger spells the same 512 for `source_ref` (`printable(ref, 512, ...)`), a file of the
+  owner's slice, which reads the name there. The owner-bound guard counts each of those
+  rows' ref at 64 bytes, not 512: owed below.
+- **`gateway.ts` `MODEL_NAME`'s 256.** A model id or a tier option a call names and a
+  reservation keeps. The owner's frozen SQL spells it at seven places: `runs.model` (made four
+  times, migrations 1, 36, 38 and 40), `model_reservations.model`,
+  `egress_reservations.served` and `connection_records.model`, which the frozen-bounds guard
+  counts in `SHARED`'s 256 (ten, the other three an origin's). A frozen bound, as
+  `limits-literals.md`'s line says: `limits.ts` `MODEL_NAME_CHARS` in the frozen section,
+  `SPELLED` at those seven places, `SHARED`'s 256 down to 3.
+
+### The gateway's three
+
+- **`forward.ts`, a metered call's `content-length` of 1 to 15 digits.** The value is then
+  held to `EGRESS_BODY_MAX`, so the digits' width is a copy: a longer run of digits is a
+  number past it (refused the same) or one written with leading zeros, which RFC 9110 §8.6
+  allows (`1*DIGIT`). It goes; the shape is digits.
+- **`meter.ts`, `segments.length > 2`.** The path split at the model's mark: the mark at most
+  once, a list's arity, written as the marks' count.
+- **`oauth.ts` `CODE`'s 2,048.** An authorization code is the provider's, of no size RFC 6749
+  fixes (§4.1.2: the server "SHOULD document the size of any value it issues"; Appendix A.11,
+  `1*VSCHAR`). It reaches the gateway from the doors' callback, a URL the doors already bound,
+  and is sent once to the source's token endpoint. No fact forces 2,048: it goes.
+- **`oauth.ts` `VERIFIER`'s 43 to 128.** RFC 7636 §4.1: a code verifier is 43 to 128
+  unreserved characters. The owner's lane mints it (`connections.ts`, 32 random bytes, 43
+  characters), so no user is refused: protocol, `VERIFIER_LEAST` and `VERIFIER_MOST`.
+
+### The sources' two
+
+- **`check.ts`, 86 findings, every one on a field only the platform's records carry.** An
+  owner's record is a declared endpoint (`catalog.ts` `ownerRecord`): no `oauth`, no `cli`, no
+  `PLATFORM_ONLY` or `VENDOR_KEYS` field. What it may hold is checked by `TEXT_MAX`,
+  `MODEL_PATTERNS_MAX`, `URL_MAX` and the gateway's own check, none of them a finding. So each
+  finding is the audit's operator kind (bounds on the platform's own records), or a shape:
+  - copies, each one name now: the `oauth.client_id` width is the gateway's own
+    `CLIENT_ID_MAX` (`egress-scope.ts`), which `sealedSource` checks the same field against; a
+    host is `limits.ts` `HOST_MAX` and its labels `DNS_LABEL_MAX` (RFC 1035 §2.3.4); a CLI's
+    `--model` id is a model's id, `model-record.ts` `NAME_UNITS` (it was 128, a model's
+    widest elsewhere 200); `markers.dirs`' `{home}/` and 500 is a home path, which
+    `homePath` holds to its width the line after;
+  - shapes, written with no figure: `.` or `..` (`\.\.?`, four patterns), a flag's one or two
+    dashes (`--?`), a top-level domain's two letters or more (`[a-z][a-z]+`), a choice
+    list's two values or more (`> 1`), `cli.credential`'s two kinds (each once, the check
+    beside it, so its count was a copy);
+  - protocol: an HTTP error status, 400 to 599 (RFC 9110 §15: 4xx client errors, 5xx server
+    errors), `HTTP_ERROR_LEAST`, `HTTP_ERROR_MOST`;
+  - the rest, operator: a width or count on a CLI's, an OAuth client's or a login page's
+    field, room for what the platform's own records write, no owner refused. One frozen
+    record, `RECORD_BOUNDS`, names them, each by the field it bounds, so a record carries no
+    figure of its own and the audit lists them in one line. Each `{home}` path, the brief's
+    example, is 512 characters (`RECORD_BOUNDS.homePath`); Linux's `PATH_MAX` is 4,096 and a
+    name 255 (`NAME_MAX`), so neither is a fact these follow: room, not a ceiling.
+- **`signin.ts` `UNRESERVED`'s 128.** A free parameter's value in a vendor's sign-in URL (a
+  state, a PKCE challenge, a user code), which the URL's own width already bounds
+  (`SIGNIN_URL_MAX`, 8,000, RFC 9110 §4.1). A vendor minting a longer state (a signed one)
+  would be refused for no reason: it goes.
+- **`signin.ts` `JWT`'s `{8,}` three times.** The least a part must be to read as a JSON Web
+  Token's: a heuristic's threshold, so a short dotted word is never taken for a credential:
+  tuning, `JWT_PART_LEAST`.
+
+## Decisions
+
+### 1. Removed: no fact forces them (Fact 15)
+
+Each with a test that failed first and passes after (Mutations):
+
+- `TOOL_MATCHER`'s server and tool widths (`acts.ts`): a server's name of any width, and a
+  rule's tool matcher of any width, are taken.
+- a metered call's `content-length` digits (`forward.ts`): the declared length alone bounds it.
+- an authorization code's width (`oauth.ts`): a code of any width is exchanged.
+- a sign-in URL's free value's width (`signin.ts`): any width the URL's holds.
+- `markers.dirs`' 500 (`check.ts`): `homePath`'s width alone.
+
+- `cli.credential`'s count of 2 (`check.ts`): three kinds hold one twice, refused still, by
+  the each-once check beside it, whose reason now says why.
+
+### 2. Caps with a row
+
+- `limits.ts` `CLIENT_REF_CHARS` (512), an MCP client's ref, its row a technical ceiling:
+  the registry's rows keep it.
+- `limits.ts` `MODEL_NAME_CHARS` (256), frozen: `MODEL_NAME` is built from it, the
+  frozen-bounds guard holds it at its seven places, and its row is a technical ceiling of the
+  owner's database.
+
+### 3. Not caps
+
+- **operator**: `check.ts` `RECORD_BOUNDS`.
+- **protocol**: `check.ts` `HTTP_ERROR_LEAST`, `HTTP_ERROR_MOST`; `oauth.ts`
+  `VERIFIER_LEAST`, `VERIFIER_MOST`.
+- **tuning**: `signin.ts` `JWT_PART_LEAST`.
+
+`egress-scope.ts` exports `CLIENT_ID_MAX` (already on the egress scope's row) for the sources'
+check to read.
+
+## Owed
+
+- [ ] `untangle/tool-matcher-linear`: an owner's tool matcher (`contract/src/acts.ts`
+  `toolPatterns`) matched in linear time, as `model-pattern-match.md` made a model pattern's:
+  each `*` a backtracking `.*` today, in the engine's hook matcher and the runner's dispatcher,
+  so 8 stars against a 60-character name took 36 s (research above).
+- [ ] `untangle/agent-ref-cost`: the owner-bound guard (`owner/guards/owner-bound.test.ts`)
+  counts an outside agent's row and an agent card's ref at `CLIENT_REF_CHARS`, the most the
+  binder hands, not 64 bytes, and its term names the width. The owner's ledger's own copy of
+  the width is the owner slice's, on its line in `limits-literals.md`.
+
+## Sources
+
+- MCP specification 2025-11-25, Tools, "Tool Names":
+  https://modelcontextprotocol.io/specification/2025-11-25/server/tools (read 2026-12-20).
+- Claude Code's MCP tool names and the API's 64:
+  https://github.com/anthropics/claude-code/issues/2485 and the reports it links (read
+  2026-12-20).
+- `@cloudflare/workers-oauth-provider` 1.2.4, `dist/oauth-provider.js` from the npm registry:
+  `generateRandomString(16)` for a registered client, `isClientIdMetadataDocumentUrl`,
+  `CIMD_MAX_SIZE_BYTES` (read 2026-12-20).
+- RFC 6749 §4.1.2 and Appendix A.11: https://www.rfc-editor.org/rfc/rfc6749.
+- RFC 7636 §4.1: https://www.rfc-editor.org/rfc/rfc7636#section-4.1.
+- RFC 9110 §4.1, §8.6 and §15: https://www.rfc-editor.org/rfc/rfc9110.
+- RFC 1035 §2.3.4: https://www.rfc-editor.org/rfc/rfc1035#section-2.3.4.

@@ -106,6 +106,13 @@ describe("mcp.json", () => {
   });
 
   const server = (entry: unknown, name = "docs"): Json => ({ mcpServers: { [name]: entry } });
+  // No width of ours: each engine joins the name into its tool names, which its model's API
+  // bounds whole (`limits-literals-rest-2.md`).
+  it("takes a server's name of any width", () => {
+    const name = "a".repeat(200);
+    expect(Object.keys(agentMcp(JSON.stringify(server({ url: "https://x.example/mcp" }, name)))
+      .servers)).toEqual([name]);
+  });
   it.each<readonly [string, unknown]>([
     ["not JSON", "mcpServers"],
     ["a key beside the servers", { mcpServers: {}, inputs: [] }],
@@ -113,7 +120,6 @@ describe("mcp.json", () => {
     ["the run's own door's name", server({ url: "https://x.example/mcp" }, "tinyassets")],
     ["a name with a dot", server({ url: "https://x.example/mcp" }, "a.b")],
     ["a name with a wildcard", server({ url: "https://x.example/mcp" }, "a*")],
-    ["a name past 64 characters", server({ url: "https://x.example/mcp" }, "a".repeat(65))],
     ["a server over plain http", server({ url: "http://x.example/mcp" })],
     ["a URL with a password", server({ url: "https://user:pass@x.example/mcp" })],
     ["a URL with a variable", server({ url: "https://x.example/mcp/${TOKEN}" })],
@@ -164,6 +170,10 @@ describe("hooks.json", () => {
     expect(Object.keys(read.hooks)).toEqual(Object.keys(HOOK_EVENTS));
     expect(agentHooks(JSON.stringify({ hooks: {} })).hooks.pre_tool).toEqual([]);
     const most = { run: ["x"], timeout_s: CUT_MOST_S };
+    // A matcher of any width: one wider than any name an engine gives only never matches.
+    const wide = { match: { tools: [`mcp:${"s".repeat(200)}:${"t".repeat(300)}*`] }, run: ["x"] };
+    expect(agentHooks(JSON.stringify({ hooks: { pre_tool: [wide] } })).hooks.pre_tool)
+      .toEqual([wide]);
     expect(agentHooks(JSON.stringify({ hooks: { stop: [most] } })).hooks.stop).toEqual([most]);
   });
 

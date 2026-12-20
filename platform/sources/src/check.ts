@@ -13,13 +13,15 @@ import { apiRules } from "../../contract/src/api-rules.ts";
 import { object, valueAtPath, whole } from "../../contract/src/checks.ts";
 import { RUN_HEADER } from "../../contract/src/egress.ts";
 import {
-  allows, answerPath, type CreditRead, creditRead, DECLARED_PROVIDER, HEADER, ID as PROVIDER,
+  allows, answerPath, CLIENT_ID_MAX, type CreditRead, creditRead, DECLARED_PROVIDER, HEADER,
+  ID as PROVIDER,
   keyExchangeSource,
   type Source,
   type ListingRead, listingRead, source as gatewaySource, URL_MAX,
 } from "../../contract/src/egress-scope.ts";
 import { HEX64 } from "../../contract/src/ids.ts";
-import { MODEL_ID as MODEL_PATTERN } from "../../contract/src/model-record.ts";
+import { DNS_LABEL_MAX, HOST_MAX } from "../../contract/src/limits.ts";
+import { MODEL_ID as MODEL_PATTERN, NAME_UNITS } from "../../contract/src/model-record.ts";
 import {
   type EngineEvents, type EventMatcher, MATCH_TEXT_MAX, PATTERN_FLAGS,
 } from "../../contract/src/run-events.ts";
@@ -48,8 +50,112 @@ const FLOW_PARAMS: readonly string[] = Object.freeze([
 const GATEWAY_KEYS: readonly string[] = Object.freeze([
   "provider", "apis", "auth", "verify_url", "endpoints", "models",
 ]);
-const HOST = /^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/;
-const PARAM = /^[A-Za-z0-9_.-]{1,64}$/;
+/**
+ * The widths (in characters) and counts of the fields only the platform's own records carry:
+ * a CLI's (`cli`), an OAuth client's (`oauth`) and a login page's. `catalog.ts` `ownerRecord`
+ * refuses an owner's record that carries any of them (an owner's is a declared endpoint), so
+ * each is room for what the platform's records write and refuses no owner: the audit's
+ * operator kind (`limits-audit.md`, `limits-literals-rest-2.md`). Each is named by the field it
+ * bounds; a field of the same kind shares its name.
+ */
+export const RECORD_BOUNDS = Object.freeze({
+  /** A URL parameter's name: an authorize param's, a login page's. */
+  param: 64,
+  /** An OAuth client's `authorize_params`. */
+  authorizeParams: 8,
+  /** An environment variable's name, and a `forbid_env` name or prefix. */
+  envName: 64,
+  /** One argument, an environment variable's value, a fence's or an admin source's path. */
+  arg: 4096,
+  /** The keys of a dotted path into JSON (an event's field, a settings file's key). */
+  dottedKeys: 8,
+  /** A path's segment: under `{home}`, a resume path's, a shared hook file's under `/etc`. */
+  segment: 128,
+  /** A path under `{home}`, its `{home}/` among it. */
+  homePath: 512,
+  /** A CLI's secret, session and resume paths, its skills' paths and its own layers'. */
+  paths: 16,
+  /** A path relative to the agent's directory or the engine's working folder. */
+  relativePath: 256,
+  /** What shadows an instruction file. */
+  shadows: 8,
+  /** A session folder's registry key, its marker folders, file and slug. */
+  registryKey: 32,
+  markerDirs: 4,
+  markerFile: 64,
+  slugKeep: 16,
+  slugEmpty: 32,
+  /** An engine's own run's argv. */
+  argv: 64,
+  /** A command's argv: an install's check, a login's, a status, a logout, a compaction. */
+  commandArgv: 16,
+  /** What one part of a run adds: a model, a server's entry, a hook, the decide hook. */
+  partArgv: 8,
+  /** What one item adds: an instruction file, a skill, a plugin, a place's sources. */
+  itemArgv: 4,
+  /** One folder's option and its value. */
+  folderArgv: 2,
+  /** A CLI's environment, the variables its home sets, and per credential. */
+  envVars: 32,
+  homeEnv: 8,
+  forbidEnv: 64,
+  forbidArgv: 16,
+  forbidArg: 256,
+  /** A compaction's marker, its least and most. */
+  markerLeast: 8,
+  marker: 256,
+  /** The pi-ai providers an API-key record names variables for. */
+  providers: 32,
+  /** A CLI's registry, login and provider hosts each, and a login page's. */
+  hosts: 16,
+  loginHosts: 8,
+  /** A binary's name, a pip package's, and the systems a placed file is built for. */
+  bin: 64,
+  pipPackage: 128,
+  systems: 8,
+  /** The whitespace a command's lead pads with. */
+  pad: 4,
+  /** A key of an engine's own config, a server's entry's and the door's. */
+  nativeKey: 64,
+  serverEntry: 16,
+  doorEntry: 8,
+  /** A hook's shell and its arguments. */
+  shellArgs: 4,
+  shellArg: 64,
+  /** A CLI's names of a kind's tools, and an MCP name's prefix and join. */
+  kindNames: 8,
+  toolName: 64,
+  namePart: 16,
+  /** A shared hook file's segments under `/etc`. */
+  sharedPathSegments: 4,
+  /** A device's fence, and each system's admin sources. */
+  fence: 16,
+  adminSources: 8,
+  /** A list of dotted keys: a plugin's refusals, a sign-in's plans, absences, who and checks. */
+  keys: 8,
+  /** What joins a tool list's names. */
+  join: 4,
+  /** A login page's path, its fixed parameters, each value, its choices and free ones. */
+  pagePath: 256,
+  params: 16,
+  paramValue: 1024,
+  paramChoices: 4,
+  free: 8,
+  /** A login's state checks. */
+  stateChecks: 4,
+});
+/** An HTTP error status's least and most (RFC 9110 §15: 4xx and 5xx). */
+export const HTTP_ERROR_LEAST = 400;
+export const HTTP_ERROR_MOST = 599;
+const B = RECORD_BOUNDS;
+/**
+ * A host name: `HOST_MAX` at most, labels of letters, digits and interior hyphens of
+ * `DNS_LABEL_MAX` at most (RFC 1035), its top-level one two letters or more.
+ */
+const HOST_LABEL = `(?=[a-z0-9-]{1,${DNS_LABEL_MAX}}\\.)[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\\.`;
+const HOST = new RegExp(
+  `^(?=.{1,${HOST_MAX}}$)(?:${HOST_LABEL})+(?=[a-z]{1,${DNS_LABEL_MAX}}$)[a-z][a-z]+$`);
+const PARAM = new RegExp(`^[A-Za-z0-9_.-]{1,${B.param}}$`);
 /**
  * A record's short text, its display name among it: 1 to `TEXT_MAX` code points, none a
  * control character. An owner's record holds only what `catalog.ts` `ownerRecord` admits, so
@@ -61,7 +167,8 @@ export const CITATION_MAX = 1024;
 /** Text of 1 to `max` code points, none a control character: a name, a reason, a citation. */
 const prose = (max: number): RegExp => new RegExp(`^[^\\p{Cc}]{1,${max}}$`, "u");
 const SCOPE = /^[\x21-\x7e]+(?: [\x21-\x7e]+)*$/;
-const CLIENT_ID = /^[\x21-\x7e]{1,512}$/;
+/** An OAuth client's id, as wide as the gateway's own check seals one. */
+const CLIENT_ID = new RegExp(`^[\\x21-\\x7e]{1,${CLIENT_ID_MAX}}$`);
 
 /** The record's checks, each failing with the record and the field it is about. */
 function checker(id: string) {
@@ -123,7 +230,8 @@ function checker(id: string) {
 
 function authorizeParams(check: ReturnType<typeof checker>, value: unknown):
     Readonly<Record<string, string>> {
-  const params = check.stringMap(value ?? {}, "oauth.authorize_params", PARAM, 8);
+  const params = check.stringMap(value ?? {}, "oauth.authorize_params", PARAM,
+                                    B.authorizeParams);
   for (const [key, item] of Object.entries(params)) {
     // A value is a record's text, 1 to `TEXT_MAX` code points, short and printable.
     if (FLOW_PARAMS.includes(key) || !prose(TEXT_MAX).test(item)) {
@@ -189,9 +297,9 @@ function oauthSpec(check: ReturnType<typeof checker>, value: unknown): OAuthSpec
 }
 
 /** An environment variable's name. */
-const ENV_NAME = /^[A-Z][A-Z0-9_]{0,63}$/;
+const ENV_NAME = new RegExp(`^(?=.{1,${B.envName}}$)[A-Z][A-Z0-9_]*$`);
 /** One argument: any text, a placeholder being `{name}` among `PLACEHOLDERS`. */
-const ARG = /^.{0,4096}$/su;
+const ARG = new RegExp(`^.{0,${B.arg}}$`, "su");
 /** The placeholders the runner fills, in an argv, an env value or a file template. */
 const PLACEHOLDERS: readonly string[] = Object.freeze([
   "{bin}", "{prompt}", "{sid}", "{model}", "{provider}", "{home}", "{agent}", "{name}",
@@ -249,7 +357,7 @@ const EMPTY_VALUE = /^\s*(?:""|''|\[\s*\]|\{\s*\})?\s*$/;
 /** An empty list or map anywhere in a text (`tools.core: []`, `mcp_servers={}`). */
 const EMPTY_COLLECTION = /\[\s*\]|\{\s*\}/;
 /** A variable `forbid_env` names: a name, or every name with a prefix (`OPENAI_*`). */
-const FORBID = /^[A-Z][A-Z0-9_]{0,63}\*?$/;
+const FORBID = new RegExp(`^(?=[^*]{1,${B.envName}}\\*?$)[A-Z][A-Z0-9_]*\\*?$`);
 /** A settings key shaped like a credential, a credential helper or an environment block. */
 const CREDENTIAL_KEY = /^(?:env|environment)$|api_?key|token|secret|password|credential|helper/i;
 /**
@@ -362,14 +470,20 @@ function settingsOf(path: string, text: string):
 
 
 /** A dotted path into a JSON value (an event's field, a settings file's key). */
-const DOTTED = /^[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*){0,7}$/;
+const DOTTED_KEY = "[A-Za-z_][A-Za-z0-9_]*";
+const DOTTED = new RegExp(`^(?!(?:[^.]*\\.){${B.dottedKeys}})${DOTTED_KEY}(?:\\.${DOTTED_KEY})*$`);
 /** A path segment: no `.` or `..`, a `*` only whole (any one segment). */
-const SEGMENT = /^(?:\*|(?!\.{1,2}$)[A-Za-z0-9._-]{1,128})$/;
+const SEGMENT = new RegExp(`^(?:\\*|(?!\\.\\.?$)[A-Za-z0-9._-]{1,${B.segment}})$`);
 /**
  * A resume path's segment: a name's characters, `*`, `{sid}` and `{sid:N}` (the id's first N
  * characters), never `.` or `..`.
  */
-const RESUME_SEGMENT = /^(?!\.{1,2}$)(?:[A-Za-z0-9._*-]|\{sid(?::[1-9][0-9]?)?\}){1,128}$/;
+const RESUME_UNIT = "(?:[A-Za-z0-9._*-]|\\{sid(?::[1-9][0-9]?)?\\})";
+const RESUME_SEGMENT = new RegExp(`^(?!\\.\\.?$)${RESUME_UNIT}{1,${B.segment}}$`);
+/** A path under `{home}` as a record lists it, before `homePath` reads its segments. */
+const HOME_PATH = new RegExp(`^.{1,${B.homePath}}$`, "su");
+/** A path relative to the agent's directory or the engine's working folder. */
+const RELATIVE_PATH = new RegExp(`^.{1,${B.relativePath}}$`, "su");
 const DATE = /^20\d\d-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01])$/;
 /**
  * One line of a record's fixed text, in code points, none a control character: any string a
@@ -395,7 +509,8 @@ const INERT_SCRIPTS_MAX = 16;
  * `/` names a directory.
  */
 function homePath(value: unknown, wildcards: boolean): string[] | null {
-  if (typeof value !== "string" || value.length > 512 || !value.startsWith("{home}/")) {
+  if (typeof value !== "string" || value.length > B.homePath
+      || !value.startsWith("{home}/")) {
     return null;
   }
   const rest = value.slice("{home}/".length);
@@ -451,21 +566,25 @@ function folderSpec(check: ReturnType<typeof checker>, value: unknown,
   }
   const registry = check.keys(fields["registry"], "cli.session_folder.registry", ["path", "key"]);
   outside(homePath(registry["path"], false), "cli.session_folder.registry.path");
-  check.text(registry["key"], /^[a-z_]{1,32}$/u, "cli.session_folder.registry.key");
+  check.text(registry["key"], new RegExp(`^[a-z_]{1,${B.registryKey}}$`, "u"),
+             "cli.session_folder.registry.key");
   const markers = check.keys(fields["markers"], "cli.session_folder.markers", ["dirs", "file"]);
-  const file = check.text(markers["file"], /^(?!\.{1,2}$)[A-Za-z0-9._-]{1,64}$/u,
+  const file = check.text(markers["file"],
+                          new RegExp(`^(?!\\.\\.?$)[A-Za-z0-9._-]{1,${B.markerFile}}$`, "u"),
                           "cli.session_folder.markers.file");
   for (const dir of check.strings(markers["dirs"], "cli.session_folder.markers.dirs",
-                                  /^\{home\}\/.{1,500}\/$/su, 4)) {
+                                  /^\{home\}\/.+\/$/su, B.markerDirs)) {
     const segments = homePath(dir, false);
     outside(segments === null ? null : [...segments, "*", file],
             "cli.session_folder.markers.dirs' each <id>/<file>");
   }
   const slug = check.keys(fields["slug"], "cli.session_folder.slug", ["keep", "join", "empty"]);
-  check.text(slug["keep"], /^(?:[a-z]-[a-z]|[0-9]-[0-9]|[a-z0-9]){1,16}$/u,
+  check.text(slug["keep"],
+             new RegExp(`^(?:[a-z]-[a-z]|[0-9]-[0-9]|[a-z0-9]){1,${B.slugKeep}}$`, "u"),
              "cli.session_folder.slug.keep");
   check.text(slug["join"], /^[-_.]$/u, "cli.session_folder.slug.join");
-  check.text(slug["empty"], /^[a-z0-9]{1,32}$/u, "cli.session_folder.slug.empty");
+  check.text(slug["empty"], new RegExp(`^[a-z0-9]{1,${B.slugEmpty}}$`, "u"),
+             "cli.session_folder.slug.empty");
   check.https(fields["cite"], "cli.session_folder.cite");
   return Object.freeze({ ...fields, registry: Object.freeze(registry),
                          markers: Object.freeze({ ...markers,
@@ -483,7 +602,7 @@ function cliSpec(check: ReturnType<typeof checker>, value: unknown): CliSpec {
     "resume_paths", "hosts"], ["login", "api_key_env", "per_credential", "env", "files",
                "run_secret_env", "compaction", "session_folder"]);
   const argvs: [string, string[]][] = [];
-  const argv = (item: unknown, what: string, max = 64,
+  const argv = (item: unknown, what: string, max: number = B.argv,
                 narrowing: readonly string[] = []): string[] => {
     const list = check.strings(item, what, ARG, max);
     for (const arg of list.filter((each) => !narrowing.includes(each))) {
@@ -513,10 +632,10 @@ function cliSpec(check: ReturnType<typeof checker>, value: unknown): CliSpec {
     return item as string;
   };
   const envMap = (item: unknown, what: string): Record<string, string> => {
-    const map = check.stringMap(item, what, ENV_NAME, 32);
+    const map = check.stringMap(item, what, ENV_NAME, B.envVars);
     for (const [name, entry] of Object.entries(map)) {
-      if (!/^[^\p{Cc}]{0,4096}$/u.test(entry)) {
-        check.fail(`${what}.${name} is at most 4096 characters, none a control character`);
+      if (!new RegExp(`^[^\\p{Cc}]{0,${B.arg}}$`, "u").test(entry)) {
+        check.fail(`${what}.${name} is at most ${B.arg} characters, none a control character`);
       }
       if (EMPTY_COLLECTION.test(entry)) {
         check.fail(`${what}.${name} holds an empty list or map: an engine is never ` +
@@ -550,7 +669,7 @@ function cliSpec(check: ReturnType<typeof checker>, value: unknown): CliSpec {
   // The credentials it runs on, and each one's unattended verdict at each place an engine
   // runs (ADR-040 decision 9).
   const credential = check.strings(fields["credential"], "cli.credential",
-                                   /^(?:vendor_login|api_key)$/, 2) as CredentialKind[];
+                                   /^(?:vendor_login|api_key)$/) as CredentialKind[];
   if (credential.length === 0 || new Set(credential).size !== credential.length) {
     check.fail("cli.credential lists vendor_login and api_key, at least one, each once");
   }
@@ -584,12 +703,13 @@ function cliSpec(check: ReturnType<typeof checker>, value: unknown): CliSpec {
   let compaction: { argv: readonly string[]; marker: string } | undefined;
   if (fields["compaction"] !== undefined) {
     const spec = check.keys(fields["compaction"], "cli.compaction", ["argv", "marker"]);
-    compaction = { argv: Object.freeze(argv(spec["argv"], "cli.compaction.argv", 16)),
-                   marker: check.text(spec["marker"], /^[^\p{Cc}]{8,256}$/u,
+    compaction = { argv: Object.freeze(argv(spec["argv"], "cli.compaction.argv", B.commandArgv)),
+                   marker: check.text(spec["marker"],
+                                      new RegExp(`^[^\\p{Cc}]{${B.markerLeast},${B.marker}}$`, "u"),
                                       "cli.compaction.marker") };
   }
 
-  const homeEnv = check.stringMap(fields["home_env"], "cli.home_env", ENV_NAME, 8);
+  const homeEnv = check.stringMap(fields["home_env"], "cli.home_env", ENV_NAME, B.homeEnv);
   if (Object.keys(homeEnv).length === 0 || Object.values(homeEnv).some((path) =>
     path !== "{home}" && homePath(path, false) === null)) {
     check.fail("cli.home_env sets at least one variable, each to {home} or a path under it");
@@ -607,7 +727,7 @@ function cliSpec(check: ReturnType<typeof checker>, value: unknown): CliSpec {
                                               "forbid_env"]);
     if (part["forbid_env"] !== undefined) {
       forbidEnv[kind as CredentialKind] = check.strings(part["forbid_env"],
-                                                        `${what}.forbid_env`, FORBID, 64);
+                                                        `${what}.forbid_env`, FORBID, B.forbidEnv);
     }
     perCredential![kind] = Object.freeze({
       ...(part["argv"] === undefined ? {} : { argv: Object.freeze(argv(part["argv"], `${what}.argv`)) }),
@@ -615,7 +735,8 @@ function cliSpec(check: ReturnType<typeof checker>, value: unknown): CliSpec {
       ...(part["files"] === undefined ? {}
         : { files: Object.freeze(fileMap(part["files"], `${what}.files`)) }),
       ...(part["forbid_argv"] === undefined ? {} : { forbid_argv: Object.freeze(
-        check.strings(part["forbid_argv"], `${what}.forbid_argv`, /^.{1,256}$/su, 16)) }),
+        check.strings(part["forbid_argv"], `${what}.forbid_argv`,
+                      new RegExp(`^.{1,${B.forbidArg}}$`, "su"), B.forbidArgv)) }),
       ...(part["forbid_env"] === undefined ? {}
         : { forbid_env: Object.freeze(forbidEnv[kind as CredentialKind]!) }),
     });
@@ -659,9 +780,10 @@ function cliSpec(check: ReturnType<typeof checker>, value: unknown): CliSpec {
   let apiKeyEnv: Record<string, ApiKeyEnv> | undefined;
   if (keyed) {
     const map = fields["api_key_env"];
-    if (!object(map) || Object.keys(map).length === 0 || Object.keys(map).length > 32
+    if (!object(map) || Object.keys(map).length === 0 || Object.keys(map).length > B.providers
         || !Object.keys(map).every((provider) => PROVIDER.test(provider))) {
-      check.fail("cli.api_key_env maps 1 to 32 pi-ai provider ids to their variables");
+      check.fail(`cli.api_key_env maps 1 to ${B.providers} pi-ai provider ids to their ` +
+               "variables");
     }
     apiKeyEnv = {};
     for (const [provider, entry] of Object.entries(map as Record<string, unknown>)) {
@@ -763,8 +885,8 @@ function cliSpec(check: ReturnType<typeof checker>, value: unknown): CliSpec {
   }
 
   // Secrets never leave the sandbox: outside /workspace, and outside every synced path.
-  const secrets = check.strings(fields["secret_paths"], "cli.secret_paths", /^.{1,512}$/su, 16);
-  const sessions = check.strings(fields["session_paths"], "cli.session_paths", /^.{1,512}$/su, 16);
+  const secrets = check.strings(fields["secret_paths"], "cli.secret_paths", HOME_PATH, B.paths);
+  const sessions = check.strings(fields["session_paths"], "cli.session_paths", HOME_PATH, B.paths);
   if (secrets.length === 0 || sessions.length === 0) {
     check.fail("cli.secret_paths and cli.session_paths each list at least one path");
   }
@@ -783,7 +905,7 @@ function cliSpec(check: ReturnType<typeof checker>, value: unknown): CliSpec {
   }
   // What a resume reads is some of the sessions, so never a secret: under a session path, a
   // segment's `*` a run of characters in it, `{sid}` the session id, `{sid:N}` its first N.
-  const resumes = check.strings(fields["resume_paths"], "cli.resume_paths", /^.{1,512}$/su, 16);
+  const resumes = check.strings(fields["resume_paths"], "cli.resume_paths", HOME_PATH, B.paths);
   if (resumes.length === 0) {
     check.fail("cli.resume_paths lists at least one path: every engine resumes");
   }
@@ -935,7 +1057,7 @@ function cliSpec(check: ReturnType<typeof checker>, value: unknown): CliSpec {
 
   const hosts = check.keys(fields["hosts"], "cli.hosts", ["registry", "login", "provider"]);
   for (const kind of ["registry", "login", "provider"] as const) {
-    check.strings(hosts[kind], `cli.hosts.${kind}`, HOST, 16);
+    check.strings(hosts[kind], `cli.hosts.${kind}`, HOST, B.hosts);
   }
   const spec = Object.freeze({
     install,
@@ -998,10 +1120,10 @@ function installSpec(check: ReturnType<typeof checker>, value: unknown, argv: Ar
   const manager = object(value) ? value["manager"] : undefined;
   const pinned = (fields: Record<string, unknown>, what: string) => {
     if (!/^\d+\.\d+\.\d+$/.test(String(fields["version"]))
-        || !/^[a-z0-9][a-z0-9._-]{0,63}$/.test(String(fields["bin"]))) {
+        || !new RegExp(`^(?=.{1,${B.bin}}$)[a-z0-9][a-z0-9._-]*$`).test(String(fields["bin"]))) {
       check.fail(`cli.install ${what}, its exact version and its binary's name`);
     }
-    argv(fields["verify_argv"], "cli.install.verify_argv", 16);
+    argv(fields["verify_argv"], "cli.install.verify_argv", B.commandArgv);
   };
   if (manager === "npm") {
     const fields = check.keys(value, "cli.install", ["manager", "package", "version",
@@ -1023,7 +1145,8 @@ function installSpec(check: ReturnType<typeof checker>, value: unknown, argv: Ar
   if (manager === "pip") {
     const fields = check.keys(value, "cli.install", ["manager", "package", "version", "bin",
                                                      "verify_argv", "lock_sha256"]);
-    if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(String(fields["package"]))
+    if (!new RegExp(`^(?=.{1,${B.pipPackage}}$)[A-Za-z0-9][A-Za-z0-9._-]*$`)
+          .test(String(fields["package"]))
         || !HEX64.test(String(fields["lock_sha256"]))) {
       check.fail("cli.install pins a pip package by exact version and hashed-lock digest");
     }
@@ -1053,7 +1176,8 @@ function placedSpec(check: ReturnType<typeof checker>, value: unknown): Placed {
   const from = check.text(fields["from"], /^[^{}]*\{system\}[^{}]*$/, `${what}.from`);
   check.text(from.replace("{system}", "os-cpu"), PACKAGE_PATH, `${what}.from`);
   check.text(fields["to"], PACKAGE_PATH, `${what}.to`);
-  const systems = check.strings(fields["systems"], `${what}.systems`, /^[a-z0-9]+-[a-z0-9]+$/, 8);
+  const systems = check.strings(fields["systems"], `${what}.systems`, /^[a-z0-9]+-[a-z0-9]+$/,
+                                  B.systems);
   if (systems.length === 0) {
     check.fail(`${what}.systems names at least one system`);
   }
@@ -1186,7 +1310,7 @@ function engineCommands(check: ReturnType<typeof checker>,
   if (typeof lead !== "string" || [...lead].length !== 1 || /\s/.test(lead)) {
     check.fail("cli.engine.commands.lead is one character, not whitespace");
   }
-  if (typeof pad !== "string" || !/^[ \t\n]{1,4}$/.test(pad)) {
+  if (typeof pad !== "string" || !new RegExp(`^[ \\t\\n]{1,${B.pad}}$`).test(pad)) {
     check.fail("cli.engine.commands.pad is a little whitespace the engine reads as text");
   }
   check.chars(fields["why"], REASON_MAX, "cli.engine.commands.why");
@@ -1233,7 +1357,7 @@ function engineSpec(check: ReturnType<typeof checker>, value: unknown, argv: Arg
       check.fail(`cli.engine.${what} carries {prompt} exactly when the prompt is not on stdin`);
     }
   }
-  const model = argv(fields["model_argv"], "cli.engine.model_argv", 8);
+  const model = argv(fields["model_argv"], "cli.engine.model_argv", B.partArgv);
   if (!model.some((item) => item.includes("{model}"))) {
     check.fail("cli.engine.model_argv carries {model}: every run names its model");
   }
@@ -1282,7 +1406,7 @@ function instructionsSpec(check: ReturnType<typeof checker>, value: unknown,
   const fields = check.keys(value, what, ["file", "shadowed_by", "cite", "read"],
                            ["max_bytes", "said", "setting", "limit", "argv"]);
   if (fields["argv"] !== undefined) {
-    const loads = argv(fields["argv"], `${what}.argv`, 4);
+    const loads = argv(fields["argv"], `${what}.argv`, B.itemArgv);
     if (loads.join(" ").split("{instructions}").length !== 2) {
       check.fail(`${what}.argv carries {instructions}, the file's path, once`);
     }
@@ -1298,7 +1422,8 @@ function instructionsSpec(check: ReturnType<typeof checker>, value: unknown,
     check.text(limit["read"], DATE, `${what}.limit.read`);
     fields["limit"] = Object.freeze({ ...limit });
   }
-  const names = check.strings(fields["shadowed_by"], `${what}.shadowed_by`, /^.{1,256}$/su, 8);
+  const names = check.strings(fields["shadowed_by"], `${what}.shadowed_by`, RELATIVE_PATH,
+                              B.shadows);
   if (typeof fields["file"] !== "string" || !relative(fields["file"])
       || !names.every(relative) || names.includes(fields["file"])) {
     check.fail(`${what} names its file, and what shadows it, relative to the agent's directory`);
@@ -1324,7 +1449,7 @@ function instructionsSpec(check: ReturnType<typeof checker>, value: unknown,
 }
 
 /** A key of an engine's own config: a server entry's, or a hook event's name. */
-const NATIVE_KEY = /^[A-Za-z_][A-Za-z0-9_]{0,63}$/;
+const NATIVE_KEY = new RegExp(`^(?=.{1,${B.nativeKey}}$)[A-Za-z_][A-Za-z0-9_]*$`);
 /** What a server's entry carries of the server's own, by transport (`Mcp`). */
 const SERVER_CARRY = Object.freeze({
   http: Object.freeze(["{url}"]),
@@ -1357,9 +1482,9 @@ function definitionSkills(check: ReturnType<typeof checker>, value: unknown, arg
     DefinitionSkills {
   const what = "cli.definition.skills";
   const fields = check.keys(value, what, ["paths"], ["argv_each", "plugin"]);
-  const paths = check.strings(fields["paths"], `${what}.paths`, /^.{1,256}$/su, 16);
+  const paths = check.strings(fields["paths"], `${what}.paths`, RELATIVE_PATH, B.paths);
   const each = fields["argv_each"] === undefined ? undefined
-    : argv(fields["argv_each"], `${what}.argv_each`, 4);
+    : argv(fields["argv_each"], `${what}.argv_each`, B.itemArgv);
   const plugin = fields["plugin"] === undefined ? undefined
     : skillsPlugin(check, fields["plugin"], argv);
   if (!paths.every(relative)
@@ -1389,7 +1514,7 @@ function skillsPlugin(check: ReturnType<typeof checker>, value: unknown,
   if (typeof dir !== "string" || !/^\{system\}\/[A-Za-z0-9._-]+$/.test(dir)) {
     check.fail(`${what}.dir is one folder under the run's own {system}`);
   }
-  const args = argv(fields["argv"], `${what}.argv`, 4);
+  const args = argv(fields["argv"], `${what}.argv`, B.itemArgv);
   if (!args.includes(dir as string)) {
     check.fail(`${what}.argv hands the engine its dir`);
   }
@@ -1401,7 +1526,7 @@ function skillsPlugin(check: ReturnType<typeof checker>, value: unknown,
   if (fields["name"] !== "{agent}") {
     check.fail(`${what}.name is {agent}: the plugin, and so its skills' namespace, is the agent's`);
   }
-  const refuses = check.strings(fields["refuses"], `${what}.refuses`, DOTTED, 8);
+  const refuses = check.strings(fields["refuses"], `${what}.refuses`, DOTTED, B.keys);
   if (refuses.length === 0) {
     check.fail(`${what}.refuses names the frontmatter keys the engine would run outside the ` +
                "owner's rules");
@@ -1428,8 +1553,10 @@ function nativeSources(check: ReturnType<typeof checker>, value: unknown,
   const narrowing = (list: unknown) => Array.isArray(list)
     ? list.filter((arg): arg is string => typeof arg === "string" && NARROWING_ARG.test(arg))
     : [];
-  const sandbox = argv(fields["sandbox"], `${what}.sandbox`, 4, narrowing(fields["sandbox"]));
-  const device = argv(fields["device"], `${what}.device`, 4, narrowing(fields["device"]));
+  const sandbox = argv(fields["sandbox"], `${what}.sandbox`, B.itemArgv,
+                       narrowing(fields["sandbox"]));
+  const device = argv(fields["device"], `${what}.device`, B.itemArgv,
+                      narrowing(fields["device"]));
   if (narrowingOptions(sandbox, device).length === 0) {
     check.fail(`${what} narrows the engine's sources at each place, by one option both pass`);
   }
@@ -1457,7 +1584,8 @@ function definitionNative(check: ReturnType<typeof checker>, value: unknown, arg
                           rendered: readonly string[]): DefinitionNative {
   const what = "cli.definition.native";
   const fields = check.keys(value, what, ["refuses", "cite", "read"], ["argv", "sources"]);
-  const refuses = check.strings(fields["refuses"], `${what}.refuses`, /^.{1,256}$/su, 16);
+  const refuses = check.strings(fields["refuses"], `${what}.refuses`, RELATIVE_PATH,
+                                B.paths);
   if (refuses.length === 0 || !refuses.every(relative) || new Set(refuses).size !== refuses.length
       || refuses.some((path) => rendered.some((own) =>
         overlaps(path.split("/"), own.split("/"))))) {
@@ -1466,7 +1594,7 @@ function definitionNative(check: ReturnType<typeof checker>, value: unknown, arg
                "shadows them, its skills folders)");
   }
   const loads = fields["argv"] === undefined ? undefined
-    : argv(fields["argv"], `${what}.argv`, 8);
+    : argv(fields["argv"], `${what}.argv`, B.partArgv);
   const sources = fields["sources"] === undefined ? undefined
     : nativeSources(check, fields["sources"], argv);
   check.https(fields["cite"], `${what}.cite`);
@@ -1545,7 +1673,7 @@ function definitionHooks(check: ReturnType<typeof checker>, value: unknown, argv
     }
   }
   const loads = fields["argv"] === undefined ? undefined
-    : argv(fields["argv"], `${what}.argv`, 8);
+    : argv(fields["argv"], `${what}.argv`, B.partArgv);
   if (loads !== undefined && (!own || !loads.includes(file as string))) {
     check.fail(`${what}.argv loads the run's own file, under {system}`);
   }
@@ -1553,8 +1681,8 @@ function definitionHooks(check: ReturnType<typeof checker>, value: unknown, argv
   const shell = runs["shell"];
   const exec = Object.keys(runs).length === 1 && runs["exec"] === true;
   if (!exec && !(Object.keys(runs).length === 1 && Array.isArray(shell) && shell.length >= 1
-      && shell.length <= 4 && shell.every((arg) => typeof arg === "string"
-        && /^[A-Za-z0-9/_.-]{1,64}$/.test(arg)))) {
+      && shell.length <= B.shellArgs && shell.every((arg) => typeof arg === "string"
+        && SHELL_ARG.test(arg)))) {
     check.fail(`${what}.runs is a shell and its arguments, or exec`);
   }
   if (exec !== String(file).endsWith(".mjs")) {
@@ -1619,7 +1747,8 @@ function mcpSpec(check: ReturnType<typeof checker>, value: unknown, argv: Argv,
                `${what}.file`);
   }
   const entries = Object.fromEntries((["http", "stdio"] as const).map((transport) => {
-    const entry = check.stringMap(fields[transport], `${what}.${transport}`, NATIVE_KEY, 16);
+    const entry = check.stringMap(fields[transport], `${what}.${transport}`, NATIVE_KEY,
+                                      B.serverEntry);
     const carried = Object.values(entry).filter((item) => item.includes("{"));
     if (carried.length !== SERVER_CARRY[transport].length
         || !SERVER_CARRY[transport].every((item) => carried.includes(item))
@@ -1637,7 +1766,7 @@ function mcpSpec(check: ReturnType<typeof checker>, value: unknown, argv: Argv,
                "by a flag, one of the two");
   }
   if (fields["flag"] !== undefined) {
-    check.text(fields["flag"], /^-{1,2}[A-Za-z0-9][A-Za-z0-9-]*$/, `${what}.flag`);
+    check.text(fields["flag"], /^--?[A-Za-z0-9][A-Za-z0-9-]*$/, `${what}.flag`);
   }
   const names = fields["names"] === undefined ? undefined
     : check.text(fields["names"], DOTTED, `${what}.names`);
@@ -1670,7 +1799,7 @@ function mcpSpec(check: ReturnType<typeof checker>, value: unknown, argv: Argv,
     doorTemplate = object(door) ? Object.keys(door) : [];
   }
   const each = fields["argv_each"] === undefined ? undefined
-    : argv(fields["argv_each"], `${what}.argv_each`, 8);
+    : argv(fields["argv_each"], `${what}.argv_each`, B.partArgv);
   if (each !== undefined && (!each.some((arg) => arg.includes("{name}"))
       || each.some((arg) => arg.includes("{name}") && !NAME_ARG.test(arg)))) {
     check.fail(`${what}.argv_each carries {name}, the server's name, joined to its option ` +
@@ -1678,7 +1807,7 @@ function mcpSpec(check: ReturnType<typeof checker>, value: unknown, argv: Argv,
   }
   let door: Readonly<Record<string, string>> | undefined;
   if (fields["door"] !== undefined) {
-    const entry = check.stringMap(fields["door"], `${what}.door`, NATIVE_KEY, 8);
+    const entry = check.stringMap(fields["door"], `${what}.door`, NATIVE_KEY, B.doorEntry);
     if (Object.keys(entry).length === 0
         || Object.values(entry).some((item) => item.includes("{")
                                               || !prose(REASON_MAX).test(item))
@@ -1706,7 +1835,7 @@ function mcpSpec(check: ReturnType<typeof checker>, value: unknown, argv: Argv,
     ...(text === undefined ? {} : { template: text }),
     ...(fields["flag"] === undefined ? {} : { flag: fields["flag"] as string }),
     ...(names === undefined ? {} : { names }),
-    argv: Object.freeze(argv(fields["argv"], `${what}.argv`, 16)),
+    argv: Object.freeze(argv(fields["argv"], `${what}.argv`, B.commandArgv)),
     ...(each === undefined ? {} : { argv_each: Object.freeze(each) }),
     ...(door === undefined ? {} : { door }),
     trust: check.chars(fields["trust"], REASON_MAX, `${what}.trust`),
@@ -1715,10 +1844,13 @@ function mcpSpec(check: ReturnType<typeof checker>, value: unknown, argv: Argv,
 }
 
 /** A tool's name as a CLI calls it, and an MCP name's prefix and join. */
-const TOOL_NAME = /^[A-Za-z0-9_.-]{1,64}$/;
-const NAME_PART = /^[A-Za-z0-9_]{1,16}$/;
+const TOOL_NAME = new RegExp(`^[A-Za-z0-9_.-]{1,${B.toolName}}$`);
+const NAME_PART = new RegExp(`^[A-Za-z0-9_]{1,${B.namePart}}$`);
+/** A hook's shell's argument: a program's path or a plain word. */
+const SHELL_ARG = new RegExp(`^[A-Za-z0-9/_.-]{1,${B.shellArg}}$`);
 /** A shared hook file's path: under `/etc`, no `.` or `..` segment. */
-const SHARED_PATH = /^\/etc(?:\/(?!\.{1,2}(?:\/|$))[A-Za-z0-9._-]{1,128}){1,4}$/;
+const SHARED_SEGMENT = `\\/(?!\\.\\.?(?:\\/|$))[A-Za-z0-9._-]{1,${B.segment}}`;
+const SHARED_PATH = new RegExp(`^\\/etc(?:${SHARED_SEGMENT}){1,${B.sharedPathSegments}}$`);
 
 /**
  * The CLI's own pre-tool hook (`Decide`): its file under `{system}` (merged into the record's
@@ -1755,8 +1887,8 @@ function decideSpec(check: ReturnType<typeof checker>, value: unknown, argv: Arg
   }
   const shell = runs["shell"];
   if (!(way === "http" ? denyParses
-    : way === "shell" ? Array.isArray(shell) && shell.length >= 1 && shell.length <= 4
-      && shell.every((arg) => typeof arg === "string" && /^[A-Za-z0-9/_.-]{1,64}$/.test(arg))
+    : way === "shell" ? Array.isArray(shell) && shell.length >= 1 && shell.length <= B.shellArgs
+      && shell.every((arg) => typeof arg === "string" && SHELL_ARG.test(arg))
       : way === "exec" && runs["exec"] === true)) {
     check.fail("cli.decide.runs is http (its deny a JSON object with one {reason}), a shell " +
                "and its arguments, or exec");
@@ -1784,14 +1916,14 @@ function decideSpec(check: ReturnType<typeof checker>, value: unknown, argv: Arg
     }
   }
   const loads = fields["argv"] === undefined ? undefined
-    : argv(fields["argv"], "cli.decide.argv", 8);
+    : argv(fields["argv"], "cli.decide.argv", B.partArgv);
   if (loads !== undefined && own && !loads.includes(file as string)) {
     check.fail("cli.decide.argv loads the run's own hook file, under {system}");
   }
   const kinds = fields["kinds"];
   if (!object(kinds) || Object.keys(kinds).length === 0 || !Object.entries(kinds).every(
     ([kind, names]) => isHookKind(kind) && Array.isArray(names) && names.length > 0
-      && names.length <= 8 && names.every((name) => typeof name === "string"
+      && names.length <= B.kindNames && names.every((name) => typeof name === "string"
         && TOOL_NAME.test(name)))) {
     check.fail("cli.decide.kinds maps tool kinds (acts.json) to the CLI's names of their tools");
   }
@@ -1840,7 +1972,7 @@ function placedAtDevice(check: ReturnType<typeof checker>, value: unknown, what:
   }
   const fields = check.keys(value, `${what}.device`, ["file", "argv", "holds", "fence"],
                             ["policy"]);
-  const loads = argv(fields["argv"], `${what}.device.argv`, 8);
+  const loads = argv(fields["argv"], `${what}.device.argv`, B.partArgv);
   const policy = fields["policy"] === undefined ? undefined
     : devicePolicy(check, fields["policy"], `${what}.device.policy`, loads);
   const holds = fields["holds"];
@@ -1848,7 +1980,7 @@ function placedAtDevice(check: ReturnType<typeof checker>, value: unknown, what:
       || new Set(holds).size !== holds.length) {
     check.fail(`${what}.device.holds lists distinct kinds of acts.json`);
   }
-  const fence = check.strings(fields["fence"], `${what}.device.fence`, ARG, 16);
+  const fence = check.strings(fields["fence"], `${what}.device.fence`, ARG, B.fence);
   if (fence.some((path) => !path.startsWith("{home}/") || runFilePath(path) === null)) {
     check.fail(`${what}.device.fence names paths under {home}`);
   }
@@ -1891,7 +2023,8 @@ function devicePolicy(check: ReturnType<typeof checker>, value: unknown, what: s
   const sources = check.keys(fields["admin_sources"], `${what}.admin_sources`,
                              ["darwin", "linux"]);
   const paths = Object.fromEntries((["darwin", "linux"] as const).map((system) => {
-    const list = check.strings(sources[system], `${what}.admin_sources.${system}`, ARG, 8);
+    const list = check.strings(sources[system], `${what}.admin_sources.${system}`, ARG,
+                               B.adminSources);
     if (list.length === 0 || list.some((path) => !path.startsWith("/") || path.includes(".."))) {
       check.fail(`${what}.admin_sources.${system} names absolute paths`);
     }
@@ -1909,8 +2042,8 @@ function devicePolicy(check: ReturnType<typeof checker>, value: unknown, what: s
     check.fail(`${what}.signin.credentials names the device's own sign-in, the one it covers`);
   }
   check.text(signin["key"], DOTTED, `${what}.signin.key`);
-  const plans = check.strings(signin["plans"], `${what}.signin.plans`, DOTTED, 8);
-  const absent = check.strings(signin["absent"], `${what}.signin.absent`, DOTTED, 8);
+  const plans = check.strings(signin["plans"], `${what}.signin.plans`, DOTTED, B.keys);
+  const absent = check.strings(signin["absent"], `${what}.signin.absent`, DOTTED, B.keys);
   if (plans.length === 0) {
     check.fail(`${what}.signin.plans names the plans no server policy reaches`);
   }
@@ -1919,7 +2052,7 @@ function devicePolicy(check: ReturnType<typeof checker>, value: unknown, what: s
   if (typeof whoFile !== "string" || !whoFile.startsWith("{home}/") || whoFile.includes("..")) {
     check.fail(`${what}.signin.who.file is a file under {home}`);
   }
-  const whoKeys = check.strings(who["keys"], `${what}.signin.who.keys`, DOTTED, 8);
+  const whoKeys = check.strings(who["keys"], `${what}.signin.who.keys`, DOTTED, B.keys);
   if (whoKeys.length === 0) {
     check.fail(`${what}.signin.who.keys names who is signed in`);
   }
@@ -1955,11 +2088,12 @@ function toolFilter(check: ReturnType<typeof checker>, value: unknown, what: str
   }
   const each = object(value) && "each" in value;
   const fields = check.keys(value, what, ["argv", each ? "each" : "join"]);
-  const list = argv(fields["argv"], `${what}.argv`, 8);
+  const list = argv(fields["argv"], `${what}.argv`, B.partArgv);
   const hole = each ? "{tool}" : "{tools}";
   if (each ? fields["each"] !== true : typeof fields["join"] !== "string"
-      || !/^.{1,4}$/su.test(fields["join"])) {
-    check.fail(`${what} joins its tools with 1 to 4 characters, or repeats per tool (each: true)`);
+      || !new RegExp(`^.{1,${B.join}}$`, "su").test(fields["join"])) {
+    check.fail(`${what} joins its tools with 1 to ${B.join} characters, or repeats per tool ` +
+               "(each: true)");
   }
   if (!list.some((item) => item.includes(hole))
       || list.some((item) => item.includes(each ? "{tools}" : "{tool}"))) {
@@ -1984,7 +2118,7 @@ function foldersSpec(check: ReturnType<typeof checker>, value: unknown, argv: Ar
   }
   // A flag, then exactly the folder; or the two in one argument, `-flag={folder}`: nothing
   // else rides each grant.
-  const each = argv(fields["argv_each"], `${what}.argv_each`, 2);
+  const each = argv(fields["argv_each"], `${what}.argv_each`, B.folderArgv);
   const flag = "--?[A-Za-z0-9][A-Za-z0-9-]*";
   if (each.length === 1 ? !new RegExp(`^${flag}=\\{folder\\}$`).test(each[0]!)
     : !new RegExp(`^${flag}$`).test(each[0]!) || each[1] !== "{folder}") {
@@ -2015,16 +2149,21 @@ function noUpdateSpec(check: ReturnType<typeof checker>, value: unknown, argv: A
     ...(fields["env"] === undefined ? {}
       : { env: Object.freeze(envMap(fields["env"], "cli.no_update.env")) }),
     ...(fields["argv"] === undefined ? {}
-      : { argv: Object.freeze(argv(fields["argv"], "cli.no_update.argv", 16)) }),
+      : { argv: Object.freeze(argv(fields["argv"], "cli.no_update.argv", B.commandArgv)) }),
     ...(fields["file"] === undefined ? {} : { file: String(fields["file"]) }),
   });
 }
 const USE_VERDICTS: readonly UseVerdict[] = Object.freeze(["allowed", "unclear", "forbidden"]);
 
 /** A URL parameter's name, as a record pins it. */
-const PARAM_NAME = /^[a-z][a-z0-9_]{0,63}$/;
-/** A model id as a CLI's `--model` takes it: a vendor's id, or its alias with a `/` prefix. */
-const MODEL_ID = /^[A-Za-z0-9][A-Za-z0-9._/-]{0,127}$/;
+const PARAM_NAME = new RegExp(`^(?=.{1,${B.param}}$)[a-z][a-z0-9_]*$`);
+/** A sign-in page's path: visible ASCII from its `/`. */
+const PAGE_PATH = new RegExp(`^(?=.{1,${B.pagePath}}$)\\/[!-~]*$`);
+/**
+ * A model id as a CLI's `--model` takes it: a vendor's id, or its alias with a `/` prefix, as
+ * wide as a model's id (`NAME_UNITS`).
+ */
+const MODEL_ID = new RegExp(`^(?=.{1,${NAME_UNITS}}$)[A-Za-z0-9][A-Za-z0-9._/-]*$`);
 
 /** A sign-in prompt's fields (`LoginPrompt`): those it must have, and those it may. */
 const PROMPT_FIELDS = Object.freeze(["argv", "url_pattern", "url", "expires"]);
@@ -2033,30 +2172,30 @@ const PROMPT_MAY = Object.freeze(["accepts_code", "code_pattern"]);
 /** A sign-in's prompt (`LoginPrompt`), its fields at `what` as `check.keys` gave them. */
 function loginPrompt(check: ReturnType<typeof checker>, fields: Record<string, unknown>,
                      what: string, argv: Argv): void {
-  argv(fields["argv"], `${what}.argv`, 16);
+  argv(fields["argv"], `${what}.argv`, B.commandArgv);
   const expires = check.keys(fields["expires"], `${what}.expires`, ["s", "citation"]);
   if (!whole(expires["s"], 1)) {
     check.fail(`${what}.expires.s is the vendor's code's lifetime, whole seconds`);
   }
   check.chars(expires["citation"], CITATION_MAX, `${what}.expires.citation`);
   const page = check.keys(fields["url"], `${what}.url`, ["hosts", "path", "params", "free"]);
-  if (check.strings(page["hosts"], `${what}.url.hosts`, HOST, 8).length === 0) {
+  if (check.strings(page["hosts"], `${what}.url.hosts`, HOST, B.loginHosts).length === 0) {
     check.fail(`${what}.url.hosts names the sign-in page's hosts`);
   }
-  if (typeof page["path"] !== "string" || !/^\/[!-~]{0,255}$/.test(page["path"])
+  if (typeof page["path"] !== "string" || !PAGE_PATH.test(page["path"])
       || /[?#]/.test(page["path"])) {
     check.fail(`${what}.url.path is the sign-in page's path exactly`);
   }
   const params = page["params"];
-  const fixed = (item: unknown) => typeof item === "string" && item.length <= 1024;
-  if (!object(params) || Object.keys(params).length > 16
+  const fixed = (item: unknown) => typeof item === "string" && item.length <= B.paramValue;
+  if (!object(params) || Object.keys(params).length > B.params
       || !Object.entries(params).every(([key, item]) => PARAM_NAME.test(key)
-        && (fixed(item) || (Array.isArray(item) && item.length >= 2 && item.length <= 4
+        && (fixed(item) || (Array.isArray(item) && item.length > 1 && item.length <= B.paramChoices
                             && item.every(fixed) && new Set(item).size === item.length)))) {
     check.fail(`${what}.url.params maps parameter names to their fixed values, each one ` +
-               "value or two to four distinct ones");
+               `value or two to ${B.paramChoices} distinct ones`);
   }
-  const free = check.strings(page["free"], `${what}.url.free`, PARAM_NAME, 8);
+  const free = check.strings(page["free"], `${what}.url.free`, PARAM_NAME, B.free);
   if (free.some((key) => key in (params as Record<string, unknown>))) {
     check.fail(`${what}.url.free names parameters the record does not fix`);
   }
@@ -2082,10 +2221,10 @@ function loginSpec(check: ReturnType<typeof checker>, value: unknown, argv: Argv
                                   PROMPT_MAY), "cli.login.device", argv);
   }
   if (fields["status_argv"] !== undefined) {
-    argv(fields["status_argv"], "cli.login.status_argv", 16);
+    argv(fields["status_argv"], "cli.login.status_argv", B.commandArgv);
   }
   if (fields["logout_argv"] !== undefined) {
-    argv(fields["logout_argv"], "cli.login.logout_argv", 16);
+    argv(fields["logout_argv"], "cli.login.logout_argv", B.commandArgv);
   }
   const use = check.keys(fields["use"], "cli.login.use", ENGINE_PLACES);
   for (const place of ENGINE_PLACES) {
@@ -2108,13 +2247,13 @@ function loginSpec(check: ReturnType<typeof checker>, value: unknown, argv: Argv
   }
   const states = fields["state_checks"];
   if (states !== undefined) {
-    if (!Array.isArray(states) || states.length > 4) {
-      check.fail("cli.login.state_checks is a list of at most 4 checks");
+    if (!Array.isArray(states) || states.length > B.stateChecks) {
+      check.fail(`cli.login.state_checks is a list of at most ${B.stateChecks} checks`);
     }
     for (const [index, state] of (states as unknown[]).entries()) {
       const what = `cli.login.state_checks[${index}]`;
       const check1 = check.keys(state, what, ["path", "present"]);
-      const present = check.strings(check1["present"], `${what}.present`, DOTTED, 8);
+      const present = check.strings(check1["present"], `${what}.present`, DOTTED, B.keys);
       if (present.length === 0) {
         check.fail(`${what}.present names at least one field`);
       }
@@ -2152,7 +2291,7 @@ function creditSpec(check: ReturnType<typeof checker>, value: unknown, sealed: S
   sealedGet(check, sealed, read.url, "credit.url");
   const refused = fields["refused"];
   if (!Array.isArray(refused) || refused.length < 1 || refused.length > STATUSES_MAX
-      || !refused.every((status) => whole(status, 400, 599))
+      || !refused.every((status) => whole(status, HTTP_ERROR_LEAST, HTTP_ERROR_MOST))
       || new Set(refused).size !== refused.length) {
     check.fail(`credit.refused lists 1 to ${STATUSES_MAX} HTTP error statuses, each once`);
   }

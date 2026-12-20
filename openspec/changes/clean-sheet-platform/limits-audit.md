@@ -85,9 +85,11 @@ Not listed, since none refuses or truncates what a user does:
   `ownerRecord` refuses any that runs a CLI (it is a declared endpoint alone), so a template
   bound (`TEMPLATE_MAX`) refuses nothing an owner's record could hold, and nor does a bound on
   a field only the platform's records carry (`catalog.ts` `PLATFORM_ONLY`, `VENDOR_KEYS`: a
-  credit's statuses, the routers, a limit class's values, the fallbacks' `said`);
+  credit's statuses, the routers, a limit class's values, the fallbacks' `said`; a CLI's,
+  an OAuth client's and a login page's widths and counts, `check.ts` `RECORD_BOUNDS`);
 - **tuning**: an algorithm's own thresholds and weights (a filter's false-positive rate, when a
-  count changes method, a search's ranking weights).
+  count changes method, a search's ranking weights, the least a part must be to read as a
+  token's).
 
 **Left to the engines** (vendor limits, the engines' own, so no number of ours): how long a
 model answer may be silent. Each engine's client ends a stream that sends nothing for 300 s
@@ -415,6 +417,7 @@ until it is a constant, tied here or listed as no cap, or its file is on such an
 | `contract/src/limits.ts` `CONVERSATIONS_KEPT` | <!--CONVERSATIONS_KEPT-->10,000 | conversations kept | the least recently run idle one forgets its resume id | technical ceiling | The 10 GB: guard term `conversations`. Nothing is refused. Share: the newest kept, 33.9 MB: the least recently run conversation with no live run is forgotten first, its transcript kept in the owner's files and only its resume id gone; far past the threads one owner returns to. |
 | `contract/src/limits.ts` `SCHEDULES_KEPT` | <!--SCHEDULES_KEPT-->1,000 | the `runs` lane's schedules | a new schedule refused `run_schedules_full` | technical ceiling | The 10 GB: guard term `run_schedules`. Share: what one owner holds at once, 26.4 MB, each its input at `INPUT_BYTES`; a new one past it is refused with its way out (cancel one). |
 | `contract/src/limits.ts` `SESSION_ID_CHARS` | <!--SESSION_ID_CHARS-->256 characters | a session id an engine names, which a conversation keeps and a resume hands back (`contract/src/run-events.ts` `SESSION_ID`) | a wider one refused as any id outside its shape: the run's error `session_id_refused`, the id never kept | technical ceiling | Inside `conversations`; frozen: the owner's migration spells it, and the frozen-bounds guard holds the two equal (`owner/guards/frozen-bounds.test.ts`). |
+| `contract/src/limits.ts` `MODEL_NAME_CHARS` | <!--MODEL_NAME_CHARS-->256 characters | a model's id or a tier option's value, as a call names it and a reservation keeps it (`contract/src/gateway.ts` `MODEL_NAME`): a run's model, an open call's, the model that served a call, a kept model record's | a wider one refused: the gateway answers `unknown_model` (a tier, `egress_unpriced_option`), the owner's reserve `invalid` | technical ceiling | Inside `runs`, `egress_reservations` and `connection_records`; frozen: the owner's migrations spell it at seven places, and the frozen-bounds guard holds them equal (`owner/guards/frozen-bounds.test.ts`). No vendor documents a model id this long. |
 | `contract/src/limits.ts` `SCHEDULE_ERROR_CHARS` | <!--SCHEDULE_ERROR_CHARS-->256 characters | a schedule's last refusal, as its row keeps it | a longer one kept cut | technical ceiling | Inside `run_schedules`; its words are the refusal's notice's too (`said`, within `NOTICE_DETAIL`). Frozen: the owner's migration spells it, and the frozen-bounds guard holds the two equal (`owner/guards/frozen-bounds.test.ts`). |
 | `contract/src/limits.ts` `INPUT_BYTES` | <!--INPUT_BYTES-->16 KiB | a schedule's stored input | a longer scheduled input refused | technical ceiling | Inside `run_schedules`. |
 | none in source (behaviour, a queue): `owner/src/runs.ts` one live run a conversation | one | runs in one conversation at once | a second message waits its turn, never refused | technical ceiling | One engine session resumes one invocation at a time. |
@@ -437,6 +440,7 @@ until it is a constant, tied here or listed as no cap, or its file is on such an
 | `sources/records/openrouter.json` `fallbacks.most` | <!--fallbacks.most-->3 | the fallback models one OpenRouter call names (`models`) | a run's fallbacks on an OpenRouter key kept to the first 3 the owner's order gives (`owner/src/runs.ts` `fallbacksOf`); a call listing more refused by the gateway (`unmetered`) and the egress door's reserve (`egress_unmetered`), each by `sources/src/catalog.ts` `fallbacksMost`, which gives none on a vendor whose record names no list | vendor limit | OpenRouter's own words: its Messages API's `fallbacks` "maps to OpenRouter's `models` routing" and "accepts at most 3 entries; longer lists return a 400 error" (https://openrouter.ai/docs/guides/routing/model-fallbacks, read 2026-12-13; the record's `said`). Its `models` refused a longer list on stage: "'models' array must have 3 items or fewer" (`free-walk-400.md`). |
 | `contract/src/limits.ts` `GRANT_ID_CHARS` | <!--GRANT_ID_CHARS-->128 characters | the first-party grant's id a socket ticket is bound to, and a sign-out names (`owner/src/tickets.ts`) | no ticket: a wider one refused `invalid`, at a mint and at a sign-out | technical ceiling | The OAuth provider mints it; inside `socket_tickets`, and the relay's held sign-outs are costed at it (`owner/guards/relay-memory.ts`); frozen: the owner's migration spells it, and the frozen-bounds guard holds the two equal (`owner/guards/frozen-bounds.test.ts`). |
 | `contract/src/limits.ts` `PRINCIPAL_CHARS` | <!--PRINCIPAL_CHARS-->512 characters | an owner's or a caller's principal (`contract/src/text.ts` `principal`), as every Worker reads one, and an outbox message's recipient (`owner/src/outbox.ts`) | a longer principal refused `invalid` | technical ceiling | The 10 GB: each message in the outbox keeps its recipient, costed at it (`owner/guards/owner-bound.test.ts`); frozen: the owner's migration spells it, and the frozen-bounds guard holds the two equal (`owner/guards/frozen-bounds.test.ts`). |
+| `contract/src/limits.ts` `CLIENT_REF_CHARS` | <!--CLIENT_REF_CHARS-->512 characters | an MCP client's ref, its OAuth `client_id` (`contract/src/binding.ts` `source`), which an outside agent's registry row and its card keep | the binding refused `invalid`: the client's agent does not register | technical ceiling | A share of the owner's database: the registry's rows keep it (`outside_agents`, `agent_cards`). The OAuth provider (`@cloudflare/workers-oauth-provider` 1.2.4) mints a registered client's id at 16 characters and takes a client id metadata document's https URL as its id, of no width of its own; 512 is room for any such URL a client publishes (Claude's is 51) (`untangle-2026-11/limits-literals-rest-2.md`). |
 | `contract/src/limits.ts` `SOCKET_TICKETS` | <!--SOCKET_TICKETS-->1,024 | socket tickets outstanding | refused `socket_tickets_full` until one is used or expires | technical ceiling | Guard term `socket_tickets`. Share: what waits at once, 3.1 MB: single-use tickets of at most 30 s each, far past the app sockets one owner opens in that time. |
 | `contract/src/socket-shape.ts` `SOCKET_TICKET_S`, a ticket's life | <!--SOCKET_TICKET_S-->30 s | a socket ticket's life | the app asks again | technical ceiling | A single-use credential in a URL, which servers and proxies log; it lives only for the connect. |
 | `owner/src/relay.ts` `OWNER_SOCKETS` | <!--OWNER_SOCKETS-->1,024 | the owner app's sockets open at once | another refused `sockets_full` | technical ceiling | The isolate's 128 MB (memory guard). |
@@ -735,6 +739,7 @@ added later too, so a record is listed by name only where every field it may hol
 | `gateway/src/forward.ts` | `VERIFY_DEADLINE_MS` | timing |
 | `gateway/src/meter.ts` | `TOKENS_MARK` | protocol |
 | `gateway/src/oauth.ts` | `TOKEN_DEADLINE_MS` | timing |
+| `gateway/src/oauth.ts` | `VERIFIER_LEAST`, `VERIFIER_MOST` | protocol |
 | `owner/src/archive.ts` | `ARCHIVE_BUSY_RETRY_S` | timing |
 | `owner/src/backup.ts` | `MANIFEST_SPREAD_S`, `MANIFEST_RETRY_S` | timing |
 | `owner/src/backup.ts` | `MANIFEST_BUSY_RETRY_S`, `DAY_S` | timing |
@@ -857,5 +862,8 @@ added later too, so a record is listed by name only where every field it may hol
 | `sandbox/src/slots.ts` | `RETELL_MS` | timing |
 | `sources/records/openrouter.json` | `credit.none_when`, `credit.refused` | protocol |
 | `sources/src/check.ts` | `TEMPLATE_MAX`, `CITATION_MAX`, `PATTERN_MAX`, `CLI_FILES_MAX`, `INERT_SCRIPTS_MAX`, `MATCHERS_MAX`, `MATCH_PATHS_MAX`, `REASON_MAX`, `STATUSES_MAX`, `ROUTERS_MAX`, `LIMIT_VALUE_MAX`, `LIMIT_VALUES_MAX` | operator |
+| `sources/src/check.ts` | `RECORD_BOUNDS` | operator |
+| `sources/src/check.ts` | `HTTP_ERROR_LEAST`, `HTTP_ERROR_MOST` | protocol |
+| `sources/src/signin.ts` | `JWT_PART_LEAST` | tuning |
 | `sources/src/model-ranking.json` | `version` | protocol |
 | `starter/starter.json` | `version` | protocol |

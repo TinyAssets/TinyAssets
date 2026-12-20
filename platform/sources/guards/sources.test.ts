@@ -34,7 +34,7 @@ import {
   providerVendor, withOwnerRecords,
 } from "../src/catalog";
 import {
-  PATTERN_MAX, REASON_MAX, sealedSource, sealedValues, sourceRecord, TEXT_MAX,
+  PATTERN_MAX, REASON_MAX, RECORD_BOUNDS, sealedSource, sealedValues, sourceRecord, TEXT_MAX,
 } from "../src/check";
 import { LOCKS as LOCK_JSON } from "../src/locks";
 import { lockDigest, scriptProblems } from "../src/lock";
@@ -46,6 +46,7 @@ import { supportedApis } from "../../contract/src/api-rules";
 import { DECLARED_PROVIDER, source } from "../../contract/src/egress-scope";
 import { Refusal } from "../../contract/src/refusal";
 import { answerAfter, MATCH_TEXT_MAX, NO_ANSWER, readEvent } from "../../contract/src/run-events";
+import { NAME_UNITS } from "../../contract/src/model-record";
 import { CREDENTIAL_NAME, forbids } from "../../contract/src/text";
 import { RECORDS_DIR, recordFiles } from "../write-records";
 
@@ -182,6 +183,33 @@ describe("the source records", () => {
     expect(() => sourceRecord(login(PATTERN_MAX))).not.toThrow();
     expect(refused(login(PATTERN_MAX + 1)))
       .toContain(`url_pattern is a regular expression of 1 to ${PATTERN_MAX} units`);
+  });
+
+  it("hold a session folder's marker folders to a home path's width, as every path under " +
+     "{home} is", () => {
+    // `{home}/`, then segments of 99 characters and a slash, to `width` in all.
+    const deep = (width: number) => {
+      let path = "{home}/";
+      while (width - path.length > 100) {
+        path += `${"a".repeat(99)}/`;
+      }
+      return `${path}${"b".repeat(width - path.length - 1)}/`;
+    };
+    const folder = (dir: string) => cli((s) => {
+      at(s, "session_folder.markers")["dirs"] = [dir]; }, geminiRecord);
+    expect(deep(RECORD_BOUNDS.homePath)).toHaveLength(RECORD_BOUNDS.homePath);
+    expect(() => sourceRecord(folder(deep(RECORD_BOUNDS.homePath)))).not.toThrow();
+    expect(refused(folder(deep(RECORD_BOUNDS.homePath + 1))))
+      .toContain("cli.session_folder.markers.dirs' each <id>/<file>");
+  });
+
+  it("take a login's model as wide as a model's id, and each credential once", () => {
+    const model = (width: number) => cli((s) => {
+      at(s, "login.model")["id"] = "m".repeat(width); });
+    expect(() => sourceRecord(model(NAME_UNITS))).not.toThrow();
+    expect(refused(model(NAME_UNITS + 1))).toContain("cli.login.model.id is invalid");
+    expect(refused(cli((s) => { s["credential"] = ["vendor_login", "api_key", "api_key"]; })))
+      .toContain("cli.credential lists vendor_login and api_key, at least one, each once");
   });
 
   it("mark models not interactive only as a gateway source's list of model patterns", () => {
@@ -879,6 +907,9 @@ describe("the engine records", () => {
       expect(signinShape(codex, "sandbox", page(port), null)).toBe("url");
     }
     expect(signinShape(codex, "device", page(1456), null)).toBe("url");
+    // A free value of any width the URL's own bound holds (`SIGNIN_URL_MAX`): a signed state.
+    const signed = page(1455).replace("s".repeat(43), "s".repeat(600));
+    expect(signinShape(codex, "device", signed, null)).toBeNull();
     expect(signinShape(codex, "device", `${page(1455)}&allowed_workspace_id=w`, null))
       .toBe("url");
     // The sandbox's device-code page is no page a device's login shows.

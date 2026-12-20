@@ -77,6 +77,14 @@ describe("exchange", () => {
     expect(oauthOf((await open(env, ALICE, exchanged.blob)).credential).access).toBe(access);
   });
 
+  it("exchanges a code of any width the provider issues (RFC 6749 fixes none)", async () => {
+    const env = ring("k1");
+    const exchanged = await exchange(env, ALICE,
+                                     { ...GRANT, code: `good-code:rt-1:${"x".repeat(4096)}` },
+                                     oauthSource());
+    expect(oauthOf((await open(env, ALICE, exchanged.blob)).credential).refresh).toBe("rt-1");
+  });
+
   it("answers a refused code with a fixed code, never the server's text", async () => {
     const env = ring("k1");
     const got = await code(() => exchange(env, ALICE, { ...GRANT, code: "stolen-code" }, oauthSource()));

@@ -24,9 +24,11 @@ export type HookKind = keyof typeof raw.kinds;
 export const COMMAND_KIND: HookKind = "shell";
 /**
  * A tool a rule or the agent's own hook names beside the kinds: an MCP server's and its tool's
- * names (`mcp:<server>:<tool>`), `*` matching any run of them.
+ * names (`mcp:<server>:<tool>`), `*` matching any run of them. No width of its own: a part
+ * wider than any name an engine gives only never matches, and each engine's model API bounds
+ * the tool names it joins a server's into (`limits-literals-rest-2.md`).
  */
-export const TOOL_MATCHER = /^mcp:[A-Za-z0-9_*-]{1,64}:[A-Za-z0-9_.*-]{1,128}$/;
+export const TOOL_MATCHER = /^mcp:[A-Za-z0-9_*-]+:[A-Za-z0-9_.*-]+$/;
 /** When a door's call is its act (`conditions`): every call when its row names none. */
 export type Condition = keyof typeof raw.conditions;
 /** A way an act can be done that nothing of ours sees (`unseen`). */
