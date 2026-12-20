@@ -6,6 +6,7 @@
 import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vitest";
 
+import { headerLine } from "../../contract/src/export-header";
 import { OUTSIDE_CREDENTIAL } from "../src/app";
 import { readExport } from "./export-stream";
 import { mintKeyFor } from "./keys";
@@ -54,6 +55,22 @@ describe("the owner export door", () => {
       lines: [JSON.stringify({ t: "end", at: Date.now(), seq: 0 })],
       next: null, export_id: "ab".repeat(16) } });
     await expect(readExport(app.access_token, app.session)).rejects.toThrow("header");
+  });
+
+  it.each(["header", "end"])("rejects an extra %s across a pending export", async (extra) => {
+    const who = owner();
+    const app = await signInApp({ owner: who });
+    const header = JSON.stringify(headerLine({
+      schema: 1, owner: who, at: 1, gen: "ab".repeat(8), s: 1,
+    }));
+    const end = JSON.stringify({ t: "end", at: 2, seq: 0 });
+    const page = (lines: string[], next: string | null, pending = false) =>
+      env.OWNER_GATE.arm({ method: "ownerExport", name: who, answer: {
+        lines, next, pending, export_id: "cd".repeat(16) } });
+    await page([header], "next");
+    await page([], "next", true);
+    await page([extra === "header" ? header : end, end], null);
+    await expect(readExport(app.access_token, app.session)).rejects.toThrow(extra);
   });
 
   it("refuses a request without the owner's session, and any outside credential", async () => {

@@ -17,3 +17,8 @@ parser. A pending response can still consist of a cursor alone. The location
 test compares the header's owner and generation with the requested owner,
 the restore source and the located root, so a different backup cannot stand
 in for the one just read.
+
+The first header and last end alone can also surround a restart. A pending
+page separates responses but does not start another export. The reader now
+rejects a header after any data and an end followed by another line, including
+a cursor. A cursor before the first data page is still valid.

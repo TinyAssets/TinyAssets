@@ -16,8 +16,18 @@ export async function readExport(token: string, session: string | null) {
     }
     const page = (await response.text()).trimEnd().split("\n")
       .map((line) => JSON.parse(line) as Record<string, unknown>);
-    lines.push(...page.filter((line) => line.t !== "cursor"));
     const last = page.at(-1)!;
+    for (const line of page) {
+      if (line.t === "header" && lines.length > 0) {
+        throw new Error("export restarted with another header");
+      }
+      if (line.t === "end" && line !== last) {
+        throw new Error("export continued after its end");
+      }
+      if (line.t !== "cursor") {
+        lines.push(line);
+      }
+    }
     if (last.t === "end") {
       const header = exportHeader(lines[0]);
       if (header === null) {
