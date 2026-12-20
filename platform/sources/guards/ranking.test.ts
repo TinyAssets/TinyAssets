@@ -196,8 +196,8 @@ describe("a model pattern", () => {
     expect(matcher(`${"*a".repeat(8)}*b`)("a".repeat(50))).toBe(false);
     expect(matcher(`${"*a".repeat(8)}*`)(`${"a".repeat(50)}b`)).toBe(true);
     // A middle part that nearly matches at every place of a long id: a search that compares
-    // the part afresh at each place makes 1e10 compares here (48 s on the host at 1e8 per
-    // 0.5 s), past this test's class budget, a linear one a few milliseconds.
+    // the part afresh at each place makes 1e10 compares here (about 48 s on the host, where
+    // 1e8 took 0.48 s), past this test's class budget, a linear one a few milliseconds.
     const as = "a".repeat(1_000_000);
     const near = "a".repeat(10_000);
     expect(matcher(`*${near}b*`)(as)).toBe(false);

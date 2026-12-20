@@ -33,7 +33,7 @@ model pattern matched in linear time, no backtracking `RegExp` of `.*`s
   this session); the test checks it on the host: a middle part of 10,001 characters that
   nearly matches at every place of a 1,000,000-character id, which a search comparing the
   part afresh at each place would take 1e10 compares on (about 48 s), must finish within
-  the test's class budget (`ci/timeouts.ts`).
+  the test's class budget (`ci/classes.ts`).
 - **One difference.** The `RegExp`'s `.` matched no line terminator, so `*` never spanned
   `\n`, `\r`, U+2028 or U+2029. The module's own words (`*` is "any run of characters") say
   otherwise, and no model id holds one (`MODEL_ID` is printable ASCII, and a catalog's ids are
