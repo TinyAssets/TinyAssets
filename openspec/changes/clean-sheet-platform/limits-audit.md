@@ -669,6 +669,7 @@ added later too, so a record is listed by name only where every field it may hol
 | `contract/src/refusal.ts` | `INBOUND_RETRY_S` | timing |
 | `contract/src/refusal.ts` | `REFUSALS` | protocol |
 | `contract/src/run-events.ts` | `FRAME_VERSION` | protocol |
+| `contract/src/run-events.ts` | `MATCH_TEXT_MAX` | operator |
 | `contract/src/socket-shape.ts` | `SOCKET_VERSION` | protocol |
 | `contract/src/source-lines.ts` | `WIDTH` | layout |
 | `contract/src/sync-ignore.ts` | `REMEMBERED_NAME_BYTES`, `NAME_ENTRY_BYTES` | cache |
