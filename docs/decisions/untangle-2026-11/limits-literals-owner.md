@@ -217,8 +217,8 @@ at 615bee171; M14 at 8b05c4ca6.
 | M9 | `export.ts` `text.length <= 128` | `export.test.ts` "resumes from every cursor" (a cursor spelled at length) |
 | M10 | `sandbox-time.ts` `billedEvent`'s `{1,128}` on an event's and an execution's id | `sandbox-time.test.ts` "holds an event's and an execution's id to a shape only" (129 characters each) |
 | M11 | `sandbox-time.ts` its own `AUTHORITY`, `[A-Za-z0-9._:-]{1,64}` | `sandbox-time.test.ts` "refuses a log out of shape, loudly" (`client:1`) |
-| M13 | `sandbox-time.ts` `billedEvent`'s sandbox id with no width | `sandbox-time.test.ts` "… and a sandbox's id to its column's width" (129 characters refused) |
 | M12 | `doors.json` `exportChunks`' refusal with no count ("its sha256s") | `export.test.ts` "lives under the garbage grace" (the count in both refusals) |
+| M13 | `sandbox-time.ts` `billedEvent`'s sandbox id with no width | `sandbox-time.test.ts` "… and a sandbox's id to its column's width" (129 characters refused) |
 | M14 | `contract/src/doors.ts` as at 39d310314, spelling from `files.ts` too (`import * as FILES`) | postmaster `guards/isolation.test.ts` "finds nothing over the whole import closure" (`doors.ts:71` and `:496` name `FILES`) |
 
 M4 at the post's lookup alone failed nothing: the door finds the recipient first
