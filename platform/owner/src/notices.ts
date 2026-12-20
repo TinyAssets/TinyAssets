@@ -8,7 +8,8 @@
  * detail (`once`, `refused`: an event that recurs) or one a type and subject (`state`: a state that
  * holds), so however often it is told it is one row. Only the newest `NOTICES_KEPT` stay, so a
  * report that repeats can never grow the owner's storage. Each is added in one unit of the object's
- * write gate.
+ * write gate. A type is the platform's own name, kept whole: one wider than its column fails
+ * loudly, never cut into another's.
  */
 import { HEX64 } from "../../contract/src/ids";
 import { NOTICE_DETAIL } from "../../contract/src/limits";
@@ -51,11 +52,6 @@ function general(type: string): string {
   return type;
 }
 
-/** A notice's type and detail as kept: each cut to what its column holds. */
-function kept(type: string, detail: string): [string, string] {
-  return [type.slice(0, 64), cut(detail)];
-}
-
 export interface Notice {
   readonly seq: number;
   readonly at: number;
@@ -94,7 +90,7 @@ export class Notices {
   #insert(type: string, detail: string, said: string | null, at: number): void {
     const sql = this.#storage.sql;
     sql.exec("INSERT INTO owner_notices (at, type, detail, said) VALUES (?, ?, ?, ?)", at,
-             ...kept(type, detail), said === null ? null : cut(said));
+             type, cut(detail), said === null ? null : cut(said));
     sql.exec("DELETE FROM owner_notices WHERE seq <= " +
                "(SELECT seq FROM owner_notices ORDER BY seq DESC LIMIT 1 OFFSET ?)",
              NOTICES_KEPT);
@@ -136,17 +132,17 @@ export class Notices {
     if (detail !== null && !detail.startsWith(subject)) {
       throw new Error(`a ${type} notice's detail does not start with its subject`);
     }
-    const [cutType, cutSubject] = [kept(type, subject)[0], head(subject)];
+    const cutSubject = head(subject);
     const sql = this.#storage.sql;
     const of = "FROM owner_notices WHERE type = ? AND substr(detail, 1, ?) = ?";
-    const held = sql.exec<{ detail: string }>(`SELECT detail ${of}`, cutType,
+    const held = sql.exec<{ detail: string }>(`SELECT detail ${of}`, type,
                                               [...cutSubject].length, cutSubject).toArray();
     if (detail === null ? held.length === 0
-      : held.length === 1 && held[0]!.detail === kept(type, detail)[1]) {
+      : held.length === 1 && held[0]!.detail === cut(detail)) {
       return;
     }
     this.#storage.transactionSync(() => {
-      sql.exec(`DELETE ${of}`, cutType, [...cutSubject].length, cutSubject);
+      sql.exec(`DELETE ${of}`, type, [...cutSubject].length, cutSubject);
       if (detail !== null) {
         this.#insert(type, detail, null, at);
       }
@@ -164,11 +160,10 @@ export class Notices {
     if (!current.startsWith(subject)) {
       throw new Error(`a ${type} notice's version does not start with its subject`);
     }
-    const [cutType, cutSubject, cutCurrent] = [kept(type, subject)[0], head(subject),
-                                                head(current)];
+    const [cutSubject, cutCurrent] = [head(subject), head(current)];
     const of = "FROM owner_notices WHERE type = ? AND substr(detail, 1, ?) = ? AND " +
       "substr(detail, 1, ?) != ?";
-    const args = [cutType, [...cutSubject].length, cutSubject, [...cutCurrent].length,
+    const args = [type, [...cutSubject].length, cutSubject, [...cutCurrent].length,
                   cutCurrent] as const;
     const sql = this.#storage.sql;
     if (sql.exec(`SELECT 1 ${of}`, ...args).toArray().length > 0) {
@@ -190,14 +185,14 @@ export class Notices {
     if (detail !== null && !detail.startsWith(subject)) {
       throw new Error(`a ${VENDOR_LIMIT} notice's detail does not start with its subject`);
     }
-    const [cutType, cutSubject] = [kept(VENDOR_LIMIT, subject)[0], head(subject)];
+    const cutSubject = head(subject);
     const of = "FROM owner_notices WHERE type = ? AND substr(detail, 1, ?) = ?";
-    const args = [cutType, [...cutSubject].length, cutSubject] as const;
+    const args = [VENDOR_LIMIT, [...cutSubject].length, cutSubject] as const;
     const sql = this.#storage.sql;
     const standing = sql.exec<{ detail: string; said: string | null }>(
       `SELECT detail, said ${of}`, ...args).toArray();
     const same = detail === null ? standing.length === 0 : standing.length === 1
-      && standing[0]!.detail === kept(VENDOR_LIMIT, detail)[1]
+      && standing[0]!.detail === cut(detail)
       && standing[0]!.said === (said === null ? null : cut(said));
     if (same) {
       return;
@@ -231,10 +226,9 @@ export class Notices {
   }
 
   #keyed(type: string, detail: string, said: string | null, at: number): void {
-    const [cutType, cutDetail] = kept(type, detail);
     this.#storage.transactionSync(() => {
-      this.#storage.sql.exec("DELETE FROM owner_notices WHERE type = ? AND detail = ?", cutType,
-                             cutDetail);
+      this.#storage.sql.exec("DELETE FROM owner_notices WHERE type = ? AND detail = ?", type,
+                             cut(detail));
       this.#insert(type, detail, said, at);
     });
   }
