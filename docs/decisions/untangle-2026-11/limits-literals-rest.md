@@ -155,15 +155,16 @@ was compared with the literal it replaced on strings at and past each edge (ever
 
 ### 6. The image moves, and the runner with it
 
-The engines' install bundle, which the image bakes in, reads `contract/src/text.ts` and
-`contract/src/limits.ts`, so the built `SOURCE_ID` (a `RegExp` of a template, no longer a
+The engines' install bundle, which the image bakes in, reads `contract/src/text.ts`,
+`contract/src/limits.ts` and, through `limits.ts`' import of `SHA256_HEX`,
+`contract/src/ids.ts`, so the built `SOURCE_ID` (a `RegExp` of a template, no longer a
 literal) moves its bytes though no behaviour changes: `sandbox/guards/template.test.ts`
 `RECIPE` moves from main's `9802d1ba…` (#6150's, at 303d1606f) to `1f104491…`, and the
 tree's image tag to `tinyassets-sandbox:s5a015cb6e45fe005`, on this PR's merge with
 fe0ba3fb1 once `limits.ts` `PART_ENTRY` and `SEGMENT_ENTRY` read `SHA256_HEX` (before that,
 `86c0fe96…` on its merges with 303d1606f and fe0ba3fb1; on its base, 1b148735d, it moved
 `4efc0280…` to `179960ce…`, and on the merge with 2be6b0f09 `6e0d177d…` to `6729d39e…`; a
-later merge of `main` that moves either file moves it again, and the recipe test then prints
+later merge of `main` that moves any of the three moves it again, and the recipe test then prints
 the figure).
 The recipe passes at the base and fails on this tree until moved, so it is this PR's.
 Keeping the literal would keep an unnamed cap, which the guard fails. The runner bundles more
@@ -234,8 +235,8 @@ it names. And the image (decision 6):
   entry naming the sandbox, in `template-pin.md`'s section for it
   (`land/template-pin-limits-literals`). The build runs on `main` alone with the `production`
   environment's E2B key, and spends: a founder-approved dispatch, which one build can share with
-  any other recipe change merged before it (#6149's `land/template-pin-fsafe-commit-temp` among
-  them).
+  any other recipe change merged before it. (#6149's image was built in run 50562968932 and
+  pinned by #6155, so no pin of it is owed.)
 
 ## Sources
 
