@@ -136,8 +136,15 @@ export function printable(value: unknown, max: number, what: string): string {
   return value;
 }
 
-/** A collection's, a row's or a writer's name, in code points. */
+/** A collection's, a row's or a writer's name, or a history op, in code points. */
 export const NAME_CHARS = 256;
+
+/**
+ * A caller's own id for a request it may retry, in code points: a proposal's `request_id` and
+ * a message's `client_message_id`, each kept beside what it names (`owner/src/policy.ts`,
+ * `owner/src/ledger.ts`).
+ */
+export const RETRY_KEY_CHARS = 128;
 
 /** A collection, row or writer name: 1 to `NAME_CHARS` printable characters. */
 export function name(value: unknown, what: string): string {

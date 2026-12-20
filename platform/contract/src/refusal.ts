@@ -50,6 +50,9 @@ const REFUSED = Object.freeze({ status: 403 });
 const QUIET_REFUSED = Object.freeze({ status: 403, quiet: true });
 const QUIET_INVALID = Object.freeze({ status: 400, quiet: true });
 const BAD_GATEWAY = Object.freeze({ status: 502 });
+/** An HTTP status's range: three digits, 1xx to 5xx (RFC 9110 §15). */
+export const HTTP_STATUS_LEAST = 100;
+export const HTTP_STATUS_MOST = 599;
 
 /** Every code, and what it is answered with. */
 export const REFUSALS = Object.freeze({

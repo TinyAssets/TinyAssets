@@ -171,6 +171,8 @@ describe("an outside client's grant", () => {
         "outside scopes require exact agent and capability"],
       [{ mode: "scoped", scopes: [{ capability: "read_collections" }] }, "invalid",
         "outside scopes require exact agent and capability"],
+      [{ mode: "scoped", scopes: [{ ...READ, agent: "two words" }] }, "invalid",
+        "outside scopes require exact agent and capability"],
       [{ mode: "scoped", scopes: Array.from({ length: 2_000 }, () => READ) },
         "invalid", `a grant's scopes are at most ${GRANT_LIMITS.maxScopesBytes} bytes of JSON`],
       [{ expected_revision: -1 }, "invalid", "expected outside grant revision required"],
@@ -182,7 +184,7 @@ describe("an outside client's grant", () => {
       expect([refused.code, refused.message]).toEqual([name, reason]);
     }
     expect((await clients(r)).map((c) => [c.mode, c.generation])).toEqual([["full", 1]]);
-    expect((await kindsOf(r, "refusal")).length).toBe(14);
+    expect((await kindsOf(r, "refusal")).length).toBe(15);
     const named = await r.stub.grantSet(r.session(null), { ...change, mode: "scoped",
                                                            scopes: [READ], name: "ChatGPT" });
     expect(named).toEqual({ client: CHATGPT.client, mode: "scoped", scopes: [READ],

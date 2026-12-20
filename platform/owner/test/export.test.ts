@@ -28,7 +28,7 @@ import {
   decodeCursor, encodeLines, EXPORT_LIFE_S, EXPORT_PAGE_BYTES, exported, NOT_EXPORTED,
   readPage,
 } from "../src/export";
-import type { ChunkStore } from "../../contract/src/files";
+import { type ChunkStore, GET_READS } from "../../contract/src/files";
 import { CHUNK_GONE, type Files } from "../src/files";
 import type { WriteGate } from "../src/gate";
 import { type OwnerDO, ownerStores, type Stores } from "../src/owner-do";
@@ -196,6 +196,12 @@ describe("the owner export", () => {
       const rest = await exportFrom(o, cursor, whole.exportId);
       expect(rest.lines).toEqual(objects.slice(at + 1).flat());
     }
+    // A cursor is checked whole, not by its width: one spelled out at length is the same place.
+    const spelled = Buffer.from(Buffer.from(whole.cursors[0]!, "base64url").toString("utf8")
+      .replaceAll(",", ",".padEnd(100))).toString("base64url");
+    expect(spelled.length).toBeGreaterThan(128);
+    expect((await exportFrom(o, spelled, whole.exportId)).lines)
+      .toEqual(objects.slice(1).flat());
     // A cursor names its export's generation; an unknown export, or a bad cursor, is refused.
     expect((await failure(() => o.stub.ownerExport(o.session(), {
       cursor: whole.cursors[0]!, export_id: "0".repeat(32) }))).message)
@@ -658,6 +664,14 @@ describe("an open export", () => {
                                                     "sha256 = ?", sha) as [{ gc_after: number }];
     expect(due).toBeGreaterThan(endsAt);
     expect((await fetched(o, lines, exportId)).get(sha)).toEqual(Buffer.from(big));
+    // A call's chunks are the files plane's one call's reads, named in either refusal.
+    const said = `an export's chunks are its export_id and 1 to ${GET_READS} sha256s`;
+    expect((await failure(() => o.stub.exportChunks(o.session(), {
+      export_id: exportId, sha256s: "e".repeat(64) } as never))).message)
+      .toBe(`${said}: sha256s is a list`);
+    expect((await failure(() => o.stub.exportChunks(o.session(), {
+      export_id: exportId, sha256s: Array.from({ length: GET_READS + 1 }, () => sha) })))
+      .message).toBe(said);
     // A hash the owner never stored, or no longer stores, is refused by name.
     expect((await failure(() => o.stub.exportChunks(o.session(), {
       export_id: exportId, sha256s: ["e".repeat(64)] }))).message)

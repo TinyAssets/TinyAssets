@@ -96,7 +96,7 @@ import { switchedOn } from "./signins";
 import { Refusal } from "../../contract/src/refusal";
 import type { OwnerStorage } from "./gate";
 import { profileNames } from "../../contract/src/doors";
-import { codePoints } from "../../contract/src/text";
+import { codePoints, RETRY_KEY_CHARS } from "../../contract/src/text";
 import { waitingPage } from "../../contract/src/identity";
 import { randomHex } from "../../contract/src/ids";
 import {
@@ -238,9 +238,9 @@ function bucket(kind: ReceiptKind): Bucket {
   return kind === "proposal" ? "agent" : kind === "refusal" ? "refusal" : "owner";
 }
 
-/** A card id, the caller's own retry key (`request_id`): 1 to 128 code points. */
+/** A card id, the caller's own retry key (`request_id`): 1 to `RETRY_KEY_CHARS` code points. */
 function cardId(value: unknown): value is string {
-  return typeof value === "string" && value.length > 0 && codePoints(value) <= 128;
+  return typeof value === "string" && value.length > 0 && codePoints(value) <= RETRY_KEY_CHARS;
 }
 
 /** `expected_generation`: the policy generation the owner's change was made against. */

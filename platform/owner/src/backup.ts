@@ -71,7 +71,7 @@ import {
   CHUNK_BYTES, GC_GRACE_S, LOG_BYTES, MANIFEST_PARTS, SLOT_WAIT_MS,
 } from "../../contract/src/limits";
 import type { ChangeLog } from "./changelog";
-import { clock, clockMs, Deadline } from "./clock";
+import { clock, clockMs, Deadline, utcDay, utcDayStartMs } from "./clock";
 import {
   chunkLine, type Cursor, decodeCursor, encodeCursor, encodeLines, endLine, EXPORT_PAGE_BYTES,
   type Lines,
@@ -168,13 +168,7 @@ export const RESTORABLE_LIFE_S = GC_GRACE_S - DAY_S;
 
 /** The day `at` (seconds) falls in, UTC, as `YYYYMMDD`. */
 export function manifestDay(at: number): string {
-  return new Date(at * 1000).toISOString().slice(0, 10).replaceAll("-", "");
-}
-
-/** The start of `day` (`YYYYMMDD`), UTC, in seconds. */
-function dayStart(day: string): number {
-  return Date.UTC(Number(day.slice(0, 4)), Number(day.slice(4, 6)) - 1,
-                  Number(day.slice(6, 8))) / 1000;
+  return utcDay(at * 1000);
 }
 
 /** The owner's own offset into the night, in seconds. */
@@ -524,7 +518,7 @@ export class Backups {
     const day = [done.at(-1)?.day ?? manifestDay(now), began === null ? "" : manifestDay(began)]
       .sort().at(-1)!;
     const nightly = currentAt(done.at(-1), now) ? null
-      : Math.max(now, dayStart(day) + DAY_S + spread(this.#parts.owner()));
+      : Math.max(now, utcDayStartMs(day) / 1000 + DAY_S + spread(this.#parts.owner()));
     const { sweep, sweep_retry: sweepRetry } = this.#sweepState();
     const swept = sweep > 0 ? sweepRetry ?? now : null;
     const times = [...older, ...ends, nightly, swept].filter((at): at is number => at !== null)

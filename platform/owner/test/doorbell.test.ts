@@ -17,7 +17,7 @@ import { env } from "cloudflare:workers";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { type Origin, PLATFORM_CALLER } from "../../contract/src/binding";
-import { WAKE_LEASE_S } from "../src/ledger";
+import { outcome, WAKE_LEASE_S } from "../src/ledger";
 import { clock } from "../src/clock";
 import type { OwnerDO } from "../src/owner-do";
 import { checkKinds, wakeKinds } from "../../contract/src/wake-records";
@@ -659,10 +659,16 @@ describe("a send's answer", () => {
   it("reads a Retry-After of zero, or a past date, as none, so the wake backs off", async () => {
     const now = clock();
     expect(retryAfterOf("30", now)).toBe(30);
+    // Seconds are digits, however many (RFC 9110 §10.2.3): leading zeros read as written.
+    expect(retryAfterOf("0000000000000030", now)).toBe(30);
     expect(retryAfterOf(new Date((now + 90) * 1000).toUTCString(), now)).toBeGreaterThan(80);
     for (const unread of ["0", new Date((now - 90) * 1000).toUTCString(), "soon", null]) {
       expect(retryAfterOf(unread, now)).toBeNull();
     }
+    // The sender's reason is a word of its own, its width no one's: only its shape is held.
+    const reason = "an_answer_lost_after_the_vendor_took_it";
+    expect(outcome({ state: "unknown", reason })).toEqual({ state: "unknown", reason });
+    expect(() => outcome({ state: "unknown", reason: "Lost" })).toThrow("invalid wake outcome");
     const r = await rung();
     await control([r.owner]);
     const muse = await r.register(MUSE, "Muse", "mcp_event");

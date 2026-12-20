@@ -13,7 +13,7 @@ import { MOVE_PASS_UNITS, moveTableUnits, ownerSlots } from "./holds";
 import {
   isSlotBusy, type Lease as PoolLease, type SlotPool,
 } from "../../contract/src/slots";
-import { SLOT_WAIT_MS } from "../../contract/src/limits";
+import { ARCHIVE_ERROR_CHARS, SLOT_WAIT_MS } from "../../contract/src/limits";
 
 import {
   type Bodies, bodyOffset, PAGE_BYTES, READ_TRIES, type Window, WINDOWS_BYTES,
@@ -585,7 +585,7 @@ export class Archive {
       if (begun !== null) {
         // What failed, as it said it, never a cause it did not give.
         const said = (error instanceof Error ? error.message.split("\n")[0]! : String(error))
-          .slice(0, 200);
+          .slice(0, ARCHIVE_ERROR_CHARS);
         const fails = begun.fails + 1;
         await this.#door(() => {
           this.#ledger.archiveFailed(said);
