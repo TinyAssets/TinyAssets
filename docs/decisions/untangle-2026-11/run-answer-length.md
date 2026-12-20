@@ -6,11 +6,11 @@ branch fails such a run `unfinished`, from a word each engine's record names as 
 engines' cap stops now fail: pi's (`length`, newly), Codex's (its error matcher, as before),
 Claude Code's once its continuations are spent (its error matcher, as before), and Gemini's
 when it gave no text (its error, as before). A cut stream fails for every engine. Two still
-settle `succeeded` with part of the answer, both owed below: Claude Code's, when a
+settled `succeeded` with part of the answer, both owed below: Claude Code's, when a
 continuation after `max_tokens` ends the turn, with its last segment alone, the answer's
-start lost (`untangle/claude-cap-continuation`); and Gemini's cap stop after text, with its
-head, since its CLI prints no sign of it but in its telemetry file
-(`untangle/gemini-cap-signal`).
+start lost, since built in `untangle/claude-cap-continuation`; and Gemini's cap stop after
+text, with its head, still owed, since its CLI prints no sign of it but in its telemetry
+file (`untangle/gemini-cap-signal`).
 
 ## Found
 
@@ -63,7 +63,9 @@ head, since its CLI prints no sign of it but in its telemetry file
   bytes arrived, the last line cut, no `result`, exit 0, which main settles `succeeded` with
   the head. pi drains (`flushRawStdout`, `process.exitCode`); Claude Code drained all
   1311638 bytes with a reader 3 s behind; Codex prints each line with `println!`. The runner
-  and the route probe read stdout to its `close` (`sandbox/runner/spawn.ts` 36-56).
+  and the route probe read stdout to its `close` (`sandbox/runner/core/spawn.ts`
+  `spawnBounded`), until `untangle/cli-stdout-file` gave each CLI's stdout a file they
+  follow (`core/follow.ts`).
 
 ## Decided
 
