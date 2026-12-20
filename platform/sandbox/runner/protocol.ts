@@ -13,9 +13,7 @@
  * which the deploy kit holds every owner to while a sandbox Worker speaks it,
  * `deploy/handed.ts`), frozen by digest (`state-format.test.ts`); this file, what the Worker
  * writes, what the runner answers and what it reads of the owner's (`guards/answer-reads.test.ts`)
- * are held to its record. The runner reports its own protocol in `state`. How a protocol change
- * ships, and what the Worker does with a runner speaking another, is `state-format.ts`'s rule,
- * stated there once.
+ * are held to its record. The runner reports its own protocol in `state`.
  */
 import { LEASE_TTL_S } from "../../contract/src/limits";
 
