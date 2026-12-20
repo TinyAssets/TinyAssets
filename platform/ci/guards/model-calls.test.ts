@@ -256,9 +256,9 @@ const NETWORK_SITES: readonly Site[] = Object.freeze([
     reason: "the egress probe's dials: the pinned resolver (UDP), the door and the names E2B " +
             "must refuse (TCP, an IPv6 try, TLS), and the holder's local socket, read as a " +
             "stream for its line" },
-  { file: "sandbox/runner/hook-entry.ts", count: 6,
-    reason: "the hook's stdin, stdout and stderr, which Node types as sockets, handed to each " +
-            "command as streams: none connects" },
+  { file: "sandbox/runner/core/hook-main.ts", count: 6,
+    reason: "the hook program's stdin, stdout and stderr, the sandbox's and the device's, which " +
+            "Node types as sockets, handed to each command as streams: none connects" },
   { file: "sandbox/runner/door-probe.ts", count: 2,
     reason: "the probe's heartbeat by the send handed in, and its MCP `initialize` through the " +
             "loopback forwarder" },
@@ -268,9 +268,6 @@ const NETWORK_SITES: readonly Site[] = Object.freeze([
   { file: "desktop/runner/helped.ts", count: 2,
     reason: "the relay's fetch, each call sent up to the helper, which makes it, and the " +
             "helper's local socket read as a stream of lines" },
-  { file: "desktop/runner/hook-entry.ts", count: 6,
-    reason: "the hook's stdin, stdout and stderr, which Node types as sockets, handed to each " +
-            "command as streams: none connects" },
   { file: "desktop/runner/device.ts", count: 4,
     reason: "the fetch handed in: passed to the device's runs and installs, and called for the " +
             "doors with the device's key and for its report" },
