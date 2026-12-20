@@ -247,7 +247,7 @@ the built tree, and restored after:
 | (review 6151a) a returned local `const` read whole, not as its initializer | fails: the fixture, `localSize`'s 282 found |
 | (review 6151a) a returned `const` followed wherever it is declared, a module's too | fails: the fixture, `SOME`'s 242, a module's constant the audit reads, found |
 | (review 6151a) `FIELD_WEIGHTS` not in the audit's "Not caps" | fails: the audit's tie test, `platform/owner/src/file-search.ts:174: FIELD_WEIGHTS.path is 2, in no row of the limits audit and not listed as no cap` and each other field |
-| (review 6151a) the weights written as literals again (`weight: 2`, `weight: 4`) | the tree finds `owner/src/file-search.ts:300 2 is held by weight, a bound` and its 4; the tree test passes them only because `untangle/limits-literals-rest` owes the file |
+| (review 6151a) the weights written as literals again (`weight: 2`, `weight: 4`) | the tree finds `owner/src/file-search.ts:300 2 is held by weight, a bound` and its 4; the tree test passed them only because `untangle/limits-literals-rest` owed the file then |
 | no getter read | fails: the fixture, `Got`'s 180 unfound |
 | no `typed` | fails: the fixture, `typed`'s 777 and `typedL`'s 190 unfound |
 | `typed` for a type's field only, no class's field or parameter property | fails: the fixture, `const b: Base = { most: 234 }` and `const r: Room = { most: 238, least: 7 }` unfound |
