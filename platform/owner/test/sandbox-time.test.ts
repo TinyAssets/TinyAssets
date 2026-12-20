@@ -225,4 +225,51 @@ describe("E2B's billed executions", () => {
     expect(days.reduce((sum, day) => sum + day.billed_seconds, 0)).toBe(60);
     expect(days.reduce((sum, day) => sum + day.unverified_executions, 0)).toBe(1);
   });
+
+  it("keeps a day's sums exact to the safe integers' end, and refuses one past it, loudly " +
+     "and with nothing of it kept", async () => {
+    const r = await rig();
+    const start = Math.floor(Date.now() / DAY) * DAY - DAY;  // yesterday, whole inside it
+    const day = new Date(start).toISOString().slice(0, 10).replaceAll("-", "");
+    const MAX = Number.MAX_SAFE_INTEGER;
+    const ms = 60_000;
+    await sqlIn(r.stub, "INSERT INTO sandbox_days (day, ms, billed_ms, vcpu_ms, mb_ms) " +
+                  "VALUES (?, 0, ?, ?, ?)", day, MAX - ms, MAX - ms * 2, MAX - ms * 1024);
+    const sums = () => sqlIn(r.stub, "SELECT billed_ms, vcpu_ms, mb_ms FROM sandbox_days " +
+                               "WHERE day = ?", day);
+    const at = (over: Record<string, unknown>) =>
+      event({ started_at: start, execution_ms: ms, ...over });
+    expect(await r.stub.sandboxBilled(at({ execution_id: "exec-at" }) as never))
+      .toEqual({ counted: true });
+    expect(await sums()).toEqual([{ billed_ms: MAX, vcpu_ms: MAX, mb_ms: MAX }]);
+    // One past, by each sum alone: refused, and refused again on E2B's retry, never seen.
+    const PAST = MAX - ms + 1;
+    for (const [execution_id, row, over] of [
+      ["exec-billed", [PAST, 0, 0], { vcpu: 0, memory_mb: 0 }],
+      ["exec-vcpu", [0, PAST, 0], { vcpu: 1, memory_mb: 0 }],
+      ["exec-mb", [0, 0, PAST], { vcpu: 0, memory_mb: 1 }]] as const) {
+      await sqlIn(r.stub, "UPDATE sandbox_days SET billed_ms = ?, vcpu_ms = ?, mb_ms = ? " +
+                    "WHERE day = ?", ...row, day);
+      const past = at({ execution_id, sandbox_id: `sbx-${execution_id}`, ...over });
+      for (let attempt = 0; attempt < 2; attempt++) {
+        expect((await failure(() => r.stub.sandboxBilled(past as never))).message)
+          .toMatch(/the day's sums the meter keeps exact/);
+      }
+      expect(await sums()).toEqual([{ billed_ms: row[0], vcpu_ms: row[1], mb_ms: row[2] }]);
+      expect(await sqlIn(r.stub, "SELECT COUNT(*) AS n FROM sandbox_live WHERE sandbox_id = ?",
+                         `sbx-${execution_id}`)).toEqual([{ n: 0 }]);
+    }
+    // Across UTC midnight, past only on the later day: every day it ran is checked, and the
+    // earlier day, which alone it fits, is not written either.
+    await sqlIn(r.stub, "UPDATE sandbox_days SET billed_ms = 0, vcpu_ms = ?, mb_ms = 0 " +
+                  "WHERE day = ?", PAST, day);
+    const midnight = at({ execution_id: "exec-midnight", sandbox_id: "sbx-midnight",
+                          started_at: start - ms, execution_ms: 2 * ms, vcpu: 1,
+                          memory_mb: 0 });
+    expect((await failure(() => r.stub.sandboxBilled(midnight as never))).message)
+      .toMatch(/the day's sums the meter keeps exact/);
+    expect(await sqlIn(r.stub, "SELECT day, billed_ms, vcpu_ms, mb_ms FROM sandbox_days"))
+      .toEqual([{ day, billed_ms: 0, vcpu_ms: PAST, mb_ms: 0 }]);
+    expect(await sqlIn(r.stub, "SELECT COUNT(*) AS n FROM sandbox_billed")).toEqual([{ n: 1 }]);
+  });
 });

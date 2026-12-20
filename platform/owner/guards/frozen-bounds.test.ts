@@ -244,6 +244,7 @@ export const SPELLED: Readonly<Record<string, readonly Place[]>> = Object.freeze
                  ...MADE("device_pairings", 3, (n) => `length(name) BETWEEN 1 AND ${n})`)],
   INBOUND_SECRET_MAX: MADE("inbound_bindings", 2, (n) => `length(secret) <= ${n})`),
   INBOUND_ROUTE_MAX: MADE("inbound_bindings", 2, (n) => `length(route) <= ${n})`),
+  SANDBOX_ID_CHARS: TABLE("sandbox_live", (n) => `${WIDE("sandbox_id")(n)}), digest`),
   NOTICE_DETAIL: [...TABLE("owner_notices", (n) => `length(detail) <= ${n})`),
                   ["ALTER TABLE owner_notices ADD COLUMN said", 1,
                    (n) => `length(said) <= ${n})`]],
@@ -272,8 +273,7 @@ export const SPELLED: Readonly<Record<string, readonly Place[]>> = Object.freeze
  *   origin's (three tables); a model's and a served model's are `contract/src/gateway.ts`
  *   `MODEL_NAME`'s, owed a frozen bound (`untangle-2026-11/limits-literals-frozen.md`);
  * - 128 a lease's holder, the object's own name (`sandbox`), which no code bounds but its
- *   column; an E2B sandbox's id (`sandbox_live`), owed a frozen bound with `MODEL_NAME`'s; and a
- *   segment's members, 128 hex exactly: a shape;
+ *   column; and a segment's members, 128 hex exactly: a shape;
  * - 1024 a stamp's (three tables), an inbound binding's profile (its table made twice, by
  *   migrations 1 and 53) and the tier record, the same;
  * A number inside a name (`sha256`) is no number: only one standing alone is counted.
@@ -300,7 +300,7 @@ export const SPELLED: Readonly<Record<string, readonly Place[]>> = Object.freeze
  * - 512 a run grant's scopes (`run_grants`), the JSON of the run capabilities the object's
  *   own launch writes (`runs.ts`), which no caller gives.
  */
-const SHARED: Values = Object.freeze({ 16: 16, 35: 1, 36: 13, 64: 314, 128: 3, 256: 10, 512: 1,
+const SHARED: Values = Object.freeze({ 16: 16, 35: 1, 36: 13, 64: 314, 128: 2, 256: 10, 512: 1,
                                        1000: 8, 1024: 9, 2048: 1, 4096: 356 });
 
 /**
@@ -535,7 +535,7 @@ describe("the owner's frozen bounds", () => {
       }
     }
     // Every place of every bound, the products of two counted with each.
-    expect(places).toBe(906);
+    expect(places).toBe(907);
   });
 
   it("see a bound changed without its SQL, a place more or less, or a number left over", () => {

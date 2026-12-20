@@ -130,6 +130,24 @@ function dayOf(at: number): string {
   return new Date(at).toISOString().slice(0, 10).replaceAll("-", "");
 }
 
+/** One UTC day's part of a billed execution: the day, and the ms it ran in it. */
+interface DayPart {
+  readonly day: string;
+  readonly ms: number;
+}
+
+/** Each UTC day a billed execution ran, with its part of the execution's ms. */
+function dayParts(event: BilledEvent): DayPart[] {
+  const parts: DayPart[] = [];
+  const end = event.started_at + event.execution_ms;
+  for (let at = event.started_at; at < end;) {
+    const until = Math.min(end, Math.floor(at / DAY_MS) * DAY_MS + DAY_MS);
+    parts.push({ day: dayOf(at), ms: until - at });
+    at = until;
+  }
+  return parts;
+}
+
 /** Where the `sandbox` lane reads the sandbox Worker's log, and the gate it writes through. */
 interface MeterSource {
   /** The owner's log after `after`, as the sandbox Worker answers. */
@@ -273,6 +291,8 @@ export class SandboxTime {
    * counted: not when the event is older than the window (or ahead of the clock past the
    * skew), or when its execution was counted already (kept in the window, or its sandbox's
    * last until the kill). Past `BILLED_KEPT` it is counted, and tallied `unverified`.
+   * Refused, with nothing of it written, when a day's sums would pass what `days` reads
+   * exactly (`#exactDays`).
    */
   billed(event: BilledEvent, now: number): boolean {
     const floor = now - BILLED_WINDOW_S * 1000;
@@ -285,6 +305,10 @@ export class SandboxTime {
                                   "digest = ?", event.sandbox_id, key).toArray().length > 0
       || this.#sql.exec("SELECT 1 FROM sandbox_billed WHERE digest = ?", key).toArray()
         .length > 0;
+    const parts = dayParts(event);
+    if (!seen) {
+      this.#exactDays(event, parts);
+    }
     if (event.kind === "killed") {
       this.#sql.exec("DELETE FROM sandbox_live WHERE sandbox_id = ?", event.sandbox_id);
     } else {
@@ -307,20 +331,39 @@ export class SandboxTime {
                        "CONFLICT (day) DO UPDATE SET unverified = unverified + 1",
                      dayOf(event.at));
     }
-    const end = event.started_at + event.execution_ms;
-    for (let at = event.started_at; at < end;) {
-      const until = Math.min(end, Math.floor(at / DAY_MS) * DAY_MS + DAY_MS);
-      const ms = until - at;
+    for (const { day, ms } of parts) {
       this.#sql.exec("INSERT INTO sandbox_days (day, ms, billed_ms, vcpu_ms, mb_ms) VALUES " +
                        "(?, 0, ?, ?, ?) ON CONFLICT (day) DO UPDATE SET billed_ms = billed_ms + " +
                        "excluded.billed_ms, vcpu_ms = vcpu_ms + excluded.vcpu_ms, mb_ms = " +
-                       "mb_ms + excluded.mb_ms", dayOf(at), ms, ms * event.vcpu,
+                       "mb_ms + excluded.mb_ms", day, ms, ms * event.vcpu,
                      ms * event.memory_mb);
-      at = until;
     }
     this.#sql.exec("DELETE FROM sandbox_days WHERE day NOT IN (SELECT day FROM sandbox_days " +
                      "ORDER BY day DESC LIMIT ?)", DAYS_KEPT);
     return true;
+  }
+
+  /**
+   * Refuses `event` when any day it ran would hold billed ms, vCPU-ms or MB-ms past
+   * `Number.MAX_SAFE_INTEGER` with it added: `days` would read the sum back inexact, and
+   * SQLite would keep it as a REAL past its INTEGER's range, both silently (Fact 8). Called
+   * before the unit writes anything of the event, since a unit that throws keeps what it
+   * wrote (`gate.ts` `write`): the execution is not taken as seen, so each of E2B's retries
+   * (3 attempts in all, a 4xx among its failures) is refused alike, loudly each time.
+   */
+  #exactDays(event: BilledEvent, parts: readonly DayPart[]): void {
+    for (const { day, ms } of parts) {
+      const row = this.#sql.exec<{ billed_ms: number; vcpu_ms: number; mb_ms: number }>(
+        "SELECT billed_ms, vcpu_ms, mb_ms FROM sandbox_days WHERE day = ?", day).toArray()[0]
+        ?? { billed_ms: 0, vcpu_ms: 0, mb_ms: 0 };
+      if (!Number.isSafeInteger(row.billed_ms + ms)
+          || !Number.isSafeInteger(row.vcpu_ms + ms * event.vcpu)
+          || !Number.isSafeInteger(row.mb_ms + ms * event.memory_mb)) {
+        console.error("a billed execution would pass a day's exact sums; refused");
+        throw new Refusal("invalid", "a billed execution would pass the day's sums the " +
+                            "meter keeps exact");
+      }
+    }
   }
 
   /**

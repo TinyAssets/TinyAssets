@@ -30,7 +30,7 @@ import { timingSafeEqual } from "node:crypto";
 
 import { object, whole } from "../../contract/src/checks";
 import { sha256 } from "../../contract/src/digest";
-import { HOOK_BODY_MAX } from "../../contract/src/limits";
+import { HOOK_BODY_MAX, SANDBOX_ID_CHARS } from "../../contract/src/limits";
 import { E2B_HOOK_EVENTS } from "../../contract/src/identity";
 import { utf8Text } from "../../contract/src/text";
 
@@ -53,11 +53,25 @@ export function signed(secret: string, body: string, signature: string | null): 
   return given.byteLength === wanted.byteLength && timingSafeEqual(given, wanted);
 }
 
-const ID = /^[A-Za-z0-9._:-]{1,128}$/;
+/**
+ * An event's, an execution's or a sandbox's id: an id's characters, with no width of its own.
+ * The event's is kept nowhere and the execution's only as its digest, inside the body's
+ * `HOOK_BODY_MAX`; only a sandbox's is held, by `sandbox_live`'s frozen CHECK (`sandboxId`).
+ */
+const ID = /^[A-Za-z0-9._:-]+$/;
 
-function count(value: unknown, most: number): number | null {
-  return whole(value, 0, most) ? value : null;
+/** A sandbox's id, as `sandbox_live` keeps it: an id of at most `SANDBOX_ID_CHARS`. */
+function sandboxId(value: unknown): value is string {
+  return typeof value === "string" && ID.test(value) && value.length <= SANDBOX_ID_CHARS;
 }
+/** A day, in ms: the owner's meter writes an execution a UTC day at a time. */
+const DAY_MS = 86_400_000;
+/**
+ * An execution's billed time at most: the owner's meter writes one row a UTC day an
+ * execution ran (`owner/src/sandbox-time.ts` `billed`), so this holds those writes to 32.
+ * E2B's longest session is 24 hours (Pro; e2b.dev/pricing, read 2026-12-20), far inside.
+ */
+export const EXECUTION_MAX_MS = 31 * DAY_MS;
 
 /**
  * A delivered event, checked: the billed execution and the sealed route it names, `ignored`
@@ -82,7 +96,7 @@ export function lifecycleEvent(body: string):
   const execution_id = parsed["sandbox_execution_id"];
   const sandbox_id = parsed["sandbox_id"];
   if (!Number.isFinite(at) || at < 0 || typeof execution_id !== "string"
-      || !ID.test(execution_id) || typeof sandbox_id !== "string" || !ID.test(sandbox_id)) {
+      || !ID.test(execution_id) || !sandboxId(sandbox_id)) {
     return null;
   }
   const data = parsed["event_data"];
@@ -92,11 +106,11 @@ export function lifecycleEvent(body: string):
     return null;
   }
   const started = Date.parse(execution["started_at"]);
-  const ms = count(execution["execution_time"], 31 * 86_400_000);
-  const vcpu = count(execution["vcpu_count"], 1024);
-  const memory = count(execution["memory_mb"], 16 * 1024 * 1024);
-  if (!Number.isFinite(started) || started < 0 || ms === null || vcpu === null
-      || memory === null) {
+  const ms = execution["execution_time"];
+  const vcpu = execution["vcpu_count"];
+  const memory = execution["memory_mb"];
+  if (!Number.isFinite(started) || started < 0 || !whole(ms, 0, EXECUTION_MAX_MS)
+      || !whole(vcpu, 0) || !whole(memory, 0)) {
     return null;
   }
   return { id: parsed["id"], execution_id, sandbox_id, at,
@@ -104,6 +118,9 @@ export function lifecycleEvent(body: string):
            route: metadata[ROUTE_METADATA], started_at: started, execution_ms: ms, vcpu,
            memory_mb: memory };
 }
+
+/** The signature secret's least, in characters: any shorter is a misconfiguration. */
+const SECRET_LEAST = 16;
 
 /**
  * The webhook door: verified, parsed, routed to the owner's object as the platform, whose
@@ -114,7 +131,7 @@ export async function e2bLifecycle(request: Request, env: DoorsEnv): Promise<Res
     return answer(405, { error: "method not allowed" });
   }
   const secret = env.E2B_WEBHOOK_SECRET;
-  if (typeof secret !== "string" || secret.length < 16) {
+  if (typeof secret !== "string" || secret.length < SECRET_LEAST) {
     console.error("e2b_webhook_unconfigured: no signature secret is set");
     return answer(503, { error: "e2b_webhook_unconfigured" });
   }

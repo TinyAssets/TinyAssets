@@ -106,7 +106,7 @@ interface ConnectContext {
 }
 
 const STATE = /^[A-Za-z0-9_-]{43}$/;
-const CODE = /^[\x21-\x7e]{1,2048}$/;
+const CODE = /^[\x21-\x7e]+$/;
 /** The authorization response's parameters the callback reads, each at most once. */
 const RESPONSE_PARAMS: readonly string[] = Object.freeze(["state", "code", "iss", "error"]);
 const MIXED_UP = "the authorization came back on another source's callback";

@@ -282,6 +282,12 @@ export const EGRESS_PATH_MAX = 2048;
 export const KEY_NAME_MAX = 80;
 /** An inbound binding's owner-held proof secret, in characters (`owner/src/inbound.ts`). */
 export const INBOUND_SECRET_MAX = 4096;
+/**
+ * An E2B sandbox's id, in characters, as `sandbox_live` keeps it: the doors take a lifecycle
+ * event's sandbox no wider (`doors/src/e2b-hooks.ts` `sandboxId`), and the owner's
+ * `billedEvent` holds it the same. An event's and an execution's id have no width.
+ */
+export const SANDBOX_ID_CHARS = 128;
 /** An inbound binding's directory route (`h:<64 hex>` or `i:<app>:<kind>:<64 hex>`). */
 export const INBOUND_ROUTE_MAX = 160;
 /** The characters a notice's detail keeps (`owner/src/notices.ts`). */
