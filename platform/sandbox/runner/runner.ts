@@ -2156,12 +2156,26 @@ export async function main(argv: readonly string[]): Promise<number> {
   return HANDLERS[command as keyof typeof HANDLERS](args);
 }
 
-if (process.argv[1] !== undefined && /runner\.(?:mjs|ts|js)$/.test(process.argv[1])) {
-  // Node's own warnings off, as `--no-warnings` turns them off for the hook programs: Node
-  // prints one a tick after the module loads (`node:sqlite` is experimental), so after a
-  // quick command's own last line on stderr, which the Worker reads as its why (`control.ts`
-  // `answered`), now that the exit waits for stderr (`runner-exit-drained.md`).
+/**
+ * Every warning printed as Node prints it (its own listeners) but an ExperimentalWarning: Node
+ * prints `node:sqlite`'s a tick after the module loads, so after a quick command's own last
+ * line on stderr, which the Worker reads as its why (`control.ts` `answered`), now that the
+ * exit waits for stderr (`runner-exit-drained.md`). A deprecation or a listener leak is said.
+ */
+export function quietExperimental(): void {
+  const printing = process.listeners("warning");
   process.removeAllListeners("warning");
+  process.on("warning", (warning) => {
+    if (warning.name !== "ExperimentalWarning") {
+      for (const print of printing) {
+        print(warning);
+      }
+    }
+  });
+}
+
+if (process.argv[1] !== undefined && /runner\.(?:mjs|ts|js)$/.test(process.argv[1])) {
+  quietExperimental();
   main(process.argv.slice(2)).then(exitDrained, (error: unknown) => {
     process.stderr.write(`ta-runner: ${String(error)}\n`);
     exitDrained(1);

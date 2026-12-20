@@ -259,5 +259,5 @@ route probe's honest engines (`test:sizes`, Gemini's answer 1 MiB), and the devi
   `desktop/runner/hook-entry.ts`, `sandbox/template/checks.ts`, `sandbox/pause-probe.ts` and
   `deploy/canary.ts`. Each exits only once its stdout drained, researched first, with a test of
   an answer past 300 KiB arriving whole (`untangle/runner-exit-drained`). Done: each ends by
-  the core's `exitDrained`, the deploy kit's failure paths too; the hook program's 400 KiB
-  answer arrives whole (`runner-exit-drained.md`).
+  the core's `exitDrained`, the deploy kit's failure paths too, held by the exits guard; the
+  hook program's 1000 KiB answer arrives whole (`runner-exit-drained.md`).

@@ -14,13 +14,17 @@ import { agentHooks } from "../../contract/src/agent-definition.ts";
 import type { Decide } from "../../sources/src/schema.ts";
 import { served } from "../../sources/src/served.ts";
 import { hooksFile, runHooks } from "../../sandbox/runner/core/engine.ts";
-import { holdRun } from "../../sandbox/runner/core/hooks.ts";
+import { HOOK_ANSWER_BYTES, holdRun } from "../../sandbox/runner/core/hooks.ts";
 
 import { hookProgramAt, systemsOf } from "./layout.ts";
 import { PROGRAM } from "./test/fakes.ts";
 
-/** A hook's context past what a socket's buffer takes at once (about 140 KiB to 290 KiB). */
-const CONTEXT = "x".repeat(400 * 1024);
+/**
+ * A hook's context near the most it may answer (1000 KiB of `HOOK_ANSWER_BYTES`' 1024), far
+ * past what a socket's buffer takes at once (146176 or 292352 bytes here, by the host's
+ * `wmem`): a reader gone after its first chunk leaves most of it unwritten on any host.
+ */
+const CONTEXT = "x".repeat(HOOK_ANSWER_BYTES - 24 * 1024);
 const PROMPT = { session_id: "s-1", hook_event_name: "UserPromptSubmit", prompt: "ship it" };
 
 let root = "";

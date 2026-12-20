@@ -143,6 +143,7 @@ import { readerProgram, SERVED } from "../kit/answer-reads";
 import {
   closure, relativeLoads, unwrapped, walk, wrapper,
 } from "../kit/imports";
+import { type Hit, type Site, siteProblems, where } from "../kit/sites";
 import { KINDS, parse, platformConfigs, treeFiles, workerSources } from "../kit/sources";
 import { workerFolders } from "../wrangler";
 
@@ -184,13 +185,6 @@ const SAMPLING = "sampling/createMessage";
 interface Taken {
   readonly file: string;
   readonly names: readonly string[];
-  readonly reason: string;
-}
-
-/** A file's count of one kind of finding, and why each is allowed. */
-interface Site {
-  readonly file: string;
-  readonly count: number;
   readonly reason: string;
 }
 
@@ -396,13 +390,6 @@ function reachesCalls(path: string, all: ReadonlyMap<string, string>): boolean {
     queue.push(...relativeLoads(at, text, (each) => all.has(each)));
   }
   return false;
-}
-
-/** One finding: where, and what (a name taken, a member called). */
-interface Hit {
-  readonly file: string;
-  readonly line: number;
-  readonly what: string;
 }
 
 /** Each file parsed once, by its path, for as long as its text is the same. */
@@ -1516,29 +1503,6 @@ function unresolvedReaches(files: ReadonlyMap<string, string>, at: Compiled): Hi
     visit(file);
   }
   return hits;
-}
-
-const where = (hits: readonly Hit[]): string[] =>
-  hits.map((hit) => `${hit.file}:${hit.line}: ${hit.what}`);
-
-/**
- * Every way `hits` and `allowed` disagree: a file's finding no entry allows, with its lines,
- * and an entry that no longer holds. `table` names the list, `kind` the finding.
- */
-function siteProblems(hits: readonly Hit[], allowed: readonly Site[], table: string,
-                      kind: string): string[] {
-  const byFile = Map.groupBy(hits, (hit) => hit.file);
-  const problems: string[] = [];
-  for (const [file, found] of byFile) {
-    const entry = allowed.find((each) => each.file === file);
-    if (entry?.count !== found.length) {
-      problems.push(`${file}: ${found.length} ${kind}, ${table} allows ${entry?.count ?? 0} ` +
-                    "(name each with its reason, or remove it)", ...where(found));
-    }
-  }
-  return [...problems, ...allowed.filter((each) => !byFile.has(each.file))
-    .map((each) => `${table} allows ${each.count} ${kind} in ${each.file}, which no longer ` +
-                   "holds: delete or correct the entry")];
 }
 
 /** Every way the pi-ai imports in `hits` and `allowed` disagree. */

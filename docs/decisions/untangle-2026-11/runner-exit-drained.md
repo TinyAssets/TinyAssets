@@ -123,9 +123,15 @@ Every entry point ends the same way, `main(...).then((code) => process.exit(code
   with no answer on their stdout, `helped.ts` "at once" by design; its install (`fail`) writes
   one line. The test kit and the probes of a test (`desktop/test/**`, `root-tests.mjs`, the
   memory legs, `starter/bundle.mjs`) print for a person. The harness's fake CLI exits at once
-  on purpose, as Gemini's does. `ci/record.ts` and `ci/coverage.ts` print to a workflow's log
-  and exit: `record.ts` a recorder's whole `diff -u` just before; the ci kit's layer may not
-  import the runner's core, so where its one helper lives is its own branch's (Owed).
+  on purpose, as Gemini's does. The ci kit's: `ci/record.ts` (a recorder's whole `diff -u`
+  just before), `ci/coverage.ts` (its problems and its count) and `ci/window.ts:67` (exit 1
+  right after its refusal on stdout) print to a workflow's log and exit; the ci kit's layer
+  may not import the runner's core, so where its one helper lives is its own branch's (Owed).
+  Left: `ci/dry-run.ts:92`, its usage line on stderr with nothing written before it on either
+  stream, which Node writes at once to an idle stream, whole under a pipe's buffer; and
+  `ci/own-workerd.mjs`, which exits at a signal (143, 130, 129: a leg being stopped must not
+  wait on a reader) or when workerd exits early or cannot start, one line on stderr and exit
+  1, a failed leg whatever its log kept.
 
 ### The design
 
@@ -134,8 +140,9 @@ Every entry point ends the same way, `main(...).then((code) => process.exit(code
 - Every listed entry point ends by it on both the resolved and the refused path, and so do the
   deploy kit's four failure paths. `hookMain` is the hook programs' one body.
 - Its test: the device's real hook program (`buildHooks`, as the device writes it), run by
-  `spawn` as a CLI runs its hook, on a prompt hook whose context is 400 KiB; its answer read
-  through the pipe arrives whole, and a reader that leaves after its first chunk gets exit 1.
+  `spawn` as a CLI runs its hook, on a prompt hook whose context is near the most a hook may
+  answer (decision 5); its answer read through the pipe arrives whole, and a reader that leaves
+  after its first chunk gets exit 1.
 
 Checked against the intent: every answer is read whole by its reader on every system, a
 command still ends however many handles it left, a lost answer is a failure, and the mechanism
@@ -154,9 +161,12 @@ on stderr (`sandbox/src/control.ts` `answered`), so a quick refusal's reason wou
 Node's hint. The hook programs already run with `--no-warnings` (`core/decide.ts`,
 `core/engine.ts`), and so do the template's tools (`template/pair.ts`); the loader that starts
 the runner (`template/ta-runner`) does not, and it is in the image, so a flag there waits on a
-template build while the runner the Worker ships drains at once. So the runner's entry turns
-Node's warnings off itself, `process.removeAllListeners("warning")` before `main`, which is
-what `--no-warnings` does (no default listener), before the queued warning's tick.
+template build while the runner the Worker ships drains at once. So the runner's entry drops
+that kind alone, before the queued warning's tick: `runner.ts` `quietExperimental` takes
+Node's own listeners off (`--no-warnings` is their absence) and puts one in their place that
+hands them every warning but an `ExperimentalWarning`. A deprecation or a listener leak in the
+long-lived job's side is printed as Node prints it (Fact 8); the first head took every
+listener off, which the review (6157) found dropped those too.
 
 ## Decided
 
@@ -169,37 +179,55 @@ what `--no-warnings` does (no default listener), before the queued warning's tic
    device's program alike; each `hook-entry.ts` hands it its layout and its name. The core takes
    `EXIT` and `HookCommand` of `protocol.ts`, the device's runner no longer does; the no-model-call
    guard's two entries for the programs' stdio are one, for `hook-main.ts`.
-3. **The runner prints none of Node's warnings** (above), so its last line on stderr is its own.
+3. **The runner prints no `ExperimentalWarning`** (above), so a quick command's last line on
+   stderr is its own; every other warning is printed as Node prints it. Its test
+   (`runner.test.ts` "the runner's own warnings") loads the runner's bundle as the loader
+   does, then emits one warning of each kind: `node:sqlite`'s and an emitted
+   `ExperimentalWarning` are not printed, a `DeprecationWarning` is, in Node's own words.
 4. **The image is unchanged**: `RECIPE` holds (`template.test.ts` "is the recipe the next build
    will produce" passes), so no template build is owed. The runner reaches the sandboxes with the
    sandbox Worker's deploy, and the device's program with the desktop's release.
 5. **Its test** (`desktop/runner/hook-entry.test.ts`): the device's hook program as the runner
-   carries it, run by `spawn` on a prompt hook whose context is 400 KiB. On `main` it failed:
-   292352, 146176 and 146176 of 409683 bytes arrived in three runs, and with its reader gone it
-   exited 0 each time; with this branch both pass.
+   carries it, run by `spawn` on a prompt hook whose context is 1000 KiB, near
+   `HOOK_ANSWER_BYTES` (1024 KiB), so a reader gone after its first chunk leaves most of the
+   answer unwritten whatever the host's socket buffer (`wmem`). On `main` it failed: with 400
+   KiB, 292352, 146176 and 146176 of 409683 bytes arrived in three runs; with 1000 KiB, 146176
+   of 1024083; and with its reader gone it exited 0 each time. With this branch both pass.
+6. **The exits guard** (`ci/guards/exits.test.ts`): no `process.exit` in the sandbox's runner,
+   probes and hook program, the template's tools, the pause probe, the device's runner or the
+   deploy kit, tests aside, but where its table (`EXITS`) allows it with its reason:
+   `core/exit.ts`'s own, and the device's runner's lifecycle (`helped.ts`, `main.ts`,
+   `stop.ts`), which answers no reader. Its table check is the no-model-call guard's, moved
+   to `ci/kit/sites.ts` for both.
 
 ## Mutations
 
-Each applied alone (`ta-work/exit-drain/mutate.py`), `desktop/runner/hook-entry.test.ts` run.
-All killed:
+Each applied alone (`ta-work/exit-drain/mutate.py`), its test run. All killed (M1 to M5 with
+the 1000 KiB context; the hook test is `desktop/runner/hook-entry.test.ts`):
 
 | Mutation | Killed by |
 |----------|-----------|
-| M1 `hookMain` resolves by `process.exit(code)` again | both tests (146176 of 409683; exit 0) |
-| M2 a failed write ignored (`process.exit(code)`) | the reader gone (exit 0) |
-| M3 stderr drained alone, stdout not | both tests (292352 of 409683; exit 0) |
-| M4 the exit at the first callback (`left = 1`) | both tests (146176 of 409683; exit 0) |
-| M5 the device's `hook-entry.ts` as on `main` | both tests (146176 of 409683; exit 0) |
-| M6 the runner's warnings on | `runner.test.ts` "runs the hook commands from..." (the warning) |
+| M1 `hookMain` resolves by `process.exit(code)` again | the hook test (146176 of 1024083; exit 0) |
+| M2 a failed write ignored (`process.exit(code)`) | the hook test, the reader gone (exit 0) |
+| M3 stderr drained alone, stdout not | the hook test (146176 of 1024083; exit 0) |
+| M4 the exit at the first callback (`left = 1`) | the hook test (146176 of 1024083; exit 0) |
+| M5 the device's `hook-entry.ts` as on `main` | the hook test (146176 of 1024083; exit 0) |
+| M6 every warning dropped (the first head's) | "the runner's own warnings" (no deprecation) |
+| M7 no warning dropped | "the runner's own warnings" (SQLite's printed) |
+| M8 `runner.ts` back to `process.exit` | the exits guard (`runner.ts:2179`) |
+| M9 `deploy.ts`'s failure back to `process.exit` | the exits guard (`deploy.ts:4776`) |
 
-Not reached by a test: `runner.ts`, `probes.ts`, `template/checks.ts`, `pause-probe.ts`,
-`deploy/canary.ts` and the deploy kit's failure paths restored to `process.exit`. Their answers
-are past 300 KiB only on a sandbox's real paths (a sync report of that many paths) or with E2B
-and the stage; each is one call of the function the test proves, through the same shape.
+The first head's warnings line removed (the runner printing Node's warning after its refusal)
+failed `runner.test.ts` "runs the hook commands from the hook program..." too.
+`probes.ts`, `template/checks.ts`, `pause-probe.ts`, `deploy/canary.ts` and the deploy kit's
+other failure paths are held by the exits guard as `runner.ts` and `deploy.ts` are: no answer
+of theirs past 300 KiB is reached by a test (a sync report of that many paths, E2B, the
+stage), and each is one call of the function the hook test proves.
 
 ## Owed
 
-- [ ] `ci/record.ts` and `ci/coverage.ts` print to a workflow's log and end by `process.exit`,
-  `record.ts` just after a recorder's whole `diff -u`, which a pipe cuts past its buffer; the
-  ci kit's layer may not import the runner's core, so where its one helper lives, and its test,
-  are that branch's (`untangle/ci-exit-drained`).
+- [ ] `ci/record.ts`, `ci/coverage.ts` and `ci/window.ts:67` print to a workflow's log and end
+  by `process.exit`: `record.ts` just after a recorder's whole `diff -u`, which a pipe cuts
+  past its buffer, `window.ts` with exit 1 right after its refusal on stdout. The ci kit's
+  layer may not import the runner's core, so where its one helper lives, its test, and the
+  exits guard's reach over the ci kit are that branch's (`untangle/ci-exit-drained`).
