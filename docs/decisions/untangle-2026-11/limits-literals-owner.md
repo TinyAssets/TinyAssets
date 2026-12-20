@@ -245,8 +245,8 @@ merge that takes #6169 prints the figure again.
   as `template/passed.json`'s new entry, the pin in `sandbox/wrangler.jsonc`, and the next
   `deploy/platform.json` `forward.changes` entry naming the sandbox, in `template-pin.md`'s
   section for it (`land/template-pin-limits-literals-owner`). The build runs on `main` alone
-  with the `production` environment's E2B key, and spends: a founder-approved dispatch,
-  which one build can share with every recipe change of the limits PRs before it.
+  with the `production` environment's E2B key, and spends: a small spend the agent dispatches
+  (Fact 4), which one build can share with every recipe change of the limits PRs before it.
 
 ## Landing order: this slice lands last
 
