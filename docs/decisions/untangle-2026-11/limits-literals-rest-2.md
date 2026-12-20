@@ -88,7 +88,9 @@ Each claim about our code read at main 4fc1107c6; each outside fact cited under 
   - shapes, written with no figure: `.` or `..` (`\.\.?`, four patterns), a flag's one or two
     dashes (`--?`), a top-level domain's two letters or more (`[a-z][a-z]+`), a choice
     list's two values or more (`> 1`), `cli.credential`'s two kinds (each once, the check
-    beside it, so its count was a copy);
+    beside it, so its count was a copy), a folder's grant's two arguments (a flag then the
+    folder, or the two in one: the shape check beside it, so its count was a copy too, found
+    in the build, Untangle check);
   - protocol: an HTTP error status, 400 to 599 (RFC 9110 §15: 4xx client errors, 5xx server
     errors), `HTTP_ERROR_LEAST`, `HTTP_ERROR_MOST`;
   - the rest, operator: a width or count on a CLI's, an OAuth client's or a login page's
@@ -120,6 +122,8 @@ Each with a test that failed first and passes after (Mutations):
 
 - `cli.credential`'s count of 2 (`check.ts`): three kinds hold one twice, refused still, by
   the each-once check beside it, whose reason now says why.
+- `cli.folders.argv_each`'s count of 2 (`check.ts`): a flag more riding a grant is refused
+  still, by the grant's shape check, which now holds its length and says why.
 
 ### 2. Caps with a row
 
@@ -138,6 +142,53 @@ Each with a test that failed first and passes after (Mutations):
 
 `egress-scope.ts` exports `CLIENT_ID_MAX` (already on the egress scope's row) for the sources'
 check to read.
+
+## Untangle check
+
+- **Hidden links, fixed.** Four copies of a value now read the one name: the sources'
+  `oauth.client_id` width (`CLIENT_ID_MAX`, which `egress-scope.ts` now exports), a host's
+  and its labels' widths (`HOST_MAX`, `DNS_LABEL_MAX`), a CLI login's model id (`NAME_UNITS`,
+  128 before, so a model's id 129 to 200 wide was refused there alone) and `markers.dirs`'
+  width (`homePath`'s). In the build, `check.ts` read `RECORD_BOUNDS` through a one-letter
+  alias, which the limits guard's spelling check does not follow: with the alias gone, it
+  found five refusals spelling 2 ("ADR-033 decision 2") where the folder grant's count read
+  2, and that count went (Decisions 1).
+- **Surplus, removed.** The widths and counts in Decisions 1, each a copy of a bound already
+  held, or a bound no fact forces.
+- **Special cases.** None found or added.
+- **The diff adds none of the four kinds.** Its new names are `limits.ts`' two constants, each
+  read where its figure was; `RECORD_BOUNDS` and the protocol and tuning constants, each
+  read where its figure was; and four pattern parts (`HOST_LABEL`, `DOTTED_KEY`,
+  `RESUME_UNIT`, `SHARED_SEGMENT`) that keep each pattern one template, which the
+  module-state guard reads as immutable (a `+` of two templates it does not). No shim,
+  alias, test-only hook, optional binding or one-caller parameter.
+
+## Mutations
+
+Each behaviour change or name undone alone, the file restored from its text after; each run
+the test named failed. M1 to M4 and M8 to M13 on the tree of 0a2c2a681, M5 to M7 and M14 on
+the tree of 94dc56768.
+
+| # | Mutation | Failed |
+|---|---|---|
+| M1 | `TOOL_MATCHER`'s widths back (`{1,64}`, `{1,128}`) | `agent-definition.test.ts`: "takes a server's name of any width", "reads hooks by event…"; `owner/test/policy.test.ts`: "accepts every hostname the Python accepted…" |
+| M2 | `forward.ts` content-length `{1,15}` back | `gateway/test/entry.test.ts`: "reserves a model call for the model and tier its one parse read…" |
+| M3 | `oauth.ts` `CODE`'s `{1,2048}` back | `gateway/test/oauth.test.ts`: "exchanges a code of any width the provider issues…" |
+| M4 | `signin.ts` `UNRESERVED`'s `{1,128}` back | `sources.test.ts`: "pin Codex's sign-in at a device…" |
+| M5 | `markers.dirs`' `.{1,500}` back | `sources.test.ts`: "hold a session folder's marker folders to a home path's width…" |
+| M6 | a login's model id at 128, not `NAME_UNITS` | `sources.test.ts`: "take a login's model as wide as a model's id…" |
+| M7 | `cli.credential`'s count of 2 back | the same test, its each-once reason |
+| M14 | `argv_each`'s count of 2 back | `sources.test.ts`: "refuse a flag more riding each folder's grant…" |
+| M8 | `CLIENT_REF_CHARS` 511 | `limits.test.ts`: "ties every number…" and three more (the row's figure reads 512) |
+| M9 | `MODEL_NAME_CHARS` 255 | `frozen-bounds.test.ts`: 4 of 7; `limits.test.ts`: "ties every number…" and three more |
+| M10 | the audit's `RECORD_BOUNDS` Not caps entry renamed | `limits.test.ts`: "ties every number…" and three more |
+| M11 | `VERIFIER_MOST` off its Not caps entry | the same |
+| M12 | the audit's `JWT_PART_LEAST` entry renamed | the same |
+| M13 | `HTTP_ERROR_MOST` off its Not caps entry | the same |
+
+The meter's change is a name for the marks' count (`inPath`), behaviour unchanged; the four
+pattern parts build the same sources as before (checked by string equality), and every
+rewritten pattern matched as its literal did on 27,846 strings at and past each edge.
 
 ## Owed
 
