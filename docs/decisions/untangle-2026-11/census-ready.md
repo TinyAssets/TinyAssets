@@ -422,7 +422,8 @@ Each run against `guards/census.test.ts` and `guards/rules.test.ts`, then restor
   The next census (run 50562970643) newly refused none of those and left 22 `#` entries
   (`center/#: 16`, `sessions/#: 2`, `shared/#: 4`), no `unknown_center` and no `orphan_row`.
   The read needs no host now: the census's report describes each refused entry, unknown
-  center and orphan row in words that hold no name (`described`, `census-host-read.md`), and
+  center and orphan row in words that hold no name an owner may have chosen, only a platform
+  rule's (`described`, `census-host-read.md`), and
   `checklist.md` settles each from the log. The old code's four minted temporaries no rule
   named are ruled there (decision 4).
 - [ ] The 22 `#` entries of run 50562970643 settled from the `described` of `reh2`'s next

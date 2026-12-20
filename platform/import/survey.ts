@@ -23,7 +23,7 @@ import { DEFAULT_IGNORES, ignoredBy, type Matcher } from "../contract/src/sync-i
 
 import {
   backupTime, intact, isStore, layout, type Manifest, nameText, openStore, quoted, readSmall,
-  rowsIn, tablesOf,
+  rowsIn, storeRefused, systemError, tablesOf,
 } from "./backup";
 import { actorShape, entryShape, type Unheld } from "./describe";
 import {
@@ -92,7 +92,7 @@ export interface Problem {
 /** A refused entry or unknown center at `place`, found in a folder `level`'s rules hold. */
 function refusedEntry(code: "unknown_entry" | "unknown_center", at: string, place: Buffer,
                       level: Level | null, backup: number): Problem {
-  return { code, at, place, shape: entryShape(place, level, backup) };
+  return { code, at, place, shape: entryShape(code, place, level, backup) };
 }
 
 /** A folder or file the bundle writes at `path`, read from `source` (a folder may have none). */
@@ -334,7 +334,10 @@ function checkStore(path: Buffer, rule: StoreRule, where: string, sidecars: Map<
   let db: ReturnType<typeof openStore>;
   try {
     db = openStore(path);
-  } catch {
+  } catch (error) {
+    if (!storeRefused(error)) {
+      throw error;
+    }
     problems.push({ code: "integrity", at: where });
     return null;
   }
@@ -342,7 +345,10 @@ function checkStore(path: Buffer, rule: StoreRule, where: string, sidecars: Map<
     let whole: boolean;
     try {
       whole = intact(db);
-    } catch {
+    } catch (error) {
+      if (!storeRefused(error)) {
+        throw error;
+      }
       whole = false;
     }
     if (!whole) {
@@ -602,11 +608,6 @@ function carryOwned(dir: Buffer, owned: readonly string[], path: string, member:
     tree.ownerNamed[level] += 1;
     carryChild(dir, Buffer.from(name), path, member, taken, made, tree, matcher);
   }
-}
-
-/** Whether `error` is the file system's (it carries a string `code`), not a bug's. */
-function systemError(error: unknown): boolean {
-  return typeof (error as { code?: unknown }).code === "string";
 }
 
 /**

@@ -2,16 +2,17 @@
  * What the census's report may say of what it refuses (`census-host-read.md`): each entry and
  * unknown center by its name's kind, what it is, its size and its age, and each orphan row by
  * its actor's kind, in words from closed lists alone. So the operator settles each from the
- * job's log (`platform/deploy/checklist.md`) with no read on the host: no name an owner chose,
- * no path and no content is in a shape, only words, counts, buckets and the public rules'
- * own names (`printable`). The per-owner table on the host keeps where each one is.
+ * job's log (`platform/deploy/checklist.md`) with no read on the host. No path, no content and
+ * no name an owner may have chosen is in a shape, a rule's included: only words, counts,
+ * buckets, and the one platform name a refused entry's name is made from (`published`, which
+ * the census prints anyway). The per-owner table on the host keeps where each one is.
  */
 import { lstatSync, readdirSync } from "node:fs";
 
-import { isStore, nameText, openStore, tablesOf } from "./backup";
+import { isStore, nameText, openStore, storeRefused, systemError, tablesOf } from "./backup";
 import {
-  CENTER, CENTER_NAME, type Level, madeFrom, printable, PYTHON_TEMPORARY, ruleOf, SESSIONS,
-  TABLED_STORES,
+  CENTER, CENTER_NAME, type Level, madeFrom, ownerRuled, published, PYTHON_TEMPORARY, ruleOf,
+  SESSIONS, TABLED_STORES,
 } from "./rules";
 
 const KIB = 1024;
@@ -65,20 +66,30 @@ const SHAPES: readonly (readonly [RegExp, string])[] = [
 const EXTENSIONS: ReadonlySet<string> = new Set(
   "db sqlite sqlite3 json jsonl lock log md txt tmp bak yaml yml toml py js ts sh gz".split(" "));
 
-/** What `name` is, found at a folder `at`'s rules hold (null: one no level's rules do). */
-function nameWords(name: Buffer, at: Level | null): string[] {
+/**
+ * What `name` is, found at a folder `at`'s rules hold (null: one no level's rules do), never
+ * the name itself: a name a rule gives by its rule's kind alone (`at` prints a `published` one
+ * already, and an owner's rule's name may be the owner's choice), and the platform name a
+ * derived one is made from only when `published` and `center` is false (a center's name is the
+ * owner's, so `at` never prints it).
+ */
+function nameWords(name: Buffer, at: Level | null, center: boolean): string[] {
   const text = nameText(name);
   if (text === null) {
     return ["a name not UTF-8"];
   }
-  if (printable(text)) {
-    return [`a name the rules hold: ${text}`];
+  if (published(text)) {
+    return ["a name a platform rule gives"];
+  }
+  if (ownerRuled(text)) {
+    return ["a name an owner's rule gives"];
   }
   const made = madeFrom(at, text);
   if (made !== null) {
     const family = SUFFIXES.find(([pattern]) => pattern.test(made.suffix))?.[1]
       ?? "another suffix";
-    return [printable(made.base) ? `made from ${made.base}` : "made from a minted platform name",
+    return [!center && published(made.base) ? `made from ${made.base}`
+              : "made from a platform name",
             `by ${family}`, ...text.startsWith(".") && !made.base.startsWith(".")
               ? ["with a leading dot"] : []];
   }
@@ -103,7 +114,10 @@ function storeWords(path: Buffer, size: number): string[] {
     } finally {
       db.close();
     }
-  } catch {
+  } catch (error) {
+    if (!storeRefused(error)) {
+      throw error;
+    }
     return ["a SQLite store that does not open"];
   }
   if (tables.length === 0) {
@@ -152,7 +166,7 @@ function folderWords(dir: Buffer, mtime: number, backup: number): string[] {
     top = readdirSync(dir, { encoding: "buffer" }).flatMap((name) => nameText(name) ?? []);
     walk(dir, below);
   } catch (error) {
-    if (typeof (error as { code?: unknown }).code !== "string") {
+    if (!systemError(error)) {
       throw error;
     }
     return ["a folder whose contents could not be read", age(mtime, backup)];
@@ -170,10 +184,11 @@ function folderWords(dir: Buffer, mtime: number, backup: number): string[] {
 }
 
 /**
- * The shape of the refused entry at `place`, found in a folder `at`'s rules hold (null: one no
- * level's rules do), against the backup's stamp (`backupTime`).
+ * The shape of the refused entry or unknown center (`code`) at `place`, found in a folder
+ * `at`'s rules hold (null: one no level's rules do), against the backup's stamp (`backupTime`).
  */
-export function entryShape(place: Buffer, at: Level | null, backup: number): string {
+export function entryShape(code: "unknown_entry" | "unknown_center", place: Buffer,
+                           at: Level | null, backup: number): string {
   const name = place.subarray(place.lastIndexOf(0x2f) + 1);
   const stat = lstatSync(place);
   const what = stat.isSymbolicLink() ? ["a link", age(stat.mtimeMs, backup)]
@@ -181,7 +196,7 @@ export function entryShape(place: Buffer, at: Level | null, backup: number): str
                        age(stat.mtimeMs, backup)]
     : stat.isDirectory() ? folderWords(place, stat.mtimeMs, backup)
     : ["another kind of entry", age(stat.mtimeMs, backup)];
-  return [...nameWords(name, at), ...what].join(", ");
+  return [...nameWords(name, at, code === "unknown_center"), ...what].join(", ");
 }
 
 /**

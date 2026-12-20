@@ -151,6 +151,19 @@ export function openStore(path: string | Buffer): DatabaseSync {
   return new DatabaseSync(storeUri(path), { readOnly: true });
 }
 
+/**
+ * Whether `error` is what SQLite throws for a store it will not open or read (corrupt, not a
+ * store, unreadable), not a bug's.
+ */
+export function storeRefused(error: unknown): boolean {
+  return (error as { code?: unknown }).code === "ERR_SQLITE_ERROR";
+}
+
+/** Whether `error` is the file system's (it carries a string `code`), not a bug's. */
+export function systemError(error: unknown): boolean {
+  return typeof (error as { code?: unknown }).code === "string";
+}
+
 /** `name` as an SQL identifier. */
 export function quoted(name: string): string {
   return `"${name.replaceAll('"', '""')}"`;

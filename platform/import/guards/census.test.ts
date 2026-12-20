@@ -678,6 +678,43 @@ describe("rule 0", () => {
     }
   });
 
+  it("says no name an owner may have chosen even where a rule gives it: an unknown center by " +
+     "an owner's rule's name, a shared folder by one, or by a platform name's stem", () => {
+    const f = fresh();
+    // `workspace` and `notes` are names a center's `user` rule gives, `status` a stem of
+    // `status.json`'s: none is `published`, so `at` withholds each and the shape must too.
+    mkdirSync(join(f.tree(BOB), "workspace"));
+    writeFileSync(join(f.tree(BOB), "workspace", "status.json"), "{}");
+    for (const name of ["notes", "status"]) {
+      mkdirSync(join(f.work, "data", "_data", name));
+    }
+    // A platform rule's name out of place, which `at` names, and a name made from a platform
+    // name's stem, which no rule gives: neither said in its shape.
+    for (const name of ["status.json", "status.tmp"]) {
+      writeFileSync(join(f.work, "data", "_data", name), "{}");
+    }
+    // A sessions folder's entry its centers list does not name, made from a platform name: a
+    // center's name is the owner's, so not even its base is said.
+    mkdirSync(join(f.tree(BOB), ".agent-sessions"), { recursive: true });
+    writeFileSync(join(f.tree(BOB), ".agent-sessions", ".tinyassets.db.bak"), "x");
+    const { report } = census(f.copy, TIERS);
+    expect(report["problems"]).toEqual({ unknown_entry: 4, unknown_center: 2 });
+    const described = Object.keys(report["described"] as object);
+    expect(described.map((key) => key.split(", a f")[0]))
+      .toEqual(["unknown_center root/#: a name an owner's rule gives",
+                "unknown_center sessions/#: made from a platform name, by a backup copy's suffix",
+                "unknown_entry shared/#: a name an owner's rule gives",
+                "unknown_entry shared/#: letters, digits, - and _ alone (a center id's " +
+                  "characters)",
+                "unknown_entry shared/#: made from a platform name, by a temporary's suffix",
+                "unknown_entry shared/status.json: a name a platform rule gives"]);
+    // `at` names the platform's `status.json` alone; no shape says a name.
+    expect(JSON.stringify(report)).not.toMatch(/workspace|notes/);
+    for (const shape of described.map((key) => key.slice(key.indexOf(": ")))) {
+      expect(shape).not.toMatch(/workspace|notes|status|tinyassets/);
+    }
+  });
+
   it("drops the locks and older session records the old code leaves in a sessions folder, " +
      "and refuses one outside their grammar", () => {
     const f = fresh();
@@ -711,10 +748,14 @@ describe("rule 0", () => {
       writeFileSync(join(shared, path), "{");
     }
     expect(census(f.copy, TIERS).ready).toBe(true);
-    writeFileSync(join(shared, ".cutover-A1B2C3D4"), "{");
+    // One character off each: capitals, seven characters, nine.
+    for (const path of [".cutover-A1B2C3D4", ".platform-layout-zz_09xy",
+                        ".broker/state/.fence.m0n1o2p3q"]) {
+      writeFileSync(join(shared, path), "{");
+    }
     const { report } = census(f.copy, TIERS);
-    expect(report["problems"]).toEqual({ unknown_entry: 1 });
-    expect(unknownEntries(report)).toEqual({ "shared/#": 1 });
+    expect(report["problems"]).toEqual({ unknown_entry: 3 });
+    expect(unknownEntries(report)).toEqual({ "shared/#": 2, "shared/.broker/state/#": 1 });
   });
 
   it("refuses a store stopped uncleanly (its log not merged), and one that fails its check", () => {

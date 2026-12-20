@@ -862,16 +862,17 @@ const RULES = LEVELS.flatMap(rulesOf);
 const PUBLISHED_NAMES: ReadonlySet<string> =
   new Set(RULES.flatMap(([name, rule]) => platforms(rule) ? [name] : []));
 const PUBLISHED_STEMS: ReadonlySet<string> = new Set([...PUBLISHED_NAMES].map(stemOf));
-/** Every name any rule gives, the owner's included, and each platform name's stem. */
-const PRINTABLE: ReadonlySet<string> = new Set([...RULES.map(([name]) => name),
-                                                ...PUBLISHED_STEMS]);
+/** Every name a `user` rule gives somewhere and no platform rule gives anywhere. */
+const OWNER_RULED: ReadonlySet<string> =
+  new Set(RULES.flatMap(([name, rule]) => platforms(rule) || PUBLISHED_NAMES.has(name) ? []
+    : [name]));
 
 /**
- * Whether `name` is a word this public file already holds: a name some rule gives, at some
- * level, or a platform name's stem. A minted name never is: its minted part is no schema name.
+ * Whether `name` is one only a `user` rule gives, at some level: a name an owner or their agent
+ * may have chosen, so what the census prints says that much of it and never the name.
  */
-export function printable(name: string): boolean {
-  return PRINTABLE.has(name);
+export function ownerRuled(name: string): boolean {
+  return OWNER_RULED.has(name);
 }
 
 /** Every store a rule names with a rule for each table, by its name. */

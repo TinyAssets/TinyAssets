@@ -817,8 +817,10 @@ run_backup=true` (it installs what every deploy installs, then its backup step r
 backs up). Its log's `drain read:` lines, printed right before the backup starts, are each a
 work kind and how many boxes hold it; a box never run, or an erased one's, holds none the
 census counts (`platform/import/survey.ts` `noImage`). The backup publishes the newest
-manifest, the one `census` copies. It is drained when its read listed no kind: otherwise
-dispatch again once the boxes sleep (a snapshot is published 15 minutes after a box stops).
+manifest, the one `census` copies. A read that lists a kind means dispatch again once the
+boxes sleep (a snapshot is published 15 minutes after a box stops); one that lists none says
+no box held work just before the backup, and the census's `pending_work` says whether the copy
+does.
 The read is that step's script, the one copy of it; at the window it can also be run by hand
 on the droplet, then `sudo systemctl start tinyassets-backup.service` at once. A line that does
 not clear (a box still `running`, a `restore` or `evict`, a lifecycle fault) stops the window:
@@ -834,15 +836,18 @@ name elsewhere (a platform file out of place), else `<level>/#` (a name that is 
 made from a platform file's name, or at the shared root, a sessions folder or an account any
 name no rule gives). Each `unknown_center` is a folder holding a center's files that no centers
 list names. The shape is words from closed lists (`platform/import/describe.ts`): the name's
-kind (the platform name it is made from and its suffix's family, a name the rules hold, or a
+kind (whether a platform rule or an owner's rule gives it, never which name; the platform name
+a refused entry's name is made from, never an unknown center's, and its suffix's family; or a
 generic shape), what it is (a file's size and, for a SQLite store, which ruled store's tables
 it holds; a folder's contents and the rules its top names match), its age against the backup,
-and an orphan row's actor's kind. It holds no owner's name, no path, no content and no
-digest. Settle each from it: a platform file the rules do not name is ruled in
-`platform/import/rules.ts` with its reason, from the old code that writes that shape, and the
-census runs again; anything else (an owner's own file under a name the census reads as the
-platform's, a folder holding a center's files) is settled in the window's decision log by its
-count and kind, never its name. Until then the census refuses its owner.
+and an orphan row's actor's kind. It holds no name an owner may have chosen, a rule's
+included: the one name it may say is a platform rule's, which the census prints anyway. It
+holds no path, no content and no digest. Settle each from it: a platform file the rules do
+not name is ruled in `platform/import/rules.ts` with its reason, from the old code that
+writes that shape, and the census runs again; anything else (an owner's own file under a name
+the census reads as the platform's, a folder holding a center's files) is settled in the
+window's decision log by its count and kind, never its name. Until then the census refuses
+its owner.
 
 Only an entry its shape cannot settle needs a read on the host, by a person with its key. The
 per-owner table names each by its digest and, on a `place` line, where it is in the

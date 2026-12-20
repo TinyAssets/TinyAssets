@@ -67,14 +67,20 @@ The research came first, as its own step (Fact 14): `platform/import/` and the w
 1. **The census's report describes every placed problem** (a new field, `described`, replacing
    `unknown_entries`): each `unknown_entry`, `unknown_center` and shared `orphan_row`, by its
    code, its level (`withoutDigest`) and its shape, tallied. A shape is words from a closed
-   vocabulary (`describe.ts`), so it holds no name an owner chose, no path and no content:
-   - the name: `a name not UTF-8`; a name a rule gives somewhere (a word of the public
-     `rules.ts`, as decision 5 of `census-ready.md` prints a platform name); `made from <base>`
-     (the platform name `fromPlatform` found, now returned) and the suffix's family (SQLite's
-     log or super-journal, a backup copy, a temporary, a lock, a digest, or another suffix,
-     never its text); or a generic shape (64 or 32 hex, a UUID, a dotted name ending in
-     Python's eight temporary-name characters, a center id's characters, another name), with a
-     leading dot and an extension from a closed list;
+   vocabulary (`describe.ts`), so it holds no path, no content and no name an owner may have
+   chosen, a rule's included. The one name a shape may say is a platform rule's (`published`),
+   which `census-ready.md`'s decision 5 already prints where it finds one unruled:
+   - the name, never itself: `a name not UTF-8`; `a name a platform rule gives` (`at` names
+     it already) or `a name an owner's rule gives` (`ownerRuled`: an owner's rule's names,
+     such as `notes` or `workspace`, are names an owner may choose, so `published` leaves them
+     out and so does the shape); `made from <base>` (the platform name `fromPlatform` found,
+     now returned), said only when that base is `published` and the entry is no unknown
+     center, whose name is the owner's, else `made from a platform name`, and the suffix's
+     family (SQLite's log or super-journal, a backup copy, a temporary, a lock, a digest, or
+     another suffix, never its text); or a generic shape (64 or 32 hex, a UUID, a dotted name
+     ending in Python's eight temporary-name characters, a center id's characters, another
+     name), with a leading dot and an extension from a closed list of common ones, so a name's
+     own text never is said;
    - what it is: a file (its size's bucket; a SQLite store, with how many tables and which
      ruled store's table set holds all of them), a folder (files, folders and stores below,
      their bytes' bucket, how many names at its top a center's or a sessions folder's rules
@@ -86,8 +92,8 @@ The research came first, as its own step (Fact 14): `platform/import/` and the w
 2. **Part of `census`, not a new mode.** A `describe` mode would mount every image again to
    say what the census already walked, and add a mode to the workflow, `window.sh` and the
    guards. The shape leaves through the same report and the same `copy release`, so the privacy
-   rule holds the same way: words, counts and rule names only. The per-owner table on the host
-   keeps each `place` line for a read by hand.
+   rule holds the same way: words, counts and platform rules' names only. The per-owner table
+   on the host keeps each `place` line for a read by hand.
 3. **The shape is made where the problem is** (`survey.ts`, one helper for a refused entry),
    beside its `place`, so a placed problem always carries both and the report reads neither the
    disk nor the rules again. The backup's time reaches it as one argument (`backupTime`, from
@@ -101,8 +107,9 @@ The research came first, as its own step (Fact 14): `platform/import/` and the w
    held, right before it starts the backup, then takes and verifies it as before. It refuses
    nothing: the census's `pending_work` is the authority on the copy, and a backup taken while a
    box holds work is retaken. The query now lives there alone, and `checklist.md` points to it.
-   So the agent operator gets a drained backup by one dispatch, and can see in its log that the
-   read printed no work kind.
+   So the agent operator gets a backup and the read beside it by one dispatch. A read that
+   printed no work kind says no box held work just before the backup, not that none woke
+   between the two; the census's `pending_work` says whether the copy holds work.
 6. **What needs the founder.** Nothing here needs a founder act or spend: one more full backup
    in the store the nightly backup already writes is small spend (Fact 4), and the dispatch
    installs what every deploy installs. If a box never sleeps without the window's stop (the
@@ -117,21 +124,48 @@ The research came first, as its own step (Fact 14): `platform/import/` and the w
   decision log settles it.
 - Owner ordinals are left out of the shape: an entry is settled by count and kind, and the
   ordinals would split the tally without changing a ruling.
+- Each word source in `describe.ts` was swept for anything an owner chose (review of #6156,
+  which found the first version printing any rule's name, an owner's rule's and a platform
+  name's stem included, as `a name the rules hold: <name>`). A name is said only by its kind,
+  and a base only when `published`, never an unknown center's. A suffix is said only by its
+  family. An extension is said only from a closed list of common ones, so it is no more the
+  owner's text than a size's bucket. An unknown store's tables are said only by count and by
+  which ruled store's set holds them all; the store names come from `TABLED_STORES`, platform
+  rules alone. A folder is said only by counts, and an actor by closed words.
+- A store that does not open is told by SQLite's own error (`backup.ts` `storeRefused`); any
+  other error is rethrown (Fact 8). The same narrowing replaced the two bare catches around
+  `openStore` and `intact` in `survey.ts` `checkStore`, which turned a bug into `integrity`.
+  `systemError` has one copy, in `backup.ts`.
 
 ## Proof
 
-`npm run test -w import`: 11 files, 275 tests pass. `guards/census.test.ts` asserts the exact
-`described` of a copy holding every kind (a file, a folder, a store, a derived name, an owner's
-actor), that the report holds no name, place, suffix text, content or digest, and that the four
-temporaries drop while a name one character off is refused. Each mutation below was run against
-`census.test.ts` and restored; each failed at least one test: no `.record-` rule; no `.cutover-`
-rule; no `.fence.` rule; a temporary of 8 or more characters; the backup's month unshifted; two
-universe reasons swapped; the base never printed; an owner's name printed; the shape left out of
-the report. The drain read was run on a sample table (`running 2`, `snapshot 1`); it has not run
-on a host.
+`npm run test -w import`: 11 files, 276 tests pass. `guards/census.test.ts` asserts the exact
+`described` of a copy holding every kind: a file, a folder, a store, a derived name, an owner's
+actor. The report holds no name, place, suffix text, content or digest. A test fails first on
+the first version: an unknown center named `workspace`, shared-root folders `notes` and
+`status`, `status.tmp` (made from a stem), a misplaced `status.json` and a sessions entry
+`.tinyassets.db.bak`, whose shapes printed `a name the rules hold: workspace` and the like. All
+four temporaries drop, and a name one character off each is refused: `.record-` with nine
+characters, `.cutover-` in capitals, `.platform-layout-` with seven and `.fence.` with nine.
+Each mutation below was run against `census.test.ts` and restored, and each failed a test:
+- no `.record-` rule;
+- `.cutover-` of any case, `.platform-layout-` of 7 or 8, `.fence.` of 8 or 9;
+- the backup's month unshifted;
+- an owner's rule's name printed;
+- a platform rule's name printed;
+- an unknown center's base printed;
+- any base printed, a stem's included;
+- no base ever printed;
+- an owner's rule's word dropped.
+
+The first version's mutations, also each failing a test, were: no `.cutover-` or `.fence.`
+rule, a temporary of 8 or more characters, two universe reasons swapped, and the shape left out
+of the report. The drain read was run on a sample table (`running 2`, `snapshot 1`); it has
+not run on a host.
 
 ## Owed
 
 None of its own. The live steps this PR opens are owed where they were: `census-ready.md`'s
 two new lines (the 22 `#` entries settled from `described`; the proof run) and
-`census-ready-2.md`'s new line (each refused entry placed, read from the log).
+`census-ready-2.md`'s new line (each `#` entry's shape settles it with no read of its `place`
+line on the host).
