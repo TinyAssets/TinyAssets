@@ -212,6 +212,13 @@ describe("the source records", () => {
       .toContain("cli.credential lists vendor_login and api_key, at least one, each once");
   });
 
+  it("refuse a flag more riding each folder's grant by the grant's shape, a flag then the " +
+     "folder", () => {
+    expect(refused(cli((s) => {
+      at(s, "folders")["argv_each"] = ["--add-dir", "{folder}", "--yolo"]; })))
+      .toContain("cli.folders.argv_each is a flag then {folder}");
+  });
+
   it("mark models not interactive only as a gateway source's list of model patterns", () => {
     const at = (not_interactive: unknown) => sourceRecord({ ...openrouter, not_interactive });
     expect(at(["*:batch", "x/*"]).not_interactive).toEqual(["*:batch", "x/*"]);
