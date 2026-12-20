@@ -11,7 +11,7 @@ import { OUTSIDE_CREDENTIAL } from "../src/app";
 import { readExport } from "./export-stream";
 import { mintKeyFor } from "./keys";
 import {
-  appPost, connect, OPEN, registerClient, serveFirstPartyDocument, setControl, signInApp,
+  appPost, connect, crossed, OPEN, registerClient, serveFirstPartyDocument, setControl, signInApp,
 } from "./support";
 
 function owner(): string {
@@ -31,6 +31,9 @@ describe("the owner export door", () => {
     const app = await signInApp({ owner: who });
     const { header, lines } = await readExport(app.access_token, app.session);
     expect(header.owner).toBe(who);
+    expect(lines).toContainEqual({
+      t: "row", table: "object_owner", row: { only: 1, owner: who },
+    });
     expect(lines.at(-1)).toMatchObject({ t: "end" });
     expect(lines.some((line) => line.t === "row" && line.table === "owner_sessions")).toBe(false);
   });
@@ -96,6 +99,34 @@ describe("the owner export door", () => {
     } else {
       await expect(reading).rejects.toThrow("cutoff");
     }
+  });
+
+  it.each([false, true])("resumes pending pages on one export (switched=%s)", async (switched) => {
+    const who = owner();
+    const app = await signInApp({ owner: who });
+    const id = "ab".repeat(16);
+    const header = headerLine({ schema: 1, owner: who, at: 1, gen: "ab".repeat(8), s: 5 });
+    const row = { t: "row", table: "object_owner", row: { only: 1, owner: who } };
+    const end = { t: "end", at: 2, seq: 7 };
+    const page = (lines: unknown[], next: string | null, export_id = id) =>
+      env.OWNER_GATE.arm({ method: "ownerExport", name: who, answer: {
+        lines: lines.map((line) => JSON.stringify(line)), next, pending: !lines.length, export_id,
+      } });
+    await page([header, row], "second");
+    await page([chunk], "log");
+    await page([], "log");
+    await page([gone(7)], "last", switched ? "cd".repeat(16) : id);
+    await page([], "last");
+    await page([end], null);
+    const reading = readExport(app.access_token, app.session);
+    if (switched) {
+      await expect(reading).rejects.toThrow("export ID");
+      return;
+    }
+    expect((await reading).lines).toEqual([header, row, chunk, gone(7), end]);
+    expect((await crossed(who, "ownerExport")).map((call) => call.request)).toEqual([
+      {}, ...["second", "log", "log", "last", "last"].map((cursor) => ({ cursor, export_id: id })),
+    ]);
   });
 
   it.each(["header", "end"])("rejects an extra %s across a pending export", async (extra) => {

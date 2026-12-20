@@ -31,3 +31,10 @@ checks the end time in whole milliseconds and compares the end sequence
 with the last change it received. Only a logged row or deletion advances
 that sequence. This check cannot detect a missing interior change from
 sequence gaps alone.
+
+A pending response can repeat a cursor. Its export ID must still name the
+same reader. The app sends that ID with every cursor and the next request
+uses the final cursor. Check each ID against the request being built so a
+resumed response cannot silently redirect it. Keep a real owner row in the
+whole-export assertion too. A header and matching cutoff alone survived
+dropping every base row.

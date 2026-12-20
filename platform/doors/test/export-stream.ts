@@ -22,6 +22,13 @@ export async function readExport(token: string, session: string | null) {
     const last = page.at(-1)!;
     for (const line of page) {
       if (line.t === "cursor") {
+        if (typeof line.cursor !== "string" || typeof line.export_id !== "string") {
+          throw new Error("export response needs a cursor and export ID");
+        }
+        if (ask.export_id !== undefined && ask.export_id !== line.export_id) {
+          throw new Error("export ID changed during resume");
+        }
+        ask = { cursor: line.cursor, export_id: line.export_id };
         continue;
       }
       lines.push(line);
@@ -49,11 +56,9 @@ export async function readExport(token: string, session: string | null) {
         through = line.seq;
       }
     }
-    if (last.t !== "cursor" || typeof last.cursor !== "string"
-        || typeof last.export_id !== "string") {
+    if (last.t !== "cursor") {
       throw new Error("export response needs a cursor or end line");
     }
-    ask = { cursor: last.cursor, export_id: last.export_id };
     await new Promise((done) => setTimeout(done, 25));
   }
   throw new Error("export did not reach its end");
