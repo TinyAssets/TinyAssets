@@ -40,9 +40,9 @@
  * runner's protocol. Where no run can (no owner has a sandbox before the cutover's routes), one
  * deploy carries all three, and a sandbox whose runner outlived it is refused by name at its
  * next start while anything lives on it, or for good once rebooted (`control.ts` `#speaking`).
- * Its `state` answer never moves: every protocol gives it alike (`state-format.test.ts`), so the
- * Worker reads any runner's protocol and whether anything lives on it, and adopts its own over
- * one nothing lives on whatever that one speaks.
+ * The protocol's `state` answer never moves: every protocol gives it alike
+ * (`state-format.test.ts`), so the Worker reads any runner's protocol and whether anything
+ * lives on it, and adopts its own over one nothing lives on whatever that one speaks.
  *
  * `state-format.json` records each format (the mirror's schema, and each persisted file's
  * fields and their types) and `protocol.json` each protocol; both are frozen once recorded
