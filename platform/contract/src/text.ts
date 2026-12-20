@@ -1,4 +1,5 @@
 /** Text and byte rules every Worker reads. */
+import { AGENT_ID_CHARS } from "./limits.ts";
 import { Refusal } from "./refusal.ts";
 
 /** Characters Python's `str.isprintable()` refuses: other, and separators but the space. */
@@ -85,13 +86,12 @@ export const SOURCE_ID_CHARS = 64;
  */
 export const SOURCE_ID = new RegExp(`^(?=.{1,${SOURCE_ID_CHARS}}$)[a-z0-9][a-z0-9_.-]*$`);
 
-/** The widest `AGENT_ID`. */
-export const AGENT_ID_CHARS = 128;
 /**
  * One of the owner's agents: its directory's name under `/workspace/agents/`, which its runs,
- * its ledger identity and an action rule's `agent` name it by (`policy-document.ts`).
+ * its ledger identity and an action rule's `agent` name it by (`policy-document.ts`), at most
+ * `AGENT_ID_CHARS`.
  */
-export const AGENT_ID = new RegExp(`^(?=.{1,${AGENT_ID_CHARS}}$)[A-Za-z0-9][A-Za-z0-9._-]*$`);
+export const AGENT_ID = new RegExp(`^(?=[A-Za-z0-9])[A-Za-z0-9._-]{1,${AGENT_ID_CHARS}}$`);
 
 /**
  * The owner's default agent, the starter's package: the one a grant is until the owner names

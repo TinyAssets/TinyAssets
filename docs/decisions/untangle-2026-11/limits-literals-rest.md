@@ -3,12 +3,12 @@
 Slice 1 of `untangle/limits-literals-rest` (`limits-literals.md`): the literal caps the limits
 guard's net (`ci/guards/limits.test.ts` `literalCaps`) finds in the contract's source. The
 brief's slice was the contract's, the gateway's and the sources' source (but
-`contract/src/run-events.ts`, the frozen widths' and `sources/src/ranking.ts`); its 166
-findings are past a reviewable PR, so the contract's, one coherent part, lands here: 71
-findings on main 1b148735d, four left, in three files, each owed by name. Merged with main
-at 2be6b0f09 (#6145, #6149), the rest is 213 findings in 49 files. The gateway's (5) and
-the sources' (`sources/src/check.ts`, `sources/src/signin.ts`) are owed anew with the rest,
-on the new open `untangle/limits-literals-rest` line in `limits-literals.md`.
+`contract/src/run-events.ts`, the frozen widths' and `sources/src/ranking.ts`); its 166 findings
+are past a reviewable PR, so the contract's, one coherent part, lands here: 71 findings on main
+1b148735d, four left, in three files, each owed by name. Merged with main at 303d1606f (#6145,
+#6149, #6150, #6151, #6152), the rest is 210 findings in 49 files. The gateway's (5) and the
+sources' (`sources/src/check.ts`, `sources/src/signin.ts`) are owed anew with the rest, on the
+new open `untangle/limits-literals-rest` line in `limits-literals.md`.
 
 ## Untangle check
 
@@ -37,10 +37,11 @@ on the new open `untangle/limits-literals-rest` line in `limits-literals.md`.
 - Left, owed (each on the new open `untangle/limits-literals-rest` line): `acts.ts`
   `TOOL_MATCHER`'s 64 and 128, `binding.ts`' `ref` 512 (a twin of `owner/src/ledger.ts`'
   `source_ref`), `gateway.ts` `MODEL_NAME`'s 256 (a frozen bound, which #6150
-  (`untangle/limits-literals-frozen`) owes to this branch, with an E2B sandbox id's 128 in
-  `doors/src/e2b-hooks.ts`). Each needs research this slice did not do (Fact 14): the MCP
-  specification's names and each engine's bound on them; what bounds an OAuth client's id;
-  which of the ids an E2B `ID` bounds a fact forces, and each frozen twin's columns.
+  (`untangle/limits-literals-frozen`, merged) owes to this branch on its log's open line, with
+  an E2B sandbox id's 128 in `doors/src/e2b-hooks.ts`). Each needs research this slice did not
+  do (Fact 14): the MCP specification's names and each engine's bound on them; what bounds an
+  OAuth client's id; which of the ids an E2B `ID` bounds a fact forces, and each frozen twin's
+  columns.
 - The diff adds none of the four kinds.
 
 ## Decisions
@@ -48,13 +49,14 @@ on the new open `untangle/limits-literals-rest` line in `limits-literals.md`.
 ### 1. Caps, each tied by its row (`limits-audit.md`)
 
 - **The names and ids a caller gives.** `text.ts` now names each width it spelled:
-  `NAME_CHARS` (256, a collection's, row's or writer's name), `PRINCIPAL_CHARS` (512),
-  `AGENT_ID_CHARS` (128) beside `SOURCE_ID_CHARS` (64), and `model-record.ts` exports
-  `NAME_UNITS` (200). The row "names and ids a caller gives" ties each with its marker, for
-  the reason it already gave: each is a column the owner's frozen SQL or its object's rows
-  hold, and a caller's own records stay under the tier's storage. `AGENT_ID_CHARS` sits in
-  `text.ts`, not `limits.ts`, as `SOURCE_ID_CHARS` already did: both are spelled in the
-  owner's frozen SQL, which `untangle/limits-literals-frozen` owns.
+  `NAME_CHARS` (256, a collection's, row's or writer's name) and `PRINCIPAL_CHARS` (512),
+  beside `SOURCE_ID_CHARS` (64), and `model-record.ts` exports `NAME_UNITS` (200). The row
+  "names and ids a caller gives" ties each with its marker, for the reason it already gave:
+  each is a column the owner's frozen SQL or its object's rows hold, and a caller's own
+  records stay under the tier's storage. An agent's id's 128 is #6150's `limits.ts`
+  `AGENT_ID_CHARS`, a frozen bound with its own row: this branch named it in `text.ts`
+  first, and on the merge with #6150 its one name is `limits.ts`', which `text.ts`'s
+  `AGENT_ID` and `agentId`'s refusal read, its marker in #6150's row alone.
 - **A DNS label.** `limits.ts` `DNS_LABEL_MAX` (63), on `HOST_MAX`'s row: a label is at most
   63 octets (RFC 1035 §2.3.4), as a host is 253 characters. Outside `limits.ts`' frozen
   section, which the owner's frozen-bounds guard holds.
@@ -142,15 +144,18 @@ was compared with the literal it replaced on strings at and past each edge (ever
 The engines' install bundle, which the image bakes in, reads `contract/src/text.ts` and
 `contract/src/limits.ts`, so the built `SOURCE_ID` (a `RegExp` of a template, no longer a
 literal) moves its bytes though no behaviour changes: `sandbox/guards/template.test.ts`
-`RECIPE` moves from main's `6e0d177d…` (#6149's, at 2be6b0f09) to `6729d39e…`, and the
-tree's image tag to `tinyassets-sandbox:sbc8f4d7a3427ba1a`, on this PR's merge with main
-2be6b0f09 (on its base, 1b148735d, it moved `4efc0280…` to `179960ce…`; a later merge of
-`main` that moves either file moves it again, and the recipe test then prints the figure).
+`RECIPE` moves from main's `9802d1ba…` (#6150's, at 303d1606f) to `86c0fe96…`, and the
+tree's image tag to `tinyassets-sandbox:sb66cd1c18befcddc`, on this PR's merge with main
+303d1606f (on its base, 1b148735d, it moved `4efc0280…` to `179960ce…`, and on the merge
+with 2be6b0f09 `6e0d177d…` to `6729d39e…`; a later merge of `main` that moves either file
+moves it again, and the recipe test then prints the figure).
 The recipe passes at the base and fails on this tree until moved, so it is this PR's.
 Keeping the literal would keep an unnamed cap, which the guard fails. The runner bundles more
 of the contract, so the runner's bytes, and the sandbox pair, move too. As every recipe change
 has, the build and the pin follow on `main` (owed below); until then the deploy kit plans and
-refuses an apply.
+refuses an apply. Main's own build of #6150's recipe (run 50562968932) and its pin PR are
+not this branch's: its `passed.json`, `E2B_TEMPLATE` and pin lines are left to them, and
+this branch's image rides a later build (`land/template-pin-limits-literals`).
 
 ## Mutations
 
@@ -163,7 +168,7 @@ The ties, in one run of the limits guard, each mutation caught by a finding of i
 | Mutation | Result |
 |---|---|
 | each of the 30 new Not caps names taken out of its line, one by one in the same run (`TABLE_NAME_CHARS` … `BODY_LEAST_BYTES`, `ROUTING_BYTES` and `ROUTING_CHARS` among them) | fails, 30 findings: `platform/contract/src/<file>:<line>: <NAME> is <figure>, in no row of the limits audit and not listed as no cap` |
-| each of the 11 new markers' figures moved by one (`NAME_CHARS`, `PRINCIPAL_CHARS`, `AGENT_ID_CHARS`, `DNS_LABEL_MAX`, and the egress scope's `ID_CHARS`, `HEADER_CHARS`, `SCHEME_CHARS`, `API_PATH_MAX`, `CLIENT_ID_MAX`, `KEY_MAX`, `FIELD_KEYS_MAX`) | fails, 11 findings, each naming its marker |
+| each of the 11 new markers' figures moved by one (`NAME_CHARS`, `PRINCIPAL_CHARS`, `AGENT_ID_CHARS`, `DNS_LABEL_MAX`, and the egress scope's `ID_CHARS`, `HEADER_CHARS`, `SCHEME_CHARS`, `API_PATH_MAX`, `CLIENT_ID_MAX`, `KEY_MAX`, `FIELD_KEYS_MAX`) | fails, 11 findings, each naming its marker (on the base; since the merge with #6150 the `AGENT_ID_CHARS` marker is #6150's row's) |
 | the DNS label's twin written back in `policy-document.ts` | fails: `61 bounds a quantifier {0,61}` |
 | the DNS label's twin written back in `wake-records.ts` | fails: `61 bounds a quantifier {0,61}` |
 | `doors/src/connect.ts`' refusal spelling 64 again | fails: `a text spells 64, SOURCE_ID_CHARS's figure` |
@@ -195,14 +200,15 @@ On the new open `untangle/limits-literals-rest` line in `limits-literals.md`: th
 three left (Untangle check), the gateway's and the sources' (the next slice), then the rest
 it names. And the image (decision 6):
 
-- [ ] `sandbox-template.yml mode=build` on `main` at this PR's merge builds the tree's image
-  tag and passes its standing checks; then its `passed-json` artifact, byte for byte, as
-  `template/passed.json`'s new entry, the pin in `sandbox/wrangler.jsonc`, and the next
-  `deploy/platform.json` `forward.changes` entry naming the sandbox, in `template-pin.md`'s
-  section for it (`land/template-pin-limits-literals`). The build runs on `main` alone with the
-  `production` environment's E2B key, and spends: a founder-approved dispatch, which one build
-  can share with any other recipe change merged before it (#6149's
-  `land/template-pin-fsafe-commit-temp` among them).
+- [ ] `sandbox-template.yml mode=build` on `main`, a build after #6150's (run 50562968932),
+  builds the tree's image tag at this PR's merge, or a later recipe's, and passes its standing
+  checks; then its `passed-json` artifact, byte for byte, as `template/passed.json`'s new entry,
+  the pin in `sandbox/wrangler.jsonc`, and the next `deploy/platform.json` `forward.changes`
+  entry naming the sandbox, in `template-pin.md`'s section for it
+  (`land/template-pin-limits-literals`). The build runs on `main` alone with the `production`
+  environment's E2B key, and spends: a founder-approved dispatch, which one build can share with
+  any other recipe change merged before it (#6149's `land/template-pin-fsafe-commit-temp` among
+  them).
 
 ## Sources
 

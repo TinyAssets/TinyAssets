@@ -114,7 +114,7 @@ each kind). Each, by what it can name:
 | `PropertyAccessExpression` (with `?.`, `this.`, `super.`, a namespace's `ns.x`) | its name resolved the same way | `l.name`, `this.#o.most`, `dee.default` |
 | `PrivateIdentifier` | only as a property access's name, above | `this.#most` |
 | `ElementAccessExpression`, an index of a literal type (`"most"`, `` `most` ``, `0`, a `const` holding one, an enum member) | the field its type names on the object's type (`getTypeAtLocation`, `getPropertyOfType`), else the element of the array the object holds | `o["most"]`, `o[key]`, `caps[0]` |
-| `ElementAccessExpression`, any other index | owed: no one field | `caps[i]` unfound |
+| `ElementAccessExpression`, any other index | since `limits-guard-bounds.md`: each member of a union of literals, and for a wider key every element or field of the list or record the object's name holds (`fieldsAt`) | `caps[i]`'s 170 |
 | `ParenthesizedExpression`, `AsExpression`, `SatisfiesExpression`, `NonNullExpression`, `TypeAssertionExpression` | its operand (`carries`) | `(max as number)!` |
 | `PrefixUnaryExpression` `-`, `+` | its operand | `-low` |
 | `PrefixUnaryExpression` `!`, `~`; `PostfixUnaryExpression`; `TypeOfExpression`, `VoidExpression`, `DeleteExpression` | none: no number carried, or a bit or a mutation | |
@@ -124,7 +124,8 @@ each kind). Each, by what it can name:
 | `BinaryExpression`, any other operator (`%`, bits, a compound assignment, a comparison) | none: no bound carried (decision 4's climb) | |
 | `ConditionalExpression` | its branches | `wide ? max : 8` |
 | `CallExpression`, `Math`'s rounding | its first argument | `Math.floor(max / 2)` |
-| `CallExpression`, any other; `TaggedTemplateExpression`; a getter's read | owed: a function's result | `make`, `Got`'s getter unfound |
+| `CallExpression`, any other; a getter's read | since `limits-guard-bounds.md`: its declaration's returns, as alternatives (`returns`) | `Got`'s 180, `limit`'s 202 |
+| `TaggedTemplateExpression` | owed (`limits-guard-bounds.md`) | |
 | `AwaitExpression`, `YieldExpression` | none: a promise or a generator's input, a call's result above | |
 | `NewExpression`, `ArrowFunction`, `FunctionExpression`, `ClassExpression`, `ObjectLiteralExpression`, `ArrayLiteralExpression` | none as a number: a record is read through its field or element above | |
 | `StringLiteral`, `NoSubstitutionTemplateLiteral`, `TemplateExpression`, `RegularExpressionLiteral` | none: text (a quantifier is read from the pattern) | |
@@ -139,8 +140,8 @@ for a member: a field read through a class or an interface (`b.most`, `l.name`) 
 the value of a class that extends or implements it, so the same-named member of every such
 class, at any depth, is read too (`Over`'s 112 and `Deeper`'s 116 through `Base`, `Named`'s
 120 through `L`).
-An object literal typed as the interface is owed with the object typed apart from its
-parameter (`typedL`'s 190 unfound).
+An object literal typed as the interface is read since `limits-guard-bounds.md`, with the
+object typed apart from its parameter (`typed`: `typedL`'s 190).
 
 **The calls.** A parameter's callers are found by the names its function may be called by,
 each call confirmed by the checker (`getResolvedSignature`, about 2 s cheaper than resolving
@@ -153,11 +154,12 @@ every call). Every way a function can be named at a call:
 | a copy: `const g = f`, `{ s: f }`, `{ f }` | yes, each confirmed to resolve to it | `say` |
 | an import or a re-export, renamed or not, a default import, of an anonymous default export too (`export default (v, max) =>`) | yes | `print`, `own`, `fits('', 132)` (review 6140h) |
 | a namespace's member (`ns.f`) | yes: its own name | |
-| a member called by a key (`check["strings"](v, 8)`) | yes: indexed by the key's string-literal type (review 6140h) | `keyedCheck['strings']('', 12)` |
+| a member called by a key (`check["strings"](v, 8)`) | yes: by every field its key's type admits (`fieldsAt`; by its string-literal type alone in review 6140h, a union's or a wider key's since `limits-guard-bounds.md`) | `keyedCheck['strings']('', 12)`, `pick[kind](v, 14)` |
 | a destructured rename (`const { strings: texts } = check`) | yes: the binding's source field confirmed | `texts('', 8)` |
 | a subclass's constructor, inherited (`new Big(52)`) or by `super(...)` | yes: each class extending its class, at any depth | `new Big(52)`, `new Bigger(62)`, `super(56)` |
 | an overload's signature | yes: the declaration with a body among its symbol's; a constructor's, the class's constructor with a body (review 6140h) | `over('', 46)`, `new Ctor(36)` |
-| a function value: a parameter's, an element's, a returned function (`f(150)`) | owed: its signature is a type, no declaration | `apply`'s 150 unfound |
+| a function value: a parameter's, a returned function (`f(150)`) | owed: its signature is a type, no declaration | `apply`'s 150 unfound |
+| an element's function (`[printable][i](v, 8)`) | since `limits-guard-bounds.md`: the function each element the key admits names | `fits[i]!(v, 226, 'x')` |
 | `.call`, `.apply`, `.bind` | owed: the library's method is the callee | `printable.call(null, v, 160)` unfound |
 | an interface's or a type's method (`o.agentsAt(...)`) | owed (decision 4) | |
 | a tagged template, a decorator, a getter, JSX | none: no number argument a bound takes, or no TSX | |
@@ -283,7 +285,7 @@ every call). Every way a function can be named at a call:
    | a template span, a text's `+` | handed to `quantified` | text: the value bounds where the text spells a range around it |
    | `%` | no | a remainder: a phase under its divisor (`v.length % 10`), no bound |
    | `& \| ^ ~ >> >>>` | no | bits and masks, as a hex spelling is |
-   | `Math.min`, `Math.max` | no | a clamp: its argument is a bound already (`CLAMPS`) |
+   | `Math.min`, `Math.max` | no | a clamp: its argument is a bound already (`CLAMPS`); since `limits-guard-bounds.md`, beside a measure, as an order's side |
    | any other call | no | the callee's parameter, whose callers' arguments `passed` reads |
    | a name that holds the value | the binding-kind check below | |
    | the right side of `,` or `=` | yes (review 6140g) | the expression's value: `(v.trim(), 54)`, `(x = 58)` |
@@ -331,13 +333,13 @@ every call). Every way a function can be named at a call:
    | `PropertyDeclaration`, a local class's static or an instance field, private or not | its initializer, wherever the field is read; read through a base, each subclass's field of that name too (`overriding`) | `#most = 512`, `wide = 2048`, `l.name`'s 128 outside `Limits`, `K.MOST`'s 256, `K.LEAST`'s 3; `b.most`'s 112 and 116 |
    | `PropertyDeclaration` with no initializer, assigned only in the constructor | owed | `Late`'s `this.#max = 999` unfound |
    | `PropertyAssignment` | its initializer, the field read through the object's type | `o.most`'s 300, `#o.most`'s 300 |
-   | `PropertyAssignment` in an object passed to a parameter typed apart from it | owed: the read resolves to the type's `PropertySignature` | `typed`'s 777 unfound |
+   | `PropertyAssignment` in an object passed to a parameter typed apart from it | since `limits-guard-bounds.md`: the read resolves to the type's `PropertySignature`, given each object's field whose contextual type's field it is (`typed`) | `typed`'s 777 |
    | `ShorthandPropertyAssignment` (`{ max }`) | the name it copies (`getShorthandAssignmentValueSymbol`) | `pack`'s 55 |
-   | an `ArrayLiteralExpression`'s element, or a field read by an index | the field or element an index of a literal type names (`getTypeAtLocation`); at any other index, owed | `caps[0]`'s 128, `this.#caps[0]`'s 160, `o['most']`'s 88, `o[key]`'s 92; `caps[i]`'s 170 unfound |
-   | `PropertySignature` of an interface | each implementing or extending class's field of that name, at any depth (`overriding`) | `l.name`'s 120 through `L`; an object literal typed as it is owed (`typedL`'s 190 unfound) |
+   | an `ArrayLiteralExpression`'s element, or a field read by an index | the field or element an index of a literal type names (`getTypeAtLocation`); at any other index, since `limits-guard-bounds.md`, each the key's type admits (`fieldsAt`) | `caps[0]`'s 128, `this.#caps[0]`'s 160, `o['most']`'s 88, `o[key]`'s 92, `caps[i]`'s 170 |
+   | `PropertySignature` of an interface | each implementing or extending class's field of that name, at any depth (`overriding`); since `limits-guard-bounds.md`, each object literal's field typed by it (`typed`) | `l.name`'s 120 through `L`; `typedL`'s 190 |
    | `ExportAssignment` (`export default 8192`) | its expression, read through an import | `own`'s 8192 |
    | `ImportSpecifier`, `ImportClause`, `NamespaceImport`, `ExportSpecifier`, `ImportEqualsDeclaration` | an alias, followed to its declaration (`getAliasedSymbol`); a function so renamed is found at its calls (`copies`) | `own`; `print` and `say` calling `printable` |
-   | a function's, method's, getter's or arrow's result | owed: a call is no declaration | `make`'s 640 unfound |
+   | a function's, method's, getter's or arrow's result | since `limits-guard-bounds.md`: the call's resolved declaration's returns (`returns`) | `Got`'s 180, `limit`'s 202 and 206 |
    | `SpreadElement`, `SpreadAssignment` | no name: the spread value's own row | |
    | `ClassStaticBlockDeclaration` | its assignments: a field assigned again, nothing | |
    | `JsxAttribute` | none: no TSX in Worker or runner source | |
@@ -464,7 +466,7 @@ The rebuild's first fixture lines (`l.name` and `r.most` outside their classes, 
 
 ## Owed
 
-- [ ] `untangle/limits-guard-bounds`: the limits guard reading what it cannot yet, each read or
+- [x] ~~`untangle/limits-guard-bounds`: the limits guard reading what it cannot yet, each read or
   decided with its reason: `spelledFigures`' bounds (`limits-literals.md` decision 7: a figure
   in a converted unit, `4 KiB` for 4,096; a figure in JSON; a constant read only in another
   module; an answer's refusal in a field other than `refused`, `why` or `error`), and
@@ -485,4 +487,10 @@ The rebuild's first fixture lines (`l.name` and `r.most` outside their classes, 
   1572864 and 71303168, merged since). With
   them, the caps found so, each named or removed with its row once the net reads its shape:
   the owner's files module's fetch cut tags' 16 (`index < 16`) and a sync writer's named
-  agents' 4 (`o.agentsAt(..., 4)`).
+  agents' 4 (`o.agentsAt(..., 4)`).~~ Done in part (`limits-guard-bounds.md`): read, an
+  object typed by a type's field (passed to a parameter typed apart from it, or typed as an
+  interface), an object a destructured parameter takes from its callers, an element or field
+  at an index of no literal type, an element's function, a function's or a getter's result,
+  and a member called by a key of no string-literal type (#6140's final review); decided, an
+  accumulator's start, no cap. The rest is owed anew there, on
+  `untangle/limits-guard-text` and `untangle/limits-guard-values`.
