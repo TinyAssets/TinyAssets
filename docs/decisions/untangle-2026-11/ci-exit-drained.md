@@ -27,8 +27,10 @@ of them by the runner's `exitDrained`, and holds them with the exits guard.
 - **The ci kit as the home**: the runner's core may not import it, and should not: the core
   ships, bundled into the sandbox's runner and the device's app, and the ci kit runs only in CI.
   A shipped module importing CI's tooling points the wrong way.
-- **A new module of its own** (say `platform/exit/`): a new layer that each of seven layers'
-  `may` lists, and every caller's import moved, for nothing the next point does not give.
+- **A new module of its own** (say `platform/exit/`): a new layer that each importing layer's
+  `may` lists (the core, the runner, the probes, the template, the sandbox's tools, the deploy
+  kit, the ci kit, the memory legs), and every caller's import moved, for nothing the next
+  point does not give.
 
 So no single home is allowed today without breaking a rule. The smallest sound shape: the
 helper stays where it is, and the ci kit's `may` and the memory legs' layer's `may` each gain
@@ -102,6 +104,6 @@ All killed:
 | M10 `window.ts`' refusal without its `else` | `window.test.ts` "runs on the checkout..." (its "may open" line after the refusal; this checkout refuses) |
 | M11 `record.ts`' usage without its `else` | `tsc --noEmit` (`base`, `shard`, `body` possibly undefined) |
 
-The guard's table check failed first on `main` (before this branch's ends), naming the seven
+The guard's table check failed first on `main` (before this branch's ends), naming the 8
 exits it now reads that no entry allows: `coverage.ts`' two, `dry-run.ts`' one, `record.ts`'
 two, `window.ts`' one and each leg's one.

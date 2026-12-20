@@ -158,8 +158,8 @@ Every entry point ends the same way, `main(...).then((code) => process.exit(code
     `TRACE_JS`, run by Node in the egress check's container (`console.error`, then
     `process.exit(1)`, its trace written before an awaited fetch). A short line to an idle
     stream is written at once, whole under a pipe's buffer.
-  - **Left: a usage line, exit 2, nothing written before it**: `ci/dry-run.ts:92`,
-    `ci/coverage.ts:194` and `ci/record.ts:400`.
+  - **A usage line, exit 2, nothing written before it**: `ci/dry-run.ts`', `ci/coverage.ts`'
+    and `ci/record.ts`' usage exits, now ended by `exitDrained` (#6161, `ci-exit-drained.md`).
   - **Left: one refusal on stderr, then exit 2, nothing else queued**:
     `sandbox/root-tests.mjs:207` (the host cannot make the runner's test sandboxes) and
     `:235` (the tests need root or passwordless sudo).
