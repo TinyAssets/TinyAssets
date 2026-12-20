@@ -423,7 +423,11 @@ const SHARED_OWN: Level = level([
   [".command-center-packages", drop("the published blobs the move kept in place (`classify`: " +
                                     "`published`): they drop with the commons, as each " +
                                     "image's `blobs` do")],
-], named(".auth.db .hosted-model-auth.db", store("drop", CREDENTIALS)),
+], named("wiki .wiki", drop("the commons wiki the move kept in place (`classify`: " +
+                            "`published`): its pages name no author and the move dropped " +
+                            "`commons_writers`, so no page has an owner to carry it to; the " +
+                            "commons is gone, as `.published/.tinyassets.db` drops")),
+   named(".auth.db .hosted-model-auth.db", store("drop", CREDENTIALS)),
    named(".inbound-routing.sqlite3 .remote-ta-receipts.sqlite3 metering.db",
          store("drop", RUNTIME)),
    named(".source_channel_policy.db", store("drop", "a retired store nothing reads " +
@@ -873,18 +877,20 @@ function rulesOf(at: Level): (readonly [string, EntryRule])[] {
   ]);
 }
 const RULES = LEVELS.flatMap(rulesOf);
-/** Every name the platform's own rules give, at every level and in every folder one walks. */
-const PUBLISHED_NAMES: ReadonlySet<string> =
-  new Set(RULES.flatMap(([name, rule]) => platforms(rule) ? [name] : []));
-const PUBLISHED_STEMS: ReadonlySet<string> = new Set([...PUBLISHED_NAMES].map(stemOf));
-/** Every name a `user` rule gives somewhere and no platform rule gives anywhere. */
+/**
+ * Every name a `user` rule gives somewhere: an owner's word, wherever else a platform rule
+ * gives it too (the shared root's `wiki`, the commons', is the owner's at the image root).
+ */
 const OWNER_RULED: ReadonlySet<string> =
-  new Set(RULES.flatMap(([name, rule]) => platforms(rule) || PUBLISHED_NAMES.has(name) ? []
-    : [name]));
+  new Set(RULES.flatMap(([name, rule]) => platforms(rule) ? [] : [name]));
+/** Every name the platform's own rules give and no `user` rule does, at every level. */
+const PUBLISHED_NAMES: ReadonlySet<string> = new Set(RULES.flatMap(([name, rule]) =>
+  platforms(rule) && !OWNER_RULED.has(name) ? [name] : []));
+const PUBLISHED_STEMS: ReadonlySet<string> = new Set([...PUBLISHED_NAMES].map(stemOf));
 
 /**
- * Whether `name` is one only a `user` rule gives, at some level: a name an owner or their agent
- * may have chosen, so what the census prints says that much of it and never the name.
+ * Whether `name` is one a `user` rule gives, at some level: a name an owner or their agent may
+ * have chosen, so what the census prints says that much of it and never the name.
  */
 export function ownerRuled(name: string): boolean {
   return OWNER_RULED.has(name);
@@ -897,9 +903,10 @@ export const TABLED_STORES: readonly (readonly [string, ReadonlySet<string>])[] 
 
 /**
  * Whether a rule for the platform's own entries (any but `user`, whose names are the ones an
- * owner or their agent writes under) gives `name` exactly, at any level: a name this public
- * file already prints, which the census may print wherever it finds it unruled. A minted
- * family's member never is: its minted part is no schema name.
+ * owner or their agent writes under) gives `name` exactly, at any level, and no `user` rule
+ * does (`ownerRuled`): a name this public file already prints, which the census may print
+ * wherever it finds it unruled. A minted family's member never is: its minted part is no
+ * schema name.
  */
 export function published(name: string): boolean {
   return PUBLISHED_NAMES.has(name);

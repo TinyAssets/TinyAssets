@@ -99,7 +99,8 @@ the engines' and tools' documented files, read here.
    public vocabulary is the one `rules.ts` already is: `published(name)` holds when a rule for
    the platform's own entries (any kind but `user`) gives that exact name, at any level; a
    `user` rule's names are the ones an owner or their agent writes under, and a minted
-   family's member is no schema name, so neither is one. An unknown entry
+   family's member is no schema name, so neither is one (nor, since `untangle/census-settle`,
+   a name a `user` rule also gives: `census-settle.md` decision 6). An unknown entry
    whose name is one is written as `<level>/<name>`, in the table and the report; any other
    keeps its digest in the table alone. The report gains `unknown_entries`, a count per
    `<level>/<name>` and per `<level>/#` (`withoutDigest`), so the log says, for example,
@@ -435,15 +436,12 @@ Each run against `guards/census.test.ts` and `guards/rules.test.ts`, then restor
   ran as Actions run 50574054820 (main `69db7df54`), `unknown_entry: 22`. Its 18 at a center's
   top and in a sessions folder are platform files, each ruled from its writer in
   `untangle/census-settle` (`census-settle.md` decisions 1 to 3). Of the shared root's 4, the
-  3 folders holding no file are the move's leftovers, taken by shape (decision 4, the
-  coordinator's call); the commons wiki is owed below (decision 5).
-- [ ] Re-run `census` on `reh2` once `untangle/census-settle` merges: its `described` holds no
-  `center/#` and no `sessions/#`, and at the shared root the commons wiki alone (live: the
-  operator's dispatch).
-- [ ] The shared root's commons wiki (1 `shared/#` of run 50574054820, 1489 files) settled: the
-  move dropped the record of each page's last writer, so per-page archiving cannot be done
-  from the copy; choose among the smallest sound shapes (`census-settle.md`, "The shared root's
-  four"; live: the coordinator's call, then its rule in a PR and a census).
+  3 folders holding no file are the move's leftovers, taken by shape (decision 4), and the
+  commons wiki drops whole as the commons' (decision 5), both the coordinator's calls.
+- [ ] Re-run `census` on `reh2` once `untangle/census-settle` merges: `unknown_entry: 0`, no
+  `described` line, so nothing else unknown; `ready` still false on that copy's
+  `pending_work: 1` alone (a box awake at its backup, which the same copy counts again), so
+  `ready: true` is the proof run's below (live: the operator's dispatch).
 - [x] ~~Founder call: what the import does with entries an owner or their agent named at a
   center's or the image root's top, which no public rule can name and `rules.ts` forbids a
   default for, and whether an owner's entry that happens to carry a platform rule's name may

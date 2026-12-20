@@ -14,7 +14,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   ACCOUNT, CENTER, type EntryRule, type Level, MOVE_LEFT, moveLeft, OWNER_NAMED, ownerNamed,
-  platformNamed, published, ROOT, ruleOf, SESSIONS, SHARED, tableUse,
+  ownerRuled, platformNamed, published, ROOT, ruleOf, SESSIONS, SHARED, tableUse,
 } from "../rules";
 
 function rules(level: Level, at = ""): [string, EntryRule][] {
@@ -112,6 +112,21 @@ describe("rule 0", () => {
                         ".worker_supervisor.queue-7.json", `request-${"a".repeat(64)}.lock`,
                         ".conversation_memory.db.bak-1", ""]) {
       expect(published(name), name).toBe(false);
+    }
+  });
+
+  it("drops the commons wiki at the shared root, and keeps `wiki` and `.wiki` an owner's word " +
+     "everywhere else: never printed, never a base a derived name is refused by", () => {
+    for (const name of ["wiki", ".wiki"]) {
+      expect(ruleOf(SHARED, name)?.kind, name).toBe("drop");
+      expect([ruleOf(ROOT, name)?.kind, published(name), ownerRuled(name)], name)
+        .toEqual(["user", false, true]);
+    }
+    expect(ruleOf(CENTER, "wiki")?.kind).toBe("user");
+    // The owner's own names built on theirs stay theirs at the image root and a center's top.
+    for (const name of [".wiki-old", ".wiki.bak", "wiki.tmp", "wiki.new"]) {
+      expect([ownerNamed(ROOT, name), ownerNamed(CENTER, name)], name)
+        .toEqual([OWNER_NAMED, OWNER_NAMED]);
     }
   });
 

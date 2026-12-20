@@ -182,26 +182,32 @@ Read at `bd70ae52d`, before the rule:
    `OWNER_NAMED`, and narrows decision 8 at the shared root to that shape. A folder holding any
    file, link or other entry, a file, a link and a name not UTF-8 are refused there as before,
    whatever the name. Settles the 3 `shared/#` folders holding no file.
-5. **The commons wiki is not settled here.** Per-page archiving to the last writer cannot be
-   done soundly (Research, "The commons wiki's writers"): the move dropped every
-   `commons_writers` row, so no record of any shared page's writer is in the copy. Recorded
-   below by count and kind, with the smallest sound shapes, and owed in `census-ready.md`.
+5. **The commons wiki drops whole as the commons'** (the coordinator's call, option a):
+   `wiki` and `.wiki` at the shared root, a `drop` in `SHARED_OWN`, the shape
+   `.published/.tinyassets.db`, the commons' definitions, has; unread, carried to no one, kept
+   verbatim in the final backup. Why, as the coordinator gave it: no writer record reached any
+   image (Research, "The commons wiki's writers"), so no page has an owner to carry it to;
+   naming one owner would hand every writer's text to a person who did not write it; the
+   commons is no longer a product surface (`AGENTS.md` Direction drops the global goals
+   engine); and nothing is lost, the final backup keeping it through its 14-day hold
+   (`platform/deploy/platform.json` `final_backup`; deleted after it only on the founder's
+   word). If anyone asks for a page back, a restore would read the last backup taken before
+   the move: its data root's `.storage_accounting.db` `commons_writers`, a row holding only
+   where its digest matches the page (`_commons_pages`' own test). Not owed work.
+6. **A name any `user` rule gives is never `published`** (`rules.ts` `PUBLISHED_NAMES`,
+   `OWNER_RULED`): it stays an owner's word, whatever another level's platform rule does
+   with it, so `wiki` and `.wiki`, dropped at the shared root, are neither printed nor a
+   base a derived name is refused by at the image root or a center's top (Research, "At the
+   coordinator's call on the commons wiki"). No other name is given by both.
 
 ## The shared root's four, by count and kind
 
 - **1, the commons wiki** (a name an owner's rule gives; a folder of 1489 files in 32 folders,
   1 MiB to 1 GiB, `index.md` and `log.md` at its top). The old stack's global wiki, which the
   move kept in place for the commons. Its pages name no author, and the move dropped the record
-  of each page's last writer (Research). Still refused; open. The smallest sound shapes:
-  - drop it whole as the commons' (kept in the final backup), as `.published/.tinyassets.db`,
-    the commons' definitions, drops: a `SHARED` rule for `wiki` and `.wiki`, no guess at whose
-    any page is;
-  - archive it whole, verbatim, to one owner the call names (the platform's pages were charged
-    to no one: "a page with no record is the platform's");
-  - per page, from the last backup taken before the move: its data root's
-    `.storage_accounting.db` `commons_writers`, each row held only where its digest matches the
-    page (`_commons_pages`' own test), the rest refused. A second backup as a census input, and
-    by the records' start (2026-10-01) most pages likely refused; not this PR.
+  of each page's last writer (Research). Settled by decision 5. The shapes weighed: drop it
+  whole (taken); archive it whole to one owner; per page from a backup taken before the move
+  (what a restore would use, decision 5).
 - **3, folders holding no file** (two dotted names no rule gives, one empty and one holding 3
   empty folders; one of a center id's characters holding 1 empty folder; 0 bytes each). What
   the move left of a folder it could not place (`unknown_dir`, every file unlinked), or a
@@ -211,7 +217,7 @@ Read at `bd70ae52d`, before the rule:
 ## Proof
 
 Tests first, each run against the code before its change and failing there. Then
-`npm run test -w import`: 11 files, 281 tests pass.
+`npm run test -w import`: 11 files, 283 tests pass.
 
 - Decisions 1 to 3, against main's `rules.ts`: both tests failed (the census refused all 6
   entries, `unknown_entry: 6`; `ruleOf` gave the consents copy no rule).
@@ -243,6 +249,16 @@ Tests first, each run against the code before its change and failing there. Then
   - Three tests used an empty folder at the shared root as their refused example (`.npm`,
     `old universe`, `notes` and `status`); each now holds a file, so each still tests what it
     did (a platform name out of place, a place and shape, no owner's name said).
+- Decisions 5 and 6, against `bd70ae52d`: both tests failed (`unknown_entry: 2`; no rule
+  for `wiki` at the shared root).
+  - `census.test.ts` "drops the commons wiki at the shared root whole, unread and carried to
+    no one": `wiki` and `.wiki` in `api/wiki.py`'s layout (`index.md`, `log.md`,
+    `pages`, `raw`): `ready`, no problem, no page in any owner's tree.
+  - `rules.test.ts` "drops the commons wiki at the shared root, and keeps `wiki` and `.wiki`
+    an owner's word everywhere else ...": the shared root drops both, the image root and a
+    center keep their `user` rules, neither is `published`, both are `ownerRuled`, and an
+    owner's `.wiki-old`, `.wiki.bak`, `wiki.tmp` and `wiki.new` at the root and a center's
+    top stay `OWNER_NAMED`.
 
 ## Mutations
 
@@ -265,6 +281,10 @@ checked unchanged after); each failed a test:
 | A link read as a folder | 1 |
 | A file at the shared root's top taken | 3 |
 | An empty folder alone taken (no folder below) | 1 |
+| No commons wiki rule | 2 |
+| `wiki` alone, not `.wiki` | 2 |
+| `published` by platform rules alone (decision 6 undone) | 1 |
+| `ownerRuled` leaving out a name a platform rule also gives | 1 |
 
 ## Untangle check
 
@@ -278,6 +298,11 @@ checked unchanged after); each failed a test:
   the one walk the census and the bundle builder share (`fleetStores`), asks it for a name no
   rule gives. `ruleOf` never answers it, so nothing that asks whether a rule claims a name is
   misled. `rules.ts`'s header names both exceptions.
+- The commons wiki is one `named` row in `SHARED_OWN`, beside the commons' other drops. The
+  one statement of what an owner's word is (`OWNER_RULED`, every `user` rule's name) is
+  now what `PUBLISHED_NAMES` is read against, so the two cannot overlap and no name is both
+  printed and withheld; before, `OWNER_RULED` was derived from `PUBLISHED_NAMES` and a name
+  both kinds give would have been published silently.
 - No default: each rule is an exact name, a writer's grammar, or the one named shape; a folder
   holding anything but folders is refused as before.
 - Stale tests changed, not kept: the suffix test's consents copy, now ruled, is a copy of that
@@ -301,8 +326,11 @@ checked unchanged after); each failed a test:
 - `census-ready.md` decision 8 now points to decision 4 for the shared root's folders of
   folders; `census-ready-2.md`'s `hollow` (decision 2) is unchanged: a named folder there is
   walked file by file, a folder of folders under any other name is dropped whole.
+- `census-ready.md` decision 4 (what `published` is) points to decision 6, and
+  `census-ready-2.md`'s "Checked and left" on the shared wiki points to decision 5.
+- `daemon_wikis` is not ruled at the shared root: the move kept only `wiki` and `.wiki` there
+  (`classify`'s `published`), and `reh2` holds none.
 
 ## Owed
 
-None of its own. `census-ready.md` owes the census that shows the 18 and the 3 gone, and the
-commons wiki's call (decision 5).
+None of its own. `census-ready.md` owes the operator's census that shows all 22 gone.

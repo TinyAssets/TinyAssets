@@ -793,6 +793,24 @@ describe("rule 0", () => {
     expect(unknownEntries(report)).toEqual({ "shared/#": 4 });
   });
 
+  it("drops the commons wiki at the shared root whole, unread and carried to no one", () => {
+    const f = fresh();
+    const shared = join(f.work, "data", "_data");
+    // `api/wiki.py`'s layout, at the old data root the move kept for the commons.
+    for (const wiki of ["wiki", ".wiki"]) {
+      mkdirSync(join(shared, wiki, "pages", "people"), { recursive: true });
+      mkdirSync(join(shared, wiki, "raw"), { recursive: true });
+      writeFileSync(join(shared, wiki, "index.md"), "# Index\n");
+      writeFileSync(join(shared, wiki, "log.md"), "## [2026-10-02] update | people/ada\n");
+      writeFileSync(join(shared, wiki, "pages", "people", "ada.md"), "a commons page\n");
+    }
+    const { report, ready, fleet } = census(f.copy, TIERS);
+    expect([report["problems"], ready]).toEqual([{}, true]);
+    for (const owner of fleet.owners) {
+      expect(owner.tree.carried.filter((item) => /ada\.md|commons/.test(item.path))).toEqual([]);
+    }
+  });
+
   it("takes a folder of folders by its shape at the shared root alone", () => {
     const f = fresh();
     // In a sessions folder and an account's, a name no rule gives is refused, whatever it holds.

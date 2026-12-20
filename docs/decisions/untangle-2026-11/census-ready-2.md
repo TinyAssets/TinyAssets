@@ -341,7 +341,9 @@ At the review of `b3e4042e0` (112 tests), 6, each caught:
 - The shared root's `wiki`, `.wiki` and `daemon_wikis`, if any of the 4 `shared/#` are they,
   are the commons' pages, ruled only at the root as the owner's. Whether any exists, and whose
   each page is, is read on the host first; ruling them blind could carry one owner's page to
-  another or drop it.
+  another or drop it. (Since `untangle/census-settle`: the move dropped every page's writer
+  record, and `wiki` and `.wiki` there drop whole as the commons', `census-settle.md`
+  decision 5.)
 - Where an upload lands: by its id, not its name, as the old store kept it; the archived
   record names each. Restoring names in the tree would need a choice between two uploads of
   one name, which the record does not make.
