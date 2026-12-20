@@ -329,7 +329,7 @@ The review blocked on four findings, each fixed in 5a76a5a08; a fifth came from 
 ## Review 6168a (#6168 at 62c867906)
 
 The review blocked on the landing order (the lines above now follow it) and four nits, each
-fixed in the commit after 62c867906:
+fixed in 929b4c755:
 
 - The surviving source reference mutation says why it stays unheld, and what holds the
   reconciliation instead (the mutation table).
@@ -342,6 +342,16 @@ fixed in the commit after 62c867906:
 - `AGENT_NAME_CHARS = 80` copied `ledger.ts`' `displayName` (`codePoints(value) > 80`): read with
   `inline` as its neighbours are, and held at 80 by "counts the bounds the sources hold".
   #6173 exports it as `DISPLAY_NAME_CHARS` and switches the read.
+
+Mutations of its guard change, each alone on 929b4c755, restored from git:
+
+| Mutation | Result |
+|---|---|
+| `unnamed` looks a table's term up by its name alone | fails: `file_chunks` and `file_contents` (the manifest's) "no term covers it", and the self-check |
+| a table no term covers not named | fails: the self-check misses `owner_keys: no term covers it` |
+
+`AGENT_NAME_CHARS` read with `inline` moves no figure (80 either way), so it has no mutation of
+its own: "counts the bounds the sources hold" holds the read at 80.
 
 Not done: 46 uncharged terms of tables no frozen bound is spelled in (`rooms`,
 `ledger_wakes`, `archive_segments` and the rest) still spell their rows as
