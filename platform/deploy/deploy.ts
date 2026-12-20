@@ -204,6 +204,7 @@ import {
 import { openRoute, ROUTE_METADATA } from "../contract/src/routing-mac.ts";
 import { principal } from "../contract/src/text.ts";
 import { E2bAdmin } from "../sandbox/e2b/admin.ts";
+import { exitDrained } from "../sandbox/runner/core/exit.ts";
 import type { Listed } from "../sandbox/e2b/transport.ts";
 import {
   bundles, type Bundles, checksArgv, pairTag, pinned, treeImage,
@@ -4762,6 +4763,6 @@ async function main(argv: readonly string[]): Promise<void> {
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   main(process.argv.slice(2)).catch((error: Error) => {
     console.error(`deploy stopped: ${error.message}`);
-    process.exit(1);
+    exitDrained(1);
   });
 }

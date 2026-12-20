@@ -49,6 +49,7 @@ import { SIGNIN_REFUSALS, signinShape } from "../../sources/src/signin";
 
 import { invocation, isKept, keptPaths } from "./core/engine";
 import { relocated } from "./core/forwarder";
+import { exitDrained } from "./core/exit";
 import { lineEvent } from "./core/frames";
 import { sendWith } from "./send";
 import { DOOR_NETWORK, doorProbe } from "./door-probe";
@@ -696,7 +697,7 @@ export async function main(argv: readonly string[]): Promise<number> {
   return routeProbe(engine!, provider!, api!, model, resolvers);
 }
 
-main(process.argv.slice(2)).then((code) => process.exit(code), (error: unknown) => {
+main(process.argv.slice(2)).then(exitDrained, (error: unknown) => {
   process.stderr.write(`probes: ${String(error)}\n`);
-  process.exit(1);
+  exitDrained(1);
 });
