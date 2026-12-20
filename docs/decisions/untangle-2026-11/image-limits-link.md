@@ -154,8 +154,9 @@ Each applied alone on the staged tree, its test run, then restored from the inde
 
 ## Owed
 
-- [ ] Its image built and pinned: the install's bundle moves, so `RECIPE` moves (to
-  `2076ea02…`); it rides `limits-literals-rest.md`'s owed build on `main`, which takes the tag
-  of whatever later recipe change rides the same founder-approved dispatch, then its
-  `passed-json` artifact, the pin in `sandbox/wrangler.jsonc` and the forward change in
-  `template-pin.md`'s section for it (`land/template-pin-limits-literals`).
+- [ ] Its image built and pinned: the install's bundle moves, so `RECIPE` moves (to `2076ea02…`).
+  `limits-literals-rest.md`'s build (run 50580121913) built the recipe before this change, and #6165
+  pins that one, so this change needs its own build on `main` once it merges, or the build of a
+  later recipe change on `main`, which takes its tag; then its `passed-json` artifact, the pin in
+  `sandbox/wrangler.jsonc`, the forward change in `deploy/platform.json` and `template-pin.md`'s
+  section for it (`land/template-pin-image-limits-link`).
