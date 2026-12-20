@@ -7,6 +7,7 @@
 import { expect, onTestFinished } from "vitest";
 
 import { sqlIn } from "../../ci/workerd";
+import { sha256Hex } from "../../contract/src/digest";
 import { BODY_BYTES_MAX } from "../../contract/src/limits";
 import { utf8Text } from "../../contract/src/text";
 import { LEDGER_LIMITS, type Ledger } from "../src/ledger";
@@ -137,7 +138,10 @@ export async function exportArchived(r: Rig) {
       expect(chunkNames.has(sha)).toBe(true);
       const { chunks } = await r.stub.exportChunks(r.session(null), {
         export_id: exportId, sha256s: [sha] });
-      parts.push(Buffer.from(chunks[0]!.data, "base64"));
+      expect(chunks.map((chunk) => chunk.sha256)).toEqual([sha]);
+      const part = Buffer.from(chunks[0]!.data, "base64");
+      expect(sha256Hex(part)).toBe(sha);
+      parts.push(part);
     }
     const whole = Buffer.concat(parts);
     const at = row["trailer_offset"] as number;

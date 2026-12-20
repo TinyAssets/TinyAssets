@@ -14,3 +14,10 @@ The regression retires a segment in the fixture after capture. Its live
 links disappear while the chunks remain in grace. The old reader then
 parsed an empty trailer. This is a test reader correction only. Stored
 bytes, the public format and the production readers are unchanged.
+
+A successful parse does not prove that the reply supplied the chunk named
+by the export. The move test still passed with the wrong label or an extra
+byte after the segment trailer. For each single-hash request, require one
+matching label and use the contract digest on the decoded bytes before
+joining the parts. Keep the record and body comparisons as separate checks
+of the reconstructed mail.
