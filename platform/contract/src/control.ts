@@ -339,6 +339,9 @@ function signinsOf(signins: unknown): Control["signins"] | undefined {
     ? Object.freeze({ ...(signins as Record<string, boolean>) }) : undefined;
 }
 
+/** How much of a key the record holds and nothing reads is shown in what it names unread. */
+const UNREAD_KEY_SHOWN = 64;
+
 /**
  * The record `value` serves, each part read on its own (`servedOf`), or null when it is no
  * record (not a JSON object).
@@ -350,7 +353,7 @@ function partsOf(value: unknown, copy: Control | null): Served | null {
   const sandboxKeys: readonly string[] = Object.values(SANDBOX_KEYS);
   const unread = Object.keys(value)
     .filter((key) => !KEYS.includes(key) && !sandboxKeys.includes(key))
-    .map((key) => `key ${JSON.stringify(key.slice(0, 64))}`);
+    .map((key) => `key ${JSON.stringify(key.slice(0, UNREAD_KEY_SHOWN))}`);
   /** The part `read` gives, or `otherwise` when it gives none or throws, the part named unread. */
   const part = <T>(name: string, read: () => T | undefined, otherwise: T): T => {
     let got: T | undefined;

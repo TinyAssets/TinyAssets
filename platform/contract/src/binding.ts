@@ -10,6 +10,7 @@ import { sha256Hex } from "./digest.ts";
 import { hand, type ShapeName, taken } from "./handed.ts";
 import { HEX16, HEX32, HEX64, RUN_ID } from "./ids.ts";
 import { controlOf } from "./control.ts";
+import { NATIVE_ID_CHARS } from "./limits.ts";
 import { Refusal, type RefusalCode } from "./refusal.ts";
 import { principal } from "./text.ts";
 
@@ -235,7 +236,7 @@ function text(value: unknown, kind: string): string {
   return typeof value === "string" && value !== "" ? value : invalid(kind);
 }
 
-/** A verified outside client: exactly a 64-hex client and family. */
+/** A verified outside client: a client and a family, each a SHA-256 as hex (`HEX64`). */
 function origin(value: unknown, kind: string): Origin {
   const { client, family } = fields(value, kind, "origin");
   return Object.freeze({ client: hex(client, HEX64, kind), family: hex(family, HEX64, kind) });
@@ -567,7 +568,13 @@ export function apiKeyOrigin(keyId: string): Origin {
   };
 }
 
-/** The ledger id of the owner's agent `agent`: `ta_` and its name's digest, 16 hex. */
+const NATIVE_PREFIX = "ta_";
+
+/**
+ * The ledger id of the owner's agent `agent`: `ta_` and the head of its name's digest, as
+ * wide as `NATIVE_ID_CHARS` (the frozen schema's).
+ */
 export function nativeId(agent: string): string {
-  return "ta_" + sha256Hex(`tinyassets-native-agent\0${agent}`).slice(0, 16);
+  const digest = sha256Hex(`tinyassets-native-agent\0${agent}`);
+  return NATIVE_PREFIX + digest.slice(0, NATIVE_ID_CHARS - NATIVE_PREFIX.length);
 }
