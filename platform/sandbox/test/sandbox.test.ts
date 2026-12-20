@@ -629,6 +629,14 @@ describe("the platform's line", () => {
     expect(await turn("nobody")).toBe(true);
   });
 
+  it("reads E2B's count of running sandboxes however many digits it has", async () => {
+    await control({ ...OPEN, ...NUMBERS, sandbox_concurrency_ceiling: 3 });
+    await e2b("/script", { others: 10_000_000_000, signin: { "claude-code": 0 } });
+    expect(await stub(owner()).start(start())).toEqual({ started: false,
+                                                         code: "sandbox_waiting" });
+    expect((await seen()).sandboxes).toHaveLength(0);
+  });
+
   it("makes a run wait when E2B itself refuses for room", async () => {
     await e2b("/script", { full: true });
     const who = owner();

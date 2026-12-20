@@ -100,9 +100,10 @@ What decided the build, each claim about our code read at that commit:
   `why` or `error` field (`sandbox/src/slots.ts`), which found none more. The module's
   scope found nine refusals more, ten copied figures (`ringText` holds two), fixed here (Fact 17):
   `contract/src/envelope.ts` `ringText` (`KIDS_MAX`, `KEY_BYTES`),
-  `owner/src/files.ts` (a conflict copy's width, `MAX_PATH_BYTES`; a chunk read's count, now
-  its `BATCH_CHUNKS`, `BATCH_BYTES` in whole chunks, kept out of `contract/src/limits.ts` so
-  the runner's bundle and the image are unchanged),
+  `owner/src/files.ts` (a conflict copy's width, `MAX_PATH_BYTES`; a chunk read's count,
+  `BATCH_CHUNKS` here, a copy of the files plane's `GET_READS` (`contract/src/files.ts`), which
+  the owner's door and the runner's sync read since `limits-literals-sandbox.md` (#6169),
+  `BATCH_CHUNKS` removed),
   `owner/src/sandbox-time.ts` (a days read's most, `DAYS_KEPT`, its check too), and five
   unnamed CLI-record caps in `sources/src/check.ts`, now `CLI_FILES_MAX`,
   `INERT_SCRIPTS_MAX`, `MATCHERS_MAX` and `MATCH_PATHS_MAX`, listed operator (an owner's
@@ -434,8 +435,8 @@ from a constant. Then each mutation, run once on the built tree, restored by `se
   (decision 4), not here. Done when the guard's "finds no literal cap in Worker and runner source"
   passes with this line ticked and its branch out of `LITERALS` (`ci/guards/limits.test.ts`); the
   guard, not this list, says what is left.
-- [ ] `untangle/limits-literals-sandbox`: name, or remove where no fact forces it, every literal cap
-  the limits guard's net finds in these files, as follows: a cap with its row, as a constant the
+- [x] ~~`untangle/limits-literals-sandbox`: name, or remove where no fact forces it, every literal
+  cap the limits guard's net finds in these files, as follows: a cap with its row, as a constant the
   guard ties; a shape (a digest's prefix, a date's parts, an address's octets, a list's arity) as a
   constant the audit's Not caps lists under its kind, or written with no figure. A twin in another
   slice's file is named there without a code span, so each file is owed on one line:
@@ -444,7 +445,11 @@ from a constant. Then each mutation, run once on the built tree, restored by `se
   `sandbox/runner/core/sync.ts`, `sandbox/runner/egress-probe.ts`, `sandbox/runner/runner.ts`,
   `sandbox/src/control.ts`, `sandbox/src/e2b.ts`. Done when the guard's "finds no literal cap in
   Worker and runner source" passes with this line ticked and its branch out of `LITERALS`
-  (`ci/guards/limits.test.ts`); the guard, not this list, says what is left.
+  (`ci/guards/limits.test.ts`); the guard, not this list, says what is left.~~
+  Done (`limits-literals-sandbox.md`, #6169): the 21 findings named or removed, none left;
+  a chunk read's most is the files plane's `GET_READS`, `BATCH_CHUNKS` removed as its copy;
+  the branch is out of `LITERALS`. Owed anew there: `untangle/limits-guard-step`, and the
+  image's build and pin (`land/template-pin-limits-literals-sandbox`).
 - [x] ~~`untangle/model-pattern-match`: a model pattern matched in linear time, no backtracking
   `RegExp` of `.*`s (`sources/src/ranking.ts`), then its 256 removed or given its reason.~~
   Done (`model-pattern-match.md`): `matcher` takes each part between `*`s at its first place
