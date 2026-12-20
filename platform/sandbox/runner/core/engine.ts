@@ -70,6 +70,7 @@ import { FOLDERS_ENV } from "../../../contract/src/device";
 import {
   DECIDE_HEADER, DECLARED_MODEL_ENV, decideDoor, egressDoor, envStem,
 } from "../../../contract/src/egress";
+import { globMatcher } from "../../../contract/src/glob";
 import { SESSION_ID } from "../../../contract/src/run-events";
 import type { EnginePlace } from "../../../contract/src/sandbox";
 import { forbids } from "../../../contract/src/text";
@@ -144,8 +145,8 @@ export interface RunHook {
   readonly run: readonly string[];
   /** Its own `timeout_s`; null, none (`hooks.ts`). */
   readonly timeout_s: number | null;
-  /** The anchored pattern of the CLI's tool names it runs on; null, every call. */
-  readonly matcher: string | null;
+  /** The patterns of the CLI's tool names it runs on (`matchesTool`); null, every call. */
+  readonly tools: readonly string[] | null;
 }
 
 /** The run's own hooks on one event (`hooksFile`): its engine, the agent's directory, the kinds. */
@@ -164,8 +165,8 @@ export interface RunHooks {
 
 /**
  * The run's own hooks files, one for each event its start has hooks on (`hooks`), from its
- * CLI's tool names (`names`, its decide hook's): a hook's `match` made the anchored pattern of
- * the CLI's own names of its kinds and tools (`toolPatterns`, the one rule a rule's tools take
+ * CLI's tool names (`names`, its decide hook's): a hook's `match` made the patterns of the
+ * CLI's own names of its kinds and tools (`toolPatterns`, the one rule a rule's tools take
  * too), its timeout its own, or none; its engine's cut of the dispatcher (`cut_s`) its record's.
  */
 export function runHooks(engine: string, names: ToolNames, cut_s: number | null, cwd: string,
@@ -179,8 +180,8 @@ export function runHooks(engine: string, names: ToolNames, cut_s: number | null,
       engine, cut_s, cwd, kinds,
       hooks: own.map((hook) => ({
         run: hook.run, timeout_s: hook.timeout_s ?? null,
-        matcher: hook.match === undefined ? null : matcherOf(toolPatterns(
-          names, (hook.match.kinds ?? []) as HookKind[], hook.match.tools ?? [])),
+        tools: hook.match === undefined ? null : toolPatterns(
+          names, (hook.match.kinds ?? []) as HookKind[], hook.match.tools ?? []),
       })) }]];
   }));
 }
@@ -854,7 +855,7 @@ export function isKept(kept: readonly string[], rel: string): boolean {
     if (tree ? parts.length <= want.length : parts.length !== want.length) {
       return false;
     }
-    return want.every((segment, i) => matches(segment, parts[i]!));
+    return want.every((segment, i) => globMatcher(segment, null)(parts[i]!));
   });
 }
 
@@ -865,7 +866,7 @@ export function* keptFiles(dir: string, kept: readonly string[]): Generator<stri
     return kept.some((path) => {
       const { tree, want } = shapeOf(path);
       return (tree || parts.length < want.length) && want.slice(0, parts.length)
-        .every((segment, i) => matches(segment, parts[i]!));
+        .every((segment, i) => globMatcher(segment, null)(parts[i]!));
     });
   };
   for (const rel of walkFiles(dir, { sorted: true, skip: (rel, isDir) => isDir && !holds(rel) })) {
@@ -879,12 +880,4 @@ export function* keptFiles(dir: string, kept: readonly string[]): Generator<stri
 function shapeOf(path: string): { tree: boolean; want: string[] } {
   const tree = path.endsWith("/");
   return { tree, want: (tree ? path.slice(0, -1) : path).split("/") };
-}
-
-/** Whether a path's `part` is `segment`'s, a `*` any run of characters within it. */
-function matches(segment: string, part: string): boolean {
-  return segment.includes("*")
-    ? new RegExp(`^${segment.split("*").map((piece) =>
-      piece.replace(/[.+?^${}()|[\]\\]/g, "\\$&")).join("[^/]*")}$`, "su").test(part)
-    : segment === part;
 }
