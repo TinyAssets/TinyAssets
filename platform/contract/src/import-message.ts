@@ -29,7 +29,7 @@ import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 
 import { keyed, object, whole } from "./checks.ts";
 import { chunkedId, cut } from "./content.ts";
-import { HEX16, HEX64 } from "./ids.ts";
+import { HEX16, HEX64, SHA256_HEX } from "./ids.ts";
 import { principal } from "./text.ts";
 
 /**
@@ -178,7 +178,7 @@ export type Paged = "manifest" | "rows";
 const PAGE_DIGITS = 9;
 const PAGE_NUMBER = `(?:0|(?=[0-9]{1,${PAGE_DIGITS}}\\.json$)[1-9][0-9]*)`;
 const PAGED_PART = `(?:manifest|rows)/${PAGE_NUMBER}\\.json`;
-const HASHED_PART = "(?:inline|chunks)/[0-9a-f]{64}";
+const HASHED_PART = `(?:inline|chunks)/[0-9a-f]{${SHA256_HEX}}`;
 /** Every part's name. */
 export const PART = new RegExp(`^(?:bundle\\.json|owner\\.json|${PAGED_PART}|${HASHED_PART})$`);
 const PAGE = new RegExp(`^(manifest|rows)/(${PAGE_NUMBER})\\.json$`);

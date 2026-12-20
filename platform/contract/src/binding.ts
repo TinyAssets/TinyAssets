@@ -229,7 +229,7 @@ function text(value: unknown, kind: string): string {
   return typeof value === "string" && value !== "" ? value : invalid(kind);
 }
 
-/** A verified outside client: exactly a 64-hex client and family. */
+/** A verified outside client: a client and a family, each a SHA-256 as hex (`HEX64`). */
 function origin(value: unknown, kind: string): Origin {
   const { client, family } = fields(value, kind, "origin");
   return Object.freeze({ client: hex(client, HEX64, kind), family: hex(family, HEX64, kind) });

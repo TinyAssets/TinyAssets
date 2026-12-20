@@ -6,11 +6,14 @@
 
 /**
  * A SHA-256 as hex (`digest.ts` `sha256Hex`): 64 characters, fixed by the hash. A client's
- * and a family's id are one, and the owner's frozen SQL checks them at it, as a hash's
- * length (`owner/guards/frozen-bounds.test.ts` `SHARED`).
+ * and a family's id are one, and so is an inbound route's, and the owner's frozen SQL
+ * checks them at it, as a hash's length (`owner/guards/frozen-bounds.test.ts` `SHARED`).
  */
 export const SHA256_HEX = 64;
-/** 256 bits as hex: a digest, a secret, a client's or a family's id. */
+/**
+ * 256 bits as hex: a digest, a client's or a family's id, or a secret of 32 random bytes,
+ * which is as wide as a SHA-256 but no hash.
+ */
 export const HEX64 = new RegExp(`^[0-9a-f]{${SHA256_HEX}}$`);
 /** 128 bits as hex: an inbound binding's, a lease's, a files namespace's id. */
 export const HEX32 = /^[0-9a-f]{32}$/;
@@ -32,9 +35,9 @@ export const SUBSCRIPTION_HEX = 32;
 export const SUBSCRIPTION_ID = new RegExp(`^sub_[0-9a-f]{${SUBSCRIPTION_HEX}}$`);
 /** A shared inbound app's id, in an `i:` route: the platform's own app list names it. */
 export const INBOUND_APP_CHARS = 32;
-const CAPABILITY_ROUTE = "h:[0-9a-f]{64}";
+const CAPABILITY_ROUTE = `h:[0-9a-f]{${SHA256_HEX}}`;
 const APP_ROUTE = `i:(?=[a-z0-9_]{1,${INBOUND_APP_CHARS}}:)[a-z][a-z0-9_]*:` +
-  "(?:workspace|enterprise):[0-9a-f]{64}";
+  `(?:workspace|enterprise):[0-9a-f]{${SHA256_HEX}}`;
 /** An inbound binding's directory route: a capability URL's (`h:`) or a shared app's (`i:`). */
 export const INBOUND_ROUTE = new RegExp(`^(?:${CAPABILITY_ROUTE}|${APP_ROUTE})$`);
 /**

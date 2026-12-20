@@ -33,7 +33,9 @@ new open `untangle/limits-literals-rest` line in `limits-literals.md`.
   - a sealed route's most (`routing-mac.ts` `routeMax`) reads `ROUTING_BYTES`, the token's
     twin, and `SHA256_HEX`, a client authority's width (review 6153a). A client's id is a
     SHA-256 as hex, so its 64 is the hash's, no bound: `ids.ts` names it once, builds
-    `HEX64` and `AUTHORITY` from it, and the wire test holds it to `sha256Hex`'s output;
+    `HEX64`, `AUTHORITY`, the inbound routes and the import's content parts
+    (`import-message.ts` `HASHED_PART`) from it, and the wire test holds it to
+    `sha256Hex`'s output (review 6153d);
     the owner's frozen SQL checks it as a hash's length, `SHARED`'s reason, now naming the
     client's columns (reviews 6153b, 6153c);
   - the device test parsed `SOURCE_ID`'s source for its width; it now holds the pattern to
