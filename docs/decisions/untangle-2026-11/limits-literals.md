@@ -101,8 +101,8 @@ What decided the build, each claim about our code read at that commit:
   scope found nine refusals more, ten copied figures (`ringText` holds two), fixed here (Fact 17):
   `contract/src/envelope.ts` `ringText` (`KIDS_MAX`, `KEY_BYTES`),
   `owner/src/files.ts` (a conflict copy's width, `MAX_PATH_BYTES`; a chunk read's count, now
-  its `BATCH_CHUNKS`, `BATCH_BYTES` in whole chunks, kept out of `contract/src/limits.ts` so
-  the runner's bundle and the image are unchanged),
+  `BATCH_CHUNKS`, `BATCH_BYTES` in whole chunks, which lives in `contract/src/limits.ts`
+  since `limits-literals-sandbox.md` (#6169), read by the owner's door and the runner's sync),
   `owner/src/sandbox-time.ts` (a days read's most, `DAYS_KEPT`, its check too), and five
   unnamed CLI-record caps in `sources/src/check.ts`, now `CLI_FILES_MAX`,
   `INERT_SCRIPTS_MAX`, `MATCHERS_MAX` and `MATCH_PATHS_MAX`, listed operator (an owner's

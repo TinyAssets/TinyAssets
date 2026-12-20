@@ -10,8 +10,9 @@ files. Read at main 33580e163 (#6153), with #6163's line ticked and its branch o
 
 - Hidden links fixed, each now one name:
   - a chunk read's most: the runner's sync paged a large file's chunks by 2, a copy of the
-    owner's `BATCH_CHUNKS` (`BATCH_BYTES / CHUNK_BYTES`), which its `chunks` door holds a read
-    to; `BATCH_CHUNKS` moves to `contract/src/limits.ts`, read by both;
+    owner's `BATCH_CHUNKS` (`BATCH_BYTES / CHUNK_BYTES`), past which its `chunks` door refuses
+    a read (`owner/src/files.ts`, `many > BATCH_CHUNKS`); `BATCH_CHUNKS` moves to
+    `contract/src/limits.ts`, read by both;
   - a carry's budget: its digits' `{1,9}` stood in for the most a timer waits, unsaid. A
     10-digit budget, once taken, fired the carry's sync agent's stop at once (Node's
     `setTimeout` fires a delay past 2^31 - 1 ms at once): `withinOf` now holds a budget to
@@ -26,7 +27,7 @@ files. Read at main 33580e163 (#6153), with #6163's line ticked and its branch o
 - A check no test held: the decide command's arity; a test now refuses an argument past its
   mode.
 - Left, owed below: the net reads a clamp's figure but not a loop's step (`first += 2`
-  survived alone, its clamp caught); and the image (the recipe moved).
+  survived alone, its clamp caught); and the image (the recipe moved), a build of its own.
 - The diff adds none of the four kinds.
 
 ## Research (Fact 14)
@@ -42,7 +43,7 @@ Each finding, what bounds it, and the decision. Each claim about our code is at 
 | `runner/core/install.ts` the unpack | `512` (`header.byteLength`) | the same block, spelled again by the unpack and the padding | layout: `TAR_BLOCK` |
 | `runner/core/install.ts` the verify refusal | `slice(0, 300)` | how much of a failed check's output its refusal shows | shown: `VERIFY_SHOWN` |
 | `runner/core/pid-lock.ts` `LSTART` | `{1,2}`, a day of the month | C's `%e`; `lstartBegan` writes the date back (`cDate`) and refuses any text that is not that, so the width checks nothing the round trip does not | written with no figure (`[0-9]+`) |
-| `runner/core/sync.ts` `fetchInto` | `Math.min(2, …)`, `first += 2` | a hidden link: the owner's `chunks` door takes at most `BATCH_CHUNKS` (`owner/src/files.ts`), refusing more; the runner held a copy | one name: `BATCH_CHUNKS`, moved to `contract/src/limits.ts` |
+| `runner/core/sync.ts` `fetchInto` | `Math.min(2, …)`, `first += 2` | a hidden link: the owner's `chunks` door refuses a read of more than `BATCH_CHUNKS` (`owner/src/files.ts`, `many > BATCH_CHUNKS`); the runner held a copy | one name: `BATCH_CHUNKS`, moved to `contract/src/limits.ts` |
 | `runner/egress-probe.ts` `dnsAnswered` | `message.length >= 2` | a DNS message's ID, its first 16 bits (RFC 1035 §4.1.1) | layout: `DNS_ID_BYTES` |
 | `runner/runner.ts` `prepare` | `[0-9]{1,3}` twice | an IPv4 address's octets, which the pattern spelled loosely (`256.1.1.1` passed); the resolvers are the platform's pins (`contract/src/egress.ts` `DNS_SERVERS`) | removed: `node:net` `isIPv4`, the runtime's own dotted-decimal parser, no figure; it refuses an octet past 255, which a resolver cannot have |
 | `runner/runner.ts` `withinOf` | `{1,9}` | a carry's budget in ms, which the Worker sends (`sandbox/src/control.ts` `budget`), and which `atUntil` waits on with `setTimeout`: Node fires a delay past 2^31 - 1 ms at once (https://nodejs.org/api/timers.html) | its reason named: `TIMER_MOST_MS`, the contract's (a technical ceiling with its row); the digits' width goes |
@@ -61,8 +62,12 @@ field, a DNS id or an owner tag.
    `USTAR.checksum`, so the field the sum blanks and the field it compares are one. Both are
    layout Not caps (the audit's `install.ts` line).
 2. **A chunk read's most is the contract's.** `BATCH_CHUNKS` moves from `owner/src/files.ts`
-   to `contract/src/limits.ts`; the owner's door and its test read it there, and the runner's
-   sync pages a large file's chunks by it. Its Not caps line moves with it (page).
+   to `contract/src/limits.ts`; the owner's door (`owner/src/files.ts`, `many > BATCH_CHUNKS`
+   refused) and its test read it there, and the runner's sync pages a large file's chunks by
+   it. Its Not caps line moves with it (page). This reverses `limits-literals.md`, which kept
+   it out of the contract so the runner's bundle and the image stayed unchanged: the runner's
+   sync held a copied 2 meanwhile, and the image moves in this PR anyway (decision 7). That
+   line is corrected in place.
 3. **A carry's budget is held to the timer's most.** The `{1,9}` (999,999,999 ms) kept every
    budget a timer could wait on, unsaid; `withinOf` now refuses a budget past
    `TIMER_MOST_MS` and takes any whole count of ms up to it. `TIMER_MOST_MS`' row names it.
@@ -74,8 +79,10 @@ field, a DNS id or an owner tag.
    `DNS_ID_BYTES`, `OWNER_TAG_HEX`.
 7. **The image moves.** The engines' install bundle, which the image bakes in, carries
    `install.ts`: `sandbox/guards/template.test.ts` `RECIPE` moves from main's `1f104491…`
-   (#6153's) to `4fb459ab…` at this branch's 89e9ccb5a. No template is built or pinned here;
-   it rides the build `limits-literals-rest.md` owes (below).
+   (#6153's) to `4fb459ab…` at this branch's 89e9ccb5a. No template is built or pinned here:
+   the build `limits-literals-rest.md` owed ran on `1f104491…` (run 50580121913, #6165's
+   pin), so this recipe owes a build of its own (below). #6167 (`untangle/image-limits-link`)
+   also changes the `RECIPE` line: whichever of the two merges second recomputes it.
 
 ## Mutations
 
@@ -119,9 +126,14 @@ branch's line, and this branch ticks it when #6163 has merged.
 - [ ] `untangle/limits-guard-step`: the limits guard's net reads a compound assignment's figure
   (a loop's step, `first += 2`), as it reads a clamp's; a step spelling a page's figure
   survived alone here.
-- [ ] `land/template-pin-limits-literals`: this branch's recipe (`4fb459ab…`, or a later one)
-  rides the build and pin `limits-literals-rest.md` owes (`sandbox-template.yml mode=build` on
-  `main`, then its `passed.json` entry, the pin and the forward entry); not built here.
+- [ ] `land/template-pin-limits-literals-sandbox`: `sandbox-template.yml mode=build` on `main`
+  after this PR merges, at its recipe (`4fb459ab…`) or a later one, then that run's
+  `passed-json` artifact as `template/passed.json`'s new entry, the `sandbox/wrangler.jsonc`
+  pin and the next `deploy/platform.json` `forward.changes` entry naming the sandbox, in a
+  section of `template-pin.md`. The build `limits-literals-rest.md` owed ran on `1f104491…`
+  (run 50580121913, pinned by #6165), before this recipe, so it does not cover this one. One
+  build covers #6167's recipe move too (`untangle/image-limits-link`, which also moves
+  `RECIPE`) when both are on `main` before it. The build is the coordinator's to run.
 
 ## Sources
 
