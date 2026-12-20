@@ -148,7 +148,7 @@ export function proves(checked: Profile, headers: Headers, body: Uint8Array,
   }
   const encoded = signature.slice(checked.prefix.length);
   const valid = checked.encoding === "hex" ? /^(?:[0-9a-f]{2})+$/i.test(encoded)
-    : /^[A-Za-z0-9+/]+={0,2}$/.test(encoded);
+    : /^[A-Za-z0-9+/]+(?:==?)?$/.test(encoded);
   if (!valid) {
     return false;
   }

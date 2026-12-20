@@ -387,7 +387,7 @@ export function doorProblems(rows: unknown): string[] {
       continue;
     }
     const say = (what: string) => problems.push(`${String(row["door"])}: ${what}`);
-    if (typeof row["door"] !== "string" || !/^[a-z][A-Za-z]{1,63}$/.test(row["door"])) {
+    if (typeof row["door"] !== "string" || !DOOR_NAME.test(row["door"])) {
       say("not a method's name");
     }
     if (rpcReserved().includes(row["door"] as string)) {
@@ -572,6 +572,9 @@ export function takesRequest(row: DoorRow): boolean {
 
 /** The words a field sent to a door that takes no request is refused with (`requestFor`). */
 const NO_REQUEST = "invalid request";
+/** A door's method name in the doors table (the platform's own), in characters. */
+const DOOR_NAME_CHARS = 64;
+const DOOR_NAME = new RegExp(`^(?=.{1,${DOOR_NAME_CHARS}}$)[a-z][A-Za-z]+$`);
 
 /**
  * The request a caller hands `row`'s door: as it came; or, for a door that takes none, nothing,

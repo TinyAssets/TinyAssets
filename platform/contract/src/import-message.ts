@@ -29,7 +29,7 @@ import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 
 import { keyed, object, whole } from "./checks.ts";
 import { chunkedId, cut } from "./content.ts";
-import { HEX16, HEX64 } from "./ids.ts";
+import { HEX16, HEX64, SHA256_HEX } from "./ids.ts";
 import { principal } from "./text.ts";
 
 /**
@@ -52,12 +52,14 @@ export const IMPORT_KEY = "IMPORT_KEY";
 export const IMPORT_KEY_MIN_BYTES = 32;
 const DOMAIN = "tinyassets-import-v1";
 const KEY = /^[A-Za-z0-9_-]+$/;
+/** A run's id at most: the operator's import run, the staging bucket's top folder. */
+const RUN_CHARS = 64;
 /** A run's id (the staging bucket's top folder), and an owner's key (`sha256(principal)[:16]`). */
-export const RUN = /^[a-z0-9][a-z0-9-]{0,63}$/;
+export const RUN = new RegExp(`^(?=.{1,${RUN_CHARS}}$)[a-z0-9][a-z0-9-]*$`);
 /** What a message asks of the consumer. */
 export const IMPORT_OPS = Object.freeze(["import", "check", "discard", "admit"] as const);
 export type ImportOp = (typeof IMPORT_OPS)[number];
-const PREFIX = /^[a-z0-9][a-z0-9-]{0,63}\/[0-9a-f]{16}$/;
+const PREFIX = new RegExp(`^(?=[a-z0-9-]{1,${RUN_CHARS}}/)[a-z0-9][a-z0-9-]*/[0-9a-f]{16}$`);
 const MAC = /^[A-Za-z0-9_-]{43}$/;
 
 /** Where a continuation goes on from: the bundle's step, and the entry within it. */
@@ -172,10 +174,14 @@ export const BUNDLE_INDEX = "bundle.json";
 export const BUNDLE_OWNER = "owner.json";
 /** The paged parts. */
 export type Paged = "manifest" | "rows";
+/** A page's number's most decimal digits: the operator's bundle names its pages so. */
+const PAGE_DIGITS = 9;
+const PAGE_NUMBER = `(?:0|(?=[0-9]{1,${PAGE_DIGITS}}\\.json$)[1-9][0-9]*)`;
+const PAGED_PART = `(?:manifest|rows)/${PAGE_NUMBER}\\.json`;
+const HASHED_PART = `(?:inline|chunks)/[0-9a-f]{${SHA256_HEX}}`;
 /** Every part's name. */
-export const PART =
-  /^(?:bundle\.json|owner\.json|(?:manifest|rows)\/(?:0|[1-9][0-9]{0,8})\.json|inline\/[0-9a-f]{64}|chunks\/[0-9a-f]{64})$/;
-const PAGE = /^(manifest|rows)\/(0|[1-9][0-9]{0,8})\.json$/;
+export const PART = new RegExp(`^(?:bundle\\.json|owner\\.json|${PAGED_PART}|${HASHED_PART})$`);
+const PAGE = new RegExp(`^(manifest|rows)/(${PAGE_NUMBER})\\.json$`);
 
 export const pageName = (kind: Paged, n: number): string => `${kind}/${n}.json`;
 export const inlineName = (contentId: string): string => `inline/${contentId}`;
@@ -320,18 +326,26 @@ export function rowLeaf(collection: string, rowId: string, privateRow: 0 | 1,
     .update(`ta-import-row\0${collection}\0${rowId}\0${privateRow}\0${id}`).digest("hex");
 }
 
-/** The order-free digest of no rows. */
+/**
+ * The order-free digest of no rows: `SHA256_HEX` zeros, spelled, since a module-level call
+ * is state the module-state guard refuses; `import/guards/window.test.ts` holds its width.
+ */
 export const NO_ROWS = "0000000000000000000000000000000000000000000000000000000000000000";
-const SPACE = 1n << 256n;
 
-/** Two order-free digests summed (each a sum of leaves, mod 2^256): the same in any order. */
+/**
+ * Two order-free digests summed (each a sum of leaves, mod 2^256): the same in any order. A
+ * sum's last `SHA256_HEX` hex digits are the sum mod 2^256, so no width is spelled twice.
+ */
 export function rowsSum(a: string, b: string): string {
-  return ((BigInt(`0x${a}`) + BigInt(`0x${b}`)) % SPACE).toString(16).padStart(64, "0");
+  const sum = (BigInt(`0x${a}`) + BigInt(`0x${b}`)).toString(16);
+  return sum.padStart(SHA256_HEX, "0").slice(-SHA256_HEX);
 }
 
 // -- REHEARSAL NAMES (`import_research.md` §4) -----------------------------------------------
 
-const REHEARSAL = /^rehearsal-([a-z0-9][a-z0-9-]{0,63})-([0-9a-f]{24})$/;
+/** A rehearsal's owner part: the head of its principal's SHA-256, in hex. */
+const REHEARSAL_HEX = 24;
+const REHEARSAL = new RegExp(`^rehearsal-(.+)-[0-9a-f]{${REHEARSAL_HEX}}$`);
 
 /**
  * A rehearsal's name for the real principal `owner` in run `run`:
@@ -342,13 +356,14 @@ const REHEARSAL = /^rehearsal-([a-z0-9][a-z0-9-]{0,63})-([0-9a-f]{24})$/;
  */
 export function rehearsalName(run: string, owner: string): string {
   if (!RUN.test(run)) {
-    throw new Error("a run's id is lowercase letters, digits and dashes, at most 64");
+    throw new Error(`a run's id is lowercase letters, digits and dashes, at most ${RUN_CHARS}`);
   }
   const digest = createHash("sha256").update(principal(owner)).digest("hex");
-  return `rehearsal-${run}-${digest.slice(0, 24)}`;
+  return `rehearsal-${run}-${digest.slice(0, REHEARSAL_HEX)}`;
 }
 
 /** The run a rehearsal's name is of, or null for a name that is no rehearsal's. */
 export function rehearsalRun(name: unknown): string | null {
-  return typeof name === "string" ? REHEARSAL.exec(name)?.[1] ?? null : null;
+  const run = typeof name === "string" ? REHEARSAL.exec(name)?.[1] : undefined;
+  return run !== undefined && RUN.test(run) ? run : null;
 }
