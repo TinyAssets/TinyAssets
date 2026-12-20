@@ -159,7 +159,10 @@ Every entry point ends the same way, `main(...).then((code) => process.exit(code
     `process.exit(1)`, its trace written before an awaited fetch). A short line to an idle
     stream is written at once, whole under a pipe's buffer.
   - **Left: a usage line, exit 2, nothing written before it**: `ci/dry-run.ts:92`,
-    `ci/coverage.ts:194`, `ci/record.ts:400`, `sandbox/root-tests.mjs:207` and `:235`.
+    `ci/coverage.ts:194` and `ci/record.ts:400`.
+  - **Left: one refusal on stderr, then exit 2, nothing else queued**:
+    `sandbox/root-tests.mjs:207` (the host cannot make the runner's test sandboxes) and
+    `:235` (the tests need root or passwordless sudo).
   - **Left: nothing of its own to write**: `desktop/helper/main.ts:21` (at a signal, its
     socket closed); `sandbox/root-tests.mjs:227` and `:241` (vitest's status, its output
     inherited, never queued here); `ci/own-workerd.mjs:83` (at a signal: a leg being stopped
