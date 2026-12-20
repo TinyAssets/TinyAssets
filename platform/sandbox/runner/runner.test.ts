@@ -3616,8 +3616,9 @@ describe("cancel and the runner's state", () => {
 describe("a run's quiet, between its model's requests", () => {
   /**
    * Each engine's stream as its CLI prints it (`claude-quiet-stop.md`): `between`, its model's
-   * reply ended (its `finished` word) and what it prints while its tools run; `replying`, a
-   * reply still in flight; `request`, each word it prints as it sends its model a request.
+   * reply ended (its `finished` word), and for Claude Code and pi what it prints while a tool
+   * runs (Codex's and Gemini's end their turn); `replying`, a reply still in flight;
+   * `request`, each word it prints as it sends its model a request.
    */
   const STREAMS: Record<string, { between: unknown[]; replying: unknown[];
                                   request: unknown[] }> = {
@@ -3698,7 +3699,7 @@ describe("a run's quiet, between its model's requests", () => {
     return quiet;
   }
 
-  it.each(Object.keys(STREAMS))("%s's run is quiet from its reply's end, while its tools run",
+  it.each(Object.keys(STREAMS))("%s's run is quiet once its model's reply ended",
                                 async (engine) => {
     expect(await quietAfter(engine, STREAMS[engine]!.between)).toBe(true);
   });

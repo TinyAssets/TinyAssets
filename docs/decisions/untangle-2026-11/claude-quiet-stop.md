@@ -125,10 +125,12 @@ the start):
   as its contract deploy alone (`sync-in-unsent-edit.md` decision 6 and its review): a
   rollback runner refuses the newer disk at `adopt`, so the Worker keeps the sandbox on the
   newer runner, never stranded, and it takes no `forward` entry.
-- A runner reads the format before its own: a run whose runner was started by the runner
-  before this one (a deploy beside a live run) goes on writing format 2's `last_kind`. Read
-  by this runner, such a run is not between calls, so renewed at its edge as a Claude run
-  was, until it ends.
+- A live run is always read by its own runner: the Worker adopts its runner only when
+  nothing lives (`control.ts` `#speaking`), and `adopt` refuses once something does, so a
+  live run's `state` and `quiet-wait` go to the runner that started it, which reads the
+  state it writes (a run started before this deploy, its own `last_kind`, as on main). So
+  this runner meets a run state with no `between` only by a fault; it reads it as not
+  quiet, failing safe (a renewal at the edge, never a call cut).
 - A format 1 disk is still read (`READS` 1, 2 and 3). A sandbox paused and idle since before
   #5798 deployed format 2 (2026-11-22) holds format 1 and a runner whose protocol is below 8.
   Nothing lives there, so the Worker adopts its own runner over it; were format 1 refused,
@@ -159,9 +161,9 @@ engine is in flight, read from its record as data, with no engine named in code,
    `tool_result`. Codex: `turn.started`.
 3. **The run's state keeps `between` in place of `last_kind`** (format 3: `STATE_FORMAT` 3,
    `READS` [1, 2, 3]), set by the run's runner at each event it reads, false at each start
-   of its CLI (a resume's too: its request goes out at once). A run state without it (format
-   1's or 2's, its run's runner an older one) is not between calls. Format 1 stays read
-   (above).
+   of its CLI (a resume's too: its request goes out at once). A live run is always read by
+   its own runner (above), so a run state without it is read as not between calls only as
+   a fail-safe. Format 1 stays read (above).
 4. Left as they are, each because no event tells it:
    - A Claude Code subagent's replies: its first request can begin before the main
      thread's `finished` word (above), so a run reads quiet during that request until the
@@ -188,8 +190,9 @@ engine is in flight, read from its record as data, with no engine named in code,
 ## Tests
 
 - `runner.test.ts` "a run's quiet, between its model's requests": each engine's run, its CLI
-  held after printing its stream as its CLI prints it, is quiet from its reply's end while
-  its tools run, not quiet while a reply is in flight, and not quiet once it sends a request
+  held after printing its stream as its CLI prints it, is quiet once its model's reply ended
+  (Claude Code and pi while a tool runs, Codex and Gemini at their turn's end), not quiet
+  while a reply is in flight, and not quiet once it sends a request
   (each of its record's `request` words). On main's code 5 of the 15 failed: Claude Code's
   and pi's tool runs read not quiet, and Claude Code's, Codex's and Gemini's replies in
   flight read quiet; all pass here.
@@ -211,7 +214,7 @@ Every one was killed.
 
 | Mutation | Killed by |
 | --- | --- |
-| M1 `quiet` ignores `between` | the quiet test, each engine's tool run |
+| M1 `quiet` ignores `between` | the quiet test, each engine's reply ended |
 | M2 `between` not kept past the `finished` word's event | the quiet test, Claude Code's and pi's tool runs |
 | M3 a `request` word does not end `between` | the quiet test, every engine's request word (7) |
 | M4 `between` not reset at a CLI's start | the renewal test, the resumed CLI |
@@ -245,5 +248,7 @@ Every one was killed.
   says its reply ended: research a word that does (its CLI's code, a later version), and
   read it as a `finished` word with a test and a mutation (`untangle/claude-subagent-quiet`).
 - [ ] Retire format 1 (`READS` without it, `openMirror`'s rebuild of its mirror gone) only
-  after a stated read of the sandbox rows shows no sandbox can still hold it: none paused
-  since before 2026-11-22 and never started since (`untangle/retire-format-1`).
+  after a stated read of the sandbox rows shows no sandbox can still hold it: each row's
+  `runner` digest one of format 2 or later, not its start date (a start whose adoption failed,
+  `sandbox_runner_adopt_failed`, keeps the old runner and its format 1 disk)
+  (`untangle/retire-format-1`).
