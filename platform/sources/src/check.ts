@@ -21,7 +21,7 @@ import {
 import { HEX64 } from "../../contract/src/ids.ts";
 import { MODEL_ID as MODEL_PATTERN } from "../../contract/src/model-record.ts";
 import {
-  type EngineEvents, type EventMatcher, PATTERN_FLAGS,
+  type EngineEvents, type EventMatcher, MATCH_TEXT_MAX, PATTERN_FLAGS,
 } from "../../contract/src/run-events.ts";
 import { CREDENTIAL_NAME, forbids, SOURCE_ID } from "../../contract/src/text.ts";
 
@@ -1151,8 +1151,10 @@ function matchers(check: ReturnType<typeof checker>, value: unknown, what: strin
     if (!object(match) || Object.keys(match).length === 0
         || Object.keys(match).length > MATCH_PATHS_MAX
         || !Object.entries(match).every(([key, item]) => DOTTED.test(key)
-          && ["string", "number", "boolean"].includes(typeof item))) {
-      check.fail(`${what}[${index}].match maps 1 to ${MATCH_PATHS_MAX} dotted paths to scalars`);
+          && (item === null || ["number", "boolean"].includes(typeof item)
+            || (typeof item === "string" && item.length <= MATCH_TEXT_MAX)))) {
+      check.fail(`${what}[${index}].match maps 1 to ${MATCH_PATHS_MAX} dotted paths to scalars ` +
+                 `or null, each string at most ${MATCH_TEXT_MAX} units`);
     }
     const pattern = fields["pattern"];
     if (pattern !== undefined && (!object(pattern) || Object.keys(pattern).length === 0

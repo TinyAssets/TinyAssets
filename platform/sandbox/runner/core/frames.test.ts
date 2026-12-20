@@ -11,7 +11,9 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { LEASE_TTL_S } from "../../../contract/src/limits";
 
 import { HEARTBEAT_MS } from "../../../contract/src/limits";
-import { EVENTS_BODY_MAX, FRAME_UNITS_MAX, readEvent } from "../../../contract/src/run-events";
+import {
+  answerFields, EVENTS_BODY_MAX, FRAME_UNITS_MAX, MATCH_TEXT_MAX, readEvent,
+} from "../../../contract/src/run-events";
 import { bundledSources } from "../../../sources/src/catalog";
 
 import { fitted, Outbox, Poster } from "./frames";
@@ -244,13 +246,14 @@ describe("an event past a frame's bound", () => {
      () => {
     const claude = bundledSources().get("claude-code")!.cli!.engine.events;
     const long = "y".repeat(100_000);
-    const frame = fitted(4, 1, { type: "result", result: "ok", "": long, "result.x": long,
-                                 "a/b~c": long });
+    const frame = fitted(4, 1, { type: "assistant", parent_tool_use_id: null,
+                                 message: { content: [{ type: "text", text: "ok" }] },
+                                 "": long, "message.content": long, "a/b~c": long });
     expect(within(frame)).toBe(true);
     expect((frame.event as { ta_cut: unknown }).ta_cut)
-      .toEqual({ "/": 100_000, "/result.x": 100_000, "/a~1b~0c": 100_000 });
+      .toEqual({ "/": 100_000, "/message.content": 100_000, "/a~1b~0c": 100_000 });
     expect(readEvent(claude, frame.event).text)
-      .toEqual({ value: "ok", accumulate: false, cut: false });
+      .toEqual({ value: "ok", accumulate: true, cut: false });
   });
 
   it("whose shape alone is past it, of a type the record's answer is read from, is read as an " +
@@ -262,6 +265,44 @@ describe("an event past a frame's bound", () => {
     const tool = fitted(2, 1, { type: "tool_execution_end", result: blocks });
     expect(tool.event).toMatchObject({ ta_cut: { "": expect.any(Number) } });
     expect(readEvent(pi, tool.event).text).toBeNull();
+  });
+
+  it("whose shape alone is past it keeps, beside its type, its value at each path the record's " +
+     "answer is matched by, so a subagent's is no answer lost (review 6145)", () => {
+    const claude = bundledSources().get("claude-code")!.cli!.engine.events;
+    const blocks = Array.from({ length: 20_000 }, () => ({ type: "text", text: "x" }));
+    const said = (parent: string | null) => fitted(5, 1, { type: "assistant",
+      parent_tool_use_id: parent, message: { content: blocks } }, answerFields(claude));
+    expect(answerFields(claude)).toEqual(["parent_tool_use_id"]);
+    const sub = said("toolu_1");
+    expect(within(sub)).toBe(true);
+    expect(sub.event).toMatchObject({ type: "assistant", ta_cut: { "": expect.any(Number) },
+                                      kept: { parent_tool_use_id: "toolu_1" } });
+    expect(readEvent(claude, sub.event).text).toBeNull();
+    const main = said(null);
+    expect((main.event as { kept: unknown }).kept).toEqual({ parent_tool_use_id: null });
+    expect(readEvent(claude, main.event).text)
+      .toEqual({ value: "", accumulate: false, cut: true });
+    // A path it lacks, holds no scalar at, or holds a string longer than a match's at, is not
+    // kept: no matcher could have met it there.
+    const odd = fitted(6, 1, { type: "message_end", n: 3, on: false,
+                               message: { role: "r".repeat(MATCH_TEXT_MAX + 1), content: blocks } },
+                       ["message.role", "message", "missing", "n", "on"]);
+    expect((odd.event as { kept: unknown }).kept).toEqual({ n: 3, on: false });
+    // Kept values past a frame of their own (escaped, at as many paths as a record may name) are
+    // dropped, its head read as an older runner's.
+    const many = Array.from({ length: 60 }, (_v, i) => `p${i}`);
+    const crowded = fitted(8, 1, { type: "assistant", message: { content: blocks },
+      ...Object.fromEntries(many.map((path) => [path, "\u0001".repeat(MATCH_TEXT_MAX)])) }, many);
+    expect(within(crowded)).toBe(true);
+    expect(crowded.event).not.toHaveProperty("kept");
+    // One fitted with no paths (the runner's own events) keeps none, and says so by no `kept`:
+    // its head is read as an older runner's, lost whenever its type is the answer's.
+    const bare = fitted(7, 1, { type: "assistant", parent_tool_use_id: "toolu_1",
+                                message: { content: blocks } });
+    expect(bare.event).not.toHaveProperty("kept");
+    expect(readEvent(claude, bare.event).text)
+      .toEqual({ value: "", accumulate: false, cut: true });
   });
 
   it("cuts its strings to the largest cap that fits, though a lower cap's cuts would fit too " +

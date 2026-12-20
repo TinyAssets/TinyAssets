@@ -94,7 +94,10 @@ export function safeDirs(base: string, dir: string, mode: number,
  * random name beside it (`O_EXCL | O_NOFOLLOW`), each piece appended as it comes, then its
  * mode and owner set on the descriptor and renamed over whatever is there (a link at the
  * name is replaced, never written through). What it holds at once is the piece in hand,
- * whatever the file's size; a failure, or `abort`, removes what was written.
+ * whatever the file's size; a failure, its rename refused among them (over a file flagged
+ * immutable, or another user's in a sticky folder), or `abort`, removes what was written, the
+ * failure thrown; where that removal is refused too, what was written is kept, and the thrown
+ * failure names it.
  */
 export function safeStream(base: string, path: string, mode: number,
                            owner?: { uid: number; gid: number }, dirMode = 0o700):
@@ -106,15 +109,37 @@ export function safeStream(base: string, path: string, mode: number,
   const fd = openSync(temp, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL
                       | constants.O_NOFOLLOW, mode);
   let open = true;
+  // Once committed, or once a failure has tried to let the file go (and said so where it was
+  // refused), the stream is settled, and `abort` has nothing left to do: a caller's `finally`
+  // never throws over the first failure.
+  let settled = false;
   const close = () => {
     if (open) {
       open = false;
       closeSync(fd);
     }
   };
+  // Closed where what was written is let go: a close can report a deferred write's failure,
+  // which stands for nothing once the file goes, so the file goes whether or not it succeeds.
+  const closeToDrop = () => {
+    try {
+      close();
+    } catch {
+      // The file is let go next; what its writes came to no longer matters.
+    }
+  };
+  // The first failure is thrown. Where letting the file go is refused too (its folder made
+  // read-only since the open), the file is kept, and the thrown failure says so.
   const failed = (error: unknown): never => {
-    close();
-    unlinkSync(temp);
+    settled = true;
+    closeToDrop();
+    try {
+      unlinkSync(temp);
+    } catch (kept) {
+      if (error instanceof Error) {
+        error.message += ` (${temp} is kept: ${kept instanceof Error ? kept.message : kept})`;
+      }
+    }
     throw error;
   };
   return {
@@ -133,18 +158,22 @@ export function safeStream(base: string, path: string, mode: number,
         if (owner !== undefined) {
           fchownSync(fd, owner.uid, owner.gid);
         }
+        close();
+        if (kind(path) === "dir") {
+          throw new LinkRefused(`${path} is a directory`);
+        }
+        renameSync(temp, path);
+        settled = true;
       } catch (error) {
         failed(error);
       }
-      close();
-      if (kind(path) === "dir") {
-        unlinkSync(temp);
-        throw new LinkRefused(`${path} is a directory`);
-      }
-      renameSync(temp, path);
     },
     abort() {
-      close();
+      if (settled) {
+        return;
+      }
+      settled = true;
+      closeToDrop();
       rmSync(temp, { force: true });
     },
   };
