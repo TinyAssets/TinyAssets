@@ -65,7 +65,8 @@ Each read 2026-12-20.
 3. **The outbox carries a request** (migration 60, `outbox.request`; `Posted.request`), the
    door's request as the act gives it, which the postmaster hands the recipient's door as the
    doors' `callDoor` does (`requestFor`, `takesRequest`). Its width is a frozen bound,
-   `POST_REQUEST_CHARS`: a page's request, its cursor a path at JSON's widest escape.
+   `POST_REQUEST_BYTES` (UTF-8 bytes, so its rows cost what the check says): a page's request,
+   its cursor a path at JSON's widest escape.
 4. **`package_copy` takes `owner`**: with it, `package` is the name the publisher publishes it
    under (`package_list`), and the copy comes through the outbox: the first page, then each
    `next`, each piece staged as it comes (a folder, a small file, or a chunked file's pieces
@@ -77,7 +78,7 @@ Each read 2026-12-20.
    loudly with nothing written (Fact 8).
 5. Checked against Directions 2, 3 and 8, ADR-032 d2 (only the postmaster names two owners),
    Fact 9 (the copy is the bytes sent, each checked against its hash) and Fact 15: the new
-   bound is `POST_REQUEST_CHARS`, a technical ceiling with its audit row; a stage is held to
+   bound is `POST_REQUEST_BYTES`, a technical ceiling with its audit row; a stage is held to
    the file index's ceiling and the owner's storage, which bound everything the files plane
    holds; an open upload's ceiling (64) is met once an install at most.
 
@@ -105,3 +106,39 @@ Each read 2026-12-20.
   verbatim and its own, as that owner visiting" (main refuses `owner`, `invalid`), and the
   owner suite's new "another owner's package, copied", "the files plane's stage" and the
   restore's "lets go of a chunk an open upload held at E, which no restored row holds".
+
+## Mutations
+
+Each applied alone, its tests run once, restored from git (`mutate.py` on the build host):
+
+| # | Mutation | Killed by |
+|---|---|---|
+| 1 | The installer takes a piece without its hash check | owner "writes nothing for a piece that is not its hash's bytes" |
+| 2 | `land` lands over a folder there | owner "holds a staged file's chunks as its upload did, ..." (first survived: it put a file in the way, which `#mkdir` refuses anyway; it now puts a folder there) |
+| 3 | A stage's end keeps its holds | owner "the files plane's stage", both tests |
+| 4 | `stage` takes an upload that did not send its bytes | owner "holds a staged file's chunks as its upload did, ..." |
+| 5 | The object's start leaves earlier stages | owner "lets go of a stage unlanded, and of every stage an earlier instance left ..." |
+| 6 | A failed install leaves its stage | owner "writes nothing for a piece out of its place" |
+| 7 | The postmaster hands no request | postmaster "hands a door the request its act gave, ...", "copies another owner's published package ..." |
+| 8 | The outbox keeps no request | outbox "carries the request its act gave, and none for an act that gives none" |
+| 9 | A page names no chunks | owner "reads a published package's files whole and verbatim, ..." |
+| 10 | A restore keeps the holds at E | restore "lets go of a chunk an open upload held at E, which no restored row holds" |
+| 11 | The installer checks no definition file | owner "writes nothing for a publisher's refusal at any page, or a package that does not read" |
+
+## Untangle
+
+- One release: `#letGo` lets go of what an upload or a staged file held; `#release` and a
+  stage's end both call it, so the two never drift.
+- One check: `#sentAll` is a commit's and a stage's check that an upload sent all it declared.
+- One request path: the postmaster hands a carried door its request through `requestFor`, as
+  the doors' `callDoor` does, so a field sent to a door that takes none is refused there too.
+- Removed, a second check: a piece's path below the copy is `storedPath`'s alone (no empty,
+  `.` or `..` component), so the installer repeats no `within`.
+- Fixed, a hidden link: a restore loaded holds nothing held (Found 4).
+- The diff adds no shim, alias, copy of a value, one-caller parameter, test-only hook, optional
+  binding or special case.
+
+## Owed
+
+- [ ] live: at the dark redeploy, one owner's published package past one page installed by
+  another through the deployed postmaster, landing whole, verbatim and the installer's own.

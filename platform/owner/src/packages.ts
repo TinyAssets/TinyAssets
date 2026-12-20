@@ -184,10 +184,6 @@ function pageOf(value: unknown): { entries: PublishedPiece[]; next: PublishedNex
   return { entries, next: next as PublishedNext | null };
 }
 
-/** The agent's files an install checks before it lands, by their names in the package. */
-const CHECKED: readonly string[] = Object.freeze([AGENT_FILES.package, AGENT_FILES.agent,
-                                                 AGENT_FILES.mcp, AGENT_FILES.hooks]);
-
 /**
  * Another owner's published package `name` installed as the agent `agent`, through the outbox
  * (`package-directory-3.md` decision 4): its first page, then each `next`, each entry staged
@@ -203,6 +199,9 @@ const CHECKED: readonly string[] = Object.freeze([AGENT_FILES.package, AGENT_FIL
 async function copiedFrom(o: FilesDoorNeeds & OutboxDoorNeeds, door: Door<PackageCopyRequest>,
                           asked: Remote): Promise<{ agent: string; entry: Entry }> {
   const stage = randomHex(16);
+  // The agent's files an install checks before it lands, by their names in the package.
+  const checked: readonly string[] = [AGENT_FILES.package, AGENT_FILES.agent, AGENT_FILES.mcp,
+                                      AGENT_FILES.hooks];
   const read = new Map<string, { kind: string; size: number; bytes: Uint8Array | null }>();
   // The larger file whose pieces are coming: its upload, its chunk list and its next offset.
   let file: { path: string; name: string; mode: number; size: number; chunks: readonly string[];
@@ -219,7 +218,7 @@ async function copiedFrom(o: FilesDoorNeeds & OutboxDoorNeeds, door: Door<Packag
       for (const piece of page.entries) {
         // Below the copy: a stored path has no empty, `.` or `..` component (`storedPath`).
         const path = storedPath(`${asked.target}/${piece.path}`);
-        const top = CHECKED.includes(piece.path) ? piece.path : null;
+        const top = checked.includes(piece.path) ? piece.path : null;
         if (piece.kind === "dir" || piece.offset === 0) {
           if (file !== null) {
             throw bad(`ends ${file.name} before its last piece`);
@@ -325,21 +324,20 @@ export const packagesDoors = Object.freeze({
    */
   async packageCopy(o: FilesDoorNeeds & OutboxDoorNeeds, door: Door<PackageCopyRequest>):
       Promise<{ agent: string; entry: Entry }> {
-    const asked = await o.door(() => {
+    const asked = await o.door((): Remote | (Omit<Remote, "name" | "publisher"> & {
+        from: string }) => {
       const { account, binding, r } = door.check();
       const agent = agentId(r["agent"]);
       const target = `${AGENTS_DIR}/${agent}`;
       ownersTree(o, binding, account, "PACKAGE.copy", door.request, target);
-      const local = r["owner"] === undefined;
-      return { agent, target, writer: fileWriter(account),
-               from: local ? storedPath(r["package"]) : null,
-               name: local ? "" : agentId(r["package"]),
-               publisher: local ? "" : principal(r["owner"]) };
+      const writer = fileWriter(account);
+      return r["owner"] === undefined ? { agent, target, writer, from: storedPath(r["package"]) }
+        : { agent, target, writer, name: agentId(r["package"]), publisher: principal(r["owner"]) };
     });
-    const from = asked.from;
-    if (from === null) {
+    if (!("from" in asked)) {
       return await copiedFrom(o, door, asked);
     }
+    const { from } = asked;
     const at = (name: string) => `${from}/${name}`;
     const { manifest } = await packageAt(o, from);
     const read = new Map<string, string | null>([[at(AGENT_FILES.package), manifest.content_id]]);

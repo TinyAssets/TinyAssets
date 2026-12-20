@@ -677,13 +677,13 @@ describe("the files plane's stage", () => {
     expect(await r.sql("SELECT state, holds FROM file_chunks WHERE sha256 IN (?, ?)",
                        chunks[0]!.sha256, chunks[1]!.sha256))
       .toEqual([{ state: "uploading", holds: 1 }, { state: "uploading", holds: 1 }]);
-    // Over something there: refused, the stage kept for its install to let go.
-    await write(r, target, "in the way");
+    // Over a folder there, whatever it holds: refused, the stage kept for its install to let go.
+    await write(r, `${target}/other.md`, "in the way");
     expect(await failure(() => inFiles(r.stub, (files, unit) => unit(
       () => files.land(stage, target, OWNER))))).toMatchObject({ code: "exists" });
     expect(await stat(r, `${target}/data`)).toBeNull();
     await inFiles(r.stub, (files, unit) => unit(() => files.remove(target, {
-      expected: files.stat(target)!.etag, writer: OWNER })));
+      expected: files.stat(target)!.etag, recursive: true, writer: OWNER })));
     const landed = await inFiles(r.stub, (files, unit) => unit(
       () => files.land(stage, target, OWNER)));
     expect(landed).toMatchObject({ path: target, kind: "dir" });
