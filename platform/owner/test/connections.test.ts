@@ -17,7 +17,7 @@ import { supportedApis } from "../../contract/src/api-rules";
 import type { EgressScope, Source } from "../../contract/src/egress-scope";
 import { PLATFORM_ONLY } from "../src/admission";
 import { CONNECTION_LIMITS } from "../src/connections";
-import { MODEL_RECORD_MAX } from "../../contract/src/limits";
+import { CONNECTION_NAME_CHARS, MODEL_RECORD_MAX } from "../../contract/src/limits";
 import type { ModelRecord } from "../../contract/src/model-record";
 import type { EgressOpened, EgressRefusal } from "../../contract/src/owner";
 import type { Resealed } from "../../contract/src/gateway";
@@ -205,6 +205,20 @@ describe("connecting a pasted key", () => {
     }
     expect((await failure(() => r.stub.connectionPrepare(r.session(), request))).message)
       .toBe("the owner's connections are at their limit");
+  });
+
+  it("names a connection in as many characters as its row keeps, and refuses one more",
+     async () => {
+    const r = await gated();
+    const prepare = (display_name: string) => r.stub.connectionPrepare(r.session(), {
+      source: "anthropic", kind: "api_key", display_name, provider: "anthropic",
+      revocable: false });
+    // Characters, as the row counts them: a pair of UTF-16 units is one.
+    const widest = `${"\u{1F511}".repeat(CONNECTION_NAME_CHARS - 1)}k`;
+    await prepare(widest);
+    expect(await r.sql("SELECT display_name FROM connections")).toEqual([{ display_name: widest }]);
+    expect((await failure(() => prepare(`${widest}k`))).message)
+      .toBe(`display_name is 1 to ${CONNECTION_NAME_CHARS} printable characters`);
   });
 
   it("sweeps a pending connection never committed", async () => {

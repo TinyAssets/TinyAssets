@@ -139,7 +139,7 @@ import type {
 import { resealAnswer } from "../../contract/src/owner";
 import { isGatewayCode, orRefused, Refusal, refusalOf } from "../../contract/src/refusal";
 import {
-  CONNECTION_BLOB_MAX, EGRESS_JSON_MAX, MODEL_RECORD_MAX, REDIRECT_URI_MAX,
+  CONNECTION_BLOB_MAX, CONNECTION_NAME_CHARS, EGRESS_JSON_MAX, MODEL_RECORD_MAX, REDIRECT_URI_MAX,
 } from "../../contract/src/limits";
 import type { OwnerStorage, Write } from "./gate";
 import type { Notices } from "./notices";
@@ -785,7 +785,7 @@ export class Connections {
                         "an OAuth connection begins its flow at a redirect URI; a key has none");
     }
     const redirect = kind === "oauth2" ? redirectUri(r["redirect_uri"]) : null;
-    const name = printable(r["display_name"], 128, "display_name");
+    const name = printable(r["display_name"], CONNECTION_NAME_CHARS, "display_name");
     const live = this.#sql.exec<{ n: number }>(
       "SELECT COUNT(*) AS n FROM connections WHERE status != 'revoked'").one().n;
     if (live >= CONNECTION_LIMITS.maxConnections) {
