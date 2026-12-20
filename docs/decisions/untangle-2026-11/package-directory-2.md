@@ -61,13 +61,15 @@ Each read 2026-12-19.
    `owner-do.ts` beside `boundSandbox`). A ring grants nothing: the postmaster reads the
    outbox of the owner it names, so a ring naming another owner carries that owner's own
    messages and no one else's.
-2. **The outbox** (owner migration 59): `outbox(id, recipient, door, carried)`, never exported (a
+2. **The outbox** (owner migration 59): `outbox(id, recipient, door, leased_until)`, never
+   exported (a
    message in flight is no part of the owner's data). `Outbox.post` writes its row in one unit
    (refused `busy` past `MAX_LIST`, one page of the postmaster's read), rings, waits on its
    answer at most `POST_WAIT_MS` (half `CLIENT_WAIT_MS`, as a run door's wait), and deletes its
    row in a unit whatever came of it. A message never answered fails its act loudly,
    `unavailable` (Fact 8). `POST_WAIT_MS` lives in `outbox.ts`, the owner's alone (Found 5).
-   Each message goes to one read alone (`carried`; Fixed (review 6143), 3).
+   Each message goes to one read at a time, under a lease (`leased_until`; Fixed (review
+   6143a), 1).
 3. **A `postmaster` binding kind**, `{owner, caller: "platform", origin: null, postmaster:
    true}`: built by the postmaster alone (`handed.json`), taken by the `postmaster` caller step
    alone, which only `outboxRead` and `outboxAnswer` have; `notTaken` refuses it everywhere
@@ -88,8 +90,9 @@ Each read 2026-12-19.
    carried as the sender visiting its recipient (the visitor binding and the door check
    unchanged), to an owner the platform admitted alone, each answer back. A ring out of shape
    is acked and logged; a message it could not carry is answered `unavailable` and the rest
-   carried, and a ring whose outbox it could not read or answer is retried by the queue (Fixed
-   (review 6143), 1 and 2).
+   carried, and a ring whose outbox it could not read, or an answer back of which did not
+   land, is retried by the queue once a read's lease has run out (Fixed (review 6143), 1 and 2;
+   Fixed (review 6143a), 1).
 7. **The listing**, `package_list` (`packageList`, step `account`, units): the publisher's
    principal, posted to its `publishedPackages`; its answer or refusal, the caller's. One more
    tool of the one door, on every profile `package_copy` is on (Direction 2).
@@ -216,7 +219,8 @@ Research first (Fact 14), each read 2026-12-19:
    cost their recipients K carries, not K(K+1)/2. A marked message never answered ends at its
    act's bound, loudly. A read also drops each row no act of this instance waits on (its act's
    instance ended), which would otherwise hold a place under `MAX_LIST` for good; the act
-   registers its wait in the unit that writes its row, so no read finds one between.
+   registers its wait in the unit that writes its row, so no read finds one between. (The mark
+   is a lease since review 6143a, 1: a mark for good left a retried ring nothing to carry.)
 4. The owner recorders answer the outbox on the ring a call caused (`QUEUES_SENT`), through the
    kit's `until`, with no timer of their own.
 5. `limits-audit.md` names the outbox's migration, 59.
@@ -225,11 +229,72 @@ Mutations, one a finding, each run once and restored from git:
 1. The postmaster names a recipient the directory does not admit: "visits no name the platform
    has not admitted, and makes no object there".
 2. A carry's failure with no refusal rethrown: "carries the rest of an outbox past a message
-   whose carry failed, ...".
+   whose carry or answer back failed, ...".
 3. A read hands out what another read handed out: the outbox's "hands each message to one read
-   alone, and none whose act is gone, which it drops".
+   while its lease holds, then to the next, ...".
 4. The recorders never see a call's ring: the rv recorder's `door packageList` times out.
 5. Prose: none.
+
+## Fixed (review 6143a)
+
+Research first (Fact 14), each read 2026-12-20:
+- A queue message is retried alone, with a delay of its own: `message.retry({ delaySeconds })`,
+  up to 24 hours; a retry the consumer asks for goes back on the queue, up to `max_retries`
+  (3 by default), then is deleted or dead-lettered
+  (developers.cloudflare.com/queues/configuration/batching-retries/).
+- The owner's clock is `Date.now()` (`owner/src/clock.ts` `clockMs`), which the owner's tests
+  move with `vi.useFakeTimers({ toFake: ["Date"] })`, the object running in the test's own
+  isolate (`restore.test.ts`).
+- What ends an owner's object or its storage, read in the source: the erasure (`erase.ts`,
+  `WriteGate.wipe` and its tombstone), the import's discard (`importDiscard`: `deleteAll()`,
+  no tombstone), the restore's wipe (`restore.ts`), the backups' sweep (`backup.ts`); and of
+  the directory's records, the doors' sign-up and import admit (`putOwner`), the erasure
+  (`erased`, before its wipe), the import window's wipe (`import/window.ts`, deleting the
+  run's `o:rehearsal-` records after every discard) and the deploy kit's handback (route
+  records, no owner's).
+
+1. **A read leases what it hands out.** Migration 59's `carried` mark held for good, so a ring
+   that failed after its read's unit committed (an answer back lost, or the read's reply)
+   left its retry nothing to read: every message it held waited out its act's bound and failed
+   "not carried in time". The column is now `leased_until`, the owner's clock in ms: a read
+   hands out, in its unit, the messages whose lease has run out (or that none took), and
+   leases them again for `CARRY_LEASE_MS` (`contract/src/postmaster.ts`, a sixth of
+   `CLIENT_WAIT_MS`, a third of an act's wait), so a message is still carried by one ring at a
+   time while its lease holds. The postmaster answers the rest of a read past an answer back
+   that failed (logged), then asks the queue to retry the ring once the lease has run out
+   (`delaySeconds`), as it does for a read that failed; the retried read takes back exactly
+   what did not land, and a second carry's answer is the sender's dedupe's (decision 4). Chosen
+   over an ack after each answer (a lost ack is the same mark for good) and over no retry (a
+   lost answer back would always wait out the act's bound). A ring the queue has retried
+   `max_retries` times leaves its messages to the act's bound, which fails them loudly. The
+   lease lives in the contract because the owner leases by it and the postmaster delays by it;
+   `limits-audit.md` names it, timing.
+2. **A discard takes its record with it.** The import's admit writes a rehearsal's `o:` record
+   `admitted`, and its discard ended the object with no tombstone and left the record, so the
+   postmaster's check read `admitted` and a visit started a fresh object under a name no owner
+   holds. The doors' discard now deletes the name's record first (`deleteOwner`,
+   `contract/src/owner-record.ts`), as an erasure writes `erased` first, then discards; a
+   discard run again finds no record, which its gate (`recorded`) takes. KV's lag leaves one
+   window, named in the record's header: for up to 60 s a place that read the name before may
+   read it `admitted`, which only a rehearsal's name can be in. The window's wipe still deletes
+   any `o:rehearsal-<run>-` record left, one a discard by earlier doors kept, and proves the
+   listing empty.
+3. **Every other path that ends an owner's storage**, named: the erasure writes `erased` before
+   its wipe (`doors/src/erase.ts` `eraseOutside`), and its tombstone answers a visit; the
+   restore's wipe keeps its owner admitted, so `admitted` stays true; the backups' sweep deletes
+   old generations in R2, never the object; the deploy kit's handback deletes route records,
+   no owner's. None leaves a record that admits a name no owner holds.
+
+Mutations, one a fix, each run once and restored from git:
+1. A read's lease never runs out: the outbox's "hands each message to one read while its lease
+   holds, then to the next, ..." and "takes back a message whose answer did not land, ...".
+2. A failed answer back ends the ring's carries: "takes back a message whose answer did not
+   land, ...".
+3. A ring retried at once, before the lease runs out: the postmaster's "carries the rest of an
+   outbox past a message whose carry or answer back failed, ..." and "drops a ring out of
+   shape, ...".
+4. The discard keeps the name's record: the doors' "takes a rehearsal's record with it, so a
+   visit to its name finds no owner".
 
 ## Owed
 
