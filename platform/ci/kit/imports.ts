@@ -192,13 +192,19 @@ const EXTENSION = /\.(?:[cm]?[jt]s|tsx|jsx)$/;
 
 /**
  * `specifier` from the source at `path`, as a path from `platform/` without its extension: a
- * relative one from `path`, and one that names a workspace by its package where it lands
- * (`workspaceNamed`, as the layer table holds it).
+ * relative one from `path`, and one that names a workspace by its package where `pathOf`
+ * lands it over the files `has` holds (from `platform/`), as the layer table lands it.
+ * Undefined for one of those that lands on no file, which the walk refuses.
  */
-export function resolved(path: string, specifier: string): string {
-  const named = workspaceNamed(specifier);
-  return (named === null ? posix.normalize(posix.join(posix.dirname(path), specifier))
-    : posix.relative("platform", named)).replace(EXTENSION, "");
+export function resolved(path: string, specifier: string,
+                         has: (path: string) => boolean): string | undefined {
+  if (!isWorkspaceNamed(specifier)) {
+    return posix.normalize(posix.join(posix.dirname(path), specifier)).replace(EXTENSION, "");
+  }
+  const landed = pathOf(posix.join("platform", path), specifier,
+                        (each) => has(posix.relative("platform", each)));
+  return typeof landed === "string" ? posix.relative("platform", landed).replace(EXTENSION, "")
+    : undefined;
 }
 
 /**
@@ -283,8 +289,9 @@ export function isolationProblems(rules: ImportRules, path: string, source: stri
   };
   visit(file);
   for (const specifier of pathImports(path, source)) {
+    const at = resolved(path, specifier, (each) => isFile(join(PLATFORM, each)));
     for (const module of rules.unreached ?? []) {
-      if (resolved(path, specifier) === module.path.replace(EXTENSION, "")) {
+      if (at === module.path.replace(EXTENSION, "")) {
         problems.push(`${path}: imports ${module.path}, which ${rules.called} never reaches: ` +
                       module.reason);
       }
@@ -295,17 +302,12 @@ export function isolationProblems(rules: ImportRules, path: string, source: stri
 
 /**
  * The specifiers `source` reaches that name a path, a relative one or one that names a
- * workspace by its package (`workspaceNamed`): imports and re-exports, a type imported by path
- * (`import("…").T`), `import()` and `require()` of a literal, and `/// <reference path>`.
+ * workspace by its package (`isWorkspaceNamed`): imports and re-exports, a type imported by
+ * path (`import("…").T`), `import()` and `require()` of a literal, and `/// <reference path>`.
  */
 function pathImports(path: string, source: string): string[] {
   return specifiers(path, source).filter((specifier): specifier is string =>
-    specifier !== null && (specifier.startsWith(".") || workspaceNamed(specifier) !== null));
-}
-
-/** Of `pathImports`, the relative ones. */
-function relativeImports(path: string, source: string): string[] {
-  return pathImports(path, source).filter((specifier) => specifier.startsWith("."));
+    specifier !== null && (isRelative(specifier) || isWorkspaceNamed(specifier)));
 }
 
 /** A module outside every Worker's `src/` (a test's helper, a guard), read from disk. */
@@ -372,7 +374,11 @@ export function walk(all: ReadonlyMap<string, string>, queue: string[]): Map<str
     }
     reached.set(path, source);
     for (const specifier of pathImports(path, source)) {
-      const at = resolved(path, specifier);
+      const at = resolved(path, specifier,
+                          (each) => all.has(each) || onDisk(each) !== undefined);
+      if (at === undefined) {
+        throw new Error(`${path} loads ${specifier}, which lands on no file`);
+      }
       if (/\.[^/.]+$/.test(at) && workerOf(at) !== null
           && (all.has(at) || existsSync(join(PLATFORM, at)))) {
         reached.set(at, "");  // a Worker's data file (`.json`): reached, never read as a script
@@ -645,22 +651,29 @@ function specifiers(path: string, source: string): (string | null)[] {
 }
 
 /**
- * Each workspace's package name (`@tinyassets/owner`), with its folder from the repository
- * root. A workspace's `exports` would remap what its name reaches where npm's link is read,
- * and the kit reads its folder (`resolving`), so one fails here.
+ * Each package name (`@tinyassets/owner`) of `manifests` (each folder of `platform/` with its
+ * `package.json`), with its folder from the repository root. A workspace's `exports` would
+ * remap what its name reaches where npm's link is read, and the kit reads its folder
+ * (`resolving`), so one fails here.
  */
-let packages: Map<string, string> | undefined;
-function workspacePackages(): Map<string, string> {
-  return packages ??= new Map(readdirSync(PLATFORM).flatMap((folder) => {
-    const at = join(PLATFORM, folder, "package.json");
-    const json = isFile(at) ? JSON.parse(readFileSync(at, "utf8")) as
-      { name?: string; exports?: unknown } : {};
+export function packageNames(manifests: ReadonlyMap<string, { name?: string; exports?: unknown }>):
+    Map<string, string> {
+  return new Map([...manifests].flatMap(([folder, json]) => {
     if (json.exports !== undefined) {
       throw new Error(`platform/${folder}/package.json has exports, which the kit's ` +
                       "resolution (`resolving`) does not read");
     }
     return json.name === undefined ? [] : [[json.name, `platform/${folder}`] as const];
   }));
+}
+
+/** Each workspace's package name, with its folder (`packageNames`, over `platform/`). */
+let packages: Map<string, string> | undefined;
+function workspacePackages(): Map<string, string> {
+  return packages ??= packageNames(new Map(readdirSync(PLATFORM).flatMap((folder) => {
+    const at = join(PLATFORM, folder, "package.json");
+    return isFile(at) ? [[folder, JSON.parse(readFileSync(at, "utf8"))] as const] : [];
+  })));
 }
 
 /** Whether `specifier` names a workspace by its package (`@tinyassets/owner/src/x`). */

@@ -59,7 +59,8 @@ its own step, and replaced (decision 2).
   Decision 2 takes it.
 - **Other copies of the relative test** (review 6184a): `packagesOf` and `specifiers`'
   `/// <reference types>` filter each tested `startsWith(".")`, which disagrees with Node on
-  a specifier such as `.x`. `parted` dropped a computed specifier (`await import(name)`)
+  a specifier such as `.x`, and so did the closure walk's (#6181's `pathImports` and
+  `relativeImports`, review 6184c). `parted` dropped a computed specifier (`await import(name)`)
   silently, and `loadsOf` with it (review 6184b).
 - **No load names a workspace by its package today.** Over every tracked file, the reader
   finds no file with more loads than relative specifiers (a probe at dbf2e9454); the only
@@ -97,9 +98,11 @@ its own step, and replaced (decision 2).
    (as the bundler reads it). Extensions, a `.js` written for `.ts`, a folder's `main` or
    `types`, then its index, and `.`/`..` as folders, are all its rules, none of ours:
    `landing`, `FOLDER`, the extension tries and `workspaceNamed`'s landing are gone. What
-   names a path is one test each: `isRelative` (`/^\.\.?(?:\/|$)/`, which `packagesOf` and
-   the reference filter read too) or `isWorkspaceNamed`; any other is a package. A workspace
-   with `exports` fails (`workspacePackages`), since `paths` would not read it.
+   names a path is one test each: `isRelative` (`/^\.\.?(?:\/|$)/`, which `packagesOf`,
+   the reference filter and the closure walk's `pathImports` read too) or `isWorkspaceNamed`;
+   any other is a package. A workspace with `exports` fails (`packageNames`, the pure part of
+   `workspacePackages`, so a fixture `package.json` checks it), since `paths` would not read
+   it.
 3. **A path that lands on no file is refused by every reader.** `pathOf` returns undefined
    for it: the edge check reports `<from> imports <specifier>, which lands on no file`,
    `loadsOf` throws, and the name check checks only what lands. Workflow fixtures whose
@@ -116,12 +119,21 @@ its own step, and replaced (decision 2).
    `has` by the files it is given, the files under `platform/` read once, `tree()`), and its
    regex is gone. A computed load fails it (no walk can follow one), as does a load of a file
    it does not hold.
+8. **The closure walk lands a package-named specifier through `pathOf`** (after #6181
+   merged): `pathImports` takes a path by `isRelative` or `isWorkspaceNamed`, `resolved`
+   lands a package-named one by `pathOf` over the caller's `has` (the walk's files or disk,
+   the ban's disk), the walk refuses one that lands on no file, and `relativeImports`, with
+   no caller, is gone. The ban reads only files the walk reached, and a load that lands on
+   no file on disk is no module it bans, each of which is a file (`unreachedProblems`). A
+   relative one is still joined as text and tried by the walk's own extensions (owed:
+   `untangle/walk-path-loads`).
 
 ## Mutations
 
 Each run once on the built tree with `npx vitest run` on the ci isolation, exits,
 model-calls and release-signing guards, and restored
-(`/home/user/ta-work/loads-workspace-named/mutate.py` and `mutations.log` on the build host).
+(`/home/user/ta-work/loads-workspace-named/mutate.py` and `mutations.log` on the build host;
+the last five rows, the postmaster and gateway isolation guards too, by `mutate-merge.py`).
 "Loads", "main", "refuse", "names" and "release" are the ci isolation guard's "land each
 path, a workspace's package's too, by the caller's files, in its keys", "land a folder on its
 package.json's main: by its workspace's package, and by `..`", "refuse a load that lands on
@@ -147,17 +159,26 @@ one"; "exits" and "model-calls" are those guards' package-named cases.
 | the exits guard passes `root` `"platform"` | exits, and its tree test |
 | the release-signing guard passes `root` `""` | release |
 | the release-signing walk follows a computed load | release |
+| a workspace's `exports` passes (review 6184c) | ci isolation: "name each workspace by its package, and refuse one whose `exports` remaps its name" |
+| the closure walk reads relative specifiers alone (no `isWorkspaceNamed`) | postmaster: "sees the files Worker's contract, by its workspace's package"; gateway: "walks a module named by its workspace's package as the path it lands on" |
+| `resolved` joins a package-named specifier as a relative one | the same two |
+| `resolved` lands a package-named specifier on disk alone, not the walk's `has` | gateway: "walks a module named by its workspace's package as the path it lands on" |
+| the walk passes a package-named load that lands on no file | ci isolation: "refuse, in a Worker's closure, a load by its workspace's package that lands on no file" |
 
 The dry run's call (`root` `""`, `has` the tracked files) is the loads case's first half; its
 `dryRun` takes `loads` injected, which `cutover.test.ts` already covers.
 
 ## Owed
 
-- [ ] Whichever of #6181 and `untangle/loads-workspace-named` lands second: delete
+- [x] ~~Whichever of #6181 and `untangle/loads-workspace-named` lands second: delete
   `relativeImports` (`ci/kit/imports.ts`), and move #6181's `resolved` and `pathImports` off
   `workspaceNamed`, which decision 2 removes (`pathImports`: `isWorkspaceNamed`; `resolved`:
   where `pathOf` lands the specifier). The merged tree leaves `relativeImports` with no
-  caller, which neither `tsc` nor a guard reports.
+  caller, which neither `tsc` nor a guard reports.~~ Done here after #6181 merged:
+  `relativeImports` is deleted; `pathImports` takes a path by `isRelative` or
+  `isWorkspaceNamed`; `resolved` takes the caller's `has` (the walk's `all` or disk, the
+  ban's disk) and lands a package-named specifier by `pathOf`, refusing one that lands on
+  no file; #6181's owed line is ticked.
 - [ ] `untangle/limits-resolve-path-loads`, once #6183 and #6185 are on main: the limits
   guard's `Modules#resolve` (`ci/guards/limits.test.ts`) lands a constant's import through
   the kit's one resolution, not its own `startsWith(".")` test and `<base>`, `.js`→`.ts`,
@@ -167,10 +188,11 @@ The dry run's call (`root` `""`, `has` the tracked files) is the loads case's fi
   specifier that lands on no file, and add a fixture constant imported by its workspace's
   package (`@tinyassets/<ws>/...`) and one by `.` from a folder whose sibling file exists,
   each with a mutation that fails without it.
-- [ ] `untangle/walk-path-loads`, once #6181 is on main: the closure walk (`walk`) reads its
+- [ ] `untangle/walk-path-loads` (#6181 is on main): the closure walk (`walk`) reads its
   edges through `loadsOf` (`root` `"platform"`, `has` by `all` or disk), so the walk's own
-  extension tries (`SCRIPTS`, `/index.ts`) and `resolved`'s package-named conversion stop
-  being second copies of `pathOf`; the model-calls guard's header and `sources()` say "reach
+  extension tries (`SCRIPTS`, `/index.ts`) and `resolved`'s text join of a relative
+  specifier stop being second copies of `pathOf`, and a relative load that lands on no file
+  is refused there too; the model-calls guard's header and `sources()` say "reach
   by relative specifiers", which #6181's walk makes stale.
 
 ## Sources

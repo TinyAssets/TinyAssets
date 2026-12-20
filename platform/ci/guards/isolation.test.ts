@@ -11,7 +11,8 @@ import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-import { closure, inlineImports, layerProblems, layersOf, loadsOf, repoLinks, repoScripts }
+import { closure, inlineImports, layerProblems, layersOf, loadsOf, packageNames, repoLinks,
+         repoScripts }
   from "../kit/imports";
 import { INLINE, type Layer, LAYERS, type WorkerAlso } from "../kit/layers";
 import { type Owed, owedLists, ratchet, unheld } from "../kit/owed";
@@ -667,5 +668,20 @@ describe("the loads the exits, model-calls and release guards and the dry run re
                          has([]), ""))
       .toThrow("platform/ci/a.ts loads ./nope, which lands on no file; platform/ci/a.ts loads " +
                "@tinyassets/ci/b, which lands on no file");
+  });
+
+  it("name each workspace by its package, and refuse one whose `exports` remaps its name", () => {
+    expect(packageNames(new Map([["owner", { name: "@tinyassets/owner" }], ["docs", {}]])))
+      .toEqual(new Map([["@tinyassets/owner", "platform/owner"]]));
+    expect(() => packageNames(new Map([["desktop", { name: "@tinyassets/desktop",
+                                                     exports: "./app/main.ts" }]])))
+      .toThrow("platform/desktop/package.json has exports, which the kit's resolution");
+  });
+
+  it("refuse, in a Worker's closure, a load by its workspace's package that lands on no file",
+     () => {
+    expect(() => closure("gateway", new Map([
+      ["gateway/src/probe.ts", "import { y } from '@tinyassets/contract/src/nope';"]])))
+      .toThrow("gateway/src/probe.ts loads @tinyassets/contract/src/nope, which lands on no file");
   });
 });
