@@ -6,9 +6,10 @@
  * of them (`docs/decisions/untangle-2026-11/image-limits-link.md`). That `src/` does nothing
  * on import rests on two rules. Its statements are the module-state rule's
  * (`ci/kit/module-state.ts`, held over every `src/` by `module-state.test.ts`, with no
- * exemption for a flagged workspace): none runs at load. Its imports are this guard's: none
- * is there for its effect alone (`forEffect`), since a bundler leaves out such an import
- * with the module that makes it.
+ * exemption for a flagged workspace): it reads every part of each, by tables that name every
+ * kind TypeScript has, and refuses any that runs code at load. Its imports and exports-from
+ * are this guard's: none is there for its effect alone (`forEffect`), since a bundler leaves
+ * out such an import with the module that makes it.
  *
  * The flag's reach is read from esbuild itself: each script of a flagged workspace imported
  * for its effects alone, and esbuild names each import it leaves out for the flag.
@@ -61,10 +62,12 @@ async function markedFree(scripts: readonly string[]): Promise<string[]> {
 }
 
 /**
- * Each import of `sources` (by path from `platform/`) there for its effect alone: one that
- * binds nothing (`import "x"`), or one that takes a module whole (`* as`, or a default)
- * from outside the flagged `src/`s (`workspaces`), whose import may be what it is for. A
- * module whole that cannot have one is let be: a JSON module, or a Node built-in.
+ * Each import or export-from of `sources` (by path from `platform/`) there for its effect
+ * alone: one that binds nothing at run time (`import "x"`, `import {} from`, `export {} from`,
+ * and one whose names are all types, which `verbatimModuleSyntax` keeps as `import {} from`),
+ * or one that takes a module whole (`* as`, a default, `export *`) from outside the flagged
+ * `src/`s (`workspaces`), whose import may be what it is for. A module whole that cannot have
+ * one is let be: a JSON module, or a Node built-in; so is one marked a type's, erased whole.
  */
 function forEffect(sources: ReadonlyMap<string, string>, workspaces: readonly string[]): string[] {
   const problems: string[] = [];
@@ -72,18 +75,38 @@ function forEffect(sources: ReadonlyMap<string, string>, workspaces: readonly st
     const file = parse(path, source);
     const report = reporter(file, problems);
     for (const statement of file.statements) {
-      if (!ts.isImportDeclaration(statement) || !ts.isStringLiteral(statement.moduleSpecifier)) {
+      let whole: boolean;
+      let binds: boolean;
+      if (ts.isImportDeclaration(statement)) {
+        const clause = statement.importClause;
+        if (clause?.isTypeOnly === true) {
+          continue;
+        }
+        const named = clause?.namedBindings;
+        whole = clause?.name !== undefined || (named !== undefined && ts.isNamespaceImport(named));
+        binds = whole || (named !== undefined && ts.isNamedImports(named)
+                          && named.elements.some((each) => !each.isTypeOnly));
+      } else if (ts.isExportDeclaration(statement) && statement.moduleSpecifier !== undefined) {
+        const clause = statement.exportClause;
+        if (statement.isTypeOnly) {
+          continue;
+        }
+        whole = clause === undefined || ts.isNamespaceExport(clause);
+        binds = whole || (clause !== undefined && ts.isNamedExports(clause)
+                          && clause.elements.some((each) => !each.isTypeOnly));
+      } else {
         continue;
       }
-      const clause = statement.importClause;
-      if (clause === undefined) {
+      if (!ts.isStringLiteral(statement.moduleSpecifier!)) {
+        report(statement, "an import of a module not named by a string");
+        continue;
+      }
+      if (!binds) {
         report(statement, "an import for its effect alone");
         continue;
       }
       const from = statement.moduleSpecifier.text;
       const target = from.startsWith(".") ? posix.join(dirname(path), from) : from;
-      const whole = !clause.isTypeOnly && (clause.name !== undefined
-        || (clause.namedBindings !== undefined && ts.isNamespaceImport(clause.namedBindings)));
       const json = statement.attributes?.elements.some((each) =>
         each.name.getText(file) === "type" && ts.isStringLiteral(each.value)
         && each.value.text === "json") === true;
@@ -118,16 +141,27 @@ describe("a workspace's side-effects flag", () => {
       .toEqual([]);
   });
 
-  it("finds an import for its effect alone, and lets be one that binds what it reads", () => {
+  it("finds an import or export-from for its effect alone, and lets be one that binds what it " +
+     "reads", () => {
     expect(forEffect(new Map([["w/src/a.ts", [
       'import { b } from "pkg";', 'import * as L from "./limits.ts";',
       'import raw from "../a.json" with { type: "json" };', 'import * as fs from "node:fs";',
       'import type * as T from "pkg";', 'import "./polyfill.ts";', 'import * as P from "pkg";',
-      'import D from "../../other/src/d.ts";',
+      'import D from "../../other/src/d.ts";', 'import {} from "./b.ts";',
+      'import { type T } from "pkg";', 'export {} from "pkg";', 'export { type U } from "./c.ts";',
+      'export * from "pkg";', 'export * as Q from "pkg";', 'export * from "./limits.ts";',
+      'export { c } from "pkg";', 'export type { V } from "pkg";', 'import type { W } from "pkg";',
+      'import D2, { type X } from "./x.ts";', 'export * as R from "./limits.ts";',
     ].join("\n")]]), ["w"])).toEqual([
       "w/src/a.ts:6: an import for its effect alone",
       "w/src/a.ts:7: pkg taken whole, from outside a flagged src/",
       "w/src/a.ts:8: ../../other/src/d.ts taken whole, from outside a flagged src/",
+      "w/src/a.ts:9: an import for its effect alone",
+      "w/src/a.ts:10: an import for its effect alone",
+      "w/src/a.ts:11: an import for its effect alone",
+      "w/src/a.ts:12: an import for its effect alone",
+      "w/src/a.ts:13: pkg taken whole, from outside a flagged src/",
+      "w/src/a.ts:14: pkg taken whole, from outside a flagged src/",
     ]);
   });
 });

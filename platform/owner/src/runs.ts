@@ -931,8 +931,14 @@ type ScheduleRow = {
   due_s: number | null;
 };
 
-/** A run not settled and placed: queued, running, or a device's away. */
-const LIVE = `state IN (${LIVE_STATES.map((state) => `'${state}'`).join(", ")})`;
+/**
+ * A run not settled and placed (queued, running, or a device's away), as SQL: built when
+ * asked, since its list's mapping is a call, which no module runs at load
+ * (`ci/kit/module-state.ts`).
+ */
+function liveState(): string {
+  return `state IN (${LIVE_STATES.map((state) => `'${state}'`).join(", ")})`;
+}
 /**
  * A live run whose heartbeat is still read: every live one but an away one, and one handed to
  * a vendor's own agent, which has none (its reply settles it).
@@ -1519,7 +1525,7 @@ export class Runs {
   /** How many runs are live at `place` (a device's away ones among them). A read. */
   #at(place: string): number {
     return this.#sql.exec<{ n: number }>(
-      `SELECT COUNT(*) AS n FROM runs WHERE place = ? AND ${LIVE}`, place).one().n;
+      `SELECT COUNT(*) AS n FROM runs WHERE place = ? AND ${liveState()}`, place).one().n;
   }
 
   /**
@@ -1541,7 +1547,8 @@ export class Runs {
 
   /** How many runs are live now. A read. */
   live(): number {
-    return this.#sql.exec<{ n: number }>(`SELECT COUNT(*) AS n FROM runs WHERE ${LIVE}`).one().n;
+    return this.#sql.exec<{ n: number }>(
+      `SELECT COUNT(*) AS n FROM runs WHERE ${liveState()}`).one().n;
   }
 
   // -- ADMISSION ---------------------------------------------------------------------
@@ -1832,8 +1839,8 @@ export class Runs {
     }
     return this.#sql.exec<RunRow>(
       "SELECT w.* FROM runs w WHERE w.state = 'waiting' AND NOT EXISTS (SELECT 1 FROM runs r " +
-        `WHERE r.conversation = w.conversation AND r.${LIVE}) AND NOT EXISTS (SELECT 1 FROM ` +
-        "runs e WHERE e.conversation = w.conversation AND e.state = 'waiting' " +
+        `WHERE r.conversation = w.conversation AND r.${liveState()}) AND NOT EXISTS ` +
+        "(SELECT 1 FROM runs e WHERE e.conversation = w.conversation AND e.state = 'waiting' " +
         "AND e.seq < w.seq) AND w.held IS NULL ORDER BY w.seq LIMIT 1").toArray()[0] ?? null;
   }
 
@@ -1923,7 +1930,8 @@ export class Runs {
   #handedTo(runId: string, parent: string, sender: string): RunRow | undefined {
     return this.#sql.exec<RunRow>(
       "SELECT r.* FROM runs r JOIN run_offers o ON o.run = r.id WHERE r.id = ? AND " +
-        `o.handed = ? AND r.place = ? AND r.${LIVE}`, runId, parent, `${MAIN_PLACE}${sender}`)
+        `o.handed = ? AND r.place = ? AND r.${liveState()}`, runId, parent,
+      `${MAIN_PLACE}${sender}`)
       .toArray()[0];
   }
 
@@ -1973,7 +1981,7 @@ export class Runs {
     let offered = 0;
     for (const row of this.#sql.exec<{ run: string; handed: string; place: string }>(
       "SELECT o.run, o.handed, r.place FROM run_offers o JOIN runs r ON r.id = o.run WHERE " +
-        `o.handed IS NOT NULL AND o.due <= ? AND r.${LIVE} ORDER BY o.due`, now).toArray()) {
+        `o.handed IS NOT NULL AND o.due <= ? AND r.${liveState()} ORDER BY o.due`, now).toArray()) {
       if (this.#host.withdraw(row.handed, mainOf(row.place)!, now)) {
         this.#unplace(row.run, null, null, null);
         this.#sql.exec("UPDATE run_offers SET handed = NULL WHERE run = ?", row.run);
@@ -2166,7 +2174,7 @@ export class Runs {
       throw new Refusal("no_conversation", NO_CONVERSATION);
     }
     const busy = this.#sql.exec(
-      `SELECT 1 FROM runs WHERE conversation = ? AND (${LIVE} OR (state = 'waiting' AND ` +
+      `SELECT 1 FROM runs WHERE conversation = ? AND (${liveState()} OR (state = 'waiting' AND ` +
         "seq < coalesce((SELECT seq FROM runs WHERE id = ?), 9223372036854775807)))",
       found.id, waiting).toArray().length > 0;
     return { ...found, busy };
@@ -2655,7 +2663,8 @@ export class Runs {
    */
   fenced(now: number): void {
     for (const { id, place } of this.#sql.exec<{ id: string; place: string }>(
-      `SELECT id, place FROM runs WHERE ${LIVE} AND (place GLOB ? OR place GLOB ?) ORDER BY seq`,
+      `SELECT id, place FROM runs WHERE ${liveState()} AND (place GLOB ? OR place GLOB ?) ` +
+        "ORDER BY seq",
       `${devicePlace("")}?*`, `${MAIN_PLACE}?*`).toArray()) {
       this.settle(id, "unknown", atDevice(place) ? DEVICE_REVOKED : "lost", null, now);
     }
@@ -2743,7 +2752,7 @@ export class Runs {
 
   /** The live run's grant, or null (none once it is cancelled or settled). A read. */
   grant(runId: string): RunGrant | null {
-    const row = this.#sql.exec<GrantRow>(`${GRANTS} WHERE g.run = ? AND r.${LIVE}`, runId)
+    const row = this.#sql.exec<GrantRow>(`${GRANTS} WHERE g.run = ? AND r.${liveState()}`, runId)
       .toArray()[0];
     return row === undefined ? null : grantOf(row);
   }
@@ -2757,7 +2766,7 @@ export class Runs {
     if (typeof runId !== "string" || !RUN_ID.test(runId) || secret === undefined) {
       return null;
     }
-    const row = this.#sql.exec<GrantRow>(`${GRANTS} WHERE g.run = ? AND r.${LIVE}`, runId)
+    const row = this.#sql.exec<GrantRow>(`${GRANTS} WHERE g.run = ? AND r.${liveState()}`, runId)
       .toArray()[0];
     return row !== undefined && row.secret === secret && row.lease_id === lease.lease_id
       && row.epoch === lease.epoch ? grantOf(row) : null;
@@ -2769,7 +2778,7 @@ export class Runs {
    */
   authorityStamp(client: string): Stamped | null {
     const row = this.#sql.exec<{ stamp: string }>(
-      `SELECT g.stamp FROM run_grants g JOIN runs r ON r.id = g.run WHERE r.${LIVE} ` +
+      `SELECT g.stamp FROM run_grants g JOIN runs r ON r.id = g.run WHERE r.${liveState()} ` +
         "AND r.client = ? AND g.stamp IS NOT NULL ORDER BY r.seq LIMIT 1", client).toArray()[0];
     return row === undefined ? null : JSON.parse(row.stamp) as Stamped;
   }
@@ -2777,7 +2786,7 @@ export class Runs {
   /** Whether `runId` is live under `lease`: the runner's own report of it. A read. */
   liveUnder(runId: unknown, lease: LiveLease): boolean {
     return typeof runId === "string" && RUN_ID.test(runId) && this.#sql.exec(
-      `SELECT 1 FROM runs WHERE id = ? AND ${LIVE} AND lease_id = ? AND epoch = ?`, runId,
+      `SELECT 1 FROM runs WHERE id = ? AND ${liveState()} AND lease_id = ? AND epoch = ?`, runId,
       lease.lease_id, lease.epoch).toArray().length === 1;
   }
 
@@ -2993,7 +3002,7 @@ export class Runs {
     // replayed, as an away run's is.
     const handed = this.#sql.exec<{ handed: string; place: string }>(
       "SELECT o.handed, r.place FROM run_offers o JOIN runs r ON r.id = o.run WHERE r.id = ? " +
-        `AND o.handed IS NOT NULL AND r.${LIVE}`, runId).toArray()[0];
+        `AND o.handed IS NOT NULL AND r.${liveState()}`, runId).toArray()[0];
     if (handed !== undefined) {
       this.settle(runId, this.#host.withdraw(handed.handed, mainOf(handed.place)!, now)
         ? "failed" : "unknown", "cancelled", null, now);
@@ -3007,7 +3016,7 @@ export class Runs {
       return null;
     }
     const live = this.#sql.exec<{ run: string }>(
-      `UPDATE runs SET cancel_requested = 1 WHERE id = ? AND ${LIVE} RETURNING id AS run`,
+      `UPDATE runs SET cancel_requested = 1 WHERE id = ? AND ${liveState()} RETURNING id AS run`,
       runId).toArray()[0];
     if (live === undefined) {
       return null;
@@ -3042,7 +3051,7 @@ export class Runs {
    */
   endPlace(place: string, code: string, now: number): string[] {
     const ended = this.#sql.exec<{ id: string }>(
-      `SELECT id FROM runs WHERE place = ? AND ${LIVE} ORDER BY seq`, place).toArray()
+      `SELECT id FROM runs WHERE place = ? AND ${liveState()} ORDER BY seq`, place).toArray()
       .map(({ id }) => id);
     for (const run of ended) {
       this.settle(run, "unknown", code, null, now);
@@ -3058,7 +3067,7 @@ export class Runs {
    */
   endLease(leaseId: string, code: string, now: number): string[] {
     const ended = this.#sql.exec<{ id: string }>(
-      `SELECT id FROM runs WHERE lease_id = ? AND ${LIVE} ORDER BY seq`, leaseId).toArray()
+      `SELECT id FROM runs WHERE lease_id = ? AND ${liveState()} ORDER BY seq`, leaseId).toArray()
       .map(({ id }) => id);
     for (const run of ended) {
       this.settle(run, "failed", code, null, now);
@@ -3068,7 +3077,7 @@ export class Runs {
 
   /** Every live run's id. A read. */
   liveRuns(): string[] {
-    return this.#sql.exec<{ id: string }>(`SELECT id FROM runs WHERE ${LIVE} ORDER BY seq`)
+    return this.#sql.exec<{ id: string }>(`SELECT id FROM runs WHERE ${liveState()} ORDER BY seq`)
       .toArray().map(({ id }) => id);
   }
 
@@ -3077,7 +3086,7 @@ export class Runs {
    * minted with its one epoch (`files.ts` `sandboxLease`), so the id alone names it. A read.
    */
   holds(leaseId: string): boolean {
-    return this.#sql.exec(`SELECT 1 FROM runs WHERE lease_id = ? AND ${LIVE}`, leaseId)
+    return this.#sql.exec(`SELECT 1 FROM runs WHERE lease_id = ? AND ${liveState()}`, leaseId)
       .toArray().length > 0;
   }
 
@@ -3161,14 +3170,14 @@ export class Runs {
   /** The agents of an outside client's live runs: what its sandbox always reads. A read. */
   liveAgents(client: string): string[] {
     return this.#sql.exec<{ agent: string }>(
-      `SELECT DISTINCT agent FROM runs WHERE client = ? AND ${LIVE} ORDER BY agent`, client)
+      `SELECT DISTINCT agent FROM runs WHERE client = ? AND ${liveState()} ORDER BY agent`, client)
       .toArray().map((row) => row.agent);
   }
 
   /** The conversation's live runs, oldest first. A read. */
   liveIn(conversation: string): string[] {
     return this.#sql.exec<{ id: string }>(
-      `SELECT id FROM runs WHERE conversation = ? AND ${LIVE} ORDER BY seq`, conversation)
+      `SELECT id FROM runs WHERE conversation = ? AND ${liveState()} ORDER BY seq`, conversation)
       .toArray().map((row) => row.id);
   }
 
@@ -3280,7 +3289,8 @@ export class Runs {
     const place = devicePlace(device);
     const kept = new Map(held.map((run) => [run.run_id, run.epoch]));
     const live = this.#sql.exec<{ id: string; epoch: number; cancel_requested: number }>(
-      `SELECT id, epoch, cancel_requested FROM runs WHERE place = ? AND ${LIVE} ORDER BY seq`,
+      `SELECT id, epoch, cancel_requested FROM runs WHERE place = ? AND ${liveState()} ` +
+        "ORDER BY seq",
       place).toArray();
     for (const run of live) {
       if (run.cancel_requested === 1 && kept.get(run.id) === run.epoch) {
@@ -3312,7 +3322,7 @@ export class Runs {
       LiveLease | null {
     const row = this.#sql.exec<{ lease_id: string; epoch: number; beat_at: number }>(
       "SELECT r.lease_id, r.epoch, r.beat_at FROM runs r JOIN run_grants g ON g.run = r.id " +
-        `WHERE r.place = ? AND r.${LIVE} AND g.secret = ? AND (? IS NULL OR r.id = ?)`,
+        `WHERE r.place = ? AND r.${liveState()} AND g.secret = ? AND (? IS NULL OR r.id = ?)`,
       devicePlace(device), secret, runId, runId).toArray()[0];
     return row === undefined ? null
       : { authority: OWNER, lease_id: row.lease_id, epoch: row.epoch,
@@ -3424,7 +3434,7 @@ export class Runs {
     // A handed run is looked at again at its due, to offer it on if its mail is unread.
     const offered = this.#sql.exec<{ at: number | null }>(
       "SELECT MIN(o.due) AS at FROM run_offers o JOIN runs r ON r.id = o.run WHERE o.handed IS " +
-        `NOT NULL AND r.${LIVE}`).one().at;
+        `NOT NULL AND r.${liveState()}`).one().at;
     if (offered !== null) {
       times.push(Math.max(now, offered));
     }

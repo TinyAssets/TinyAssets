@@ -100,7 +100,7 @@ import { CLIENT_WRITER, CLIENTS, INDEX_BYTES } from "./manifest";
 import { OWNER, scopeOf } from "./authority";
 import { refuseErasing } from "./erasure";
 import { heldGenerations } from "./restore";
-import { AGENTS_OWNER_ONLY, ownersOnly } from "./paths";
+import { agentsOwnerOnly, ownersOnly } from "./paths";
 import {
   ancestors, isRoot, MAX_NAME_BYTES, nameOf, parentOf, storedPath, unportable, within, WORKSPACE,
 } from "../../contract/src/paths";
@@ -2613,7 +2613,7 @@ export class Files {
           }
           seen.add(path);
           if (!trees && ownersOnly(path)) {
-            throw new Refusal("refused", AGENTS_OWNER_ONLY);
+            throw new Refusal("refused", agentsOwnerOnly());
           }
           const outcome = this.#syncOp(op, path, epoch, writer, now);
           if (op["op"] !== "remove") {
@@ -3401,13 +3401,13 @@ export function ownersTree(o: FilesDoorNeeds, binding: Binding, account: Account
   if (account.run !== null) {
     const stamp = account.run.stamp;
     if (stamp !== null && !o.grants.full(stamp.client)) {
-      throw new Refusal("refused", AGENTS_OWNER_ONLY);
+      throw new Refusal("refused", agentsOwnerOnly());
     }
     return;
   }
   if (account.origin !== null) {
     if (account.grant?.mode !== "full") {
-      throw new Refusal("refused", AGENTS_OWNER_ONLY);
+      throw new Refusal("refused", agentsOwnerOnly());
     }
     return;
   }

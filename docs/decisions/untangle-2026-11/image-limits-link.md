@@ -107,6 +107,71 @@ without `./` matches at any depth (`*.ts` matched every file); a `!` pattern neg
    of each flagged workspace's scripts it marks free (each imported for its effects alone, as a
    module that has one) and holds that set to `src/` exactly: no copy of the glob rules.
 
+### The hold made total (review 6167b)
+
+The module-state rule read a value's outer kind and passed what was under it: a template's
+spans (`${f()}` passed), a computed key, a regex's or a symbol's text, a class's heritage
+(`extends mixin()`) and computed member names, and decorators. The import rule read "binds
+nothing" as "no import clause", so `import {} from`, an import of types alone (which
+`verbatimModuleSyntax` keeps as `import {} from`) and every `export ... from` passed. Two
+shapes were researched.
+
+1. **No flag, each module written so esbuild drops it unaided.** Measured at 36598e4d6 with
+   the flag taken off a scratch copy, building as `sandbox/build/bundle.mjs` does: the hooks
+   kept 20 more modules (32,958 bytes: 74 `Object.freeze` calls, 16 arithmetic, 12
+   `new RegExp`, 1 template), the runner 5 (1,248 bytes), the install 5 (16,198 bytes: 24
+   arithmetic, 10 `Object.freeze`, 6 `new RegExp`, 1 template). A call takes
+   `/* @__PURE__ */`, but arithmetic takes nothing: esbuild keeps `12 * 1024 * 1024` unread,
+   and folds it only with `minifySyntax` and only in a module that imports nothing
+   (`limits.ts` imports `ids.ts`, so its derived limits stay). Dropping them unaided means
+   writing each derived limit as a literal copy of its arithmetic, a copy of a value the
+   untangle skill forbids. Rejected.
+2. **Chosen: the flag stays, the hold default-deny and total.** The rule reads a top level
+   through three tables, `STATEMENTS`, `EXPRESSIONS` and `MEMBERS` (a literal's or a class's),
+   each naming every kind TypeScript has there as allowed, refused or read further;
+   `module-state.test.ts` enumerates TypeScript's runs of kinds (statements `Block` to
+   `MissingDeclaration`; expressions, literals, JSX and the tokens that stand as one; the
+   parser's object-literal and class members) and holds that each table names each, so a kind
+   no one has read is refused. Where a value is made a primitive (a template's spans,
+   arithmetic, comparison, a computed key, `Symbol`'s description, a regex's text) it must be
+   one already, read back through `const`s, frozen records' fields and imports from another
+   `src/` to its literal (the rule reads all `src/` together for that), or a JSON module's data,
+   which only the built-ins' `toString` makes one. No literal holds `toString`, `valueOf`,
+   `Symbol.toPrimitive`, `__proto__` or a getter; a computed key whose text the source does not
+   show may hold only a primitive; `Object`, `RegExp` and `Symbol` must be the built-ins. A
+   class extends a name alone, has no decorator, static block, static hook, or static that is
+   not readonly. A pattern (`const { a } = X`) is refused: it reads what it takes apart. The
+   import rule refuses an import or an export-from whose run-time bindings are empty and puts
+   `export *` and `export * as` through the whole-module check.
+
+The hold found four texts built by a call at load, which the old rule's unread template spans
+had passed; each is now a function that builds it when said: `outsideHostWords()`
+(`contract/src/egress-scope.ts`, a list's `slice` and `join`), `codeComputeLimit()`
+(`owner/src/codemode.ts`, a number's `toLocaleString`), `agentsOwnerOnly()`
+(`owner/src/paths.ts`, a `join`) and `liveState()` (`owner/src/runs.ts`, a `map` and a
+`join`). Every other value in every `src/` already held.
+
+Each way found to run code at load past the rule, by trying, is a "sees code run at load" case
+in `module-state.test.ts` (69), or a self-check case of the cross-file read or of `forEffect`:
+template spans, computed keys, regex and symbol texts that call; a coerced name from a
+package, an unattributed JSON import, a frozen record, a function or a class; a field read
+past a spread; `+`, `-`, `==` and arithmetic on such; `extends mixin()` and
+`extends Base.Inner`; computed member names; decorators on a class, a member, a parameter;
+static `toString`, `valueOf` and `[Symbol.toPrimitive]`, and a static computed key that may
+name one; compound and logical assignment, `in`, `instanceof`; a literal's hook, getter,
+setter, `__proto__`, or unseen key on a function; a shadowed `Object`, `RegExp` or `Symbol`, and
+optional calls of `Object.freeze`; a spread of an import from a package or of a value made by
+a call, a list's spread; destructuring; a tagged template, `void`, `typeof`, a conditional,
+`import()`, a class expression with a static block, a const enum member made by a call,
+`export default` of a call or of a getter's record, `import x = require()`, a namespace,
+`using`, a label; and from another module: a name it took from a package, a class, a function,
+a record's field of a package's value, a re-export from a package, a file outside `src/`, and
+a cycle. What a source's text cannot show stays outside the rule, said in its header: a value
+that throws at load (a BigInt mixed with a number, a regex text that does not parse, a symbol
+made into text, a `const` read before it is bound), what a class from outside `src/` runs when
+one extends it (a getter on its `prototype`; a class is never made a primitive), and a built-in
+changed before load by code outside every `src/`.
+
 ## Problems found (untangle step 2), with the fix above each
 
 - **The contract's and the sources' packages say their `src/` modules do nothing on import**
@@ -117,6 +182,11 @@ without `./` matches at any depth (`*.ts` matched every file); a `!` pattern neg
     `schema.ts`'s `VENDOR_KEYS`, none read: a new refusal code moved the image.
   - `engines.ts` said the image's tag follows the install's code and its records alone, and
     `template.test.ts` held that for the records only; nothing held it for the contract.
+  - The module-state rule passed what was under a value's outer kind, and the import rule
+    every import with a clause and every export-from (review 6167b): both now read every part,
+    by tables of every kind, and refuse what they have not read.
+  - Four texts in `src/` were built by a call at load (`OUTSIDE_HOST_WORDS`,
+    `CODE_COMPUTE_LIMIT`, `AGENTS_OWNER_ONLY`, `runs.ts`'s `LIVE`); each is a function now.
 - **The lease's life and heartbeat are `contract/src/lease.ts`'s.**
   - `spawn.ts`'s one read of a limit took in `limits.ts` whole, its 24 arithmetic exports
     with it: Found 5.
@@ -135,9 +205,18 @@ without `./` matches at any depth (`*.ts` matched every file); a `!` pattern neg
   imports, unchanged.
 - `platform/ci/guards/side-effects.test.ts`: the contract and the sources carry the flag;
   the module-state rule exempts nothing of a workspace that does; and esbuild marks free each
-  such workspace's `src/` scripts and no other script of it; and no import in a flagged `src/`
-  is there for its effect alone (one that binds nothing, or a whole module from outside the
-  flagged `src/`s, but a JSON module or a Node built-in).
+  such workspace's `src/` scripts and no other script of it; and no import or export-from in a
+  flagged `src/` is there for its effect alone (one that binds nothing at run time, or a whole
+  module from outside the flagged `src/`s, but a JSON module or a Node built-in).
+- `platform/ci/kit/module-state.ts`: the rule reads each top level by `STATEMENTS`,
+  `EXPRESSIONS` and `MEMBERS`, every part of each value, and every `src/` together for a name
+  another made (above); `ci/guards/module-state.test.ts` holds that the tables name every kind
+  and sees each way found to run code at load.
+- `outsideHostWords()` (`contract/src/egress-scope.ts`, read by `doors/src/connect.ts`),
+  `codeComputeLimit()` (`owner/src/codemode.ts`), `agentsOwnerOnly()` (`owner/src/paths.ts`,
+  read by `files.ts`) and `liveState()` (`owner/src/runs.ts`), each built when said; the
+  limits audit drops `OUTSIDE_HOST_WORDS`'s row (no number in it at load) and the owner-object
+  spec names `agentsOwnerOnly`.
 - `platform/sandbox/guards/template.test.ts`: the install's bundle carries what it reads of
   the contract and nothing else of a module its imports reach (an unread arithmetic limit in
   `limits.ts` and an unread frozen table in `refusal.ts` leave its bytes as they were; a new

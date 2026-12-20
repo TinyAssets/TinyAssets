@@ -16,7 +16,7 @@ import { INDEX_BYTES } from "../src/manifest";
 import { PACKAGE_MANIFEST_MAX } from "../../contract/src/agent-definition";
 import { BATCH_BYTES, CHUNK_BYTES, MAX_PATH_BYTES } from "../../contract/src/limits";
 import { carried } from "../src/starter-package";
-import { AGENTS_OWNER_ONLY } from "../src/paths";
+import { agentsOwnerOnly } from "../src/paths";
 import { MUSE, rig, type Rig } from "./ledger-support";
 import { crowd, failure, inFiles, setFiles } from "./support";
 
@@ -174,7 +174,7 @@ describe("a package's install", () => {
       scopes: [{ agent: "main", capability: "write_files" }],
       expected_revision: row!.revision, name: "" });
     expect((await failure(() => install(r, MAIN, "other", client))).message)
-      .toBe(AGENTS_OWNER_ONLY);
+      .toBe(agentsOwnerOnly());
     expect(await stat(r, "/workspace/agents/other")).toBeNull();
   });
 });
