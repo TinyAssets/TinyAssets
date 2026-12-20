@@ -48,7 +48,7 @@ import { fileDigest, MANIFEST, type Manifest, PROVEN } from "./proof.ts";
 import { type MacSigning, RELEASE_BUNDLE, RELEASE_JSON } from "./release.ts";
 import {
   type Account, entitlementsPlist, installSystem, rootEnv, RUNTIME_ENTITLEMENTS, SERVICE,
-  serviceTool, signedPieces,
+  serviceTool, type SignedInstall, signedPieces,
 } from "./system.ts";
 
 /** What the installer installs, from where, for whom. */
@@ -210,7 +210,7 @@ async function written(o: InstallOptions): Promise<void> {
   // its fingerprint is in place for the owner to read (`helper/identity.ts`).
   helperIdentity(o.state);
   if (o.service && signing?.kind === "developer-id") {
-    signedService(o, system.service);
+    signedService(o.root, o.user.uid, system.signed!, system.service);
   } else if (o.service) {
     // Root's, 0644: launchd loads a daemon's file only if no group or other may write it.
     const { file, text, stop, start } = system.service;
@@ -233,38 +233,51 @@ async function written(o: InstallOptions): Promise<void> {
 
 /**
  * The helper's daemon on Developer ID's path (macOS): the dev path's legacy daemon, which
- * holds the same label, booted out and its file gone; the bundle's daemon registered by the
- * user who asked, in their own session (`SMAppService`, as Apple's package sample registers
- * one), and Login Items opened for its approval if it waits on one; and restarted on the
- * install's new files if it runs already. Neither the registration nor the restart fails the
- * install: until the daemon is approved no helper answers, which the app's Install button
- * offers again (`app/install.ts`), and nothing runs ruled here meanwhile.
+ * holds the same label, stopped if it is loaded and its file gone; the bundle's daemon
+ * registered by `uid`, the user who asked, in their own session (`SMAppService`, as Apple's
+ * package sample registers one), by the system's commands (`signed`). Registered and enabled,
+ * it is restarted on the install's new files; awaiting an administrator's approval, Login
+ * Items is opened for it, the one outcome that does not fail the install: no helper answers
+ * until then, which the app's Install button asks again (`app/install.ts`), and nothing runs
+ * ruled here meanwhile. Any other outcome, and any command that fails (`launchctl asuser`,
+ * `sudo`, the stop, the restart), throws, naming it (Fact 8). Its state, `enabled` or
+ * `requires-approval`.
  */
-function signedService(o: InstallOptions, legacy: { readonly file: string;
-                                                    readonly stop: readonly string[] | null }):
-    void {
-  const system = installSystem();
+export function signedService(root: string, uid: number, signed: SignedInstall,
+                              legacy: { readonly file: string;
+                                        readonly stop: readonly string[] | null }): string {
   // Only where the legacy file is there: the label is the bundle's daemon's too, which an
   // update finds running and restarts below.
   if (existsSync(legacy.file)) {
-    if (legacy.stop !== null) {
-      spawnSync(legacy.stop[0]!, legacy.stop.slice(1), { stdio: "ignore", env: rootEnv() });
+    const loaded = spawnSync(signed.loaded[0]!, signed.loaded.slice(1),
+                             { stdio: "ignore", env: rootEnv() });
+    if (loaded.status === 0 && legacy.stop !== null) {
+      rooted(legacy.stop, `the legacy helper daemon (${legacy.file}) could not be stopped`);
     }
     rmSync(legacy.file, { force: true });
   }
-  const tool = serviceTool(o.root);
   const as = (verb: string) => {
-    const argv = system.signed!.asUser(o.user.uid, [tool, verb]);
-    return spawnSync(argv[0]!, argv.slice(1), { encoding: "utf8", env: rootEnv() });
+    const argv = signed.asUser(uid, [serviceTool(root), verb]);
+    const done = spawnSync(argv[0]!, argv.slice(1), { encoding: "utf8", env: rootEnv() });
+    return { argv, status: done.status, state: (done.stdout ?? "").trim(),
+             why: (done.stderr ?? "").trim() || done.error?.message || `status ${done.status}` };
   };
   const registered = as("register");
-  console.log(`the helper's daemon (${SERVICE.bundle}): ${(registered.stdout ?? "").trim()
-    || (registered.stderr ?? "").trim() || `status ${registered.status}`}`);
-  if ((registered.stdout ?? "").trim() !== "enabled") {
-    as("approve");
-    console.log("allow TinyAssets in System Settings > General > Login Items, or choose " +
-                "Install the protected copy in the TinyAssets app, which asks again");
+  console.log(`the helper's daemon (${SERVICE.bundle}): ${registered.state || registered.why}`);
+  if (registered.status === 2 && registered.state === "requires-approval") {
+    const opened = as("approve");
+    console.log(opened.status === 0
+      ? "allow TinyAssets in System Settings > General > Login Items, or choose Install the " +
+        "protected copy in the TinyAssets app, which asks again"
+      : `Login Items did not open (${opened.why}): open System Settings > General > Login ` +
+        "Items and allow TinyAssets");
+    return registered.state;
   }
-  const restart = system.signed!.restart;
-  spawnSync(restart[0]!, restart.slice(1), { stdio: "ignore", env: rootEnv() });
+  if (registered.status !== 0 || registered.state !== "enabled") {
+    throw new Error(`the helper's daemon was not registered (${
+      registered.argv.slice(0, 2).join(" ")} … register: ${registered.state || "no state"}, ${
+      registered.why})`);
+  }
+  rooted(signed.restart, "the helper's daemon could not be restarted on the new install");
+  return registered.state;
 }

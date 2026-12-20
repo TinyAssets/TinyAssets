@@ -186,7 +186,7 @@ describe("a release's manifest", () => {
     expect(() => macSigning(mixed, "darwin-arm64")).toThrow(/is not one kind of signature/);
     const { [service]: _, ...one } = signedAs("developer-id");
     expect(() => macSigning(releaseOf(manifest(1, files, one, team)), "darwin-arm64"))
-      .toThrow(`TinyAssets-Helper-darwin-arm64.zip none`);
+      .toThrow(`${service} none`);
   });
 
   it("is installed on a Mac only where its kind is one the installer accepts: a release's " +
@@ -211,7 +211,8 @@ describe("a release fetched", () => {
   it("stages each file it names, checked, and nothing else", async () => {
     const one = await attested(1);
     const staged = await fetchRelease({ base: BASE, version: 1, trustedRoot: sigstore.trustedRoot,
-                                        installed: null, staging: dir, get: at(one) });
+                                        installed: null, staging: dir, get: at(one),
+                                        system: "linux-x64" });
     expect([staged.release.version, staged.json, staged.bundle])
       .toEqual([1, one.json, one.bundle]);
     expect(readFileSync(join(dir, "notes.txt"), "utf8")).toBe("{}\n");
@@ -251,7 +252,7 @@ describe("a release fetched", () => {
     for (const [get, version, installed, why] of tries) {
       const staging = mkdtempSync(join(dir, "s-"));
       await expect(fetchRelease({ base: BASE, version, trustedRoot: sigstore.trustedRoot,
-                                  installed, staging, get }))
+                                  installed, staging, get, system: "linux-x64" }))
         .rejects.toThrow(why);
     }
   });
@@ -260,7 +261,8 @@ describe("a release fetched", () => {
     const one = await attested(1);
     const fetching = (get: typeof fetch, deadline?: () => AbortSignal) => fetchRelease({
       base: BASE, version: 1, trustedRoot: sigstore.trustedRoot, installed: null,
-      staging: mkdtempSync(join(dir, "s-")), get, ...deadline === undefined ? {} : { deadline } });
+      system: "linux-x64", staging: mkdtempSync(join(dir, "s-")), get,
+      ...deadline === undefined ? {} : { deadline } });
     // A file longer than the size its attested manifest gives it: cut off there.
     await expect(fetching(at(one, { ...FILES, "helper.mjs": `${FILES["helper.mjs"]}more` })))
       .rejects.toThrow(`${BASE}/helper.mjs sent more than the ${

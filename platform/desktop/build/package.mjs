@@ -11,7 +11,7 @@
 //
 //   node desktop/build/package.mjs --version <n> --system darwin-arm64|darwin-x64 --out <dir>
 //
-// writes `<dir>/TinyAssets.app` and `<dir>/TinyAssets Helper.app`, `<dir>` emptied first.
+// writes `<dir>/TinyAssets.app` and `<dir>/<SERVICE.bundle>`, `<dir>` emptied first.
 import { mkdtempSync, realpathSync, renameSync, rmSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";

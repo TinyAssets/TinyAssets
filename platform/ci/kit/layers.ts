@@ -292,7 +292,7 @@ export const LAYERS: readonly Layer[] = Object.freeze([
     // (`device-install-macos-signed.md`), the service bundle: its names, its daemon's plist,
     // the install's paths its tool is built with, and the Team ID's shape; the names of each
     // Mac's code in a release, its signing record and its installer package, which holds the
-    // release's installer.
+    // release's installer and is signed only by the team the built release's manifest names.
     name: "the desktop's build",
     files: ["platform/desktop/build/**", ...NOT_TESTS],
     may: ["platform/desktop/build/**", "platform/desktop/app/runner-bundle.ts",
@@ -303,6 +303,7 @@ export const LAYERS: readonly Layer[] = Object.freeze([
                                                        "TREE_NODE"],
              "platform/desktop/install/release.ts": ["APP_SYSTEMS", "appFile", "INSTALL_PKG",
                                                      "INSTALLER_SCRIPT", "macFiles",
+                                                     "RELEASE_JSON", "releaseOf",
                                                      "signedRecord"],
              "platform/desktop/install/proof.ts": ["PROVEN"],
              "platform/desktop/install/runtime.ts": ["NODE_RELEASE", "nodeSystem",

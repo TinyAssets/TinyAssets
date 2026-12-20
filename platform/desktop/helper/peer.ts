@@ -15,17 +15,26 @@ import { rootEnv } from "../install/system.ts";
 /** Whether a connection may be served: null, or why not. */
 export type ClientCheck = (socket: Socket) => Promise<string | null>;
 
+/**
+ * How long a peer check may take before its process is killed and the connection refused:
+ * reading a token and checking a signature takes milliseconds, so this bounds only a tool
+ * that hangs, which would otherwise hold its connection and its process for good.
+ */
+export const PEER_CHECK_MS = 3_000;
+
 /** The check of each connection's peer against `requirement`, by `tool`'s `peer`. */
 export function signedClient(tool: string, requirement: string): ClientCheck {
   return (socket) => new Promise((resolve) => {
     const child = spawn(tool, ["peer", requirement],
-                        { stdio: ["ignore", "ignore", "pipe", socket], env: rootEnv() });
+                        { stdio: ["ignore", "ignore", "pipe", socket], env: rootEnv(),
+                          timeout: PEER_CHECK_MS, killSignal: "SIGKILL" });
     let said = "";
     child.stderr!.setEncoding("utf8").on("data", (chunk: string) => {
       said += chunk;
     });
     child.once("error", (error) => resolve(`${tool} did not run: ${error.message}`));
-    child.once("close", (status) => resolve(status === 0 ? null
-      : said.trim() || `${tool} peer exited ${status}`));
+    child.once("close", (status, signal) => resolve(status === 0 ? null
+      : signal !== null ? `${tool} peer did not answer within ${PEER_CHECK_MS} ms (${signal})`
+        : said.trim() || `${tool} peer exited ${status}`));
   });
 }

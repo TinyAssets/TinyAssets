@@ -1,4 +1,4 @@
-// The one tool of the protected install's service bundle, `TinyAssets Helper.app`
+// The one tool of the protected install's service bundle
 // (`docs/decisions/untangle-2026-11/device-install-macos-signed.md`; `install/system.ts`
 // `SERVICE`), its bundle's main executable, so `SMAppService` finds the daemon's plist in this
 // bundle. Built on a Mac by `service.mjs`, which names the install's paths (`TA_ROOT`,

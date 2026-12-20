@@ -24,7 +24,7 @@
 //   node desktop/build/sign-app.mjs --kind developer-id --system darwin-arm64 \
 //     --packaged <dir> --out <dir>
 //
-// signs `<packaged>/TinyAssets.app` and `<packaged>/TinyAssets Helper.app` in place and writes
+// signs `<packaged>/TinyAssets.app` and `<packaged>/<SERVICE.bundle>` in place and writes
 // what the release takes of them into `<out>`, reading the kind's secrets from the environment
 // by the names `SIGNING` gives them.
 import { spawnSync } from "node:child_process";

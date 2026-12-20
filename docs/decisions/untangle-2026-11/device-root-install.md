@@ -1032,7 +1032,7 @@ Its first passing run (job 143081816955, on `macos-15`) answered §14's unprobed
   It was built in `untangle/device-install-macos-signed`, ahead of the certificates, so the
   release is one dispatch once they are stored: the release's `TinyAssets-Install.pkg`, signed
   by the Developer ID Installer identity, notarized and stapled (`sign-install`); the service
-  bundle `TinyAssets Helper.app`, its `SMAppService` daemon's plist
+  bundle `TinyAssets Service.app`, its `SMAppService` daemon's plist
   inside, registered by the user and approved in Login Items; the helper serving only the app
   its Team ID signs, by the bundle's tool reading `LOCAL_PEERTOKEN`; the runtime the app's own
   Developer ID Node; and each Mac file's `signing` in `release.json`, with its Team ID, a

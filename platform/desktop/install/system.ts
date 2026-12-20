@@ -140,6 +140,8 @@ export interface SignedInstall {
   readonly asUser: (uid: number, argv: readonly string[]) => readonly string[];
   /** The command restarting the service once it is registered and approved. */
   readonly restart: readonly string[];
+  /** The command that succeeds only while a job of the service's label is loaded. */
+  readonly loaded: readonly string[];
 }
 
 /**
@@ -168,10 +170,11 @@ export const APP_BUNDLE_ID = "io.tinyassets.desktop";
  * in the install's root, as Apple's own package sample installs one: its name, its id, and its
  * one tool (`build/service.m`), which registers the helper's daemon (`SMAppService`, its plist
  * in this bundle, `serviceDaemon`), says its state, opens Login Items for its approval, checks
- * a client's signature, and runs as that daemon.
+ * a client's signature, and runs as that daemon. Its name is not `<product> Helper`, which
+ * names Electron's own helper apps in the app's `Contents/Frameworks`.
  */
 export const SERVICE = Object.freeze({
-  bundle: "TinyAssets Helper.app",
+  bundle: "TinyAssets Service.app",
   id: "io.tinyassets.helper",
   tool: "tinyassets-service",
 });
@@ -485,6 +488,7 @@ const MACOS: InstallSystem = {
     asUser: (uid, argv) => ["launchctl", "asuser", String(uid), "sudo", "-u", `#${uid}`, "--",
                             ...argv],
     restart: ["launchctl", "kickstart", "-k", `system/${DAEMON_LABEL}`],
+    loaded: ["launchctl", "print", `system/${DAEMON_LABEL}`],
   },
 };
 

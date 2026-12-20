@@ -35,9 +35,13 @@ const { POSTINSTALL, signInstall } = await import(join(BUILD, "sign-install.mjs"
   signInstall: (o: { kind: string; version: string; release: string; out: string;
                      env: Record<string, string | undefined> }) => string;
 };
-const { SIGNING } = await import(join(BUILD, "mac.mjs")) as {
+const { PRODUCT, SIGNING } = await import(join(BUILD, "mac.mjs")) as {
+  PRODUCT: string;
   SIGNING: Record<string, { environment: string | null;
                             secrets: Record<string, string> | null }>;
+};
+const { SERVICE } = await import(join(BUILD, "..", "install", "system.ts")) as {
+  SERVICE: { bundle: string };
 };
 
 const SECRETS = SIGNING["developer-id"]!.secrets!;
@@ -68,7 +72,7 @@ esac`,
   list-keychains) [ "$3" = "-s" ] \\
     || echo '    "/Users/runner/Library/Keychains/login.keychain-db"' ;;
   find-identity) [ "$STUB_INSTALLER" = none ] \\
-    || echo '  1) 0A1B "Developer ID Installer: T (TEAM123456)"'
+    || echo "  1) 0A1B \\"Developer ID Installer: T (\${STUB_INSTALLER:-TEAM123456})\\""
     echo '  2) 2C3D "Developer ID Application: T (TEAM123456)"' ;;
   import) if [ "$STUB_FAIL" = certificate ]; then
       echo "security: SecKeychainItemImport: MAC verification failed" >&2; exit 1
@@ -140,7 +144,7 @@ beforeEach(() => {
   // The app as packaged: its main executable and the pinned Node, each Mach-O; and the service
   // bundle beside it, its tool Mach-O.
   packaged = join(root, "packaged");
-  const service = join(packaged, "TinyAssets Helper.app", "Contents");
+  const service = join(packaged, SERVICE.bundle, "Contents");
   mkdirSync(join(contents(), "MacOS"), { recursive: true });
   mkdirSync(join(contents(), "Helpers"));
   mkdirSync(join(service, "MacOS"), { recursive: true });
@@ -155,6 +159,13 @@ beforeEach(() => {
 afterEach(() => {
   vi.unstubAllEnvs();
   rmSync(root, { recursive: true, force: true });
+});
+
+describe("the service bundle's name", () => {
+  it("is none of Electron's own helper apps' (`<product> Helper`, with or without a kind)", () => {
+    expect(SERVICE.bundle.endsWith(".app")).toBe(true);
+    expect(SERVICE.bundle.startsWith(`${PRODUCT} Helper`)).toBe(false);
+  });
 });
 
 describe("the release's signer", () => {
@@ -180,8 +191,8 @@ describe("the release's signer", () => {
     // The app's three pieces, then the service's tool and its bundle, which has no entitlements.
     expect(signing).toHaveLength(5);
     expect(signing.slice(3).map((call) => call.at(-1)!.slice(root.length))).toEqual(
-      ["/packaged/TinyAssets Helper.app/Contents/MacOS/tinyassets-service",
-       "/packaged/TinyAssets Helper.app"]);
+      [`/packaged/${SERVICE.bundle}/Contents/MacOS/tinyassets-service`,
+       `/packaged/${SERVICE.bundle}`]);
     expect(signing.slice(3).flat()).not.toContain("--entitlements");
     for (const call of signing) {
       expect(call.slice(1, 5)).toEqual(["--sign", "Developer ID Application", "--keychain",
@@ -198,7 +209,7 @@ describe("the release's signer", () => {
     expect(readFileSync(zip, "utf8")).toContain("TinyAssets.app/Contents/stapled");
     const files = macFiles("darwin-arm64");
     expect(readFileSync(join(out, files.service), "utf8"))
-      .toContain("TinyAssets Helper.app/Contents/stapled");
+      .toContain(`${SERVICE.bundle}/Contents/stapled`);
     // The install's runtime is the app's own signed Node, its signature in the file.
     expect(readFileSync(join(out, files.runtime)))
       .toEqual(readFileSync(join(contents(), "Helpers", "node")));
@@ -273,7 +284,7 @@ describe("the release's signer", () => {
     vi.stubEnv("STUB_TEAM", "TeamIdentifier=not set");
     expect(signed("developer-id", given())).toMatch(/names no Team ID/);
     expect(existsSync(out)).toBe(false);
-    rmSync(join(packaged, "TinyAssets Helper.app", "Contents", "MacOS", "tinyassets-service"));
+    rmSync(join(packaged, SERVICE.bundle, "Contents", "MacOS", "tinyassets-service"));
     expect(signed("ad-hoc", {})).toMatch(/no code is at .*tinyassets-service/);
     expect(existsSync(out)).toBe(false);
   });
@@ -285,7 +296,18 @@ describe("the Mac's installer package's signer", () => {
     release = join(root, "release");
     mkdirSync(release);
     writeFileSync(join(release, "tinyassets-install"), "#!/bin/sh\necho the installer\n");
+    built("TEAM123456");
   });
+
+  /** The built release's manifest beside its installer, its code signed by `team`'s. */
+  function built(team: string | null): void {
+    writeFileSync(join(release, "release.json"), JSON.stringify({
+      format: 1, version: 7,
+      files: { "TinyAssets-Runtime-darwin-arm64.zip": {
+        size: 1, sha256: "0".repeat(64), signing: team === null ? "ad-hoc" : "developer-id" } },
+      ...team === null ? {} : { team },
+      node: { version: "v22.0.0", tarballs: {} } }));
+  }
 
   /** `signInstall` for `kind` with `env`: its failure's message, or null. */
   function packaged(kind: string, env: Record<string, string>): string | null {
@@ -346,6 +368,23 @@ describe("the Mac's installer package's signer", () => {
     vi.stubEnv("STUB_INSTALLER", "");
     vi.stubEnv("STUB_SPCTL", "source=Developer ID");
     expect(packaged("developer-id", given())).toMatch(/not assess .*TinyAssets-Install.pkg/);
+    expect(existsSync(join(out, "TinyAssets-Install.pkg"))).toBe(false);
+  });
+
+  it("refuses a certificate whose Installer identity is another team's than the release's, " +
+     "and a release that names no team, naming each", () => {
+    vi.stubEnv("STUB_INSTALLER", "OTHER12345");
+    expect(packaged("developer-id", given()))
+      .toBe(`${SECRETS.certificate}'s Developer ID Installer identity is team OTHER12345's, ` +
+            "not the release's (TEAM123456), so the installer package is not signed");
+    expect(callsOf("pkgbuild")).toEqual([]);
+    vi.stubEnv("STUB_INSTALLER", "");
+    built(null);
+    const before = calls().length;
+    expect(packaged("developer-id", given()))
+      .toBe(`${join(release, "release.json")} names no team (its code is not signed ` +
+            "developer-id), so the installer package is not signed");
+    expect(calls().slice(before)).toEqual([]);
     expect(existsSync(join(out, "TinyAssets-Install.pkg"))).toBe(false);
   });
 

@@ -7,21 +7,23 @@
 // founder's Developer ID Installer identity, from the same certificate's secrets as the app's,
 // in a keychain made for the run and deleted after it, then notarized, its ticket stapled, and
 // Gatekeeper's assessment of a package read; ad hoc's (a pull request's) unsigned. A missing
-// secret, or a certificate holding no Installer identity, fails before anything is built,
-// naming it (Fact 8).
+// secret, a certificate holding no Installer identity, or one of a team other than the built
+// release's (`release.json` `team`), fails before anything is built, naming it (Fact 8).
 //
 // It loads only `node:` modules and the repository's own code, so the job that signs installs
 // nothing (`ci/guards/release-signing.test.ts`).
 //
 //   node desktop/build/sign-install.mjs --kind developer-id --version <n> \
 //     --release <dir holding tinyassets-install> --out <dir>
-import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync }
-  from "node:fs";
+import {
+  chmodSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
-import { INSTALL_PKG, INSTALLER_SCRIPT } from "../install/release.ts";
+import { INSTALL_PKG, INSTALLER_SCRIPT, RELEASE_JSON, releaseOf } from "../install/release.ts";
 import { SIGNING } from "./mac.mjs";
 import { assessedAs, notarize, ran, secretsOf, withKeychain } from "./sign-app.mjs";
 
@@ -54,6 +56,13 @@ export function signInstall({ kind, version, release, out, env }) {
   }
   const secrets = signing.secrets === null ? null
     : secretsOf(kind, signing, env, "the installer package is not signed");
+  // The team the built release's code is signed by, which its package's signer must be of.
+  const team = secrets === null ? null
+    : releaseOf(readFileSync(join(release, RELEASE_JSON))).team ?? null;
+  if (secrets !== null && team === null) {
+    throw new Error(`${join(release, RELEASE_JSON)} names no team (its code is not signed ` +
+                    `${kind}), so the installer package is not signed`);
+  }
   const work = mkdtempSync(join(tmpdir(), "ta-pkg-"));
   const pkg = join(out, INSTALL_PKG);
   try {
@@ -69,10 +78,18 @@ export function signInstall({ kind, version, release, out, env }) {
     const build = (keychain) => {
       if (keychain !== null) {
         const found = ran(["security", "find-identity", "-v", "-p", "basic", keychain]).stdout;
-        if (!found.includes(`"${signing.installer}: `)) {
+        // Each "<installer>: <name> (<team>)" identity's team.
+        const teams = [...found.matchAll(/"([^":]+): [^"]* \(([^()"]*)\)"/g)]
+          .filter(([, what]) => what === signing.installer).map(([, , of]) => of);
+        if (teams.length === 0) {
           throw new Error(`${signing.secrets.certificate} holds no ${signing.installer} ` +
                           "identity (docs/host-actions.md), so the installer package is not " +
                           "signed");
+        }
+        if (teams.some((of) => of !== team)) {
+          throw new Error(`${signing.secrets.certificate}'s ${signing.installer} identity is ` +
+                          `team ${teams.join(", ")}'s, not the release's (${team}), so the ` +
+                          "installer package is not signed");
         }
       }
       ran(["pkgbuild", "--nopayload", "--scripts", scripts, "--identifier", INSTALL_PKG_ID,

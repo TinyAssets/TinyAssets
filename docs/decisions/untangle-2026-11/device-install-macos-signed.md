@@ -110,7 +110,7 @@ by its Developer ID signature against the Team ID the attested manifest names.
    `release.json` carries `signing` (`developer-id` or `ad-hoc`), and a release with a
    `developer-id` file names its `team` (the Team ID, ten capitals and digits). Each Mac
    (`APP_SYSTEMS`) has two such files: `runtime-<system>`, the app's own signed Node, and
-   `TinyAssets-Helper-<system>.zip`, the service bundle (`release.ts` `macFiles`). A release
+   `TinyAssets-Service-<system>.zip`, the service bundle (`release.ts` `macFiles`). A release
    with neither for a Mac is `ad-hoc` there, its runtime re-signed ad hoc at the install (the
    dev path); one with only one, or with two kinds, is refused (`macSigning`). Each Mac's
    files are fetched only on that Mac (`fetchedOn`).
@@ -125,8 +125,10 @@ by its Developer ID signature against the Team ID the attested manifest names.
    (`signing-<system>.json`); the build requires one kind and one team across both Macs and
    writes it into the attested manifest. No Team ID is typed into the repository, so the
    founder's certificate alone decides it, and the attestation vouches for it from there.
-4. **The service bundle**, `TinyAssets Helper.app` (`io.tinyassets.helper`), is built on a Mac
-   by `build/service.mjs` beside the app, and signed and notarized with it:
+4. **The service bundle**, `TinyAssets Service.app` (`io.tinyassets.helper`), is built on a Mac
+   by `build/service.mjs` beside the app, and signed and notarized with it. Its name is
+   `system.ts` `SERVICE.bundle`'s alone, and not `TinyAssets Helper.app`, which names
+   Electron's own helper apps in the app's `Contents/Frameworks` (review of #6182):
    - `Contents/MacOS/tinyassets-service`, one Objective-C tool (`build/service.m`):
      `register`, `unregister`, `status` and `approve` (`SMAppService`, Login Items), `peer`
      (the client check, §3), and `daemon`;
@@ -143,23 +145,34 @@ by its Developer ID signature against the Team ID the attested manifest names.
    `codesign --verify --strict` against the team's requirement and by `runtimeOpen` (hardened,
    V8's three entitlements alone), never re-signed; the service bundle is unpacked into the
    root, checked by `codesign --verify --deep --strict` against the team's requirement with
-   its identifier; the legacy plist is booted out and removed; the user who asked registers it
-   (`launchctl asuser`, then the tool as that user), and a helper already running is restarted
-   (`launchctl kickstart -k`). Neither failing fails the install: the app registers it too,
-   and the words say to allow TinyAssets in Login Items. On `ad-hoc` (a dev build), as before.
+   its identifier; the legacy plist is booted out where its job is loaded, and removed; the
+   user who asked registers it (`launchctl asuser`, then the tool as that user), and a daemon
+   already enabled is restarted on the new files (`launchctl kickstart -k`)
+   (`install.ts` `signedService`). Only `requires-approval` leaves the install standing, the
+   words saying to allow TinyAssets in Login Items, which the tool opens (the app's Install
+   button asks again); Login Items failing to open is said with its reason and fails nothing,
+   since the words name the way there. Any other register outcome, `asuser` or `sudo` failing,
+   a loaded legacy job not stopped, or an enabled daemon not restarted fails the install,
+   naming what failed (Fact 8; review of #6182). On `ad-hoc` (a dev build), as before.
 7. **The proof on `developer-id`** checks both signatures against the install's Team ID as
    well as their SHA-256s (§6: "On macOS it also checks the app's code signature against the
    Team ID"). Either failing is `tampered`.
 8. **The client by Team ID.** On a `developer-id` install, the helper serves a connection only
    once `tinyassets-service peer` says its peer is the app: `anchor apple generic`, identifier
    `io.tinyassets.desktop`, the Developer ID markers and the install's Team ID. A refused one
-   is closed unanswered. The socket's owner and mode still hold first. On `ad-hoc`, the socket
-   alone, as before (§14).
+   is closed unanswered. The socket's owner and mode still hold first. Each check is a process
+   of root's, so at most `CLIENT_CHECKS` (2) of a user's run at once, the app holding one
+   connection (`app/store.ts` `Connection`) and a second covering its reconnect; more are
+   closed unchecked. A check still running at `PEER_CHECK_MS` (3 s; a token read and a
+   signature check take milliseconds) is killed and its connection closed (review of #6182).
+   On `ad-hoc`, the socket alone, as before (§14).
 9. **The `.pkg`**, `TinyAssets-Install.pkg`, made by `build/sign-install.mjs` in a Mac job of
    its own (`sign-install`, `app-store`) after `build`: no payload; its `postinstall` runs the
    release's own `tinyassets-install` for the console user (`--uid`, `/dev/console`'s owner),
    so a login window's root is refused by the installer itself. Developer ID kind: signed by
-   the `Developer ID Installer` identity, notarized, stapled, and assessed by Gatekeeper as
+   the `Developer ID Installer` identity, refused unless its team (the identity's name in
+   parentheses) is the built release's `team` (review of #6182), notarized, stapled, and
+   assessed by Gatekeeper as
    `Notarized Developer ID`; ad hoc (the pull request's check): unsigned. It is attested and
    listed in `SHA256SUMS`, not in `release.json`, as the app's zips: no install fetches it. A
    release with `developer-id` files is not checked without it.
@@ -216,6 +229,12 @@ by its Developer ID signature against the Team ID the attested manifest names.
   `desktop/guards/sign-app.test.ts` (the package's signer, beside the app's).
 - `docs/host-actions.md`: the Installer certificate, exported with the Application one.
 
+Review of #6182 (blocked at `37b6e2b33`), each fixed here with a test that failed first
+(mutations F below): `fetchRelease`'s `system` had only a test's caller, so it is required and
+`main.ts` passes the `nodeSystem()` it uses for `acceptedSigning`; `signedService` fails the
+install on every outcome but `requires-approval`; the helper bounds and times its peer checks;
+the package's signer checks the Installer identity's team; the service bundle is renamed.
+
 Found in building: Node stops reading a socket it hands a child as a `stdio` stream, and
 attaching a listener does not start it again, so the helper resumes the socket once the check
 passes and its listener is on (`helper.ts`); without it a checked client is never answered
@@ -236,7 +255,8 @@ the first signed release (Owed).
 
 ### Mutations, each run once and restored
 
-R is `release.ts`, `verify.ts`, `build-release.mjs` or `check-release.mjs` against
+F is the review's five fixes, against the test named. R is `release.ts`, `verify.ts`,
+`build-release.mjs` or `check-release.mjs` against
 `desktop/runner/release.test.ts`; H is the helper against `helper.test.ts`; S is `system.ts`
 against `system.test.ts`; M is `sign-app.mjs` or `sign-install.mjs` against
 `desktop/guards/sign-app.test.ts`; G is the release workflow against
@@ -272,6 +292,16 @@ against `system.test.ts`; M is `sign-app.mjs` or `sign-install.mjs` against
 | G2 `attest` not needing `sign-install` | the same |
 | G3 a third secret in `sign-install` | "packages, signs Developer ID and checks the app" |
 | G4 `sign-install` in `production` | "… the signing jobs alone take their kind's environment" |
+| F1 `main.ts` not passing `system` | `npm run typecheck` (TS2345 at `main.ts`) |
+| F2a any register outcome taken | `signed-service.test.ts` "fails the install on any other register outcome", "… when the user's session or sudo refuses the tool" |
+| F2b the restart's failure ignored | "fails the install when an enabled daemon is not restarted" |
+| F2c a loaded legacy job's bootout failure ignored | "stops a loaded legacy daemon before it registers, failing the install if it can't" |
+| F3a no bound on a user's checks | `helper.test.ts` "runs a few checks of a user's at once" |
+| F3b no deadline on a check | the same (the class's timeout, the check never ending) |
+| F4a the Installer identity's team not compared | `sign-app.test.ts` "refuses a certificate whose Installer identity is another team's" |
+| F4b a release naming no team taken | the same |
+| F5a the bundle named `TinyAssets Helper.app` | "is none of Electron's own helper apps'" |
+| F5b the check job opening the old zip name | `release-signing.test.ts` "packages, signs Developer ID and checks the app" |
 
 ## Owed
 

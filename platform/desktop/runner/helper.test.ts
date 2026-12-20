@@ -10,11 +10,15 @@
  * and its status says the install's last proof, taken afresh at a runner's start, not at a
  * status; and, given a check of each client (a Mac's Developer ID install's, `peer.ts`), it
  * hands that check the connection itself and serves only one it passes, closing any other
- * unanswered. That its runner is opened with it, that the count, the rows and the report are
- * its runner's word, and that each ask reaches the asking user's own runner alone, are the
- * root trials' (`test/root-trials.ts`), since only root starts one from a proven install.
+ * unanswered, runs at most `CLIENT_CHECKS` of a user's at once, closing more unchecked, and
+ * kills a check still running at `PEER_CHECK_MS`, closing its connection. That its runner
+ * is opened with it, that the count, the rows and the report are its runner's word, and that
+ * each ask reaches the asking user's own runner alone, are the root trials'
+ * (`test/root-trials.ts`), since only root starts one from a proven install.
  */
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+  chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync,
+} from "node:fs";
 import { createConnection } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -22,9 +26,9 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { RUNS_CEILING } from "../../contract/src/control.ts";
-import { Helper } from "../helper/helper.ts";
+import { CLIENT_CHECKS, Helper } from "../helper/helper.ts";
 import { helperSocket } from "../helper/paths.ts";
-import { signedClient } from "../helper/peer.ts";
+import { PEER_CHECK_MS, signedClient } from "../helper/peer.ts";
 
 const UID = process.getuid!();
 let dir = "";
@@ -171,6 +175,46 @@ describe("the helper's check of each client", () => {
       expect(await ask({ op: "status" }, run)).toBeNull();
     } finally {
       await missing.close();
+    }
+  });
+
+  it("runs a few checks of a user's at once, and kills one that does not answer in time",
+     async () => {
+    // The tool stood in for says each start, then hangs while `hang` is there, else passes.
+    const tool = join(dir, "tinyassets-service");
+    const started = join(dir, "started");
+    const hang = join(dir, "hang");
+    writeFileSync(tool, `#!/bin/sh\necho $$ >> '${started}'\n` +
+      `[ -e '${hang}' ] && exec sleep 600\nexit 0\n`);
+    chmodSync(tool, 0o755);
+    writeFileSync(hang, "");
+    const run = join(dir, "run-many");
+    const checked = new Helper({ root: join(dir, "root"), state: join(dir, "state"), run,
+                                 account: (uid) => uid === UID
+                                   ? { uid, gid: process.getgid!(), home: dir, name: "owner" }
+                                   : null,
+                                 client: signedClient(tool, "the-app") });
+    await checked.listen();
+    try {
+      const begun = Date.now();
+      const closed = await Promise.all(Array.from({ length: 20 }, async () => {
+        const said = await ask({ op: "status" }, run);
+        return { said, after: Date.now() - begun };
+      }));
+      expect(closed.map(({ said }) => said)).toEqual(Array(20).fill(null));
+      const late = closed.filter(({ after }) => after >= PEER_CHECK_MS - 100);
+      expect(late).toHaveLength(CLIENT_CHECKS);
+      const pids = readFileSync(started, "utf8").trim().split("\n").map(Number);
+      expect(pids).toHaveLength(CLIENT_CHECKS);
+      for (const pid of pids) {
+        expect(() => process.kill(pid, 0), `the check ${pid}`).toThrow(/ESRCH/);
+      }
+      // Their places are free again: a check that passes is served.
+      rmSync(hang);
+      expect(await ask({ op: "capacity", capacity: 1 }, run)).toEqual({ id: 1, ok: true });
+      expect(existsSync(hang)).toBe(false);
+    } finally {
+      await checked.close();
     }
   });
 });

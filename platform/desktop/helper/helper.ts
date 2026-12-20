@@ -180,6 +180,14 @@ interface User {
 
 const DEVICE_FILE = "device.json";
 
+/**
+ * How many of a user's connections may be checked at once (`client`), each check a process of
+ * root's: the app holds one connection (`app/store.ts` `Connection`), and a second covers its
+ * reconnect while the first's check ends. More are closed unchecked, so no process of the
+ * user's can make root start more than this many at once.
+ */
+export const CLIENT_CHECKS = 2;
+
 /** A client's request, as it comes: each field checked where it is read. */
 interface Ask {
   readonly id?: unknown;
@@ -258,6 +266,8 @@ export function vouched(report: Record<string, unknown>, install: InstallState):
 export class Helper {
   readonly #o: HelperOptions;
   readonly #users = new Map<number, User>();
+  /** Each user's connections whose check (`client`) is running, by uid. */
+  readonly #checking = new Map<number, number>();
   /** Stopping for good (`close`): no runner is started again. */
   #closing = false;
   /**
@@ -372,6 +382,7 @@ export class Helper {
   /**
    * A connection served once its check (`client`) says it may be: until then nothing it sends
    * is read, as a socket reads nothing before its first listener; else it is closed unanswered.
+   * At most `CLIENT_CHECKS` of a user's run at once: one more is closed unchecked.
    */
   #client(uid: number, socket: Socket): void {
     const check = this.#o.client;
@@ -380,7 +391,16 @@ export class Helper {
       return;
     }
     socket.on("error", () => socket.destroy());
+    const running = this.#checking.get(uid) ?? 0;
+    if (running >= CLIENT_CHECKS) {
+      console.error(`user ${uid}'s socket closed a client unchecked: ${running} checks of ` +
+                    "theirs are running");
+      socket.destroy();
+      return;
+    }
+    this.#checking.set(uid, running + 1);
     void check(socket).catch((error: unknown) => String(error)).then((why) => {
+      this.#checking.set(uid, (this.#checking.get(uid) ?? 1) - 1);
       if (why === null) {
         this.#served(uid, socket);
         // Node stops reading a socket it hands a child (`child_process` `stdio`), so it reads

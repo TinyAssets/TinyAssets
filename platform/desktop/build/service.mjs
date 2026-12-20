@@ -1,4 +1,4 @@
-// The protected install's service bundle, `TinyAssets Helper.app`, built unsigned on a Mac
+// The protected install's service bundle (`system.ts` `SERVICE.bundle`), built unsigned on a Mac
 // (`docs/decisions/untangle-2026-11/device-install-macos-signed.md`; `install/system.ts`
 // `SERVICE`): a GUI-less app holding the helper's daemon's plist, which `SMAppService`
 // registers from it (`serviceDaemon`), and its one tool (`service.m`), compiled by Apple's
@@ -8,7 +8,7 @@
 //
 //   node desktop/build/service.mjs --version <n> --system darwin-arm64|darwin-x64 --out <dir>
 //
-// writes `<dir>/TinyAssets Helper.app`.
+// writes `<dir>/<SERVICE.bundle>`.
 import { spawnSync } from "node:child_process";
 import { mkdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";

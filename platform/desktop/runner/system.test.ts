@@ -212,6 +212,6 @@ describe("macOS's signed path (`device-install-macos-signed.md`)", () => {
     expect(text).toContain(`<key>BundleProgram</key>\n\t<string>${SERVICE_TOOL}</string>`);
     expect(text).toContain(`<string>${SERVICE.tool}</string>\n\t\t<string>daemon</string>`);
     expect(text).toContain(`<string>${APP_BUNDLE_ID}</string>`);
-    expect(serviceTool("/r")).toBe("/r/TinyAssets Helper.app/Contents/MacOS/tinyassets-service");
+    expect(serviceTool("/r")).toBe(`/r/${SERVICE.bundle}/Contents/MacOS/tinyassets-service`);
   });
 });

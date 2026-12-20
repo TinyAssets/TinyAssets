@@ -261,7 +261,7 @@ jobs:
         run: |
           set -euo pipefail
           ditto -x -k "$RUNNER_TEMP/signed/TinyAssets-$SYSTEM.zip" "$RUNNER_TEMP/app"
-          ditto -x -k "$RUNNER_TEMP/signed/TinyAssets-Helper-$SYSTEM.zip" "$RUNNER_TEMP/app"
+          ditto -x -k "$RUNNER_TEMP/signed/TinyAssets-Service-$SYSTEM.zip" "$RUNNER_TEMP/app"
 
       - name: Its signature seals its runner, and refuses it rewritten
         run: node desktop/test/packaged.mjs sealed --kind "$SIGNATURE" --packaged "$RUNNER_TEMP/app"

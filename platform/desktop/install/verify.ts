@@ -38,7 +38,6 @@ import {
   fetchedOn, type Release, RELEASE_BUNDLE, RELEASE_BUNDLE_MAX, RELEASE_JSON, RELEASE_JSON_MAX,
   releaseOf, releaseTag, REPOSITORY,
 } from "./release.ts";
-import { nodeSystem } from "./runtime.ts";
 
 /** The workflow that builds and attests every release, by its path in the repository. */
 export const RELEASE_WORKFLOW = ".github/workflows/platform-desktop-release.yml";
@@ -201,8 +200,11 @@ export interface FetchOptions {
   /** A folder of root's alone, empty, which the release's files are written into. */
   readonly staging: string;
   readonly get?: typeof fetch;
-  /** The system it is fetched for (`nodeSystem`): another Mac's code is not fetched. */
-  readonly system?: string;
+  /**
+   * The system it is fetched for, as `nodeSystem` names it (the installer's own): another
+   * Mac's code is not fetched.
+   */
+  readonly system: string;
   /** Each fetch's deadline: `RELEASE_FETCH_MS` from its start, unless a test names its own. */
   readonly deadline?: () => AbortSignal;
 }
@@ -278,7 +280,7 @@ export async function fetchRelease(o: FetchOptions): Promise<Staged> {
       "which is installed");
   }
   for (const [name, asset] of Object.entries(release.files)) {
-    if (!fetchedOn(name, o.system ?? nodeSystem())) {
+    if (!fetchedOn(name, o.system)) {
       continue;
     }
     const bytes = await fetched(get, `${o.base}/${name}`, asset.size, deadline());

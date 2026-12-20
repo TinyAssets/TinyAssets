@@ -47,9 +47,10 @@ import { PLATFORM } from "../paths";
 import { type Data, workflow, workflowNames, WORKFLOWS } from "../workflows";
 
 /** The systems the app is built for, and each one's zip, as the release names them. */
-const { APP_SYSTEMS, appFile, INSTALL_PKG } =
+const { APP_SYSTEMS, appFile, INSTALL_PKG, macFiles } =
   await import(join(PLATFORM, "desktop/install/release.ts")) as
-  { APP_SYSTEMS: readonly string[]; appFile: (system: string) => string; INSTALL_PKG: string };
+  { APP_SYSTEMS: readonly string[]; appFile: (system: string) => string; INSTALL_PKG: string;
+    macFiles: (system: string) => { runtime: string; service: string } };
 
 /** Each kind of the app's signature: its environment, and the secrets it names, or none. */
 const { SIGNING } = await import(join(PLATFORM, "desktop/build/mac.mjs")) as {
@@ -295,10 +296,12 @@ describe("the desktop's attested release", () => {
       .toEqual([]);
     const text = readFileSync(join(WORKFLOWS, RELEASE), "utf8");
     expect(text.match(/\bsecrets\.\w+/g)).toHaveLength(secrets.length * 2);
-    // The checking job opens each system's zip by the name the release gives it.
+    // The checking job opens each system's zips, the app's and the service bundle's, by the
+    // names the release gives them.
     const opened = String(running(checking.job, /ditto -x -k/)[0]?.run);
-    expect(APP_SYSTEMS.map((system) => opened.match(/\/(TinyAssets-\$SYSTEM\.zip)"/)?.[1]
-      ?.replace("$SYSTEM", system))).toEqual(APP_SYSTEMS.map(appFile));
+    const zips = [...opened.matchAll(/signed\/([^"]+\$SYSTEM\.zip)"/g)].map(([, zip]) => zip!);
+    expect(APP_SYSTEMS.map((system) => zips.map((zip) => zip.replace("$SYSTEM", system))))
+      .toEqual(APP_SYSTEMS.map((system) => [appFile(system), macFiles(system).service]));
     const { files, packages } = loaded(SIGNER);
     expect(files).toContain("desktop/install/release.ts");
     expect(packages.filter((name) => !name.startsWith("node:"))).toEqual([]);

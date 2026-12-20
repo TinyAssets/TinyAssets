@@ -30,7 +30,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync } from "nod
 import { join } from "node:path";
 
 import { unfitChain } from "./proof.ts";
-import { SIGNING_KINDS, type SigningKind, TEAM_ID } from "./system.ts";
+import { SERVICE, SIGNING_KINDS, type SigningKind, TEAM_ID } from "./system.ts";
 
 /** The manifest, its attestation, and the fresh-download installer, by their names. */
 export const RELEASE_JSON = "release.json";
@@ -57,7 +57,8 @@ export const INSTALL_PKG = "TinyAssets-Install.pkg";
 /** A Mac's code for the protected install, by its name in a release. */
 export function macFiles(system: (typeof APP_SYSTEMS)[number]):
     { readonly runtime: string; readonly service: string } {
-  return { runtime: `runtime-${system}`, service: `TinyAssets-Helper-${system}.zip` };
+  return { runtime: `runtime-${system}`,
+           service: `${SERVICE.bundle.replace(/\.app$/, "").replaceAll(" ", "-")}-${system}.zip` };
 }
 
 /**

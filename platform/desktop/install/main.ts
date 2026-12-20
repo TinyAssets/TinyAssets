@@ -93,19 +93,20 @@ try {
     throw new Error("this installer was built without a Sigstore trusted root " +
       "(build-release.mjs builds one in), so it installs nothing");
   }
+  // This machine's system, which picks its Node, its Mac code and how that code is signed.
+  const here = nodeSystem();
   const staged = await fetchRelease({ base: base!, version: Number(release),
                                       trustedRoot: TA_TRUSTED_ROOT,
-                                      installed: installedVersion(root), staging });
-  const pinned = staged.release.node.tarballs[nodeSystem()];
+                                      installed: installedVersion(root), staging, system: here });
+  const pinned = staged.release.node.tarballs[here];
   if (pinned === undefined || fileDigest(tarball!) !== pinned.sha256) {
     throw new Error(`the Node this installer runs on is not release ${
-      staged.release.version}'s for ${nodeSystem()}`);
+      staged.release.version}'s for ${here}`);
   }
   // How the release signs this Mac's code, and whether this installer accepts it.
   let signing = null;
   if (system.signed !== null) {
-    const signed = acceptedSigning(staged.release, nodeSystem(),
-                                   TA_SIGNING_ACCEPTED ?? ["developer-id"]);
+    const signed = acceptedSigning(staged.release, here, TA_SIGNING_ACCEPTED ?? ["developer-id"]);
     signing = { ...signed, files: signed.files === null ? null
       : { runtime: join(staging, signed.files.runtime),
           service: join(staging, signed.files.service) } };
