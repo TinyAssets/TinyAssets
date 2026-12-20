@@ -3,11 +3,11 @@
 Slice 1 of `untangle/limits-literals-rest` (`limits-literals.md`): the literal caps the limits
 guard's net (`ci/guards/limits.test.ts` `literalCaps`) finds in the contract's source. The
 brief's slice was the contract's, the gateway's and the sources' source (but
-`contract/src/run-events.ts`, the frozen widths' and `sources/src/ranking.ts`); its 166 findings
+`contract/src/run-events.ts`, the frozen widths' and `sources/src/ranking.ts`); its findings
 are past a reviewable PR, so the contract's, one coherent part, lands here: 71 findings on main
-1b148735d, four left, in three files, each owed by name; the rest, counted on main 303d1606f
-with this slice, is 210 findings in 49 files. Each figure is the count at the commit it
-names; the guard, not this log, holds the files at each later merge. The gateway's (5, on
+1b148735d, four left, in three files, each owed by name; the rest is 210 findings in 49 files
+at this PR's 6a630f8e7. Each figure is the count at the commit it names; the guard, not this
+log, holds the files at each later merge. The gateway's (5, on
 1b148735d) and the
 sources' (`sources/src/check.ts`, `sources/src/signin.ts`) are owed anew with the rest, on the
 new open `untangle/limits-literals-rest` line in `limits-literals.md`.
