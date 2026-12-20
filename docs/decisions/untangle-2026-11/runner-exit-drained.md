@@ -99,7 +99,23 @@ Every entry point ends the same way, `main(...).then((code) => process.exit(code
 - **Fact 8**: a write that failed (`EPIPE`, the reader gone; `ERR_STREAM_DESTROYED`, a stream
   an earlier failed write destroyed) reaches the `""` write's callback with its error, before
   `'error'` is emitted, so the exit is non-zero: 1 in place of 0, and a command's own failing
-  code is kept.
+  code is kept, once nothing else ends the process first (next point).
+- **The `'error'` after a failed write** (review 6157a; read 2026-12-20): "If an
+  `EventEmitter` does _not_ have at least one listener registered for the `'error'` event, and
+  an `'error'` event is emitted, the error is thrown, a stack trace is printed, and the
+  Node.js process exits" (https://nodejs.org/api/events.html, "Error events"), with exit code
+  1, "Uncaught Fatal Exception" (https://nodejs.org/api/process.html, "Exit codes"). The write's
+  callback comes first ("before `'error'` is emitted", the stream page above), but where the
+  other stream's callback is still waiting (its reader backed up), that throw ends the process
+  with 1 and a stack before the chosen code is reached. Measured (Node 22.23.5,
+  `ta-work/exit-drain/errors-*.mjs`, five runs each): a child writes 1 MiB to stdout and to
+  stderr and drains with code 3; with both readers closed at stdout's first chunk it exits 1
+  every time, and with stdout's reader closed and stderr's read only after, 1 with `Error:
+  write EPIPE`'s stack. With a listener on each stream while it waits, 3 every time in both.
+  Chosen: `exitDrained` listens for `'error'` on both streams, doing nothing with it (the
+  callback has already said the write failed), so it always exits with the code it chose. A
+  write that fails before `exitDrained` is called (a command that writes, then waits long
+  with its reader gone) still throws as Node does: exit 1 with its stack, never a success.
 - **A reader that holds the pipe and never reads** now holds the command too, as a synchronous
   write (a file, Windows) always did: the bytes are owed to it, and a reader that wants the
   command gone closes its end (`EPIPE`, exit 1) or stops it.
@@ -116,22 +132,41 @@ Every entry point ends the same way, `main(...).then((code) => process.exit(code
   (`core/hook-main.ts`), each entry handing it its layout and its name, so a test of the
   device's program runs the sandbox's code too. The core's import of `protocol.ts` gains the
   names `EXIT` and `HookCommand`.
-- Other Node programs that end by `process.exit` (swept across `platform/`): the deploy kit's
-  `deploy.ts`, `h2-probes.ts`, `offsite.ts` and `alarm.ts` exit 1 after a line on stderr when
-  their `main` fails, behind whatever stdout still queued, so they end by `exitDrained` too.
-  The desktop's runner and helper exit (`stop.ts`, `helped.ts`, `main.ts`, `helper/main.ts`)
-  with no answer on their stdout, `helped.ts` "at once" by design; its install (`fail`) writes
-  one line. The test kit and the probes of a test (`desktop/test/**`, `root-tests.mjs`, the
-  memory legs, `starter/bundle.mjs`) print for a person. The harness's fake CLI exits at once
-  on purpose, as Gemini's does. The ci kit's: `ci/record.ts` (a recorder's whole `diff -u`
-  just before), `ci/coverage.ts` (its problems and its count) and `ci/window.ts:67` (exit 1
-  right after its refusal on stdout) print to a workflow's log and exit; the ci kit's layer
-  may not import the runner's core, so where its one helper lives is its own branch's (Owed).
-  Left: `ci/dry-run.ts:92`, its usage line on stderr with nothing written before it on either
-  stream, which Node writes at once to an idle stream, whole under a pipe's buffer; and
-  `ci/own-workerd.mjs`, which exits at a signal (143, 130, 129: a leg being stopped must not
-  wait on a reader) or when workerd exits early or cannot start, one line on stderr and exit
-  1, a failed leg whatever its log kept.
+- Other Node programs that end by `process.exit`, swept across `platform/` (every file kind,
+  `git grep` of `process.exit` and `process["exit"]`, and of `exit` taken off `process`, tests
+  aside; review 6157a found the first sweep short of the install's three and `host.py`):
+  - **Ended by `exitDrained` here**: the deploy kit's `deploy.ts`, `h2-probes.ts`, `offsite.ts`
+    and `alarm.ts`, which exit 1 after a line on stderr when their `main` fails, behind
+    whatever stdout still queued.
+  - **The device's runner**, its own process, which answers no reader on stdout, allowed in the
+    exits guard's table with its reasons: `helped.ts:52`, `:104` (one line, a refused or failed
+    start), `:70` (`exitHalted`, at once by design: the helper gone, a drain could wait on a
+    pipe no one reads), `main.ts:116` (one line, a failed start), `stop.ts:26`, `:28` (its end
+    at a stop or a SIGTERM, its runs ended first).
+  - **Owed** (`untangle/ci-exit-drained`): the ci kit's `ci/record.ts:403` (a recorder's whole
+    `diff -u` just before), `ci/coverage.ts:204` (its problems and its count) and
+    `ci/window.ts:67` (exit 1 right after its refusal on stdout), which print to a workflow's
+    log; and the memory legs' `gateway/memory/egress.mjs:547` and `owner/memory/leg.mjs:518`,
+    which exit 1 right after their rows on stdout (`JSON.stringify(..., null, 1)`), so a
+    failing leg's rows past a pipe's buffer lose their tail. Their layers may not import the
+    runner's core.
+  - **Left: one line on stderr, then exit 1, nothing else queued**, each read: the desktop's
+    release tools `desktop/install/build-release.mjs:118`, `check-release.mjs:86` and
+    `verify-release.mjs:59` (their `catch`); the install's
+    `desktop/install/main.ts:48` (`fail`); the helper's `desktop/helper/main.ts:13` (not root);
+    `starter/bundle.mjs:40` (a path left the package unretired); and `import/host.py:101`'s
+    `TRACE_JS`, run by Node in the egress check's container (`console.error`, then
+    `process.exit(1)`, its trace written before an awaited fetch). A short line to an idle
+    stream is written at once, whole under a pipe's buffer.
+  - **Left: a usage line, exit 2, nothing written before it**: `ci/dry-run.ts:92`,
+    `ci/coverage.ts:194`, `ci/record.ts:400`, `sandbox/root-tests.mjs:207` and `:235`.
+  - **Left: nothing of its own to write**: `desktop/helper/main.ts:21` (at a signal, its
+    socket closed); `sandbox/root-tests.mjs:227` and `:241` (vitest's status, its output
+    inherited, never queued here); `ci/own-workerd.mjs:83` (at a signal: a leg being stopped
+    must not wait on a reader), `:108` and `:116` (workerd exited early or cannot start, one
+    line on stderr and exit 1, a failed leg whatever its log kept).
+  - **Left: tests**: `desktop/test/**` and the runner's harness, whose fake CLI exits at once on
+    purpose, as Gemini's does.
 
 ### The design
 
@@ -197,8 +232,14 @@ listener off, which the review (6157) found dropped those too.
    probes and hook program, the template's tools, the pause probe, the device's runner or the
    deploy kit, tests aside, but where its table (`EXITS`) allows it with its reason:
    `core/exit.ts`'s own, and the device's runner's lifecycle (`helped.ts`, `main.ts`,
-   `stop.ts`), which answers no reader. Its table check is the no-model-call guard's, moved
-   to `ci/kit/sites.ts` for both.
+   `stop.ts`), which answers no reader. An exit is any read of `exit` off `process`, called or
+   handed on (`.then(process.exit)`, `.bind`, `.call`), or `exit` imported or destructured;
+   the first head counted only a call (review 6157a), which `.then(process.exit, ...)` passed.
+   Its table check is the no-model-call guard's, moved to `ci/kit/sites.ts` for both.
+7. **`exitDrained` hears each stream's `'error'`** while it waits (above, "The `'error'` after
+   a failed write"), so it exits with the code it chose. Its test (`core/exit.test.ts`): a
+   command writing 1 MiB to each stream and ending by `exitDrained(3)`, both readers closed at
+   stdout's first chunk, exits 3; without the listener, 1 (M10).
 
 ## Mutations
 
@@ -216,6 +257,8 @@ the 1000 KiB context; the hook test is `desktop/runner/hook-entry.test.ts`):
 | M7 no warning dropped | "the runner's own warnings" (SQLite's printed) |
 | M8 `runner.ts` back to `process.exit` | the exits guard (`runner.ts:2179`) |
 | M9 `deploy.ts`'s failure back to `process.exit` | the exits guard (`deploy.ts:4776`) |
+| M10 no `'error'` listener in `exitDrained` | `core/exit.test.ts` (exit 1, not 3) |
+| M11 `runner.ts`'s entry as `.then(process.exit, ...)` | the exits guard (`runner.ts:2179`) |
 
 The first head's warnings line removed (the runner printing Node's warning after its refusal)
 failed `runner.test.ts` "runs the hook commands from the hook program..." too.
@@ -228,6 +271,8 @@ stage), and each is one call of the function the hook test proves.
 
 - [ ] `ci/record.ts`, `ci/coverage.ts` and `ci/window.ts:67` print to a workflow's log and end
   by `process.exit`: `record.ts` just after a recorder's whole `diff -u`, which a pipe cuts
-  past its buffer, `window.ts` with exit 1 right after its refusal on stdout. The ci kit's
-  layer may not import the runner's core, so where its one helper lives, its test, and the
-  exits guard's reach over the ci kit are that branch's (`untangle/ci-exit-drained`).
+  past its buffer, `window.ts` with exit 1 right after its refusal on stdout; and so do the
+  memory legs `gateway/memory/egress.mjs:547` and `owner/memory/leg.mjs:518`, right after their
+  rows on stdout. The ci kit's and the legs' layers may not import the runner's core, so where
+  their one helper lives, its test, and the exits guard's reach over them are that branch's
+  (`untangle/ci-exit-drained`).

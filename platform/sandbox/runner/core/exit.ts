@@ -8,13 +8,17 @@
 /**
  * Exits with `code` once every write before this call to stdout and stderr is done: a `""`
  * written to each, whose callback Node calls after the writes before it. A write that failed
- * (its reader gone) exits 1 where `code` was 0, never a success whose answer was lost.
- * `process.exit` still ends the command, so a handle it left open never keeps it alive.
+ * (its reader gone) exits 1 where `code` was 0, never a success whose answer was lost, and
+ * keeps a failing `code`. `process.exit` still ends the command, so a handle it left open
+ * never keeps it alive.
  */
 export function exitDrained(code: number): void {
   let left = 2;
   let failed = false;
   for (const stream of [process.stdout, process.stderr]) {
+    // A failed write's callback says so first; the `'error'` Node emits after it, unheard,
+    // would be thrown and exit 1 while the other stream's callback still waits.
+    stream.on("error", () => undefined);
     stream.write("", (error) => {
       failed ||= error !== undefined && error !== null;
       left -= 1;

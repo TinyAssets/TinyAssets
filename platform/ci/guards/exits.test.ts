@@ -7,9 +7,11 @@
  *   (a `test/` folder, a `*.test.*` file, the deploy kit's `guards/`): the sandbox's runner, its
  *   probes and hook program, the template's tools, the pause probe, the device's runner and the
  *   deploy kit.
- * - **An exit** is a call of `process.exit`, read as a member (`process.exit`,
- *   `process["exit"]`, `globalThis.process.exit`), or `exit` taken of `node:process` by an
- *   import or of `process` by a destructuring. Not found: `process.reallyExit`,
+ * - **An exit** is any read of `exit` off `process` (`process.exit`, `process["exit"]`,
+ *   `globalThis.process.exit`), wherever it sits: called, or handed on as a value
+ *   (`.then(process.exit)`, `.bind`, `.call`), which ends the process the same way; or `exit`
+ *   taken of `node:process` by an import or of `process` by a destructuring. Not found:
+ *   `process.reallyExit`,
  *   `process.abort`, a signal to the process's own pid, and `process` reached under another
  *   name, which no source does.
  * - **The table** (`EXITS`) allows each file's count, with its reason; a file with more or
@@ -76,8 +78,11 @@ function exits(files: ReadonlyMap<string, string>): Hit[] {
       file, line: source.getLineAndCharacterOfPosition(node.getStart(source)).line + 1,
       what: node.getText(source).replace(/\s+/g, " ") });
     const visit = (node: ts.Node): void => {
-      if (ts.isCallExpression(node) && readsExit(node.expression)) {
-        hit(node);
+      if ((ts.isPropertyAccessExpression(node) || ts.isElementAccessExpression(node))
+          && readsExit(node)) {
+        // Called, the call is the hit, its arguments shown; else the read handed on.
+        hit(ts.isCallExpression(node.parent) && node.parent.expression === node
+          ? node.parent : node);
       } else if (ts.isImportSpecifier(node)
                  && (node.propertyName ?? node.name).text === "exit"
                  && ts.isStringLiteral(node.parent.parent.parent.moduleSpecifier)
@@ -110,11 +115,16 @@ describe("the exits guard", () => {
       "process.exit(1);",
       'process["exit"](2);',
       "globalThis.process.exit(3);",
-      "process.exitCode = 4;",
-      "other.exit(5);",
+      "main(argv).then(process.exit);",
+      "[1].forEach(process.exit);",
+      "process.exit.bind(process)(4);",
+      "process.exit.call(process, 5);",
+      "process.exitCode = 6;",
+      "other.exit(7);",
       'import { exit as unrelated } from "./exit";', ""].join("\n")]]);
     expect(exits(files).map((each) => `${each.line}: ${each.what}`)).toEqual([
       "1: exit", "2: exit as quit", "3: exit: leave", "4: process.exit(1)",
-      '5: process["exit"](2)', "6: globalThis.process.exit(3)"]);
+      '5: process["exit"](2)', "6: globalThis.process.exit(3)", "7: process.exit",
+      "8: process.exit", "9: process.exit", "10: process.exit"]);
   });
 });
