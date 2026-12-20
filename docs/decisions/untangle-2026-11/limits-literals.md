@@ -326,8 +326,11 @@ from a constant. Then each mutation, run once on the built tree, restored by `se
   `sandbox/src/e2b.ts`, `sources/src/signin.ts`. Done when the guard's "finds no literal cap
   in Worker and runner source" passes with this line ticked and its branch out of `LITERALS`
   (`ci/guards/limits.test.ts`); the guard, not this list, says what is left.
-- [ ] `untangle/model-pattern-match`: a model pattern matched in linear time, no backtracking
-  `RegExp` of `.*`s (`sources/src/ranking.ts`), then its 256 removed or given its reason.
+- [x] ~~`untangle/model-pattern-match`: a model pattern matched in linear time, no backtracking
+  `RegExp` of `.*`s (`sources/src/ranking.ts`), then its 256 removed or given its reason.~~
+  Done (`model-pattern-match.md`): `matcher` takes each part between `*`s at its first place
+  after the one before, reading the id once; the 256 is removed, a pattern's width its file's
+  (`ADMITTED_FILE_BYTES`), and the branch is out of the guard's `LITERALS`.
 - [x] ~~`untangle/limits-literals-guard`: research first (Fact 14) on the limits guard reading
   the literal positions (a call, a comparison, a default, a quantifier: its net and the numbers
   it ignores), then the guard failing an unnamed literal cap in any file, so a new one is no
