@@ -162,8 +162,9 @@ spells (`owner/src/schema.ts`, read at 33580e163); "costed" is a width the owner
   (`grants.ts`); an HTTP status's range three times (`ledger.ts`, `egress.ts`, the frozen
   SQL); widths on values only looked up or hashed (a room, a parent, a send id, a cookie, a
   cursor, a Retry-After, a history op's 32, cron digits, an outcome's reason, an E2B event's
-  and execution's id); a dead cut (`displayName`); the owner-bound guard reading widths from source text and spelling a
-  display name's and a disabling reason's widths (the reason at 64, below its 200).
+  and execution's id); a dead cut (`displayName`); the owner-bound guard reading widths from
+  source text and spelling a display name's and a disabling reason's widths (the reason at
+  64, below its 200).
 - Fixed: each named, written with no figure, or removed as Research says; one helper for the
   UTC day (`clock.ts`); the copies gone; the guard reads every width by name and costs a
   room and a parent at what is kept. The audit's names row, two frozen rows and Not caps
