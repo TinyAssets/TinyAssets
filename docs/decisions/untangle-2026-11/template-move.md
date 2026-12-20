@@ -56,7 +56,7 @@ template recipe (`template/image.py`):
 - **The format rule** (`state-format.ts`): every runner reads the format before its own; the
   disk is "mostly durable, never thrown away". A move made by this Worker's runner on both sides
   carries its own format, so no cross-version read is needed.
-- **The protocol rule** (`protocol.ts`, `runner-protocol-contract.md`): a command added is a new
+- **The protocol rule** (`state-format.ts`, `runner-protocol-contract.md`): a command added is a new
   protocol, recorded and frozen. The Worker speaks its runner's protocol and at most the ones
   either side.
 - **`runner-answers.md`**: a protocol's record holds what its runner reads of the owner's

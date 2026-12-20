@@ -3,7 +3,7 @@
 `untangle/template-move-protocol`: the expand step of runner protocol 6, split out of #5857
 (`untangle/template-move`, its review's item 3). #5857 moves an owner's sandbox to a new template
 pin through three commands only this Worker's own runner takes (`carry-out`, `carry-in`,
-`carry-drop`): protocol 6. The protocol rule (`sandbox/runner/protocol.ts`,
+`carry-drop`): protocol 6. The protocol rule (`sandbox/runner/state-format.ts`,
 `runner-protocol-contract.md`) ships a change in two deploys while a run can live across one, and
 the stage owner has a sandbox, so it can.
 
