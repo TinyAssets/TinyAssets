@@ -438,10 +438,18 @@ Each run against `guards/census.test.ts` and `guards/rules.test.ts`, then restor
   `untangle/census-settle` (`census-settle.md` decisions 1 to 3). Of the shared root's 4, the
   3 folders holding no file are the move's leftovers, taken by shape (decision 4), and the
   commons wiki drops whole as the commons' (decision 5), both the coordinator's calls.
-- [ ] Re-run `census` on `reh2` once `untangle/census-settle` merges: `unknown_entry: 0`, no
+- [x] ~~Re-run `census` on `reh2` once `untangle/census-settle` merges: `unknown_entry: 0`, no
   `described` line, so nothing else unknown; `ready` still false on that copy's
   `pending_work: 1` alone (a box awake at its backup, which the same copy counts again), so
-  `ready: true` is the proof run's below (live: the operator's dispatch).
+  `ready: true` is the proof run's below (live: the operator's dispatch).~~ It ran after
+  #6160 merged, as Actions run 50584226385 (main `e59a6f55f`): its stores all intact, then
+  `refused: a content id names other stored content`, exit 2, before any count. The cause is
+  the census's own storage binding empty bytes as NULL, fixed in `untangle/census-content-id`
+  (`census-content-id.md`). Its counts are still owed below.
+- [ ] Re-run `census` on `reh2` once `untangle/census-content-id` merges: no refusal,
+  `unknown_entry: 0`, no `described` line, so nothing else unknown; `ready` still false on that
+  copy's `pending_work: 1` alone, so `ready: true` is the proof run's below (live: the
+  operator's dispatch).
 - [x] ~~Founder call: what the import does with entries an owner or their agent named at a
   center's or the image root's top, which no public rule can name and `rules.ts` forbids a
   default for, and whether an owner's entry that happens to carry a platform rule's name may

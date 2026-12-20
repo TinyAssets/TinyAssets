@@ -92,9 +92,12 @@ the cause.
 
 ### The fix
 
-Where it starts: `sqlite.ts` binds an empty `ArrayBuffer` as a new empty view, which Node
-binds as an empty blob, as the runtime does (`bound`, its reason in its comment: Node's
-binding is outside the code). `#known` and its loud throw stay (Fact 8): any other mismatch is
+Where it starts: `sqlite.ts` binds empty bytes, an `ArrayBuffer` or any view alike, as a new
+empty view, which Node binds as an empty blob, as the runtime does (`bound`, its reason in its
+comment: Node's binding is outside the code). Review of #6170 widened it from the empty
+`ArrayBuffer` alone: `Buffer.alloc(0)` binds as NULL too (the table above), and nothing kept a
+view from reaching the storage. `guards/sqlite.test.ts` binds each form and reads each back a
+blob. `#known` and its loud throw stay (Fact 8): any other mismatch is
 still a fault that stops the census.
 
 ## Untangle check
@@ -103,8 +106,8 @@ still a fault that stops the census.
   empty blob as NULL: a hidden link with nothing to check it, since the owner's import test
   (`owner/test/import.test.ts`) runs `OwnerObject` over workerd's storage, never Node's.
   The census guard now writes every kind of content twice, empty included, through Node's.
-- Kept: `bound`'s case for an empty `ArrayBuffer`, a special case the system needs while
-  Node binds one as NULL; its comment names that outside fact.
+- Kept: `bound`'s case for empty bytes, a special case the system needs while
+  Node binds some as NULL; its comment names that outside fact.
 - Considered and not built: a shared table of values bound in both storages, checked by an
   owner test and an import guard. The importer is deleted at the cutover
   (`import/vitest.config.ts`), and an owner test reaching the import's guards adds a link the
@@ -114,12 +117,21 @@ still a fault that stops the census.
 
 ## Mutation
 
-The fix undone alone (`sqlite.ts` from `e59a6f55f`), the new guard run, then the fix restored
-from git (`git apply` of its own diff) and run again:
+Each undo alone in `sqlite.ts`, both new guards run, then the fix restored from git and run
+again (the first row at `e34a9d4ae`, by `git apply` of its own diff; the rest at the review's
+fix, by `git checkout`):
 
 | Change | Undone | New guard | Restored |
 |---|---|---|---|
-| `sqlite.ts` `bound`: an empty `ArrayBuffer` bound as a new empty view | binds `new Uint8Array(value)` for every `ArrayBuffer` | fails: `a content id names other stored content` | passes, the census guard file's 71 tests |
+| `sqlite.ts` `bound`: an empty `ArrayBuffer` bound as a new empty view | binds `new Uint8Array(value)` for every `ArrayBuffer` | the census guard fails: `a content id names other stored content` | passes, the census guard file's 71 tests |
+| `bound`: empty bytes in any form, a view too | an empty `ArrayBuffer` alone (`e34a9d4ae`'s), every view passed through | `guards/sqlite.test.ts` fails at `Buffer.alloc(0)`, stored NULL; the census guard passes | both pass, 72 tests |
+| the same | no empty case at all (`e59a6f55f`'s) | both fail: the census guard `a content id names other stored content`, the storage guard at every empty form | both pass, 72 tests |
+
+## Owed
+
+`census-ready.md`'s owed re-run, which waited on `untangle/census-settle`, is closed in place:
+it ran as Actions run 50584226385 (main `e59a6f55f`) and ended 2 on this throw. The rest, the
+counts it was to read, is owed anew there, waiting on `untangle/census-content-id`.
 
 ## Gates
 
@@ -127,4 +139,5 @@ On the branch's head over `e59a6f55f`, from `platform/` after `npm ci`: the impo
 workspace's tests (11 files, 285 tests), `npm run test -w ci` (26 files, 564 tests, 2 skipped
 by their own guards), `tsc --noEmit`, `python3 scripts/commitments.py`, and the 100-column
 check on every added line. The diff touches no owner or contract file, so their suites and the
-sandbox recipe were not run.
+sandbox recipe were not run. Again at the review's fix: the import workspace (12 files, 286
+tests), `npm run test -w ci` (564, 2 skipped), `tsc --noEmit` and `commitments.py`.
