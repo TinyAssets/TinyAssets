@@ -7,8 +7,8 @@
  * `engines.json` (the spec's `engines_dir`, `engine_check` and each engine's `InstallRecord`)
  * and each lock at `locks/<id>/package-lock.json`. So the image's tag follows the install's
  * code and those records alone, never the runner's. Of the contract and the sources it carries
- * only the modules it reads: their packages declare them free of side effects (`sideEffects`,
- * `ci/guards/side-effects.test.ts`), so the bundler leaves out the rest.
+ * only the modules it reads: their packages declare their `src/` modules free of side effects
+ * (`sideEffects`, `ci/guards/side-effects.test.ts`), so the bundler leaves out the rest.
  *
  *   node install-engines.mjs <staged dir>
  */

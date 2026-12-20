@@ -4,20 +4,24 @@
  * every file of theirs but `src/` as having effects (their tests, their guards, a CLI, a fake
  * server), so the claim is `src/`'s alone, and the image's install takes in only what it reads
  * of them (`docs/decisions/untangle-2026-11/image-limits-link.md`). That `src/` does nothing
- * on import is the module-state rule's (`ci/kit/module-state.ts`, held over every `src/` by
- * `module-state.test.ts`): no statement that runs at load, no exemption for these two.
+ * on import rests on two rules. Its statements are the module-state rule's
+ * (`ci/kit/module-state.ts`, held over every `src/` by `module-state.test.ts`, with no
+ * exemption for a flagged workspace): none runs at load. Its imports are this guard's: none
+ * is there for its effect alone (`forEffect`), since a bundler leaves out such an import
+ * with the module that makes it.
  *
  * The flag's reach is read from esbuild itself: each script of a flagged workspace imported
  * for its effects alone, and esbuild names each import it leaves out for the flag.
  */
 import { createRequire } from "node:module";
 import { readFileSync } from "node:fs";
-import { extname, join } from "node:path";
+import { dirname, extname, join, posix } from "node:path";
 
+import ts from "typescript";
 import { describe, expect, it } from "vitest";
 
 import { ruleLists } from "../kit/owed";
-import { KINDS, treeFiles } from "../kit/sources";
+import { KINDS, parse, reporter, sourcesOf, treeFiles, workerSources } from "../kit/sources";
 import { PLATFORM } from "../paths";
 
 const esbuild = createRequire(join(PLATFORM, "package.json"))("esbuild") as
@@ -56,6 +60,42 @@ async function markedFree(scripts: readonly string[]): Promise<string[]> {
   }).sort();
 }
 
+/**
+ * Each import of `sources` (by path from `platform/`) there for its effect alone: one that
+ * binds nothing (`import "x"`), or one that takes a module whole (`* as`, or a default)
+ * from outside the flagged `src/`s (`workspaces`), whose import may be what it is for. A
+ * module whole that cannot have one is let be: a JSON module, or a Node built-in.
+ */
+function forEffect(sources: ReadonlyMap<string, string>, workspaces: readonly string[]): string[] {
+  const problems: string[] = [];
+  for (const [path, source] of sources) {
+    const file = parse(path, source);
+    const report = reporter(file, problems);
+    for (const statement of file.statements) {
+      if (!ts.isImportDeclaration(statement) || !ts.isStringLiteral(statement.moduleSpecifier)) {
+        continue;
+      }
+      const clause = statement.importClause;
+      if (clause === undefined) {
+        report(statement, "an import for its effect alone");
+        continue;
+      }
+      const from = statement.moduleSpecifier.text;
+      const target = from.startsWith(".") ? posix.join(dirname(path), from) : from;
+      const whole = !clause.isTypeOnly && (clause.name !== undefined
+        || (clause.namedBindings !== undefined && ts.isNamespaceImport(clause.namedBindings)));
+      const json = statement.attributes?.elements.some((each) =>
+        each.name.getText(file) === "type" && ts.isStringLiteral(each.value)
+        && each.value.text === "json") === true;
+      if (whole && !json && !from.startsWith("node:")
+          && !workspaces.some((workspace) => target.startsWith(`${workspace}/src/`))) {
+        report(statement, `${from} taken whole, from outside a flagged src/`);
+      }
+    }
+  }
+  return problems;
+}
+
 describe("a workspace's side-effects flag", () => {
   it("marks free its src/ alone, which the module-state rule holds with no exemption",
      async () => {
@@ -69,5 +109,25 @@ describe("a workspace's side-effects flag", () => {
                         && extname(path) in KINDS);
     expect(await markedFree(scripts))
       .toEqual(scripts.filter((path) => /^[^/]+\/src\//.test(path)).sort());
+  });
+
+  it("is held by a src/ that imports nothing for its effect alone", () => {
+    const workspaces = flagged();
+    const all = workerSources();
+    expect(workspaces.flatMap((workspace) => forEffect(sourcesOf(workspace, all), workspaces)))
+      .toEqual([]);
+  });
+
+  it("finds an import for its effect alone, and lets be one that binds what it reads", () => {
+    expect(forEffect(new Map([["w/src/a.ts", [
+      'import { b } from "pkg";', 'import * as L from "./limits.ts";',
+      'import raw from "../a.json" with { type: "json" };', 'import * as fs from "node:fs";',
+      'import type * as T from "pkg";', 'import "./polyfill.ts";', 'import * as P from "pkg";',
+      'import D from "../../other/src/d.ts";',
+    ].join("\n")]]), ["w"])).toEqual([
+      "w/src/a.ts:6: an import for its effect alone",
+      "w/src/a.ts:7: pkg taken whole, from outside a flagged src/",
+      "w/src/a.ts:8: ../../other/src/d.ts taken whole, from outside a flagged src/",
+    ]);
   });
 });

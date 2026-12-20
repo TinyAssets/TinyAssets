@@ -76,8 +76,10 @@ same link holds for every module the install's imports reach, not `limits.ts` al
    Workers' through wrangler) may leave out modules nothing reads, the same behaviour since
    no `src/` module does anything on import: the module-state rule already refuses every
    statement that runs at load in every `src/` (`ci/kit/module-state.ts`), and exempts
-   nothing of these two. The install's own bytes move
-   once (the recipe and the pin with them), and the pair moves as with any runner change.
+   nothing of these two; it lets every import be, so the side-effects guard refuses in a
+   flagged `src/` an import there for its effect alone (review 6167a, 1). The install's own
+   bytes move once (the recipe and the pin with them), and the pair moves as with any runner
+   change.
    Checked against the owed line: a limit added to `limits.ts` that the install never reads
    leaves the recipe and its pin alone; one it reads (the lease's) moves them.
 
@@ -108,8 +110,9 @@ without `./` matches at any depth (`*.ts` matched every file); a `!` pattern neg
 ## Problems found (untangle step 2), with the fix above each
 
 - **The contract's and the sources' packages say their `src/` modules do nothing on import**
-  (`sideEffects`, every other file named as having effects), which the module-state rule
-  holds; `ci/guards/side-effects.test.ts` holds the flag's reach to `src/`.
+  (`sideEffects`, every other file named as having effects): the module-state rule holds
+  their statements, and `ci/guards/side-effects.test.ts` their imports (none for its effect
+  alone) and the flag's reach to `src/`.
   - The install carried `refusal.ts`'s whole table, `text.ts`'s and `ids.ts`'s `RegExp`s and
     `schema.ts`'s `VENDOR_KEYS`, none read: a new refusal code moved the image.
   - `engines.ts` said the image's tag follows the install's code and its records alone, and
@@ -132,7 +135,9 @@ without `./` matches at any depth (`*.ts` matched every file); a `!` pattern neg
   imports, unchanged.
 - `platform/ci/guards/side-effects.test.ts`: the contract and the sources carry the flag;
   the module-state rule exempts nothing of a workspace that does; and esbuild marks free each
-  such workspace's `src/` scripts and no other script of it.
+  such workspace's `src/` scripts and no other script of it; and no import in a flagged `src/`
+  is there for its effect alone (one that binds nothing, or a whole module from outside the
+  flagged `src/`s, but a JSON module or a Node built-in).
 - `platform/sandbox/guards/template.test.ts`: the install's bundle carries what it reads of
   the contract and nothing else of a module its imports reach (an unread arithmetic limit in
   `limits.ts` and an unread frozen table in `refusal.ts` leave its bytes as they were; a new
