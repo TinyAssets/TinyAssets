@@ -921,6 +921,13 @@ export class Files {
     return found === undefined ? null : shown(found);
   }
 
+  /** `exists` where anything is at `path`: the one refusal of a copy's or a stage's target. */
+  vacant(path: string): void {
+    if (this.#entry(path) !== undefined) {
+      throw new FileFault("exists", `${path} is there already`);
+    }
+  }
+
   #dir(path: string): Entry {
     const found = this.stat(path);
     if (found === null) {
@@ -2126,9 +2133,7 @@ export class Files {
   land(stage: string, target: string, writer: string): Entry {
     const at = storedPath(target);
     return this.#change(writer, (now) => {
-      if (this.#entry(at) !== undefined) {
-        throw new FileFault("exists", `${at} is there already`);
-      }
+      this.vacant(at);
       const made = this.#mkdir(at, "", false, writer, now);
       const rows = this.#sql.exec<StagedRow>(
         "SELECT path, kind, size, mode, inline, chunks, writer FROM file_staged WHERE stage = ? " +
@@ -2355,9 +2360,7 @@ export class Files {
           throw new Refusal("conflict", `${path} changed as it was copied; copy it again`);
         }
       }
-      if (this.#entry(target) !== undefined) {
-        throw new FileFault("exists", `${target} is there already`);
-      }
+      this.vacant(target);
       const below = this.#below(source).sort((a, b) => pathOf(a) < pathOf(b) ? -1 : 1);
       const paths = below.map((entry) =>
         rebased(target, pathOf(entry).slice(source.length), pastPathBytes));

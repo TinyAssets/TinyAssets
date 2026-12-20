@@ -24,11 +24,13 @@ export interface Posted {
 
 /**
  * A message as the postmaster reads it from an outbox: exactly its four names, or `invalid`.
+ * Its request may be missing, read as none: an owner Worker from before requests sends no such
+ * name, and the postmaster reads its outbox all the same (`platform.json` `forward`).
  */
 export function posted(value: unknown): Posted {
-  if (keyed(value, ["id", "recipient", "door", "request"]) && typeof value["id"] === "string"
+  if (keyed(value, ["id", "recipient", "door"], ["request"]) && typeof value["id"] === "string"
       && typeof value["recipient"] === "string" && typeof value["door"] === "string") {
-    const request = value["request"];
+    const request = value["request"] ?? null;
     if (request === null || typeof request === "object") {
       return { id: value["id"], recipient: value["recipient"], door: value["door"], request };
     }

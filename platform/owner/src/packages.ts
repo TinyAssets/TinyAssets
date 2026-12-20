@@ -232,8 +232,11 @@ async function copiedFrom(o: FilesDoorNeeds & OutboxDoorNeeds, door: Door<Packag
           await o.door(() => o.files.stage(stage, path, asked.writer, { kind: "dir" }));
           continue;
         }
-        if (top !== null && piece.size <= ADMITTED_FILE_BYTES) {
-          read.get(top)!.bytes = piece.bytes;
+        // A definition file's piece out of its place has no entry here: the check below
+        // refuses it, in the words every such piece is refused in.
+        const definition = top === null ? undefined : read.get(top);
+        if (definition !== undefined && piece.size <= ADMITTED_FILE_BYTES) {
+          definition.bytes = piece.bytes;
         }
         if (piece.offset === 0 && piece.size <= INLINE_BYTES) {
           if (piece.bytes.byteLength !== piece.size || piece.chunks !== undefined) {
@@ -330,6 +333,8 @@ export const packagesDoors = Object.freeze({
       const agent = agentId(r["agent"]);
       const target = `${AGENTS_DIR}/${agent}`;
       ownersTree(o, binding, account, "PACKAGE.copy", door.request, target);
+      // Refused before any page is asked; the unit that lands the copy checks it again.
+      o.files.vacant(target);
       const writer = fileWriter(account);
       return r["owner"] === undefined ? { agent, target, writer, from: storedPath(r["package"]) }
         : { agent, target, writer, name: agentId(r["package"]), publisher: principal(r["owner"]) };

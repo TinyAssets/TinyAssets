@@ -597,6 +597,9 @@ describe("another owner's package, copied", () => {
     ["a piece out of its place", (page) => ({ ...page, entries: page.entries.map(
       (piece) => piece.offset !== undefined && piece.offset > 0
         ? { ...piece, offset: piece.offset + 1 } : piece) }), "invalid", /out of its place/],
+    ["a definition file's first piece out of its place", (page) => ({ ...page,
+      entries: page.entries.map((piece) => piece.path === "agent.json"
+        ? { ...piece, offset: 1 } : piece) }), "invalid", /agent\.json out of its place/],
     ["a cursor past the bytes a request holds", (page) => page.next === null ? page
       : { ...page, next: { ...page.next, after: "a".repeat(30_000) } }, "invalid",
      /request is at most 25000 bytes of JSON/],
@@ -631,10 +634,12 @@ describe("another owner's package, copied", () => {
     expect(await copied(bob, alice, "main", "writer"))
       .toMatchObject({ code: "agent_file_invalid" });
     await nothingLeft(bob, "/workspace/agents/writer");
-    // And never over an agent the installer has.
+    // And never over an agent the installer has: refused before any page is asked.
     await rewrite(alice, `${MAIN}/hooks.json`, hooks);
-    expect(await copied(bob, alice, "main", "main")).toMatchObject({
+    let pages = 0;
+    expect(await copied(bob, alice, "main", "main", (page) => (pages++, page))).toMatchObject({
       code: "exists", message: "exists: /workspace/agents/main is there already" });
+    expect(pages).toBe(0);
     await nothingLeft(bob, "/workspace/agents/writer");
   });
 });

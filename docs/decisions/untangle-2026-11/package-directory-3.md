@@ -90,6 +90,21 @@ Each read 2026-12-20.
    good. Fixed here, since a stage holds as an upload does: the restore's last unit lets every
    hold go (`Files.restored`), and a chunk no content names goes to garbage by its trigger.
 
+## Found in review (#6162)
+
+5. The outbox's message grew a name (`request`), and a reader of its old shape refuses the new
+   one: the postmaster's version before reads a message as its id, recipient and door alone.
+   Fixed both ways: `posted` reads a missing request as none, so this postmaster reads an
+   owner Worker from before; and a forward change names the postmaster (`platform.json`
+   `forward`), so a rollback stops there. The owner needs none: its migration 60 already holds
+   it forward, and the door the postmaster hands a request, `publishedFiles`, took one before.
+6. A definition file's first piece sent past its offset 0 met no entry to record its bytes in,
+   and threw before the place check: an internal error, not `invalid`. Its bytes are now
+   recorded only where its entry is, so the place check refuses it in every piece's words.
+7. An agent already at the copy's path was refused only as the stage landed, after every page
+   was fetched and uploaded. The first unit now refuses it beside `ownersTree` (`Files.vacant`);
+   `land` keeps its check for an agent made while the copy ran.
+
 ## As built
 
 - `owner/src/files.ts`: `stage`, `land`, `unstage`, `unstageAll`; `#letGo` is the one release of
@@ -106,6 +121,13 @@ Each read 2026-12-20.
   verbatim and its own, as that owner visiting" (main refuses `owner`, `invalid`), and the
   owner suite's new "another owner's package, copied", "the files plane's stage" and the
   restore's "lets go of a chunk an open upload held at E, which no restored row holds".
+- Recorders (`Recorders-Differ: tools, wire, rpc, rv`): `package_copy`'s `owner` alone moves
+  tools (its input and description) and wire (its fields name `owner`; `fill0` asks an owner
+  the platform has not admitted, `not_found`); rpc and rv move by an export's schema, 60.
+- Tests failing at 078f21860 (Found 5 to 7): the postmaster's "reads an outbox from an owner
+  before requests: ..." and, at its withdrawn package, the second copy's `exists`; the owner's
+  "writes nothing for a definition file's first piece out of its place" and, in "writes
+  nothing for a publisher's refusal ...", no page asked before `exists`.
 
 ## Mutations
 
@@ -124,6 +146,9 @@ Each applied alone, its tests run once, restored from git (`mutate.py` on the bu
 | 9 | A page names no chunks | owner "reads a published package's files whole and verbatim, ..." |
 | 10 | A restore keeps the holds at E | restore "lets go of a chunk an open upload held at E, which no restored row holds" |
 | 11 | The installer checks no definition file | owner "writes nothing for a publisher's refusal at any page, or a package that does not read" |
+| 12 | `posted` requires a request (078f21860) | postmaster "reads an outbox from an owner before requests: ..." |
+| 13 | The first unit leaves an agent there to `land` (078f21860) | postmaster "copies another owner's published package ..."; owner "writes nothing for a publisher's refusal ..." |
+| 14 | A definition file's bytes recorded with no entry (078f21860) | owner "writes nothing for a definition file's first piece out of its place" |
 
 ## Untangle
 
@@ -135,6 +160,8 @@ Each applied alone, its tests run once, restored from git (`mutate.py` on the bu
 - Removed, a second check: a piece's path below the copy is `storedPath`'s alone (no empty,
   `.` or `..` component), so the installer repeats no `within`.
 - Fixed, a hidden link: a restore loaded holds nothing held (Found 4).
+- One refusal of a taken target: `Files.vacant`, which a local copy, a stage's landing and the
+  installer's first unit call (Found 7), where `copy` and `land` each spelled it before.
 - The diff adds no shim, alias, copy of a value, one-caller parameter, test-only hook, optional
   binding or special case.
 

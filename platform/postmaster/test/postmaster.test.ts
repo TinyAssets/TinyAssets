@@ -163,8 +163,10 @@ describe("the postmaster", () => {
     // Never over an agent: the second copy of one name is refused, the first left as it was.
     expect(await refused(() => sessioned("writer")))
       .toEqual(["exists", "exists: /workspace/agents/writer is there already"]);
-    // Withdrawn, it is gone, and nothing is written.
+    // Withdrawn, it is gone, and nothing is written; an agent there is refused before any page.
     await publish(alice, []);
+    expect(await refused(() => sessioned("writer")))
+      .toEqual(["exists", "exists: /workspace/agents/writer is there already"]);
     expect(await refused(() => sessioned("later"))).toEqual(["not_found",
                                                             "no published package main"]);
     expect(await stat(bob, "/workspace/agents/later")).toBeNull();
@@ -285,6 +287,18 @@ describe("the postmaster's queue", () => {
       { owner: "user_b", door: "publishedPackages", args: [visiting] }]);
     expect(calls.filter((call) => call.door === "outboxAnswer").map((call) => call.args[1])[2])
       .toMatchObject({ id: "m3", refused: { code: "invalid" } });
+  });
+
+  it("reads an outbox from an owner before requests: a message with none carries none",
+     async () => {
+    const { env: stood, calls } = stand({ "user_a": [
+      { id: "m1", recipient: "user_b", door: "publishedPackages" }] });
+    await postmaster.queue(batch({ owner: "user_a" }).rings, stood);
+    expect(calls.slice(1).map((call) => [call.owner, call.door, call.args])).toEqual([
+      ["user_b", "publishedPackages", [{ owner: "user_b", caller: "user_a", origin: null }]],
+      ["user_a", "outboxAnswer", [{ owner: "user_a", caller: PLATFORM_CALLER, origin: null,
+                                    postmaster: true }, { id: "m1", answer: { read: "user_b" } }]],
+    ]);
   });
 
   it("carries an owner's bound doors alone: never its fetch, alarm or unbound doors",
