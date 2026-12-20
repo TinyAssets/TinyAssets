@@ -90,10 +90,11 @@ describe("a merge's byte budget", () => {
     const muse = await r.register(MUSE);
     const dot = await r.register(DOT, "Dot");
     // Five messages near 7 MiB each to Muse, left unread; Dot's mail after them moves.
+    const body = (n: number) => `${n}`.padEnd(7 * MIB, "x");
     const large: string[] = [];
     for (let i = 0; i < 5; i++) {
       large.push((await r.post(null, dm(muse), {
-        cmid: `big${i}`, body: `${i}`.padEnd(7 * MIB, "x") })).message_id);
+        cmid: `big${i}`, body: body(i) })).message_id);
     }
     await sentAndAcked(r, DOT, dm(dot), 3, "d");
     await sealed(r, DOT, dm(dot));
@@ -131,8 +132,7 @@ describe("a merge's byte budget", () => {
     await unballast(r);
     const bodies = await archivedBodies(r);
     for (const [n, id] of large.entries()) {
-      expect(bodies.get(id)?.length).toBe(7 * MIB);
-      expect(bodies.get(id)?.[0]).toBe(`${n}`);
+      expect(bodies.get(id) === body(n)).toBe(true);
     }
   });
 });
