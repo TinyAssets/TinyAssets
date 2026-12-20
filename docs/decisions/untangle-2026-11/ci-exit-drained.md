@@ -81,8 +81,8 @@ these folders fails CI.
    and `dry-run.ts` too, so the files' every exit is one way.
 3. **The exits guard reads the ci kit and every memory folder**; `own-workerd.mjs`'s three
    exits are in its table with their reasons; and every importer of `core/exit.ts` is held.
-4. **`core/exit.test.ts` proves the drain**: a command writing 4 MiB to stdout and to stderr,
-   then `exitDrained(0)`, read through pipes, arrives whole and exits 0. Before, the drain was
+4. **`core/exit.test.ts` proves the drain**: a command writing 1 MiB to stdout and to stderr,
+   then `exitDrained(3)`, read through pipes, arrives whole and exits 3. Before, the drain was
    proven only by the device's hook program's test, in the desktop's workspace.
 
 ## Mutations

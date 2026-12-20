@@ -143,13 +143,12 @@ Every entry point ends the same way, `main(...).then((code) => process.exit(code
     start), `:70` (`exitHalted`, at once by design: the helper gone, a drain could wait on a
     pipe no one reads), `main.ts:116` (one line, a failed start), `stop.ts:26`, `:28` (its end
     at a stop or a SIGTERM, its runs ended first).
-  - **Owed** (`untangle/ci-exit-drained`): the ci kit's `ci/record.ts:403` (a recorder's whole
-    `diff -u` just before), `ci/coverage.ts:204` (its problems and its count) and
-    `ci/window.ts:67` (exit 1 right after its refusal on stdout), which print to a workflow's
-    log; and the memory legs' `gateway/memory/egress.mjs:547` and `owner/memory/leg.mjs:518`,
-    which exit 1 right after their rows on stdout (`JSON.stringify(..., null, 1)`), so a
-    failing leg's rows past a pipe's buffer lose their tail. Their layers may not import the
-    runner's core.
+  - **Done in #6161** (`ci-exit-drained.md`): the ci kit's `ci/record.ts` (a recorder's whole
+    `diff -u` just before), `ci/coverage.ts` (its problems and its count) and `ci/window.ts`
+    (exit 1 right after its refusal on stdout), which print to a workflow's log; and the
+    memory legs' `gateway/memory/egress.mjs` and `owner/memory/leg.mjs`, which exit 1 right
+    after their rows on stdout, so a failing leg's rows past a pipe's buffer lost their tail.
+    Each now ends by `exitDrained`, which their layers reach through `DRAINED_EXIT`.
   - **Left: one line on stderr, then exit 1, nothing else queued**, each read: the desktop's
     release tools `desktop/install/build-release.mjs:118`, `check-release.mjs:86` and
     `verify-release.mjs:59` (their `catch`); the install's
