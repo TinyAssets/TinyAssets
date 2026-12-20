@@ -46,9 +46,9 @@
  * - `cancel <run>`: SIGTERM to the CLI, a kill after `KILL_GRACE_MS`; 3 when not live.
  * - `status <run>`: 0 while its runner runs, else 3.
  * - `state`: the live runs, whether every CLI is quiet, and the protocol (`StateAnswer`).
- * - `quiet-wait <until_ms>`: until every live CLI is quiet (between turns, as its events
- *   show) or `until`, then the live runs and whether they are quiet (`QuietAnswer`): the
- *   renewal's look for a quiet moment, signalling nothing.
+ * - `quiet-wait <until_ms>`: until every live CLI is quiet (between its model's requests, as
+ *   its events show) or `until`, then the live runs and whether they are quiet
+ *   (`QuietAnswer`): the renewal's look for a quiet moment, signalling nothing.
  * - `renew-wait <deadline_ms>`: each live run's runner, told on its channel at once (`tell`;
  *   the Worker's look chose the moment), posts `ta.renewing` and holds its posts, its answer
  *   waited for until the deadline; `renewed`: each posts `ta.renewed` and goes on.
@@ -180,7 +180,8 @@ interface RunState extends JobState {
   cli_pid: number | null;
   seq: number;
   session_id: string | null;
-  last_kind: string | null;
+  /** Whether its CLI is between its model's requests, as its events show (`quiet`). */
+  between: boolean;
   renewing: boolean;
 }
 
@@ -190,9 +191,8 @@ const KINDS = Object.freeze({
     id: RUN_ID,
     refused: "a run id is run_ and 32 hex",
     started: (prior: () => JobState | null, pid: number | undefined): unknown => ({
-      ...((prior() as RunState | null) ?? { seq: 0, session_id: null, last_kind: null,
-                                            cli_pid: null }),
-      pid, ended: false, renewing: false }),
+      ...((prior() as RunState | null) ?? { seq: 0, session_id: null, cli_pid: null }),
+      pid, between: false, ended: false, renewing: false }),
   },
   signin: {
     id: SIGNIN_ID,
@@ -1126,14 +1126,14 @@ async function carryDropCommand(): Promise<number> {
 // -- launch, cancel, state, renewal ---------------------------------------------------
 
 /**
- * Whether a run's CLI is between turns, as its events show: none running (its runner is
- * syncing, or between a renewal's resume and its CLI's), or its last event a tool call, a
- * result or a usage report (its model call answered). A CLI that is never quiet is renewed
- * at the ceiling's edge regardless.
+ * Whether a run's CLI has no model call in flight: none running (its runner is syncing, or
+ * between a renewal's resume and its CLI's), or between its model's requests (`between`). A
+ * live run is always read by its own runner (the Worker adopts another only when nothing
+ * lives), so a run state without it is met only by a fault, and reads not quiet as a
+ * fail-safe. A CLI never quiet is renewed at the ceiling's edge regardless.
  */
 function quiet(state: RunState): boolean {
-  return !alive(state.cli_pid) || state.last_kind === "tool_call"
-    || state.last_kind === "result" || state.last_kind === "usage";
+  return !alive(state.cli_pid) || state.between === true;
 }
 
 function answer(value: StateAnswer | QuietAnswer | CarryAnswer): number {
@@ -1644,7 +1644,7 @@ async function runCommand(run: string, recovering: boolean): Promise<number> {
   const prior = jobState<RunState>("run", run);
   const state: RunState = { pid: process.pid, cli_pid: null, seq: prior?.seq ?? 0,
                             session_id: prior?.session_id ?? start.session_id,
-                            last_kind: null, ended: false, renewing: false };
+                            between: false, ended: false, renewing: false };
   // A full disk never stops the runner: its reserve goes first, and a write that still
   // fails leaves the state in memory, the run going on and reporting its end.
   const save = () => {
@@ -1784,6 +1784,7 @@ async function runCommand(run: string, recovering: boolean): Promise<number> {
           // Its doors up before each start of the CLI, a resume's too, as at its start check.
           await forwarderUp();
           process.umask(0o002);
+          state.between = false;
           const cliRun = spawnFollowed(asUser(as, [shared()], call.argv), {
             cwd: call.cwd, env: call.env, stdin: call.stdin === null ? "ignore" : "pipe" },
           Number.POSITIVE_INFINITY, stdoutOf(SANDBOX, run), (line) => {
@@ -1796,7 +1797,8 @@ async function runCommand(run: string, recovering: boolean): Promise<number> {
             if (read.session_id !== null) {
               state.session_id = read.session_id;
             }
-            state.last_kind = read.kind;
+            // From its model's reply's end (its record's `finished`) to its next request.
+            state.between = !read.request && (read.finished || state.between);
             state.seq = outbox.seq;
             save();
           });

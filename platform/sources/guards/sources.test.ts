@@ -1091,6 +1091,56 @@ describe("the engine records", () => {
     expect(Object.keys(FINISHED).sort()).toEqual(engines.map((record) => record.id).sort());
   });
 
+  // Each as its pinned CLI prints it (`untangle-2026-11/claude-quiet-stop.md`, read
+  // 2026-12-20): its word that it sends its model a request, and what it prints between.
+  const REQUEST: Record<string, { request: unknown[]; not: unknown[] }> = {
+    "claude-code": {
+      // Its main thread's request; a subagent's prompt and its tool's result, the input of the
+      // subagent's next request (its requests print no status).
+      request: [{ type: "system", subtype: "status", status: "requesting" },
+                { type: "user", parent_tool_use_id: "toolu_1",
+                  message: { content: [{ type: "text", text: "run it" }] } },
+                { type: "user", parent_tool_use_id: "toolu_1",
+                  message: { content: [{ type: "tool_result", tool_use_id: "toolu_2" }] } }],
+      not: [{ type: "system", subtype: "status", status: null, permissionMode: "auto" },
+            { type: "stream_event", parent_tool_use_id: null, event: { type: "message_stop" } },
+            { type: "system", subtype: "task_started", tool_use_id: "toolu_1" },
+            { type: "tool_progress", tool_use_id: "bash-progress-0" },
+            { type: "result", subtype: "success", is_error: false, result: "done" }],
+    },
+    codex: {
+      request: [{ type: "turn.started" }],
+      not: [{ type: "item.started", item: { type: "command_execution", command: "ls" } },
+            { type: "turn.completed", usage: { input_tokens: 3 } }],
+    },
+    gemini: {
+      request: [{ type: "message", role: "user", content: "do it" },
+                { type: "tool_result", tool_id: "t1", status: "success" }],
+      not: [{ type: "message", role: "assistant", content: "all", delta: true },
+            { type: "tool_use", tool_name: "ls", tool_id: "t1" },
+            { type: "result", status: "success", stats: { total_tokens: 3 } }],
+    },
+    pi: {
+      request: [{ type: "turn_start" }, { type: "compaction_start", reason: "threshold" }],
+      not: [{ type: "tool_execution_start", toolName: "bash" },
+            { type: "tool_execution_update", toolName: "bash" }, { type: "turn_end" },
+            { type: "message_end", message: { role: "assistant", stopReason: "toolUse",
+                                              content: [] } }],
+    },
+  };
+
+  it.each(Object.keys(REQUEST))("read as %s's request only its own word that it sends one",
+                                (id) => {
+    const events = engines.find((record) => record.id === id)!.cli!.engine.events;
+    for (const event of REQUEST[id]!.request) {
+      expect(readEvent(events, event).request, JSON.stringify(event)).toBe(true);
+    }
+    for (const event of REQUEST[id]!.not) {
+      expect(readEvent(events, event).request, JSON.stringify(event)).toBe(false);
+    }
+    expect(Object.keys(REQUEST).sort()).toEqual(engines.map((record) => record.id).sort());
+  });
+
   it("read pi's own retries, and only those, as withdrawing the error it reported", () => {
     const events = engines.find((record) => record.id === "pi")!.cli!.engine.events;
     const retries = [{ type: "auto_retry_start", attempt: 1, maxAttempts: 3, delayMs: 2000,
@@ -1308,6 +1358,8 @@ describe("an engine record that does not fit", () => {
     ["no final text", cli((s) => { at(s, "engine.events")["final_text"] = []; })],
     ["no word that an answer finished", cli((s) => {
       at(s, "engine.events")["finished"] = []; })],
+    ["no word that a request is sent", cli((s) => {
+      at(s, "engine.events")["request"] = []; })],
     ["an event matcher with no match", cli((s) => {
       at(s, "engine.events")["usage"] = [{ match: {}, path: "usage" }]; })],
     ["an event match on a value that is not a scalar or null", cli((s) => {

@@ -31,7 +31,9 @@ import { MODEL_ID } from "./model-record.ts";
 import { MAX_LIST } from "./limits.ts";
 import { ABILITIES_DIR, AGENTS_DIR, nameOf, PUBLISHED, SKILLS_DIR } from "./paths.ts";
 import { Refusal } from "./refusal.ts";
-import { AGENT_ID, CREDENTIAL_NAME, isPrintable, utf8Bytes, utf8Text } from "./text.ts";
+import {
+  AGENT_ID, CREDENTIAL_NAME, isPrintable, SOURCE_ID_CHARS, utf8Bytes, utf8Text,
+} from "./text.ts";
 
 /** The definition's files, by part, relative to the agent's directory. */
 export const AGENT_FILES = Object.freeze({
@@ -163,7 +165,8 @@ const AGENT_KEYS: readonly string[] = Object.freeze(["enabled", "engine", "model
  * (`places.sources`, ADR-040 decision 3), which only the owner writes.
  */
 const RETIRED_KEYS: readonly string[] = Object.freeze(["connection", "credential"]);
-const RECORD = /^[a-z0-9][a-z0-9_-]{0,63}$/;
+/** An engine's source record's id, as wide as `SOURCE_ID`'s. */
+const RECORD = new RegExp(`^(?=.{1,${SOURCE_ID_CHARS}}$)[a-z0-9][a-z0-9_-]*$`);
 
 /**
  * `agent.json`:

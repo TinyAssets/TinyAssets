@@ -149,10 +149,13 @@ export function locatedNamespaces(args: OperatorArgs): string[] {
   return listed.map(namespace);
 }
 
-/** An op: dotted lowercase words, at most 64 characters. */
-const OP = /^(?=.{1,64}$)[a-z][a-z0-9]*(?:\.[a-z][a-z0-9]*)*$/;
-/** An arg's key: a lowercase word, at most 32 characters. */
-const ARG = /^[a-z][a-z0-9_]{0,31}$/;
+/** An op's and an arg's key's most characters: the operator's own messages. */
+const OP_CHARS = 64;
+const ARG_CHARS = 32;
+/** An op: dotted lowercase words, at most `OP_CHARS`. */
+const OP = new RegExp(`^(?=.{1,${OP_CHARS}}$)[a-z][a-z0-9]*(?:\\.[a-z][a-z0-9]*)*$`);
+/** An arg's key: a lowercase word, at most `ARG_CHARS`. */
+const ARG = new RegExp(`^(?=.{1,${ARG_CHARS}}$)[a-z][a-z0-9_]*$`);
 const MAC = /^[A-Za-z0-9_-]{43}$/;
 
 /** An op's own fields. */

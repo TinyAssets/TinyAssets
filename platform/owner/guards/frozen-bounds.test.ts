@@ -267,7 +267,9 @@ export const SPELLED: Readonly<Record<string, readonly Place[]>> = Object.freeze
 /**
  * The numbers the SQL spells for reasons of its own as well as at a bound's places, each with
  * how many times it is left once every place is set aside. A new one, or one more, fails:
- * - 4096 the manifest's page and 64 a hash's or a content id's length, in every charge;
+ * - 4096 the manifest's page and 64 a hash's or a content id's length, in every charge; an
+ *   outside client's id, a family's, and a client's authority (a lease's, a sign-in's, a
+ *   span's) are hashes too, `contract/src/ids.ts` `SHA256_HEX`, which the hash fixes;
  * - 256 the checks on a model's (a run's, made four times, and an open model call's), a
  *   served model's, a kept model's (`connection_records`, its id within `MODEL_ID`) and an
  *   origin's (three tables); a model's and a served model's are `contract/src/gateway.ts`
