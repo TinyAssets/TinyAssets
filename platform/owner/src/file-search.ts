@@ -166,6 +166,14 @@ export function words(text: string): string[] {
   return [...new Set(text.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter((word) => word !== ""))];
 }
 
+/**
+ * Each field's weight in a file's score, the best a word has kept (`wordWeights`): a ranking,
+ * which bounds nothing (`limits-audit.md` "Not caps", tuning).
+ */
+const FIELD_WEIGHTS = Object.freeze({
+  path: 2, line: 3, title: 4, description: 3, tags: 3, type: 1, text: 1,
+});
+
 /** One field a file is matched on, and its weight. */
 export interface Field {
   readonly text: string;
@@ -289,14 +297,17 @@ export function searchPage(entries: readonly Scanned[], more: boolean, query: Re
     }
     const front = fronts.get(entry.path) ?? null;
     const text = texts.get(entry.path);
-    const fields: Field[] = [{ text: entry.path, weight: 2 },
-                             ...(lines.get(entry.path) ?? []).map((line) => ({ text: line, weight: 3 }))];
+    const fields: Field[] = [{ text: entry.path, weight: FIELD_WEIGHTS.path },
+                             ...(lines.get(entry.path) ?? []).map((line) => ({ text: line,
+                                                                       weight: FIELD_WEIGHTS.line }))];
     if (front !== null) {
-      fields.push({ text: front.title ?? "", weight: 4 }, { text: front.description ?? "", weight: 3 },
-                  { text: front.tags.join(" "), weight: 3 }, { text: front.type ?? "", weight: 1 });
+      fields.push({ text: front.title ?? "", weight: FIELD_WEIGHTS.title },
+                  { text: front.description ?? "", weight: FIELD_WEIGHTS.description },
+                  { text: front.tags.join(" "), weight: FIELD_WEIGHTS.tags },
+                  { text: front.type ?? "", weight: FIELD_WEIGHTS.type });
     }
     if (text !== undefined) {
-      fields.push({ text, weight: 1 });
+      fields.push({ text, weight: FIELD_WEIGHTS.text });
     }
     const found = score(wordWeights(fields), query);
     if (found[0] === 0) {

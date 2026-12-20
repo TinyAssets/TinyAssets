@@ -39,8 +39,8 @@ import { ANTHROPIC, catalog, gated, type Gated, OPENAI } from "./gateway-support
 import { OPEN, OPENROUTER_FIRST, writeControl } from "../../ci/fixtures";
 import { MCP, MUSE, signedIn } from "./ledger-support";
 import {
-  ALL_SCOPES, answeredEnd, defineAgent, hashed, inSession, keyPin, later, meteredFallback,
-  OPEN_RECORD,
+  ALL_SCOPES, answeredEnd, claudeAnswer, claudeSaid, defineAgent, framed, hashed, inSession,
+  keyPin, later, meteredFallback, OPEN_RECORD,
   cancelled, openRecord, ownerFile, ownerRun, ownerWaits, recorder, released, runBinding,
   runnerBinding, runnerSandbox, scripted, startOf, TIERS, whileOut,
 } from "./runs-support";
@@ -70,14 +70,13 @@ function claudeSignin(r: Gated, start: SandboxStart, signedIn: boolean) {
     signins: [{ engine: "claude-code", signed_in: signedIn }] });
 }
 
-/** Claude Code's stream-json events, as its record's matchers read them. */
+/**
+ * Claude Code's stream-json events, as its record's matchers read them: its `result` ends its
+ * turn, its own `result` the last block's text, not the answer (`claudeAnswer`).
+ */
 const INIT = (session: string) => ({ type: "system", subtype: "init", session_id: session });
 const RESULT = (text: string) => ({ type: "result", result: text, usage: { output_tokens: 3 } });
 const FAILED = (text: string) => ({ type: "result", is_error: true, result: text });
-
-function frames(...events: unknown[]) {
-  return events.map((event, i) => ({ seq: i + 1, at: 1_800_000_000 + i, event }));
-}
 
 /** The owner's tier set by the platform, as its billing does. */
 function tierSet(r: Gated, tier: "free" | "paid") {
@@ -170,7 +169,7 @@ describe("a run", () => {
     expect(waiting).toMatchObject({ state: "waiting", conversation_id: run.conversation_id,
                                     started_at: null, settled_at: null });
     expect((await recorder(r.stub)).starts).toHaveLength(1);
-    await r.stub.runEvents(runnerBinding(r, start), { frames: frames(INIT("sess-1")),
+    await r.stub.runEvents(runnerBinding(r, start), { frames: framed([INIT("sess-1")]),
                                                    end: { exit_code: 0 } });
     await drainDue(r.stub);
     const next = await startOf(r.stub, waiting.run_id);
@@ -394,7 +393,7 @@ describe("admission", () => {
       const after = await r.stub.agentSubmit(r.bind(), {
         message: "and then", client_send_id: "then-1", conversation_id: run.conversation_id });
       expect(after.state).toBe("waiting");
-      await r.stub.runEvents(runnerBinding(r, start), { frames: frames(INIT("sess-1")),
+      await r.stub.runEvents(runnerBinding(r, start), { frames: framed([INIT("sess-1")]),
                                                      end: { exit_code: 0 } });
       await drainDue(r.stub);
       const resumed = await startOf(r.stub, approved.run!);
@@ -561,9 +560,9 @@ describe("a run's sandbox report", () => {
     const r = await gated();
     const { start } = await ownerRun(r.stub, r.bind(), SIGNED_IN);
     const said = { type: "ta.sync_unnamed", paths: ["/workspace/f\\xffo"], count: 1 };
-    await r.stub.runEvents(runnerBinding(r, start), { frames: frames(said) });
+    await r.stub.runEvents(runnerBinding(r, start), { frames: framed([said]) });
     // The same frame posted again (a retry), and a later sync naming another, are no second.
-    await r.stub.runEvents(runnerBinding(r, start), { frames: frames(said) });
+    await r.stub.runEvents(runnerBinding(r, start), { frames: framed([said]) });
     await r.stub.runEvents(runnerBinding(r, start), { frames: [
       { seq: 2, at: 1_800_000_009, event: { ...said, paths: ["/workspace/g\\xfe"], count: 2 } }] });
     expect(await unnamedNotices(r)).toEqual([unnamedSaid("Your sandbox")]);
@@ -580,7 +579,7 @@ describe("a run's sandbox report", () => {
     const none = () => ({ type: "ta.sync_unnamed", paths: [], count: 0, synced_at: ++clock });
     const synced = async (...events: unknown[]) => {
       const { start } = await ownerRun(r.stub, r.bind(), SIGNED_IN);
-      await r.stub.runEvents(runnerBinding(r, start), { frames: frames(...events),
+      await r.stub.runEvents(runnerBinding(r, start), { frames: framed([...events]),
                                                         end: { exit_code: 0 } });
       return (await r.stub.noticeList(r.bind())).notices
         .filter((notice) => notice.type === "sync_unnamed")
@@ -614,8 +613,8 @@ describe("a run's sandbox report", () => {
     // Two live runs in the owner's one sandbox, under its one lease.
     const a = (await ownerRun(r.stub, r.bind(), SIGNED_IN)).start;
     const b = (await ownerRun(r.stub, r.bind())).start;
-    const report = (count: number, at: number) => frames({ type: "ta.sync_unnamed",
-      paths: count === 0 ? [] : ["/workspace/f\\xffo"], count, synced_at: at });
+    const report = (count: number, at: number) => framed([{ type: "ta.sync_unnamed",
+      paths: count === 0 ? [] : ["/workspace/f\\xffo"], count, synced_at: at }]);
     // B's sync, started second, finds some; A's, started first, lands after with none.
     await r.stub.runEvents(runnerBinding(r, b), { frames: report(1, 2_000) });
     await r.stub.runEvents(runnerBinding(r, a), { frames: report(0, 1_000) });
@@ -648,7 +647,7 @@ describe("a run's sandbox report", () => {
     for (const agent of ["main", "main", "helper"]) {
       const { start } = await ownerRun(r.stub, r.bind(), SIGNED_IN, agent);
       await r.stub.runEvents(runnerBinding(r, start), {
-        frames: frames(...Array.from({ length: 30 }, (_, i) => forged(i))),
+        frames: framed([...Array.from({ length: 30 }, (_, i) => forged(i))]),
         end: { exit_code: 0 } });
     }
     // Every agent of the owner's runs in its one sandbox, whose state it is.
@@ -668,7 +667,7 @@ describe("a run's sandbox report", () => {
     const refusedRun = async (path: string) => {
       const { run, start } = await ownerRun(r.stub, r.bind(), SIGNED_IN);
       await r.stub.runEvents(runnerBinding(r, start), {
-        frames: frames({ type: "ta.refused", code: "skill_refused", path }),
+        frames: framed([{ type: "ta.refused", code: "skill_refused", path }]),
         end: { exit_code: 1 } });
       return (await r.stub.agentStatus(r.bind(), { run_id: run.run_id }) as
         { error: string | null }).error;
@@ -703,7 +702,7 @@ describe("a run's sandbox report", () => {
     /** A run of main that posts `events` and ends refused: its error. */
     const refusedRun = async (...events: Record<string, unknown>[]) => {
       const { run, start } = await ownerRun(r.stub, r.bind(), SIGNED_IN);
-      await r.stub.runEvents(runnerBinding(r, start), { frames: frames(...events),
+      await r.stub.runEvents(runnerBinding(r, start), { frames: framed([...events]),
                                                        end: { exit_code: 1 } });
       const status = await r.stub.agentStatus(r.bind(), { run_id: run.run_id });
       expect(status).toMatchObject({ state: "failed", code: "exit" });
@@ -780,8 +779,8 @@ describe("a run's settle", () => {
     // Succeeded: its session id and result kept, its grant gone.
     const ok = await ownerRun(r.stub, r.bind());
     expect(await r.stub.runEvents(runnerBinding(r, ok.start), {
-      frames: frames(INIT("sess-ok"), RESULT("all done")), end: { exit_code: 0 } }))
-      .toEqual({ accepted: 2, settled: "succeeded" });
+      frames: framed([INIT("sess-ok"), ...claudeAnswer("all done")]), end: { exit_code: 0 } }))
+      .toEqual({ accepted: 3, settled: "succeeded" });
     expect(await r.stub.agentStatus(r.bind(), { run_id: ok.run.run_id }))
       .toMatchObject({ state: "succeeded", result: "all done", code: null, exit_code: 0 });
     expect(await r.sql("SELECT session_id FROM conversations WHERE id = ?",
@@ -789,7 +788,7 @@ describe("a run's settle", () => {
     expect(await r.sql("SELECT run FROM run_grants WHERE run = ?", ok.run.run_id)).toEqual([]);
     // A frame past its settle is refused: the run is no longer live.
     expect((await failure(() => r.stub.runEvents(runnerBinding(r, ok.start),
-                                                 { frames: frames(RESULT("again")) })))
+                                                 { frames: framed([RESULT("again")]) })))
       .message).toBe(RUN_ENDED);
     // Failed: the exit code, or an error event though it exited 0.
     const exit = await ownerRun(r.stub, r.bind());
@@ -797,7 +796,7 @@ describe("a run's settle", () => {
     expect(await r.stub.agentStatus(r.bind(), { run_id: exit.run.run_id }))
       .toMatchObject({ state: "failed", code: "exit", exit_code: 2 });
     const error = await ownerRun(r.stub, r.bind());
-    await r.stub.runEvents(runnerBinding(r, error.start), { frames: frames(FAILED("rate")),
+    await r.stub.runEvents(runnerBinding(r, error.start), { frames: framed([FAILED("rate")]),
                                                          end: { exit_code: 0 } });
     expect(await r.stub.agentStatus(r.bind(), { run_id: error.run.run_id }))
       .toMatchObject({ state: "failed", code: "engine_error", error: "rate" });
@@ -814,10 +813,11 @@ describe("a run's settle", () => {
     const r = await gated();
     await defineAgent(r.stub, r.bind(), "main", SIGNED_IN);
     for (const [why, events] of [["none", [INIT("sess-n")]],
-                                 ["a blank one", [INIT("sess-b"), RESULT(" \n")]]] as const) {
+                                 ["a blank one", [INIT("sess-b"),
+                                                  ...claudeAnswer(" \n")]]] as const) {
       const run = await ownerRun(r.stub, r.bind());
       expect(await r.stub.runEvents(runnerBinding(r, run.start), {
-        frames: frames(...events), end: { exit_code: 0 } }), why)
+        frames: framed([...events]), end: { exit_code: 0 } }), why)
         .toEqual({ accepted: events.length, settled: "failed" });
       expect(await r.stub.agentStatus(r.bind(), { run_id: run.run.run_id }), why)
         .toMatchObject({ state: "failed", code: "no_answer", error: null, exit_code: 0 });
@@ -825,7 +825,7 @@ describe("a run's settle", () => {
     // Stopped at a call its hook deferred: no reply is its answer, until the card's resume.
     const deferred = await ownerRun(r.stub, r.bind());
     await r.stub.runEvents(runnerBinding(r, deferred.start), {
-      frames: frames({ type: "result", stop_reason: "tool_deferred" }), end: { exit_code: 0 } });
+      frames: framed([{ type: "result", stop_reason: "tool_deferred" }]), end: { exit_code: 0 } });
     expect(await r.stub.agentStatus(r.bind(), { run_id: deferred.run.run_id }))
       .toMatchObject({ state: "succeeded", code: "tool_deferred", result: null });
   });
@@ -844,7 +844,7 @@ describe("a run's settle", () => {
     const settled = async (events: unknown[], code: string | null, result: string,
                            agent = "main") => {
       const run = await ownerRun(r.stub, r.bind(), undefined, agent);
-      await r.stub.runEvents(runnerBinding(r, run.start), { frames: frames(...events),
+      await r.stub.runEvents(runnerBinding(r, run.start), { frames: framed([...events]),
                                                             end: { exit_code: 0 } });
       expect(await r.stub.agentStatus(r.bind(), { run_id: run.run.run_id }), code ?? "stands")
         .toMatchObject({ state: code === null ? "succeeded" : "failed", code, result,
@@ -869,7 +869,7 @@ describe("a run's settle", () => {
     // Its answer in one batch, its `result` in the next, with the end.
     const split = await ownerRun(r.stub, r.bind(), undefined, "gem");
     await r.stub.runEvents(runnerBinding(r, split.start),
-                           { frames: frames(delta("all "), delta("done")) });
+                           { frames: framed([delta("all "), delta("done")]) });
     expect(await r.stub.runEvents(runnerBinding(r, split.start), {
       frames: [{ seq: 3, at: 1_800_000_003, event: { type: "result", status: "success" } }],
       end: { exit_code: 0 } })).toEqual({ accepted: 1, settled: "succeeded" });
@@ -877,12 +877,106 @@ describe("a run's settle", () => {
       .toMatchObject({ state: "succeeded", code: null, result: "all done" });
     // Its answer in one batch, and an end with no `result` in the next.
     const cut = await ownerRun(r.stub, r.bind(), undefined, "gem");
-    await r.stub.runEvents(runnerBinding(r, cut.start), { frames: frames(delta("all ")) });
+    await r.stub.runEvents(runnerBinding(r, cut.start), { frames: framed([delta("all ")]) });
     expect(await r.stub.runEvents(runnerBinding(r, cut.start), {
       frames: [{ seq: 2, at: 1_800_000_002, event: { type: "ta.line", text: "{\"ty" } }],
       end: { exit_code: 0 } })).toEqual({ accepted: 1, settled: "failed" });
     expect(await r.stub.agentStatus(r.bind(), { run_id: cut.run.run_id }))
       .toMatchObject({ state: "failed", code: "unfinished", result: "all " });
+  });
+
+  it("keeps Claude Code's answer whole: each segment its output cap stopped and it continued, " +
+     "each text block, in order; the text before a tool call, a Stop hook's or a refusal's " +
+     "next answer, a subagent's and an earlier turn's give way; a stream cut between segments " +
+     "fails unfinished", async () => {
+    const r = await gated();
+    await defineAgent(r.stub, r.bind(), "main", SIGNED_IN);
+    // Claude Code 2.1.309's stream-json, as it printed it against a stand-in of the Messages API
+    // (`untangle-2026-11/claude-cap-continuation.md`): one assistant event per content block,
+    // each reply's stop a partial-message `message_delta`, the resume prompt a synthetic user
+    // event, and `result` the last block's text alone.
+    const said = claudeSaid;
+    const stop = (reason: string) => ({ type: "stream_event", parent_tool_use_id: null,
+      event: { type: "message_delta", delta: { stop_reason: reason, stop_sequence: null } } });
+    const nudge = (text: string) => ({ type: "user", isSynthetic: true, parent_tool_use_id: null,
+      message: { role: "user", content: [{ type: "text", text }] } });
+    const RESUME = nudge("Output token limit hit. Resume directly — no apology, no recap.");
+    const settled = async (batches: unknown[][], code: string | null, result: string) => {
+      const run = await ownerRun(r.stub, r.bind());
+      let seq = 1;
+      for (const [i, events] of batches.entries()) {
+        await r.stub.runEvents(runnerBinding(r, run.start), { frames: framed(events, seq),
+          ...(i === batches.length - 1 ? { end: { exit_code: 0 } } : {}) });
+        seq += events.length;
+      }
+      expect(await r.stub.agentStatus(r.bind(), { run_id: run.run.run_id }), result)
+        .toMatchObject({ state: code === null ? "succeeded" : "failed", code, result,
+                         result_cut: false, error: null });
+    };
+    // A subagent's assistant event the runner cut whole to its head (`frames.ts` `fitted`), its
+    // value at each path the record's answer is matched by kept beside its type.
+    const subagentCut = { type: "assistant", ta_cut: { "": 300_000 },
+                          head: "{\"type\":\"assistant\",\"message",
+                          kept: { parent_tool_use_id: "toolu_1" } };
+    await settled([[INIT("sess-c"), said("Head "), stop("max_tokens"), RESUME, said("middle "),
+                    stop("max_tokens"), RESUME, said("tail."), stop("end_turn"), RESULT("tail.")]],
+                  null, "Head middle tail.");
+    // A continuation's segments in two batches.
+    await settled([[said("Head "), stop("max_tokens")],
+                   [RESUME, said("tail."), stop("end_turn"), RESULT("tail.")]],
+                  null, "Head tail.");
+    await settled([[said("First "), said("second."), stop("end_turn"), RESULT("second.")]],
+                  null, "First second.");
+    await settled([[said("Let me look."),
+                    { type: "assistant", parent_tool_use_id: null, message: { role: "assistant",
+                      content: [{ type: "tool_use", id: "toolu_1", name: "Agent", input: {} }] } },
+                    stop("tool_use"),
+                    { type: "user", parent_tool_use_id: null, message: { role: "user",
+                      content: [{ type: "tool_result", tool_use_id: "toolu_1", content: "ok" }] } },
+                    said("The subagent's own answer.", "toolu_1"),
+                    said("The answer."), stop("end_turn"), RESULT("The answer.")]],
+                  null, "The answer.");
+    // A background subagent's event cut whole, after the answer finished, and a synchronous
+    // one's between the tool call's stop and the next reply: neither touches the answer
+    // (review 6145).
+    await settled([[said("The answer."), stop("end_turn"), subagentCut, RESULT("The answer.")]],
+                  null, "The answer.");
+    await settled([[said("Let me look."),
+                    { type: "assistant", parent_tool_use_id: null, message: { role: "assistant",
+                      content: [{ type: "tool_use", id: "toolu_1", name: "Agent", input: {} }] } },
+                    stop("tool_use"), subagentCut, said("The answer."), stop("end_turn"),
+                    RESULT("The answer.")]], null, "The answer.");
+    await settled([[said("Done."), stop("end_turn"), nudge("Stop hook feedback:\nrun the tests"),
+                    said("Tested."), stop("end_turn"), RESULT("Tested.")]], null, "Tested.");
+    await settled([[said("Stopped part "), stop("refusal"),
+                    nudge("Your response above was stopped by a safety classifier"),
+                    said("Fine."), stop("end_turn"), RESULT("Fine.")]], null, "Fine.");
+    // An async subagent's completion starts a second turn, whose answer is the run's.
+    await settled([[said("One."), stop("end_turn"), RESULT("One."), INIT("sess-c"),
+                    said("Two."), stop("end_turn"), RESULT("Two.")]], null, "Two.");
+    // The stream ends after a capped segment: the run keeps what it read, and fails.
+    await settled([[said("Head "), stop("max_tokens"), RESUME]], "unfinished", "Head ");
+  });
+
+  it("measures the answer to its bound on a frame that reads text, never on each of the " +
+     "stream's other frames (review 6145)", async () => {
+    const r = await gated();
+    await defineAgent(r.stub, r.bind(), "main", SIGNED_IN);
+    const run = await ownerRun(r.stub, r.bind());
+    const long = "a".repeat(10_000);
+    // Claude Code's partial messages: most of its frames are deltas, which read no text.
+    const delta = { type: "stream_event", parent_tool_use_id: null,
+      event: { type: "content_block_delta", index: 0, delta: { type: "text_delta", text: "a" } } };
+    const encode = vi.spyOn(TextEncoder.prototype, "encode");
+    onTestFinished(() => encode.mockRestore());
+    await r.stub.runEvents(runnerBinding(r, run.start), {
+      frames: framed([claudeSaid(long), ...Array.from({ length: 20 }, () => delta)]) });
+    expect(encode.mock.calls.filter(([text]) => text === long)).toHaveLength(1);
+    encode.mockRestore();
+    await r.stub.runEvents(runnerBinding(r, run.start), {
+      frames: framed([RESULT(long)], 22), end: { exit_code: 0 } });
+    expect(await r.stub.agentStatus(r.bind(), { run_id: run.run.run_id }))
+      .toMatchObject({ state: "succeeded", result: long, result_cut: false });
   });
 
   it("keeps an answer the runner cut to a frame as its result, said to be cut", async () => {
@@ -891,14 +985,25 @@ describe("a run's settle", () => {
     // The runner's cut (`sandbox/runner/core/frames.ts`): the event's shape, its text cut.
     const run = await ownerRun(r.stub, r.bind());
     await r.stub.runEvents(runnerBinding(r, run.start), {
-      frames: frames({ ...RESULT("all"), ta_cut: { "/result": 100_000 } }),
+      frames: framed([{ ...claudeSaid("all") as object,
+                       ta_cut: { "/message/content/0/text": 100_000 } }, RESULT("all")]),
       end: { exit_code: 0 } });
     expect(await r.stub.agentStatus(r.bind(), { run_id: run.run.run_id }))
       .toMatchObject({ state: "succeeded", result: "all", result_cut: true });
+    // An answer continued after a cut segment is still said to be cut.
+    const continued = await ownerRun(r.stub, r.bind());
+    await r.stub.runEvents(runnerBinding(r, continued.start), {
+      frames: framed([{ ...claudeSaid("all") as object,
+                        ta_cut: { "/message/content/0/text": 100_000 } },
+                      ...claudeAnswer(" done")]),
+      end: { exit_code: 0 } });
+    expect(await r.stub.agentStatus(r.bind(), { run_id: continued.run.run_id }))
+      .toMatchObject({ state: "succeeded", result: "all done", result_cut: true });
     // A cut of another field leaves the answer whole.
     const whole = await ownerRun(r.stub, r.bind());
     await r.stub.runEvents(runnerBinding(r, whole.start), {
-      frames: frames({ ...RESULT("all done"), ta_cut: { "/usage": 100_000 } }),
+      frames: framed([{ ...claudeSaid("all done") as object, ta_cut: { "/uuid": 100_000 } },
+                     { ...RESULT("all done"), ta_cut: { "/result": 100_000 } }]),
       end: { exit_code: 0 } });
     expect(await r.stub.agentStatus(r.bind(), { run_id: whole.run.run_id }))
       .toMatchObject({ state: "succeeded", result: "all done", result_cut: false });
@@ -906,10 +1011,21 @@ describe("a run's settle", () => {
     // the earlier one never stands for it.
     const lost = await ownerRun(r.stub, r.bind());
     await r.stub.runEvents(runnerBinding(r, lost.start), {
-      frames: frames(RESULT("half way"), { type: "result", ta_cut: { "": 300_000 },
-                                           head: "{\"type\":\"result\",\"result\":\"all" }),
+      frames: framed([claudeSaid("half way"), { type: "assistant", ta_cut: { "": 300_000 },
+                                               head: "{\"type\":\"assistant\",\"message" },
+                     RESULT("all")]),
       end: { exit_code: 0 } });
     expect(await r.stub.agentStatus(r.bind(), { run_id: lost.run.run_id }))
+      .toMatchObject({ state: "failed", code: "no_answer", result_cut: true });
+    // A runner that kept the head's answer fields: the main thread's is lost alike.
+    const kept = await ownerRun(r.stub, r.bind());
+    await r.stub.runEvents(runnerBinding(r, kept.start), {
+      frames: framed([claudeSaid("half way"), { type: "assistant", ta_cut: { "": 300_000 },
+                                               head: "{\"type\":\"assistant\",\"message",
+                                               kept: { parent_tool_use_id: null } },
+                     RESULT("all")]),
+      end: { exit_code: 0 } });
+    expect(await r.stub.agentStatus(r.bind(), { run_id: kept.run.run_id }))
       .toMatchObject({ state: "failed", code: "no_answer", result_cut: true });
   });
 
@@ -928,32 +1044,32 @@ describe("a run's settle", () => {
         errorMessage: said }];
     const recovered = await ownerRun(r.stub, r.bind());
     await r.stub.runEvents(runnerBinding(r, recovered.start), {
-      frames: frames({ type: "session", id: "sess-pi" }, ...attempt("529 overloaded")) });
+      frames: framed([{ type: "session", id: "sess-pi" }, ...attempt("529 overloaded")]) });
     const rest = [
       { type: "message_end", message: { role: "assistant", stopReason: "stop",
                                         content: [{ type: "text", text: "done" }] } },
       { type: "auto_retry_end", success: true, attempt: 1 },
       { type: "agent_end", messages: [], willRetry: false }];
     expect(await r.stub.runEvents(runnerBinding(r, recovered.start), {
-      frames: rest.map((event, i) => ({ seq: 5 + i, at: 1_800_000_005 + i, event })),
+      frames: framed(rest, 5),
       end: { exit_code: 0 } })).toEqual({ accepted: 3, settled: "succeeded" });
     expect(await r.stub.agentStatus(r.bind(), { run_id: recovered.run.run_id }))
       .toMatchObject({ state: "succeeded", result: "done", code: null, error: null });
     const spent = await ownerRun(r.stub, r.bind());
     await r.stub.runEvents(runnerBinding(r, spent.start), {
-      frames: frames(...attempt("529 overloaded"),
+      frames: framed([...attempt("529 overloaded"),
                      { type: "message_end", message: { role: "assistant", content: [],
                        stopReason: "error", errorMessage: "529 still overloaded" } },
                      { type: "agent_end", messages: [], willRetry: false },
                      { type: "auto_retry_end", success: false, attempt: 3,
-                       finalError: "529 still overloaded" }),
+                       finalError: "529 still overloaded" }]),
       end: { exit_code: 0 } });
     expect(await r.stub.agentStatus(r.bind(), { run_id: spent.run.run_id }))
       .toMatchObject({ state: "failed", code: "engine_error", error: "529 still overloaded" });
     // The object's own refusal of a session id is no error of the engine's to withdraw.
     const refused = await ownerRun(r.stub, r.bind());
     await r.stub.runEvents(runnerBinding(r, refused.start), {
-      frames: frames({ type: "session", id: "has space" }, ...attempt("529 overloaded")),
+      frames: framed([{ type: "session", id: "has space" }, ...attempt("529 overloaded")]),
       end: { exit_code: 0 } });
     expect(await r.stub.agentStatus(r.bind(), { run_id: refused.run.run_id }))
       .toMatchObject({ state: "failed", error: SESSION_REFUSED });
@@ -965,8 +1081,7 @@ describe("a run's settle", () => {
     await defineAgent(r.stub, r.bind(), "main", SIGNED_IN);
     const ok = await ownerRun(r.stub, r.bind());
     await r.stub.runEvents(runnerBinding(r, ok.start), {
-      frames: frames(INIT("sess-ok"), { type: "assistant", message: { content: [] } },
-                     RESULT("done")), end: { exit_code: 0 } });
+      frames: framed([INIT("sess-ok"), ...claudeAnswer("done")]), end: { exit_code: 0 } });
     const stored = JSON.stringify(await r.sql("SELECT * FROM runs"));
     expect(stored).toContain("\"result\":\"done\"");
     expect(stored).not.toContain("assistant");
@@ -974,7 +1089,7 @@ describe("a run's settle", () => {
     for (const id of ["has a space", "a/b", "--dangerously-skip-permissions"]) {
       const bad = await ownerRun(r.stub, r.bind());
       await r.stub.runEvents(runnerBinding(r, bad.start), {
-        frames: frames(INIT(id), RESULT("done")), end: { exit_code: 0 } });
+        frames: framed([INIT(id), ...claudeAnswer("done")]), end: { exit_code: 0 } });
       expect(await r.stub.agentStatus(r.bind(), { run_id: bad.run.run_id }), id)
         .toMatchObject({ error: SESSION_REFUSED });
       expect(await r.sql("SELECT session_id FROM conversations WHERE id = ?",
@@ -1762,7 +1877,7 @@ describe("a conversation's inputs", () => {
     expect(await prompts(r)).toEqual(["do the thing", "do the thing"]);
     // The first settles: the second starts, the third still waits; one more that comes as
     // the lane has yet to start them waits behind them.
-    await r.stub.runEvents(runnerBinding(r, start), { frames: frames(INIT("sess-1")),
+    await r.stub.runEvents(runnerBinding(r, start), { frames: framed([INIT("sess-1")]),
                                                    end: { exit_code: 0 } });
     const fourth = await submit(r, run.conversation_id, "fourth", "in-4");
     expect(fourth.state).toBe("waiting");
