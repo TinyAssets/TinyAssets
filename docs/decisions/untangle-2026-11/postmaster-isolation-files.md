@@ -1,16 +1,16 @@
 # postmaster-isolation-files as built (2026-12-20)
 
 `untangle/postmaster-isolation-files`, found while fixing #6173: the postmaster's isolation
-guard (`platform/postmaster/guards/isolation.test.ts`, its rule `rules.ts` `IMPORTS`) banned
-the names of the owner world's other bindings (`FILES`, `GATEWAY`, `BLOBS`, `CODEMODE_VM`,
-`SANDBOX`) over the postmaster's import closure, but not the files those planes are built
-from. `import { namespace } from "./files.ts"` added to `platform/contract/src/doors.ts`,
-which the postmaster reads, passed the guard 10 of 10. So "the postmaster never reaches the
-files plane", which the postmaster's own design decides (`postmaster-worker.md` decision 4:
-it binds `OWNER` alone, held by its config, isolation and layers rules; `postmaster/src/
-index.ts`: "It binds only the owner objects' namespace"; `postmaster/guards/rules.ts`
-`CONFIG` and `IMPORTS`), held only by how the code happened to be written. Read at main
-d7f5de1df; review 6181's three findings since, below.
+guard (`platform/postmaster/guards/isolation.test.ts`, its rule `rules.ts` `IMPORTS`) banned the
+names of the owner world's other bindings (`FILES`, `GATEWAY`, `BLOBS`, `CODEMODE_VM`,
+`SANDBOX`) over the postmaster's import closure, but not the files those planes are built from.
+`import { namespace } from "./files.ts"` added to `platform/contract/src/doors.ts`, which the
+postmaster reads, passed the guard 10 of 10. So "the postmaster never reaches the files plane",
+which the postmaster's own design decides (`postmaster-worker.md` decision 4: it binds `OWNER`,
+held by its config, isolation and layers rules, and its config admits the owner directory,
+`DIRECTORY`, beside it, no plane; `postmaster/src/index.ts`' header;
+`postmaster/guards/rules.ts` `CONFIG` and `IMPORTS`), held only by how the code happened to be
+written. Read at main d7f5de1df; review 6181's three findings since, below.
 
 ## Research (Fact 14)
 
