@@ -7,7 +7,8 @@ brief's slice was the contract's, the gateway's and the sources' source (but
 are past a reviewable PR, so the contract's, one coherent part, lands here: 71 findings on main
 1b148735d, four left, in three files, each owed by name; the rest, counted on main 303d1606f
 with this slice, is 210 findings in 49 files. Each figure is the count at the commit it
-names; the guard, not this log, holds the files at each later merge. The gateway's (5) and the
+names; the guard, not this log, holds the files at each later merge. The gateway's (5, on
+1b148735d) and the
 sources' (`sources/src/check.ts`, `sources/src/signin.ts`) are owed anew with the rest, on the
 new open `untangle/limits-literals-rest` line in `limits-literals.md`.
 
@@ -160,10 +161,10 @@ The engines' install bundle, which the image bakes in, reads `contract/src/text.
 `contract/src/limits.ts` and, through `limits.ts`' import of `SHA256_HEX`,
 `contract/src/ids.ts`, so the built `SOURCE_ID` (a `RegExp` of a template, no longer a
 literal) moves its bytes though no behaviour changes: `sandbox/guards/template.test.ts`
-`RECIPE` moves from main's `9802d1ba…` (#6150's, at 303d1606f) to `1f104491…`, and the
-tree's image tag to `tinyassets-sandbox:s5a015cb6e45fe005`, once `limits.ts` `PART_ENTRY`
-and `SEGMENT_ENTRY` read `SHA256_HEX`. The figure is this tree's: the recipe test holds it at
-each merge of `main` and prints the new figure when a merge moves any of the three files.
+`RECIPE` moves from main's `9802d1ba…` (#6150's, at 303d1606f): at this PR's 69b6e1e47 it is
+`1f104491…`, once `limits.ts` `PART_ENTRY` and `SEGMENT_ENTRY` read `SHA256_HEX`. The test
+holds `RECIPE` alone at each later merge and prints the new figure when one moves the
+bundle; the image's tag is the owed build's to print.
 The recipe passes at the base and fails on this tree until moved, so it is this PR's.
 Keeping the literal would keep an unnamed cap, which the guard fails. The runner bundles more
 of the contract, so the runner's bytes, and the sandbox pair, move too. As every recipe change
