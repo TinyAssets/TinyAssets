@@ -68,10 +68,10 @@ const DAY_MS = 86_400_000;
 export const EXECUTION_MAX_MS = 31 * DAY_MS;
 /**
  * An execution's vCPUs, or its memory in MB, at most: the meter multiplies each by its ms in
- * a day (`vcpu_ms`, `mb_ms`), which stays a safe integer, so exact. E2B's largest sandbox
- * (32 vCPUs, 32 GiB; e2b.dev/pricing) is far inside.
+ * a day (`vcpu_ms`, `mb_ms`), which stays a safe integer (at most 2^53 - 1), so exact.
+ * E2B's largest sandbox (32 vCPUs, 32 GiB; e2b.dev/pricing) is far inside.
  */
-export const BILLED_UNITS_MAX = Math.floor(Number.MAX_SAFE_INTEGER / DAY_MS);
+export const BILLED_UNITS_MAX = (2 ** 53 - 1 - (2 ** 53 - 1) % DAY_MS) / DAY_MS;
 
 /**
  * A delivered event, checked: the billed execution and the sealed route it names, `ignored`
