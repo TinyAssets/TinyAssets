@@ -1,10 +1,10 @@
 /**
  * Rule 0's own table (`rules.ts`): it names nothing twice (it would not load), every rule
- * says why, a shared store's table is never archived into one owner's tree (it holds every
- * owner's rows), and a name is matched by its exact rule or a family the old stack minted,
- * never by a default (an owner's name at the image root or a center's top is theirs by one
- * named rule, `OWNER_NAMED`, never one a platform rule gives); and every table the old
- * stack's own DDL makes in a store ruled table by table has its rule.
+ * says why, a shared store's table is archived into an owner's tree only by the column naming
+ * each row's owner (it holds every owner's rows), and a name is matched by its exact rule or a
+ * family the old stack minted, never by a default (an owner's name at the image root or a
+ * center's top is theirs by one named rule, `OWNER_NAMED`, never one a platform rule gives);
+ * and every table the old stack's own DDL makes in a store ruled table by table has its rule.
  */
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -31,12 +31,28 @@ describe("rule 0", () => {
     }
   });
 
-  it("never archives a shared store's table into an owner's tree", () => {
+  it("archives a shared store's table into an owner's tree only by the column naming each " +
+     "row's owner, and an image's store never by one", () => {
+    const archives = (rule: EntryRule) => rule.kind === "store" && (rule.tables === "archive"
+      || (typeof rule.tables === "object" && Object.values(rule.tables).includes("archive")));
     for (const [name, rule] of rules(SHARED)) {
-      if (rule.kind === "store") {
-        expect(rule.tables === "archive" || (typeof rule.tables === "object"
-          && Object.values(rule.tables).includes("archive")), name).toBe(false);
+      if (archives(rule)) {
+        expect(rule.kind === "store" && typeof rule.tables === "object"
+          && rule.owner !== null, name).toBe(true);
       }
+    }
+    for (const level of [ACCOUNT, ROOT, CENTER, SESSIONS]) {
+      for (const [name, rule] of rules(level)) {
+        expect(rule.kind !== "store" || rule.owner === null, name).toBe(true);
+      }
+    }
+  });
+
+  it("keeps each upload's record (name, type, digest) wherever its run store is, beside the " +
+     "upload the image's custody carries", () => {
+    for (const level of [ROOT, CENTER]) {
+      const runs = level[".runs.db"]!;
+      expect(runs.kind === "store" && tableUse(runs, "run_file_objects")).toBe("archive");
     }
   });
 
@@ -213,7 +229,8 @@ describe("rule 0", () => {
     const name = "episodic.episodic-neutral.20261102T030405Z.bak";
     expect([platformNamed(ROOT, name), ownerNamed(ROOT, name), ownerNamed(CENTER, name)])
       .toEqual([true, null, null]);
-    expect(platformNamed(CENTER, name)).toBe(false);
+    // And beside a center's, where a universe kept its legacy stores (`LEGACY_DOMAIN`).
+    expect(platformNamed(CENTER, name)).toBe(true);
     // A bare stem then `.` takes ordinary names, so it is no base: these stay the owner's.
     for (const owner of
       ["episodic.md", "status.md.bak", "status.notes", "chapter.v2.final.bak"]) {
