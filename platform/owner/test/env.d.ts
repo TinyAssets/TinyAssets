@@ -2,14 +2,15 @@
 // `main`), the gateway and files Workers with their rings' older kid active and the gateway
 // once that kid is retired, and the Worker's own bindings: FILES, GATEWAY and CODEMODE_VM,
 // each to its Worker run beside it (FILES and GATEWAY through a gate each), SANDBOX to the
-// gate in front of the fake sandbox Worker, CONTROL, ERASURES (consumed by the fake erasure
-// Worker), its one secret, ROUTING_KEYRING, and CF_VERSION_METADATA, its version (a fresh id
-// each run, `ci/workers.ts` `configBindings`); and the test's handles on the fakes and the
-// gates.
+// gate in front of the fake sandbox Worker, CONTROL, ERASURES and POSTMASTER (each consumed by
+// the fake queue Worker), its one secret, ROUTING_KEYRING, and CF_VERSION_METADATA, its
+// version (a fresh id each run, `ci/workers.ts` `configBindings`); and the test's handles on
+// the fakes and the gates.
 declare namespace Cloudflare {
   /** The owner Worker's own bindings, as its generated env types them (`src/env.ts`). */
   type OwnerBound = Pick<import("../src/env").OwnerEnv, "SANDBOX" | "FILES" | "GATEWAY"
                                                        | "CODEMODE_VM" | "CONTROL" | "ERASURES"
+                                                       | "POSTMASTER"
                                                        | "ROUTING_KEYRING"
                                                        | "CF_VERSION_METADATA">;
 
@@ -18,8 +19,8 @@ declare namespace Cloudflare {
     OWNER: DurableObjectNamespace<import("../src/owner-do").OwnerDO>;
     /** The fake sandbox's record and answers, by owner (`ci/fake-sandbox.ts` `Log`). */
     SANDBOX_LOG: Service<import("../../ci/fake-sandbox").Log>;
-    /** What each owner's object sent the erasure queue (`fake-erasures.ts` `Sent`). */
-    ERASURES_SENT: Service<import("./fake-erasures").Sent>;
+    /** What each owner's object sent each queue (`fake-queues.ts` `Sent`). */
+    QUEUES_SENT: Service<import("./fake-queues").Sent>;
     /** The gates in front of SANDBOX, FILES and GATEWAY (`ci/gate.ts`): a test holds a call there. */
     SANDBOX_GATE: import("../../ci/gate").GateControl;
     FILES_GATE: import("../../ci/gate").GateControl;

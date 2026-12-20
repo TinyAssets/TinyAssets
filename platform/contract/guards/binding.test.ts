@@ -23,8 +23,8 @@ const RECORD = JSON.stringify({ outside: "on", ordinary: "all", canary: [], inbo
 
 /**
  * Each kind's bindings as the binder builds them (`doors/src/binder.ts`), and `none`'s; and
- * the visitor's, another owner (`user_visitor`), as the postmaster alone builds it
- * (`postmaster/src/index.ts`).
+ * the visitor's, another owner (`user_visitor`), and the postmaster's own, which the postmaster
+ * alone builds (`postmaster/src/index.ts`).
  */
 const BUILT: Readonly<Record<BindingKind, readonly unknown[]>> = {
   none: [undefined],
@@ -58,6 +58,7 @@ const BUILT: Readonly<Record<BindingKind, readonly unknown[]>> = {
   ],
   reserved: [{ owner: OWNER, caller: PLATFORM_CALLER, origin: null }],
   visitor: [{ owner: OWNER, caller: "user_visitor", origin: null }],
+  postmaster: [{ owner: OWNER, caller: PLATFORM_CALLER, origin: null, postmaster: true }],
   import: [
     { owner: OWNER, caller: PLATFORM_CALLER, origin: null, import: { bundle: HEX("4", 64) },
       control: null },
@@ -164,6 +165,17 @@ const MALFORMED: Readonly<Record<BindingKind, readonly [string, unknown][]>> = {
                               session: "cookie" }],
     ["an untrimmed caller", { owner: OWNER, caller: " user_visitor", origin: null }],
   ],
+  postmaster: [
+    ["the owner's own caller", { owner: OWNER, caller: OWNER, origin: null, postmaster: true }],
+    ["another owner's caller", { owner: OWNER, caller: "user_visitor", origin: null,
+                                 postmaster: true }],
+    ["a mark but true", { owner: OWNER, caller: PLATFORM_CALLER, origin: null,
+                          postmaster: "yes" }],
+    ["an outside origin", { owner: OWNER, caller: PLATFORM_CALLER, origin: ORIGIN,
+                            postmaster: true }],
+    ["a control record beside it", { owner: OWNER, caller: PLATFORM_CALLER, origin: null,
+                                     postmaster: true, control: null }],
+  ],
   import: [
     ["a control record that does not parse", { owner: OWNER, caller: PLATFORM_CALLER,
                                                origin: null, import: { bundle: HEX("4", 64) },
@@ -224,6 +236,7 @@ const PLACES: Readonly<Partial<Record<ShapeName, readonly (readonly [BindingKind
   inbound_route: [["inbound", "inbound"]],
   reserved: [["reserved"]],
   visitor: [["visitor"]],
+  postmaster: [["postmaster"]],
   import: [["import"]],
   import_bundle: [["import", "import"]],
 };
@@ -233,8 +246,9 @@ const AT: Partial<Record<BindingKind, ShapeName>> = Object.fromEntries(
   Object.entries(PLACES).flatMap(([name, places]) => places
     .filter(([, path]) => path === undefined).map(([kind]) => [kind, name])));
 
-/** Who hands each shape: the doors' binder, and the postmaster the visitor alone. */
-const FROM: Partial<Record<ShapeName, string>> = { visitor: "postmaster" };
+/** Who hands each shape: the doors' binder, and the postmaster the visitor and its own. */
+const FROM: Partial<Record<ShapeName, string>> = { visitor: "postmaster",
+                                                   postmaster: "postmaster" };
 
 describe("the shapes a binding is made of (handed.json)", () => {
   it.each(Object.keys(PLACES) as ShapeName[])(

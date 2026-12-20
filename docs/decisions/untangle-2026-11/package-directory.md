@@ -249,11 +249,16 @@ Each run once, its tests shown failing, restored with `sed` and checked against 
 
 ## Owed
 
-- [ ] One owner's published package installed by another (`packages.md`'s Owed line): the
+- [x] ~~One owner's published package installed by another (`packages.md`'s Owed line): the
   sender's half of the postmaster (`postmaster-worker.md`'s Owed line: a queue producer bound to
   the sender's `ctx.id`, an outbox where the act commits, the postmaster's read of it, the
   answer delivered back, the recipient's dedupe on (sender, id)), researched first for the
   outbox read's binding and the answer's delivery door; the installer's listing of another
   owner's packages and `package_copy` from one, the copy landing whole, verbatim and its own;
   the `packages` row moved to its proven state and the `postmaster` row's proof to the Worker's
-  tests; on branch `untangle/package-directory-2`.
+  tests; on branch `untangle/package-directory-2`.~~ Split by `untangle/package-directory-2`
+  (`package-directory-2.md`): researched; the sender's half landed (the ring, the outbox, the
+  postmaster's read and the answer back, the sender's dedupe), and the listing,
+  `package_list`; the `postmaster` row's proof moved to the queue's tests. The copy from
+  another owner, with the `packages` row, and the recipient's dedupe of a visitor write are
+  owed on `package-directory-2.md`'s lines.

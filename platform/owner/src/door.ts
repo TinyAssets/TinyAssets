@@ -226,8 +226,11 @@ export function namedOwner(id: DurableObjectId): string {
 
 /** What only the object reads or decides, as a handler calls it. */
 export interface ObjectReads {
-  /** The bindings, but the sandbox Worker's, which the object reaches only as `sandbox`. */
-  readonly env: Omit<OwnerEnv, "SANDBOX">;
+  /**
+   * The bindings, but the sandbox Worker's, which the object reaches only as `sandbox`, and the
+   * postmaster's queue, which it rings only through its outbox (`outbox.ts` `boundRing`).
+   */
+  readonly env: Omit<OwnerEnv, "SANDBOX" | "POSTMASTER">;
   readonly storage: OwnerStorage;
   /** The owner this object is named by (`namedOwner`). */
   owner(): string;

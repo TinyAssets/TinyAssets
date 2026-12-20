@@ -25,6 +25,8 @@
                        "optional": [] },
     "visitor": { "from": "postmaster", "to": "owner", "required": ["owner", "caller", "origin"],
                  "optional": [] },
+    "postmaster": { "from": "postmaster", "to": "owner",
+                    "required": ["owner", "caller", "origin", "postmaster"], "optional": [] },
     "reserved": { "from": "doors", "to": "owner", "required": ["owner", "caller", "origin"],
                   "optional": [] },
     "import": { "from": "doors", "to": "owner",

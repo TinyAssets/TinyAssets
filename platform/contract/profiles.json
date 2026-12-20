@@ -16,7 +16,8 @@
       "collection_clear", "file_stat", "file_list", "file_read", "search", "fetch",
       "file_append", "file_write", "file_edit",
       "file_history", "file_usage", "file_mkdir", "file_remove", "file_rename",
-      "file_restore", "package_copy", "converse", "run_start", "run_status", "run_cancel"
+      "file_restore", "package_copy", "package_list", "converse", "run_start",
+      "run_status", "run_cancel"
     ]
   },
   "custom": {
@@ -32,7 +33,8 @@
       "collection_clear", "file_stat", "file_list", "file_read", "search", "fetch",
       "file_append", "file_write", "file_edit",
       "file_history", "file_usage", "file_mkdir", "file_remove", "file_rename",
-      "file_restore", "package_copy", "converse", "run_start", "run_status", "run_cancel",
+      "file_restore", "package_copy", "package_list", "converse", "run_start",
+      "run_status", "run_cancel",
       "code"
     ]
   },
@@ -46,7 +48,8 @@
       "collection_get", "collection_list", "collection_history", "collection_write",
       "collection_delete", "collection_clear", "file_stat", "file_list", "file_read",
       "search", "fetch", "file_append", "file_write", "file_edit", "file_history", "file_usage", "file_mkdir", "file_remove",
-      "file_rename", "file_restore", "package_copy", "run_start", "run_status", "run_cancel",
+      "file_rename", "file_restore", "package_copy", "package_list", "run_start",
+      "run_status", "run_cancel",
       "code"
     ]
   }
