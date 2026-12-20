@@ -230,10 +230,14 @@ probe, the runner's `passes every keyed engine` (`large`, as root), then restore
 - [ ] live: the route probe's next template run, once a template build carries this branch's
   probe and its pin follows, reads Claude Code's answer from its real CLI's assistant events
   and its replies' stops as `finished`; its pair's runner posts a cut head's `kept`.
-- [ ] A Claude Code run is never quiet before its `result`: during a tool's run its last
+- [x] A Claude Code run is never quiet before its `result`: during a tool's run its last
   event is a partial-message `message_delta`, kind `event`, so the runner's `quiet`
   (`sandbox/runner/runner.ts`) waits a renewal to its edge. Read the record's `finished` word
-  as quiet too, the run state keeping it (`untangle/claude-quiet-stop`).
+  as quiet too, the run state keeping it (`untangle/claude-quiet-stop`). Done: a run is quiet
+  from its engine's `finished` word until its `request` word (a new matcher list of every
+  record), the run state keeping `between` in place of `last_kind` (format 3); the last event
+  during a tool's run is its `message_stop` and the tool's own events, not the
+  `message_delta` (`claude-quiet-stop.md`).
 - [ ] Gemini's answer joins every assistant message of its run, the text before each tool
   call among them, where every other engine's is its last message's: research its stream's
   tool-call events as a `finished` word, as Claude Code's `tool_use` stop now is
