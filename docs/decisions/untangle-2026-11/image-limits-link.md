@@ -159,14 +159,18 @@ this change an unread `CLIENT_WAIT_MS / 3` in `limits.ts` or `Object.freeze({ a:
 
 ## Mutations
 
-Each applied alone on the staged tree, its test run, then restored from the index.
+Each applied alone, its test run, then restored from git (the index, or the named commit).
 
 | mutation | result |
 |---|---|
-| `contract/package.json` without `"sideEffects": false` | fails: template "carries what it reads of the contract…" (`limits.ts` case) and side-effects "runs nothing on import in its src/" |
+| `contract/package.json` without `"sideEffects": false` (at 3c6b93cec) | fails: template "carries what it reads of the contract…" (`limits.ts` case) |
 | `limits.ts` re-exports `HEARTBEAT_MS` and `spawn.ts` reads it there (the old path) | fails: template "carries what it reads…" (`limits.ts` case) |
 | `spawn.ts` `KILL_GRACE_MS = 20_000`, the lease unread | fails: template "carries what it reads…" (a new heartbeat moves nothing) |
-| `lease.ts` runs `globalThis.leaseLoaded = true` on import | fails: side-effects "runs nothing on import in its src/" (`lease.ts:10`) |
+| at 69242b379: the sources' flag `false` again (every file claimed free) | fails: side-effects "marks free its src/ alone…" (`sources/guards/*`, `sources/test/*`, `write-records.ts` marked free) |
+| at 69242b379: the contract's flag without `./guards/**` | fails: side-effects "marks free its src/ alone…" (`contract/guards/*` marked free) |
+| at 69242b379: the contract with no flag | fails: side-effects (`contract` not flagged) and template "carries what it reads…" (`limits.ts` case) |
+| at 69242b379: a `MODULE_STATE` list in `contract/guards/rules.ts` | fails: side-effects (`contract` exempted) |
+| at 69242b379: `lease.ts` runs `globalThis.leaseLoaded = true` on import | fails: `ci/guards/module-state.test.ts` (`lease.ts:10`, a statement at load and a global write); the side-effects guard leaves it to that rule |
 
 ## Left, with reasons
 
