@@ -203,7 +203,7 @@ const ROOM_CHARS = inline("ledger", /printable\(roomId, ([0-9]+), "room_id"\)/);
 const CMID_CHARS = inline("ledger", /printable\(clientMessageId, ([0-9]+), "client_message_id"\)/);
 const PARENT_CHARS = inline("ledger", /printable\(parentId, ([0-9]+), "parent_id"\)/);
 /** An agent's display name, in code points (`ledger.ts`'s `displayName`). */
-const AGENT_NAME_CHARS = 80;
+const AGENT_NAME_CHARS = inline("ledger", /codePoints\(value\) > ([0-9]+) \|\| SECRETISH/);
 /**
  * An agent's source reference, in code points (`ledger.ts`'s `source`; no column checks it): owed
  * a frozen bound, `CLIENT_REF_CHARS` (#6171), which the terms then read.
@@ -1046,6 +1046,13 @@ function dropped(table: string): string[] {
     .filter(([, on]) => on === table).map(([, , column]) => column!);
 }
 
+/** The term that covers `table`: its own, the manifest's, or one whose `tables` name it. */
+function coverOf(terms: Readonly<Record<string, Term>>, table: string):
+    readonly [string, Term] | undefined {
+  return Object.entries(terms).find(([name, term]) => (name === "file_manifest"
+    ? Object.keys(MANIFEST_TABLES) : term.tables ?? [name]).includes(table));
+}
+
 /** The contract's frozen bounds, by name, as the terms read them. */
 const FROZEN_VALUES = FROZEN as Readonly<Record<string, number>>;
 
@@ -1081,7 +1088,7 @@ export function spelledTables(spelled: typeof SPELLED = SPELLED):
  */
 export function unmoved(terms: (bounds: Bounds) => Readonly<Record<string, Term>> = termsFor):
     string[] {
-  const now = Object.entries(terms({}));
+  const now = terms({});
   const found: string[] = [];
   for (const [bound, tables] of spelledTables()) {
     if (tables.size === 0) {
@@ -1090,8 +1097,7 @@ export function unmoved(terms: (bounds: Bounds) => Readonly<Record<string, Term>
     const wider = terms({ frozen: { [bound]: 2 * FROZEN_VALUES[bound]! } as
                                     NonNullable<Bounds["frozen"]> });
     for (const table of tables) {
-      const [name, term] = now.find(([name, term]) => (name === "file_manifest"
-        ? Object.keys(MANIFEST_TABLES) : term.tables ?? [name]).includes(table))!;
+      const [name, term] = coverOf(now, table)!;
       if (term.charged !== true && !(wider[name]!.bytes > term.bytes)) {
         found.push(`${bound}: ${table}`);
       }
@@ -1137,9 +1143,11 @@ export function unnamed(terms: Readonly<Record<string, Term>> = TERMS): string[]
                  .map((column) => `${name}: ${column} is no column`));
   }
   for (const table of new Set([...spelledTables().values()].flatMap((tables) => [...tables]))) {
-    const term = terms[table];
-    if (term !== undefined && term.charged !== true && term.columns === undefined) {
-      found.push(`${table}: names no columns`);
+    const [name, term] = coverOf(terms, table) ?? [table, undefined];
+    if (term === undefined) {
+      found.push(`${table}: no term covers it`);
+    } else if (term.charged !== true && term.columns === undefined) {
+      found.push(`${table}: ${name} names no columns`);
     }
   }
   return found;
@@ -1355,8 +1363,8 @@ describe("the owner's database bound", () => {
       .toEqual([10_000, 4 * 1024 ** 2, 1000]);
     expect([FROZEN.SPEND_KEPT, FROZEN.MODELS_JSON_MAX, FROZEN.CONNECTION_BLOB_MAX])
       .toEqual([500, 655_360, 65_536]);
-    expect([SCOPE_FIELD, CLIENT_NAME, SOURCE_REF_CHARS, REASON_CHARS])
-      .toEqual([512, 80, 512, 200]);
+    expect([SCOPE_FIELD, CLIENT_NAME, SOURCE_REF_CHARS, REASON_CHARS, AGENT_NAME_CHARS])
+      .toEqual([512, 80, 512, 200, 80]);
     expect([FROZEN.PLACE_BYTES, ROOM_CHARS, CMID_CHARS, PROPOSAL_ID_CHARS])
       .toEqual([2048, 128, 128, 128]);
     expect(TERMS["file_intents"]).toMatchObject({
@@ -1442,7 +1450,13 @@ describe("the owner's database bound", () => {
                                                                  gone: 1 } },
                      outbox: { rows: 1, bytes: ROW, by: "figures" } }))
       .toEqual(["runs: seq is not named", "devices: gone is no column",
-                "outbox: names no columns"]);
+                "outbox: outbox names no columns"]);
+    // A table covered through another term's `tables` is held to that term; one no term covers
+    // is named.
+    const { outbox: __, owner_keys: ___, ...others } = TERMS;
+    expect(unnamed({ ...others, mail: { rows: 1, bytes: ROW, by: "figures",
+                                        tables: ["outbox"] } }))
+      .toEqual(["outbox: mail names no columns", "owner_keys: no term covers it"]);
     expect(LIVE_COLUMNS["sandbox_leases"]).not.toContain("signins");
   });
 

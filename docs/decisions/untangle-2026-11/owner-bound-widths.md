@@ -219,11 +219,11 @@ from git:
 | `connections.lease_id` not named | fails: `connections: lease_id is not named`, and its row (672,760, not 672,784) |
 | `egress_reservations.day` not named | fails: `egress_reservations: day is not named` |
 | a column `devices` lacks named | fails: `devices: gone is no column` |
-| `unnamed` skips the frozen-bound tables | fails: its own test misses `outbox: names no columns` |
+| `unnamed` skips the frozen-bound tables | fails: its own test misses `outbox: outbox names no columns` |
 | `spelledTables` not throwing | fails: "expected [Function] to throw" |
 | `agent_cards.request` at a byte a character | fails: the doc's worst case (4,614,494,807) |
 | `limits-audit.md` at ffa3c38e5's worst case | fails: "is the worst case limits-audit.md states" |
-| `outside_agents.source_ref` the figure 64 | survives: the row takes a whole page at worst fill either way, so no cost moves, and no frozen bound is spelled in the table for `unmoved` to double; `CLIENT_REF_CHARS` (#6171) is spelled in no migration, so the second of #6168 and #6171 to land holds it by reading `F.CLIENT_REF_CHARS` (5, above) |
+| `outside_agents.source_ref` the figure 64 | survives, and stays unheld: `CLIENT_REF_CHARS` (#6171) is spelled in no migration, so `unmoved` never doubles it, and the figure moves no cost, the row taking a whole page at worst fill either way. What holds the reconciliation loudly is `SOURCE_REF_CHARS`' read, `inline("ledger", /printable\(ref, ([0-9]+), "source_ref"\)/)`, which throws once `ledger.ts` spells the bound by name (5, above) |
 | `outside_agents.disabled_reason` not named | fails: `outside_agents: disabled_reason is not named` |
 
 ## Checked and left
@@ -241,10 +241,13 @@ from git:
 - Importing `SPELLED` runs the frozen-bounds guard's tests inside the owner-bound file, as
   `limits-audit.test.ts` runs the owner-bound one's: the three files run in 4.5 s (vitest's
   duration, 67 tests), 7.8 s with start-up.
-- The other builders: no bound of theirs is needed. When `untangle/limits-literals-doors` or
-  `untangle/limits-literals-rest` puts an E2B sandbox id's or a model's bound in `SPELLED`,
-  `unmoved` names `sandbox_live`, `runs`, `egress_reservations` and `connection_records`
-  until their terms read it (`MODEL_NAME_BYTES`, and `sandbox_live`'s 128).
+- The other builders, in the limits PRs' fixed order (#6163, #6169, #6171, #6166, #6168,
+  #6173): this branch lands after #6171 (`untangle/limits-literals-rest`) and #6166
+  (`untangle/limits-literals-doors`), so it merges main once both are in and makes its terms
+  read their bounds (Review, 5 and 6168a); #6173 (`untangle/limits-literals-owner`) lands after
+  it and reconciles the ledger's widths (6168a). A model's bound, once in `SPELLED`, makes
+  `unmoved` name `runs`, `egress_reservations` and `connection_records` until their terms read
+  it in place of `MODEL_NAME_BYTES`.
 
 ## Review (#6168 at ffa3c38e5)
 
@@ -265,8 +268,9 @@ The review blocked on four findings, each fixed in 5a76a5a08; a fifth came from 
      `owner_notices`, `run_grants`, `run_inputs`, `run_offers`, `run_schedules`, `runs`,
      `sandbox_signins`, `socket_tickets`, `starter_receipts`, `vendor_limits` and
      `wake_callbacks`. Two more name theirs too: `sandbox_leases` (its one frozen bound's column
-     dropped, decision 4) and `sandbox_live`, whose `sandbox_id: 128` is one width to swap for
-     #6166's `SANDBOX_ID_CHARS`.
+     dropped, decision 4) and `sandbox_live`, which spells an E2B sandbox's id's 128 twice, its
+     row's `sandbox_id` and its index key (`sandbox_live_by_age: key(128)`): merging main after
+     #6166 lands, this branch swaps both for `F.SANDBOX_ID_CHARS`.
    - **A guard holds it** (`unnamed`): it runs the migrations in Node's SQLite (as
      `ci/kit/locks.ts` does) and reads each table's `table_xinfo` (`LIVE_COLUMNS`), then fails
      a named column the table lacks, a column the term does not name, and a table a frozen bound
@@ -312,10 +316,32 @@ The review blocked on four findings, each fixed in 5a76a5a08; a fifth came from 
    whole page at worst fill, which the reason alone does; the source reference moves no cost by
    itself, nor in `agent_cards` (its row past a page already). `limits-audit.md` states it,
    and its `maxAgentRows` row (`outside_agents` 5.1 MB, `native_agents` 1.3 MB, stale at 1.5
-   since 061520ec6). Whichever of #6168 and #6171 lands second makes both terms read
-   `F.CLIENT_REF_CHARS` in place of `SOURCE_REF_CHARS`, as it makes `sandbox_live` read
-   `F.SANDBOX_ID_CHARS` for #6166; once the bound is in `SPELLED` (no migration spells it yet),
-   `unmoved` names any term that does not.
+   since 061520ec6). #6171 and #6166 land before this branch (the fixed order: #6163, #6169,
+   #6171, #6166, #6168, #6173), so it merges main once both are in and makes both terms read
+   `F.CLIENT_REF_CHARS` in place of `SOURCE_REF_CHARS`, and `sandbox_live` read
+   `F.SANDBOX_ID_CHARS` in both its 128s. Until then `SOURCE_REF_CHARS`' `inline` read throws
+   once `ledger.ts` spells the bound by name, so the swap cannot be missed.
+   `4 * REASON_CHARS`, read from `ledger.ts`, stands until #6173
+   (`untangle/limits-literals-owner`), which lands after this branch, replaces it with its named
+   `DISABLE_REASON_CHARS`: #6173 rebuilds the room, parent, client message id, disabled reason
+   and display name widths on this branch's `record`, and this branch leaves those terms to it.
+
+## Review 6168a (#6168 at 62c867906)
+
+The review blocked on the landing order (the lines above now follow it) and four nits, each
+fixed in the commit after 62c867906:
+
+- The surviving source reference mutation says why it stays unheld, and what holds the
+  reconciliation instead (the mutation table).
+- `sandbox_live`'s two 128s, its row and its index key, are both named for the swap (Review, 1).
+- `unnamed` found a frozen-bound table's term by the table's name alone, so it skipped a table
+  that another term covers through its `tables`. It now finds the covering term as `unmoved`
+  does (`coverOf`, which both use), skips only a charged one, and names a table no term covers.
+  Its self-check covers `outbox` through an uncharged term (`mail names no columns`) and leaves
+  `owner_keys` with no term (`no term covers it`).
+- `AGENT_NAME_CHARS = 80` copied `ledger.ts`' `displayName` (`codePoints(value) > 80`): read with
+  `inline` as its neighbours are, and held at 80 by "counts the bounds the sources hold".
+  #6173 exports it as `DISPLAY_NAME_CHARS` and switches the read.
 
 Not done: 46 uncharged terms of tables no frozen bound is spelled in (`rooms`,
 `ledger_wakes`, `archive_segments` and the rest) still spell their rows as
