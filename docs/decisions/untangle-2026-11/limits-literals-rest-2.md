@@ -98,8 +98,10 @@ Each claim about our code read at main 4fc1107c6; each outside fact cited under 
     dashes (`--?`), a top-level domain's two letters or more (`[a-z][a-z]+`), a choice
     list's two values or more (`> 1`), `cli.credential`'s two kinds (each once, the check
     beside it, so its count was a copy), a folder's grant's two arguments (a flag then the
-    folder, or the two in one: the shape check beside it, so its count was a copy too, found
-    in the build, Untangle check);
+    folder, or the two in one: main's shape check beside it read only the first two, so
+    `["--add-dir", "{folder}", "--yolo"]` passed it and the count alone refused it; the
+    length moves into the shape check, `each.length !== 2`, found in the build, Untangle
+    check);
   - protocol: an HTTP error status, 400 to 599 (RFC 9110 §15: 4xx client errors, 5xx server
     errors), `HTTP_ERROR_LEAST`, `HTTP_ERROR_MOST`;
   - the rest, operator: a width or count on a CLI's, an OAuth client's or a login page's
@@ -132,9 +134,12 @@ Each with a test that failed first and passes after (Mutations):
 - `markers.dirs`' 500 (`check.ts`): `homePath`'s width alone.
 
 - `cli.credential`'s count of 2 (`check.ts`): three kinds hold one twice, refused still, by
-  the each-once check beside it, whose reason now says why.
-- `cli.folders.argv_each`'s count of 2 (`check.ts`): a flag more riding a grant is refused
-  still, by the grant's shape check, which now holds its length and says why.
+  the each-once check beside it, which already held it; `sources.test.ts` "take a login's
+  model as wide as a model's id, and each credential once" pins that check's reason.
+- `cli.folders.argv_each`'s count of 2 (`check.ts`): not held elsewhere on main, whose
+  shape check read only the first two arguments; the length moves into the shape check
+  (`each.length !== 2`), so a flag more riding a grant is refused still, and
+  `sources.test.ts` "refuse a flag more riding each folder's grant…" pins its reason.
 
 ### 2. Caps with a row
 
@@ -197,15 +202,31 @@ the tree of 94dc56768.
 | M12 | the audit's `JWT_PART_LEAST` entry renamed | the same |
 | M13 | `HTTP_ERROR_MOST` off its Not caps entry | the same |
 
-The meter's change is a name for the marks' count (`inPath`), behaviour unchanged. Of the
-patterns rewritten, two are widened on purpose: a login's `MODEL_ID` (128 to `NAME_UNITS`,
-M6) and `markers.dirs` (`.{1,500}` to `.+`, `homePath` bounding it, M5). The 16 whose form
-changed besides (`HOST`, `DOTTED`, `SEGMENT`, `RESUME_SEGMENT`, `SHARED_PATH` among them)
-have sources that differ from their literals but are equal in the language they match,
-which the run shows: each matched as its literal did on 27,846 strings at and past each
-edge. The rest only spell a figure as its name. String equality compared only the four
-split in the build (`HOST`, `DOTTED`, `RESUME_SEGMENT`, `SHARED_PATH`, each one template
-of named parts) with the concatenations the run had checked.
+The meter's change is a name for the marks' count (`inPath`), behaviour unchanged.
+
+The patterns rewritten, against main 4fc1107c6's literals:
+
+- **Widened on purpose (2 in `check.ts`):** a login's `MODEL_ID` (128 to `NAME_UNITS`, M6)
+  and `markers.dirs` (`.{1,500}` to `.+`, `homePath` bounding it, M5); outside it, the
+  removals of Decisions 1 (`TOOL_MATCHER`, forward's content-length, `CODE`, `UNRESERVED`),
+  M1 to M4.
+- **Form changed, equal in language (14):** `HOST`, `ENV_NAME`, `FORBID`, `DOTTED`,
+  `SEGMENT`, `RESUME_SEGMENT`, `NATIVE_KEY`, `PARAM_NAME`, `BIN`, `PIP`, `PAGE_PATH`,
+  `SHARED_PATH`, `FLAG` and `markers.file` (`\.{1,2}` to `\.\.?`): each source differs
+  from its literal. The first 13 were compared in the run below; `markers.file` was not,
+  and was run alone afterwards, 16,801 strings, no difference.
+- **Compared though only a figure became a name (3):** `MODEL_NAME`, `CLIENT_ID` and
+  `JWT` (its part a template of `JWT_PART_LEAST`).
+- **Only a figure became a name, not compared:** every other pattern in the eight files
+  (`PARAM`, `ARG`, the `{home}` paths' `HOME_PATH`, `TOOL_NAME`, `NAME_PART`, `SHELL_ARG`,
+  `VERIFIER` and the rest), each the same source once its name reads its figure.
+
+The run compared 16 patterns, main 4fc1107c6's literal against the form 0a2c2a681 holds,
+on 27,846 strings at and past each edge, with no difference: `HOST`, `ENV_NAME`,
+`FORBID`, `DOTTED`, `SEGMENT`, `RESUME_SEGMENT`, `NATIVE_KEY`, `PARAM_NAME`, `BIN`, `PIP`,
+`PAGE_PATH`, `SHARED_PATH`, `MODEL_NAME`, `CLIENT_ID`, `JWT`, `FLAG`. String equality then
+compared only the four split in 94dc56768 (`HOST`, `DOTTED`, `RESUME_SEGMENT`,
+`SHARED_PATH`, each one template of named parts) with 0a2c2a681's concatenations.
 
 ## Owed
 
