@@ -7,7 +7,7 @@ named or removed with their rows. `untangle/limits-guard-step` rides this branch
 coordinator's call of 2026-12-20: the net reading a compound assignment's figure (a loop's
 step, `first += 2`), owed by `limits-literals-sandbox.md` (#6169), is a value given after a
 declaration too, the same read. Owed by the commitments table's `limits` row. Read at main
-d7f5de1df.
+d7f5de1df; review 6185's findings fixed on main f1716a86a's merge.
 
 ## Research (Fact 14)
 
@@ -54,7 +54,8 @@ the compiler probed on TypeScript 6.0.3, the ci workspace's:
   `first += 2` (`sandbox/runner/core/sync.ts`, owed by `untangle/limits-literals-sandbox`), the
   placed body's `at += 2` (`owner/src/bodies.ts`, two chunks a `FILES` call: a copy of
   `BATCH_BYTES / CHUNK_BYTES`), UTF-8's widths in `contract/src/text.ts`' `utf8Bytes` and
-  `encoded.ts`' `fitted` (2, 3 and 4 bytes, a copy of each other), and a pair's or an escape's
+  `encoded.ts`' `fitted` and `unitBytes` (2, 3 and 4 bytes, copies of each other), and a
+  pair's or an escape's
   second unit (`i += pair ? 2 : 1`, `j += p[j + 1] === 92 ? 2 : 1`).
 
 **Each owed shape, read or decided** (the owed lines' order):
@@ -63,7 +64,7 @@ the compiler probed on TypeScript 6.0.3, the ci workspace's:
 |---|---|---|
 | a literal compared with, or clamped beside, a parameter holding no measure as main read one | read | `measured`: a parameter whose default or caller's argument is a measure (`over('x'.length)`), so an order and a clamp read it alike |
 | beside a `let` | read | `measured`: a `let` any value given to which is a measure (`room`, `bytes += p.length`) |
-| beside a callback's index (`owner/src/files.ts`' `index < 16`) | read | `INDEXES`: a parameter the library's contextual signature names `index` or `currentIndex` |
+| beside a callback's index (`owner/src/files.ts`' `index < 16`) | read | `INDEXES`: a parameter the library names `index` or `currentIndex` at the callback's place in the call's resolved signature (`calledBack`), the callback written in place or handed by name (`tags.filter(firstTags)`) |
 | beside a counter (`i < 306`, `attempt < 3`) | decided: no cap | a position, given figures and its own steps (`limits-literals-guard.md` decision 1) |
 | an argument of a call through a parameter's function (`run(fn)` calling `fn(128)`) | read | `callers`: each call through the parameter its value is passed to |
 | through a returned function (`maker()('', 8)`, `const made = maker()`) | read | `callers`: each call of the function that returns it, and its holders |
@@ -75,7 +76,7 @@ the compiler probed on TypeScript 6.0.3, the ci workspace's:
 | an element's `=` (`slots[0] = 344`) | read | `given`'s members: the list its name holds |
 | a value a method changes (`caps.push`, `Object.assign`) | read | `changes`: `ADDS`' methods and `Object.assign`'s fields |
 | a record or list a parameter takes from its callers, read at a key | read | `recordsOf`: its default and each caller's argument, names followed |
-| a running value's step (`first += 2`, `left = left - 8`) | read | `given`'s steps: read where the running value is read as a bound |
+| a running value's step (`first += 2`, `left = left - 8`) | read | `given`'s steps: read where the running value is read as a bound, whatever declares it: a `let`, a running parameter (`at = 0`), a binding element (`let { at } = o`) |
 | a running value's start | decided: no cap | `limits-guard-bounds.md` decision 4, unchanged |
 
 ## What was built
@@ -90,7 +91,12 @@ the compiler probed on TypeScript 6.0.3, the ci workspace's:
   each call is indexed with no argument too, whose result a function may be. An index of
   references whose value is handed on (`handed`) keeps the search to them.
 - **`measured`**: what a name holding a measure is: a `let` any value given to which is one; a
-  parameter whose default or caller's argument is one; a list method's callback index.
+  parameter whose default or caller's argument is one; a list method's callback index, by the
+  library's name for the parameter at the callback's place in each library call `callers`
+  finds the function handed to (`calledBack`), so a callback handed by name is read as one
+  written in place. A declaration met again within its own read holds none there, and only an
+  answer reached with no open declaration below it is kept: a least fixpoint, so a cycle
+  (`f` calling `g` calling `f`) reads the same in any order (review 6185).
 - **`given`**, in place of `assigned`: what code gives a declaration after it, found once: each
   later `=`'s value (a constructor's too, an assignment pattern's at its place), each element
   an element's `=` gives the list, each step, and whether it is running. `heldBy` reads the
@@ -99,13 +105,15 @@ the compiler probed on TypeScript 6.0.3, the ci workspace's:
   `splice`, `Object.assign` and element `=`s, and the records a parameter takes from its
   callers, which `fieldsAt` reads at a key; a property read reads a changed record's field.
 - **The step**: `STEPS` (`+=`, `-=`, and a `=` adding to or taking from the name itself); a
-  running declaration's steps are read wherever the net reads the declaration as a bound, and
-  a finding says `steps first, a bound`.
+  running declaration's steps are read wherever the net reads the declaration as a bound,
+  whatever declares it (a parameter's and a binding element's too, review 6185), and a finding
+  says `steps first, a bound`.
 - **Findings** say `is added to caps`, `is held by lim` (a later `=`), `steps first`, and a
   record passed to a parameter `binds firstOf's bound caps`.
 - **The caps the step found**, named or removed: `contract/src/text.ts`' `UTF8_BYTES` (a
   character's UTF-8 width past ASCII, 2, 3 or 4 bytes), read by `utf8Bytes`, by its window's
-  size (`3 * text.length` before) and by `encoded.ts`' `fitted`, which held its own copy;
+  size (`3 * text.length` before) and by `encoded.ts`' `fitted` and `unitBytes`, which held
+  their own copies (`unitBytes`' JSON escapes, 2 and 6 bytes, stay: an escape's width);
   listed in `limits-audit.md`'s "Not caps" as protocol (a format's). A pair's second unit and an
   escaped slash's are stepped one at a time (`i++` again), as `escapedBytes` steps a pair: no
   figure. `owner/src/bodies.ts`' send steps `BATCH_BYTES / CHUNK_BYTES` chunks a call, the
@@ -113,24 +121,36 @@ the compiler probed on TypeScript 6.0.3, the ci workspace's:
 - The guard's header, `literalCaps`' comment and the fixture test's name say the same; the
   reads, calls and binding tables of `limits-literals-guard.md` are corrected where a row said
   owed for what is read. The commitments table's `limits` row drops this line.
-- Time: warm, the two nets interleaved in one process on the tree, this one takes 3.9 to 7.4 s
-  of CPU against main's 3.3 to 6.4 s (least to least, about a fifth more); the tree test on
-  this host 6.1 to 12.6 s against main's 5.2 to 11.3 s, under its medium class's timeout (2.75
-  times the ci guards' slowest, 4,943 ms on CI's runner; 17 s on this host). `ours` is cached
-  per file, `changes` indexes the changing calls by their target's name once, and `measured`
-  reads each declaration once. One run of the whole ci workspace on this host, under load,
-  timed the tree test out at 17 s; the next two passed.
+- **The tree read in parts** (review 6185): `literalCaps` gives a read, each call reading the
+  places in the files it is handed that no call read yet, in path order, and giving every cap
+  the places read so far bound; each file's number literals and patterns are walked once
+  (`marks`), so a read keeps those the caps hold. The tree test reads a workspace a test, in
+  path order, its stale excuses left to the last test, which reads the net whole: the same
+  read as one call, in the same order, its program, index and caches built once by the first
+  test that reads it.
+- Time: CI's run of #6185 at 03e206734 took the tree test 8,812 ms on a runner of calibration
+  17.56 ms, about 10.7 s on the budget's runner (21.37 ms), against a medium budget of 2.75
+  times the ci guards' slowest, 4,943 ms: about 13.6 s, so 79% of it; main at c36570726 took
+  10,017 ms at 22.47 ms, about 9.5 s, 70%. Profiled on this host (Node, `--cpu-prof`), the read
+  is the checker's: `callers`' resolutions a third, `typed` a sixth, the program and the index
+  a fifth together; no read is a hotspot to index away (the contract's places, read first,
+  warm the checker for the rest). Read in parts, the slowest test on this host under load
+  (11 on 4 CPUs) is the first workspace's, which builds the program and the index: 3.8 s; the
+  contract's 3.2 s, the owner's 2.0 s, the rest under 1 s, the whole 0.4 s, each under a third
+  of the 17 s the medium class gives on this host. `ours` is cached per file, `changes` indexes
+  the changing calls by their target's name once, and `measured` reads each declaration once
+  where no cycle is open.
 
 ## Caps found
 
 On the tree the net finds 233 literal caps in 49 files, against main's net's 210: 23 more,
-each in a file an open owed line already owes, so the tree test passes them by that line and
-the PR naming them lands its names:
+the same at f1716a86a after review 6185's reads, each in a file an open owed line already
+owes, so the tree test passes them by that line and the PR naming them lands its names:
 
 | Where | Found | Named by |
 |---|---|---|
-| `owner/src/files.ts` 3820 | `index < 16`, the fetch's tags | `untangle/limits-literals-owner` (#6173, `FRONT_SHOWN.tags`) |
-| `owner/src/files.ts` 3812, 3823 | `room < 8`, a `let` given a measure | `untangle/limits-literals-owner` (#6173) |
+| `owner/src/files.ts` 3821 | `index < 16`, the fetch's tags | `untangle/limits-literals-owner` (#6173, `FRONT_SHOWN.tags`) |
+| `owner/src/files.ts` 3813, 3824 | `room < 8`, a `let` given a measure | `untangle/limits-literals-owner` (#6173) |
 | `sources/src/check.ts`, 19 lines | `argv(..., 16)` and its 8s, 4s and 2 through `type Argv` | `untangle/limits-literals-rest` (#6171) |
 | `sandbox/runner/core/sync.ts` 732 | `first += 2` | `untangle/limits-literals-sandbox` (#6169, `GET_READS`) |
 
@@ -149,8 +169,11 @@ read. With both reads the 4 is found; #6173 names it (`AGENTS_SHOWN + 1`) either
 2. **What a measure is, not what a figure is** (`measured`). A counter is a position and no
    measure (decision 1 of `limits-literals-guard.md`), so `i < 306` stays none; a `let` or a
    parameter is a measure by the values it is given, as a `const` was by its initializer. A
-   callback's index is told by the library's own parameter name, which its contextual signature
-   gives, never by ours: a list of the library's names (`INDEXES`), not of our call sites.
+   callback's index is told by the library's own parameter name at the callback's place in
+   the call's resolved signature, never by ours: a list of the library's names (`INDEXES`),
+   not of our call sites. The resolved signature, not the callback's contextual type, so a
+   callback handed by name (`tags.filter(firstTags)`, a `function` declaration) reads as one
+   written in place (review 6185).
 3. **A name's values are alternatives** (`heldBy`), as a function's returns are: one rule for
    a later `=` and a `return`, so `let lim = 336; if (w) { lim = v.length; }` is none, beside a
    measure, and `let lim = 332; if (w) { lim = 334; }` gives two caps.
@@ -162,18 +185,32 @@ read. With both reads the 4 is found; #6173 names it (`AGENTS_SHOWN + 1`) either
    page, `BATCH_BYTES` worth of chunks, and is that division now.
 5. **The methods are the library's adds and `Object.assign`**. A `Map`'s `set` is no record
    read by a key: its `get` is a call, a measure, so no figure beside it is read.
+6. **A measure through a cycle is a least fixpoint** (review 6185). A declaration met again
+   within its own read holds none there; that none is a guess, so an answer reached below it
+   is kept only once nothing it rests on is still open. A cached guess made findings depend on
+   the order of the reads (`f2`'s and `g2`'s 368 unfound when `f2` was read first): a guard
+   must never miss silently (Fact 8).
+7. **The tree read in parts, not a lighter net** (review 6185, the skill's time rule). The
+   profile has no read to index once as `handed` is: the cost is the checker's type work,
+   spread over the places. A workspace a test splits it with the read unchanged; a net per
+   Worker would not be the same net (a callers' read from one Worker reaches a caller in
+   another), so it is one net read in parts. A test reads its own part, so `-t` on any one
+   still passes or fails on its own; only the whole test judges a stale excuse.
 
 ## Untangle check
 
-- Hidden links found: `encoded.ts`' `fitted` held its own copy of UTF-8's widths beside
-  `text.ts`' `utf8Bytes`, and `utf8Bytes`' window its own 3; both read `UTF8_BYTES` now.
+- Hidden links found: `encoded.ts`' `fitted` and `unitBytes` held their own copies of
+  UTF-8's widths beside `text.ts`' `utf8Bytes`, and `utf8Bytes`' window its own 3; all read
+  `UTF8_BYTES` now (`unitBytes` after review 6185). `unitBytes`' JSON escape widths, 2 and 6,
+  are JSON's, no copy of UTF-8's.
   `bodies.ts`' 2 copied `BATCH_BYTES / CHUNK_BYTES`; it reads them now. The value read hand
   counting keeps its own branches for speed (measured in Node 22: a shared function call cost
   the hand count 15 to 35% past ASCII; the record's fields cost nothing).
 - Needless links: `assigned` and a later-values reader would have walked the same targets
   twice; `given` walks them once. `passed`'s own search is `callers`', and `holding` serves the
   three places that resolved a shorthand or a name by hand.
-- Surplus: none added; the probes and their scripts are deleted.
+- Surplus: none added; the probes and their scripts are deleted. Review 6185's callback read
+  replaced the contextual-type read (`back`) it generalises, not beside it.
 - Special cases: none. `INDEXES` and `ADDS` are the library's own names and positions, each
   with its reason; no call site, file or figure is listed.
 - Retro-check (Fact 17): the 16 open PRs changing Worker or runner source at d7f5de1df (#6177,
@@ -187,6 +224,11 @@ read. With both reads the 4 is found; #6173 names it (`AGENTS_SHOWN + 1`) either
   optional binding.
 
 ## Mutations
+
+The fixture's lines for review 6185 failed first on the reviewed head: 360 (a running
+parameter's step), 364 and 366 (a callback handed by name) and 368 (a cycle) unfound; 362 (a
+binding element's step) was found already, read in `declaration`'s last branch, and now holds
+the hoisted read.
 
 The fixture failed first on main's net: 115 found of the 144 expected, the new file's
 (`w/src/f.ts`) 25 findings unfound, and with them the four `limits-literals-guard.md`'s fixture
@@ -216,14 +258,29 @@ that it does not expect. Each mutation was run once on the built tree, and resto
 | a `=` reading the name itself no step | fails: the fixture, `left - 354` and `2 + x` unfound |
 | a running value not told apart (its start read) | fails: the fixture, `grown`'s 8 and 4 found |
 | no step read, on the tree | passes: the sync's `first += 2` is owed by `untangle/limits-literals-sandbox`; the fixture holds the read |
+| a running parameter's step not read (steps in the last branch only, as reviewed) | fails: the fixture, 360 unfound |
+| a binding element's step not read | fails: the fixture, 362 unfound |
+| a library's callback by name not read (`calledBack`) | fails: the fixture, 300, 364 and 366 unfound |
+| an open cycle's none cached (as 8557a11fa) | fails: the fixture, 368 unfound |
+| a read reads every file, not those handed it | fails: the read in parts, `a.ts`' cap given by a read of `b.ts` |
+| a read keeps every number literal, not the caps | fails: the fixture |
+| a read reads a file again | passes: the same caps, read again; the cost alone tells it |
 | `UTF8_BYTES` not in the audit's "Not caps" | fails: the audit's tie test, `platform/contract/src/text.ts:21: UTF8_BYTES.below800 is 2, in no row of the limits audit and not listed as no cap` and its `bmp` and `pair` |
 | the four files as on main (the widths, the units and `bodies.ts`' 2 spelled again) | fails: the tree test, `platform/contract/src/encoded.ts:143: 4 steps bytes, a bound` and eight more in files no line owes |
 
 ## Owed
 
-Nothing. `limits-literals-sandbox.md`'s `untangle/limits-guard-step` line, and its name in the
-commitments table's `limits` row, are #6169's: once #6169 merges, this PR merges main and
-closes them.
+Nothing of this branch. `untangle/limits-guard-step` is #6169's line
+(`limits-literals-sandbox.md`, and its name in the commitments table's `limits` row), done
+here. If #6169 merges first, as its place in the merge queue makes likely, this PR merges main
+and closes that line as `- [x] ~~…~~` with what was done, and drops the name from the row. If
+this PR merges first, #6169 closes the line and drops the name the same way when it merges
+main, its step read here; the coordinator carries that to #6169.
+
+The image's recipe does not move: since #6167 the install takes only what it reads of the
+contract, and the sandbox's template test passes at this head with main's `RECIPE`, so no
+template build or pin is owed (#6185's sandbox-guards job failed at 03e206734, before that
+merge).
 
 ## Sources
 
