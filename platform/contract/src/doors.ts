@@ -68,6 +68,7 @@ import { actNamed, type Condition, isCondition } from "./acts.ts";
 import { AGENT_FILES } from "./agent-definition.ts";
 import { RUN_CAPABILITIES, type RunCapability } from "./capabilities.ts";
 import { among, frozen, keyed, object } from "./checks.ts";
+import * as FILES from "./files.ts";
 import * as LIMITS from "./limits.ts";
 import { cursorInvalid, Refusal } from "./refusal.ts";
 import { methodsSaid } from "./wake-records.ts";
@@ -487,11 +488,12 @@ const TEXTS: Readonly<Record<string, () => string>> = Object.freeze({
 });
 
 /**
- * What `{name}` spells: the contract limit of that name (`limits.ts`), or the text `TEXTS`
- * makes; none for a name neither has.
+ * What `{name}` spells: the contract limit of that name (`limits.ts`, or the files plane's,
+ * `files.ts`), or the text `TEXTS` makes; none for a name neither has.
  */
 function valueNamed(name: string): string | undefined {
-  const value = (LIMITS as Readonly<Record<string, unknown>>)[name];
+  const value = (LIMITS as Readonly<Record<string, unknown>>)[name]
+    ?? (FILES as Readonly<Record<string, unknown>>)[name];
   return typeof value === "number" ? String(value)
     : Object.hasOwn(TEXTS, name) ? TEXTS[name]!() : undefined;
 }
@@ -693,7 +695,7 @@ export function requestFields(args: Args, request: unknown): Record<string, unkn
   const asked = args.omitted === true && (request === undefined || request === null) ? {}
     : request;
   const r = fields(asked, Object.keys(args.required), [...Object.keys(args.optional), ...dropped],
-                   args.refused, args.undefinedAllowed === true);
+                   spelled(args.refused), args.undefinedAllowed === true);
   const left = [...dropped];
   for (const [name, value] of Object.entries(r)) {
     if (dropped.includes(name) || value === undefined) {
@@ -711,7 +713,7 @@ export function requestFields(args: Args, request: unknown): Record<string, unkn
     const types = fieldTypes(name, schema) ?? [];
     const type = typeOf(value);
     if (type === null || !takesType([...types, ...args.droppedTypes?.[name] ?? []], type)) {
-      throw new Refusal("invalid", `${args.refused}: ${name} is ${
+      throw new Refusal("invalid", `${spelled(args.refused)}: ${name} is ${
         types.map((each) => TYPE_WORDS[each]).join(" or ")}`);
     }
   }

@@ -176,7 +176,7 @@ export const DISABLE_REASON_CHARS = 200;
  */
 function lookedUp(value: unknown, what: string): string {
   if (typeof value !== "string" || value === "") {
-    throw new Refusal("invalid", `${what} is required`);
+    throw new Refusal("invalid", `${what} is an id, a string of at least a character`);
   }
   return value;
 }

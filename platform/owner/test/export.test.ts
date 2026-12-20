@@ -28,7 +28,7 @@ import {
   decodeCursor, encodeLines, EXPORT_LIFE_S, EXPORT_PAGE_BYTES, exported, NOT_EXPORTED,
   readPage,
 } from "../src/export";
-import type { ChunkStore } from "../../contract/src/files";
+import { type ChunkStore, GET_READS } from "../../contract/src/files";
 import { CHUNK_GONE, type Files } from "../src/files";
 import type { WriteGate } from "../src/gate";
 import { type OwnerDO, ownerStores, type Stores } from "../src/owner-do";
@@ -664,6 +664,14 @@ describe("an open export", () => {
                                                     "sha256 = ?", sha) as [{ gc_after: number }];
     expect(due).toBeGreaterThan(endsAt);
     expect((await fetched(o, lines, exportId)).get(sha)).toEqual(Buffer.from(big));
+    // A call's chunks are the files plane's one call's reads, named in either refusal.
+    const said = `an export's chunks are its export_id and 1 to ${GET_READS} sha256s`;
+    expect((await failure(() => o.stub.exportChunks(o.session(), {
+      export_id: exportId, sha256s: "e".repeat(64) } as never))).message)
+      .toBe(`${said}: sha256s is a list`);
+    expect((await failure(() => o.stub.exportChunks(o.session(), {
+      export_id: exportId, sha256s: Array.from({ length: GET_READS + 1 }, () => sha) })))
+      .message).toBe(said);
     // A hash the owner never stored, or no longer stores, is refused by name.
     expect((await failure(() => o.stub.exportChunks(o.session(), {
       export_id: exportId, sha256s: ["e".repeat(64)] }))).message)

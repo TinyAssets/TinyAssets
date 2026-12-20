@@ -778,7 +778,7 @@
     {
       "door": "exportChunks", "class": "read", "capability": null,
       "args": {
-        "refused": "an export's chunks are its export_id and its sha256s",
+        "refused": "an export's chunks are its export_id and 1 to {GET_READS} sha256s",
         "required": { "export_id": { "type": "string" }, "sha256s": { "type": "array" } },
         "optional": {}, "undefinedAllowed": true
       }
