@@ -3564,7 +3564,9 @@ describe("cancel and the runner's state", () => {
   });
 
   it("reads every format's run and sign-in state it reads, as each was recorded", () => {
-    // Live processes of the box's own, as a run's runner and a sign-in's would be.
+    // Live processes of the box's own, as a run's runner and its CLI, and a sign-in's would be.
+    // Its run read as no finished word yet (`between` false, or none before format 3): not
+    // quiet. With nothing living, `adopt` takes the disk, its marker raised to this format.
     const sleepers = [box.live(), box.live()];
     try {
       for (const format of READS) {
@@ -3572,11 +3574,12 @@ describe("cancel and the runner's state", () => {
         const run = `run_${String(format).padStart(32, "0")}`;
         const id = `si_${String(format).padStart(32, "0")}`;
         box.write(`/var/lib/ta/runs/${run}/state.json`, JSON.stringify(sample(
-          files["var/lib/ta/runs/<run>/state.json"]!, { pid: sleepers[0]!, ended: false })));
+          files["var/lib/ta/runs/<run>/state.json"]!,
+          { pid: sleepers[0]!, cli_pid: sleepers[0]!, ended: false })));
         box.write(`/var/lib/ta/signin/${id}/state.json`, JSON.stringify(sample(
           files["var/lib/ta/signin/<id>/state.json"]!, { pid: sleepers[1]!, ended: false })));
         const answer = JSON.parse(box.runner("state").out) as Record<string, unknown>;
-        expect(answer).toMatchObject({ live: 2 });
+        expect(answer).toMatchObject({ live: 2, quiet: false });
         // Each answer is the one the runner's protocol records, field for field.
         const answers = PROTOCOLS[String(PROTOCOL)]!.answers;
         expect(shapeProblems(answer, answers[COMMAND.state]!)).toEqual([]);
@@ -3587,6 +3590,9 @@ describe("cancel and the runner's state", () => {
         rmSync(box.path(`/var/lib/ta/signin/${id}`), { recursive: true, force: true });
         // `renew-wait` answers nothing: the Worker reads only its exit.
         expect(box.runner("renew-wait", String(Date.now()))).toMatchObject({ code: 0, out: "" });
+        box.write("/var/lib/ta/format", `${format}\n`);
+        expect(box.runner("adopt").code).toBe(0);
+        expect(readFileSync(box.path("/var/lib/ta/format"), "utf8")).toBe(`${STATE_FORMAT}\n`);
       }
     } finally {
       for (const sleeper of sleepers) {

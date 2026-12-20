@@ -84,9 +84,12 @@ describe("the recorded formats and protocols", () => {
       [key, digest(entry)]))).toEqual(FROZEN.protocols);
   });
 
-  it("are read and spoken one deploy either side at most, and each is recorded", () => {
+  it("are read one deploy ahead and spoken one either side at most, each recorded", () => {
+    // Read back past the one before too: format 1, which a sandbox paused since before
+    // format 2 may hold, its runner speaking no protocol the Worker does (`READS`).
     expect(READS).toContain(STATE_FORMAT);
-    expect(READS.every((format) => Math.abs(format - STATE_FORMAT) <= 1)).toBe(true);
+    expect(READS).toContain(1);
+    expect(READS.every((format) => format - STATE_FORMAT <= 1)).toBe(true);
     expect(SPEAKS).toContain(PROTOCOL);
     expect(SPEAKS.every((each) => Math.abs(each - PROTOCOL) <= 1)).toBe(true);
     for (const format of READS) {
@@ -110,10 +113,11 @@ describe("the runner's on-disk format", () => {
   });
 
   it("reads every format's mirror it reads, as each was recorded", () => {
-    // A synced row and a marked one, as each format wrote them: the mark a column of its own,
-    // the hash kept.
+    // A synced row and a marked one, as each format wrote them: format 1's mark was its hash
+    // `""`, format 2's and 3's a column of its own, the hash kept.
     const hash = "0".repeat(64);
     const rows: Record<string, string> = {
+      "1": `('/workspace/a.md', 3, 5, 1, '${hash}'), ('/workspace/b.md', 4, 0, 0, '')`,
       "2": `('/workspace/a.md', 3, 5, 1, '${hash}', 0), ('/workspace/b.md', 4, 0, 0, '', 1)`,
       "3": `('/workspace/a.md', 3, 5, 1, '${hash}', 0), ('/workspace/b.md', 4, 0, 0, '', 1)`,
     };
@@ -161,6 +165,15 @@ describe("the marker and the caches", () => {
     writeFileSync(cacheOf(state), "{}");
     checkFormat(state, [cacheOf(state)]);
     expect(existsSync(cacheOf(state))).toBe(true);
+  });
+
+  it("adopts a format 1 disk: its caches dropped, its marker raised to this format", () => {
+    const state = temp();
+    writeFileSync(join(state, "format"), "1\n");
+    writeFileSync(cacheOf(state), "{}");
+    checkFormat(state, [cacheOf(state)]);
+    expect(existsSync(cacheOf(state))).toBe(false);
+    expect(marker(state)).toBe(`${STATE_FORMAT}\n`);
   });
 
   it("refuses loudly a format it does not read, and changes nothing", () => {

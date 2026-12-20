@@ -1127,7 +1127,7 @@ async function carryDropCommand(): Promise<number> {
 /**
  * Whether a run's CLI has no model call in flight: none running (its runner is syncing, or
  * between a renewal's resume and its CLI's), or between its model's requests (`between`). A
- * run state without it is a format 2 runner's, its run not read so. A CLI that is never quiet
+ * run state without it is a format 1 or 2 runner's, its run not read so. A CLI never quiet
  * is renewed at the ceiling's edge regardless.
  */
 function quiet(state: RunState): boolean {

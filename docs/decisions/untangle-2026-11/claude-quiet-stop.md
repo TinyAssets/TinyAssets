@@ -69,6 +69,14 @@ the start):
   `message_delta tool_use` printed 3 ms after the subagent's prompt (Claude Code starts a
   tool once its block is whole, before its message's stop), so a subagent's first request
   can begin before the main thread's `finished` word.
+- **A subagent's reply prints no end.** With the subagent calling Bash twice and the
+  stand-in streaming each event of its replies 400 ms apart, each of its `assistant` events
+  carried `message.stop_reason: null` and printed at its block's end, before its reply's
+  `message_delta`: its `tool_use` block's at 3933 ms, the reply's stop streamed at 4309 ms,
+  a `system` `task_progress` 7 ms before each. Its text blocks printed nothing. So no
+  subagent event says its reply ended: a block's event prints mid-reply (more blocks, a
+  parallel tool call, may follow it), and read as a `finished` word it would read a reply
+  in flight as quiet.
 
 ### What the other kinds of the old rule read
 
@@ -121,11 +129,14 @@ the start):
   before this one (a deploy beside a live run) goes on writing format 2's `last_kind`. Read
   by this runner, such a run is not between calls, so renewed at its edge as a Claude run
   was, until it ends.
-- Reading formats 2 and 3 (`READS` within one of `STATE_FORMAT`), a format 1 disk is refused
-  (`checkFormat`): none has been written since #5798 deployed format 2 (2026-11-22), and each
-  sandbox's first start since adopted a format 2 runner, raising its marker. A sandbox never
-  started since keeps its own runner (the Worker's `#adopt`), as the rule says. `openMirror`'s
-  rebuild of a format 1 mirror is then reached by no disk, and goes.
+- A format 1 disk is still read (`READS` 1, 2 and 3). A sandbox paused and idle since before
+  #5798 deployed format 2 (2026-11-22) holds format 1 and a runner whose protocol is below 8.
+  Nothing lives there, so the Worker adopts its own runner over it; were format 1 refused,
+  its `adopt` would fail, the Worker would keep the old runner (`control.ts` `#adopt`) and,
+  speaking 8 and 9, refuse every start on it, the only way out a kill, which loses the
+  engines' sign-ins (the review of #6159). So `openMirror` keeps its rebuild of a format 1
+  mirror, and a format 1 run state, with no `between`, reads as not quiet, as format 2's.
+  Retiring format 1 waits for a read of the sandbox rows (owed).
 
 ## Decided
 
@@ -147,14 +158,17 @@ engine is in flight, read from its record as data, with no engine named in code,
    `requesting`). pi: `turn_start`, `compaction_start`. Gemini: `message` `role: user`,
    `tool_result`. Codex: `turn.started`.
 3. **The run's state keeps `between` in place of `last_kind`** (format 3: `STATE_FORMAT` 3,
-   `READS` [2, 3]), set by the run's runner at each event it reads, false at each start of
-   its CLI (a resume's too: its request goes out at once). A run state without it (format
-   2's, its run's runner the one before) is not between calls. `openMirror` drops format 1's
-   rebuild.
+   `READS` [1, 2, 3]), set by the run's runner at each event it reads, false at each start
+   of its CLI (a resume's too: its request goes out at once). A run state without it (format
+   1's or 2's, its run's runner an older one) is not between calls. Format 1 stays read
+   (above).
 4. Left as they are, each because no event tells it:
-   - A Claude Code subagent's first request can begin before the main thread's `finished`
-     word (above), so a run reads quiet during that request until the subagent's next
-     `user` event. A subagent's later requests and the main thread's are read right.
+   - A Claude Code subagent's replies: its first request can begin before the main
+     thread's `finished` word (above), so a run reads quiet during that request until the
+     subagent's next `user` event; and no event of its says its reply ended (above), so
+     from its first tool's result until the main thread's next `finished` word the run
+     reads not quiet, its later tool runs too, renewed at the edge as before. Owed to
+     `claude-subagent-quiet`. The main thread's requests are read right.
    - A request that prints nothing: Claude Code's own side calls (a permission classifier
      in `--permission-mode auto`, a title), Codex's requests after its first in a turn
      (its runs are now quiet only at their end, no longer while its next request begins),
@@ -184,7 +198,11 @@ engine is in flight, read from its record as data, with no engine named in code,
   `assistant` event, a reply's piece).
 - `sources.test.ts`: each record's `request` words, and what it prints between requests,
   read as its CLI prints them; a record naming none is refused.
-- `state-format.test.ts`: format 3 pinned, and its mirror read.
+- `state-format.test.ts`: format 3 pinned, and its mirror read; a format 1 disk adopted, its
+  caches dropped and its marker raised to 3, and its mirror still read.
+- `runner.test.ts` "reads every format's run and sign-in state it reads": each format's run,
+  its CLI living and no `between` true, reads not quiet, and `adopt` takes a disk of each
+  format, raising its marker.
 
 ## Mutations
 
@@ -202,11 +220,15 @@ Every one was killed.
 | M7 `check.ts` takes a record with no `request` word | `sources.test.ts`'s refusals |
 | M8 `readEvent` never reads a request | `sources.test.ts` (4); the quiet test (7) |
 | M9 pi's record without `compaction_start` | the quiet test; `sources.test.ts` |
+| M10 `READS` without format 1 | `state-format.test.ts`: the `READS` test, the format 1 disk adopted |
+| M11 `openMirror` without format 1's rebuild | `state-format.test.ts`'s mirror test |
+| M12 `quiet` reads a state without `between` as quiet | `runner.test.ts`'s format test |
 
 ## Fixed along the way
 
-- `limits-audit.md`'s `READS` figures, 2 and 3 now (the limits guard reads them).
-- `state-format.ts`'s rule, on when a format's contract deploy may come alone (decision 6).
+- `limits-audit.md`'s `READS` figures, 1, 2 and 3 now (the limits guard reads them).
+- `state-format.ts`'s rule, on when a format's contract deploy may come alone (decision 6),
+  and that after one the runner one deploy back does not read what the current one wrote.
 
 ## Owed
 
@@ -219,3 +241,9 @@ Every one was killed.
 - [ ] Codex's runs are quiet only at their end: research its command, MCP call and file
   change `item.started` as a word its model's reply ended and their `item.completed` as a
   request, so a run is quiet while its tools run (`untangle/codex-quiet-tools`).
+- [ ] A Claude Code subagent's tool runs after its first read not quiet, since no event of its
+  says its reply ended: research a word that does (its CLI's code, a later version), and
+  read it as a `finished` word with a test and a mutation (`untangle/claude-subagent-quiet`).
+- [ ] Retire format 1 (`READS` without it, `openMirror`'s rebuild of its mirror gone) only
+  after a stated read of the sandbox rows shows no sandbox can still hold it: none paused
+  since before 2026-11-22 and never started since (`untangle/retire-format-1`).

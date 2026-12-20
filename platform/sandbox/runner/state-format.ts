@@ -19,8 +19,9 @@
  * ships in two deploys. The first (expand) reads the old format F and the new F+1 and still
  * writes F (`READS` holds F+1, `STATE_FORMAT` stays F); the second (contract) writes F+1 and
  * still reads F. So every runner reads the format before its own and, in an expand deploy,
- * the one after: the runner one deploy back always reads what the current one wrote, and a
- * rollback of one deploy is safe in either direction. The marker (`/var/lib/ta/format`) is
+ * the one after: after an expand and its contract, the runner one deploy back reads what the
+ * current one wrote, and a rollback of one deploy is safe in either direction; after a
+ * contract deploy that ships alone (below), it does not. The marker (`/var/lib/ta/format`) is
  * the newest format on the disk and is never lowered: a rolled-back runner leaves it as it
  * found it. A runner meeting a format it does not read fails loudly (`checkFormat`, at
  * `prepare` and `adopt`), and nothing runs. The two deploys keep a disk that lives across
@@ -47,8 +48,12 @@ import { remove, safeWrite } from "./core/fsafe";
 
 /** The format this runner writes. */
 export const STATE_FORMAT = 3;
-/** The formats it reads: its own, the one before, and (an expand deploy) the one after. */
-export const READS: readonly number[] = Object.freeze([2, 3]);
+/**
+ * The formats it reads: its own, the one before, and (an expand deploy) the one after; and
+ * format 1, which a sandbox paused since before format 2 may still hold, its runner older
+ * than any the Worker speaks, so only this one can adopt it (`claude-quiet-stop.md`).
+ */
+export const READS: readonly number[] = Object.freeze([1, 2, 3]);
 /** What a runner writes and reads. */
 export interface FormatRule {
   readonly writes: number;
