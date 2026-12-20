@@ -160,8 +160,8 @@ The engines' install bundle, which the image bakes in, reads `contract/src/text.
 literal) moves its bytes though no behaviour changes: `sandbox/guards/template.test.ts`
 `RECIPE` moves from main's `9802d1ba…` (#6150's, at 303d1606f) to `1f104491…`, and the
 tree's image tag to `tinyassets-sandbox:s5a015cb6e45fe005`, on this PR's merge with
-fe0ba3fb1 once `PART_ENTRY` and `NO_ROWS` read `SHA256_HEX` (before that, `86c0fe96…` on its
-merges with 303d1606f and fe0ba3fb1; on its base, 1b148735d, it moved
+fe0ba3fb1 once `limits.ts` `PART_ENTRY` and `SEGMENT_ENTRY` read `SHA256_HEX` (before that,
+`86c0fe96…` on its merges with 303d1606f and fe0ba3fb1; on its base, 1b148735d, it moved
 `4efc0280…` to `179960ce…`, and on the merge with 2be6b0f09 `6e0d177d…` to `6729d39e…`; a
 later merge of `main` that moves either file moves it again, and the recipe test then prints
 the figure).
