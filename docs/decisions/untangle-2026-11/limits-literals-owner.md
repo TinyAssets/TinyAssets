@@ -63,7 +63,8 @@ spells (`owner/src/schema.ts`, read at 33580e163); "costed" is a width the owner
   `RUN_CAPABILITIES`, and the scopes' JSON is counted in bytes (`maxScopesBytes`, frozen
   `SCOPES_JSON_MAX`), "not as so many scopes of so many characters each" (the schema's own
   comment); the owner-bound guard reads the 512 only to assert it. The agent is one of the
-  owner's agents: `agentId` (`AGENT_ID_CHARS`), as the line asks. The 512 goes.
+  owner's agents: `agentId` (`AGENT_ID_CHARS`), as the line asks. The 512 goes, and the
+  placement test that fills the scopes' bytes holds each agent under an agent id's width.
 - **`grants.ts`, 80**: an outside client's name, which a key's mint gives it as the key's name
   (`keys.ts` `keyMint`): `KEY_NAME_MAX`, frozen (`owner_keys.name`), a twin no longer.
 - **`ledger.ts`, 32 (`pairRoom`); `runs.ts`, 32 (`mailConversation`)**: a minted id's hex, a
@@ -141,3 +142,51 @@ spells (`owner/src/schema.ts`, read at 33580e163); "costed" is a width the owner
   `SANDBOX_ID_CHARS`, #6166).
 - The diff adds no hidden link, needless link, surplus or special case: each width it adds is
   a constant its guard ties or the audit lists, each in one place, and no export for a test.
+
+## Mutations
+
+Each behaviour change applied back alone on the built tree (ef876f9fd, then 72f494f38 for the
+last three), its tests run, the file restored by `git checkout`.
+
+| # | Mutation (the old line back) | Test that failed |
+|---|---|---|
+| M1 | `cron.ts` `ITEM`'s `{1,2}` digits | `cron.test.ts` "holds the bounds as named" (`005 007 * * */0002`) |
+| M2 | `collections.ts` a history op's `> 32` | `collections.test.ts` "names a change by a name as wide as the contract's names" |
+| M3 | `grants.ts` a scope's fields `codePoints(v) > 512`, no agent id | `grants.test.ts` "changes only in the owner's session" (an agent `two words`) |
+| M4 | `ledger.ts` `printable(roomId, 128)`, at both lookups | `ledger.test.ts` "keeps dm room and parent rules" (a 129-character room) |
+| M5 | `ledger.ts` `printable(parentId, 128)` | `ledger.test.ts` "keeps dm room and parent rules" (a 129-character parent) |
+| M6 | `ledger.ts` `REASON`'s `{1,32}` | `doorbell.test.ts` "reads a Retry-After of zero" (a 39-letter reason) |
+| M7 | `runs.ts` `SEND_ID`'s `{1,128}` | `runs.test.ts` "is the same run when its request is retried" (a 200-character id) |
+| M8 | `wakes.ts` `\d{1,15}` | `doorbell.test.ts` "reads a Retry-After of zero" (`0000000000000030`) |
+| M9 | `export.ts` `text.length <= 128` | `export.test.ts` "resumes from every cursor" (a cursor spelled at length) |
+| M10 | `sandbox-time.ts` `billedEvent`'s `{1,128}` on an event's and an execution's id | `sandbox-time.test.ts` "holds an event's and an execution's id to a shape only" |
+| M11 | `sandbox-time.ts` its own `AUTHORITY`, `[A-Za-z0-9._:-]{1,64}` | `sandbox-time.test.ts` "refuses a log out of shape, loudly" (`client:1`) |
+
+M4 at the post's lookup alone failed nothing: the door finds the recipient first
+(`recipient`, the same room looked up), so both lookups are the one change. The rest change
+no answer: names for the same figures, shapes written with no figure, the dead cut
+(`displayName` cuts nothing a checked name holds), the cookie's width (a cookie of any width
+that is not one the object minted finds no row and is refused alike) and `everyRunEnded`
+(the erasure tests cover it unchanged).
+
+## Owed
+
+- [ ] `untangle/limits-literals-rest`: `owner/src/actions.ts` (`TOOL`'s 256, the tool name a
+  run's CLI hands its hook, kept as a held call's card's door: decided with the contract's
+  tool matcher's two widths, from the MCP specification's tool names and each engine's bound
+  on a server's name, the research the rest's line owes) and `owner/src/ledger.ts` (a
+  binding's source ref's 512, a twin of the contract's binding ref: it takes the name the
+  rest gives that). Done when neither file holds a literal cap the guard finds.
+- [ ] `untangle/limits-literals-doors`: `owner/src/sandbox-time.ts` (`billedEvent`'s E2B
+  sandbox id's 128, `sandbox_live.sandbox_id`'s frozen width: it takes the frozen bound
+  #6166 makes, `SANDBOX_ID_CHARS` in the contract's limits module, held by the frozen-bounds
+  guard's `SPELLED`; no constant of this slice's own). Done when the file holds no literal
+  cap the guard finds.
+
+## Sources
+
+- RFC 9110 §15 (status codes: three digits, 1xx to 5xx) and §10.2.3 (`Retry-After`:
+  `delay-seconds = 1*DIGIT`), read 2026-12-20.
+- POSIX `crontab` (each field an unsigned decimal integer, ranges and lists), read 2026-12-20.
+- Figures tied to commits: 63 findings at 33580e163; the worst case at ef876f9fd;
+  `SANDBOX_ID_CHARS` at #6166's 21f3a51a3; the owed line at #6163's 0455a175b.

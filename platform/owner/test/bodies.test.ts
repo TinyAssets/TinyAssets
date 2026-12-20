@@ -17,7 +17,9 @@ import { MARK_BODY } from "../../contract/src/files";
 import { jsonBytes, RESULT_CHARS } from "../../contract/src/encoded";
 import { LIMITS, ROW_CONFLICT } from "../src/collections";
 import { Files, PLACE_TTL_S } from "../src/files";
-import { BODY_BYTES_MAX, GC_GRACE_S, INLINE_BYTES, PLACE_BYTES } from "../../contract/src/limits";
+import {
+  AGENT_ID_CHARS, BODY_BYTES_MAX, GC_GRACE_S, INLINE_BYTES, PLACE_BYTES,
+} from "../../contract/src/limits";
 import { GRANT_LIMITS, scopes } from "../src/grants";
 import { LANE_CALL_MS } from "../src/schedule";
 import type { OwnerDO } from "../src/owner-do";
@@ -264,8 +266,8 @@ describe("the placement rule", () => {
     for (let n = 0; bytesOf([...exact, scope(n)]) <= GRANT_LIMITS.maxScopesBytes; n++) {
       exact.push(scope(n));
       const last = exact.at(-1)!;
-      // Each held under the 512 an agent may be, so the last one takes what is left.
-      last.agent += "p".repeat(Math.min(448 - last.agent.length,
+      // Each held under an agent id's width, so the last one takes what is left.
+      last.agent += "p".repeat(Math.min(AGENT_ID_CHARS - 64 - last.agent.length,
                                         GRANT_LIMITS.maxScopesBytes - bytesOf(exact)));
     }
     const last = exact.at(-1)!;
