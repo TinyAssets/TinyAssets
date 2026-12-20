@@ -204,8 +204,9 @@ last three), its tests run, the file restored by `git checkout`.
 | M7 | `runs.ts` `SEND_ID`'s `{1,128}` | `runs.test.ts` "is the same run when its request is retried" (a 200-character id) |
 | M8 | `wakes.ts` `\d{1,15}` | `doorbell.test.ts` "reads a Retry-After of zero" (`0000000000000030`) |
 | M9 | `export.ts` `text.length <= 128` | `export.test.ts` "resumes from every cursor" (a cursor spelled at length) |
-| M10 | `sandbox-time.ts` `billedEvent`'s `{1,128}` on an event's and an execution's id | `sandbox-time.test.ts` "holds an event's and an execution's id to a shape only" |
+| M10 | `sandbox-time.ts` `billedEvent`'s `{1,128}` on an event's and an execution's id | `sandbox-time.test.ts` "holds an event's and an execution's id to a shape only" (129 characters each) |
 | M11 | `sandbox-time.ts` its own `AUTHORITY`, `[A-Za-z0-9._:-]{1,64}` | `sandbox-time.test.ts` "refuses a log out of shape, loudly" (`client:1`) |
+| M13 | `sandbox-time.ts` `billedEvent`'s sandbox id with no width | `sandbox-time.test.ts` "… and a sandbox's id to its column's width" (129 characters refused) |
 | M12 | `doors.json` `exportChunks`' refusal with no count ("its sha256s") | `export.test.ts` "lives under the garbage grace" (the count in both refusals) |
 
 M4 at the post's lookup alone failed nothing: the door finds the recipient first
@@ -230,8 +231,13 @@ waits on, it does as each lands, merging main (never rebasing):
   reads `HTTP_STATUS_MOST`, naming only its 400; the frozen-bounds guard's `SHARED` and its
   places recounted with #6171's (its 256s from 10 to 3, its places plus 7) and this slice's
   (64 from 314 to 313, 200 twice, places plus 2).
-- **#6166**: `sandbox-time.ts`' `billedEvent` reads `SANDBOX_ID_CHARS` for its sandbox id;
-  the frozen-bounds counts again with its `SPELLED` place.
+- **#6166**: `sandbox-time.ts`' `billedEvent` reads `SANDBOX_ID_CHARS` for the sandbox id,
+  the one id a frozen column holds (`sandbox_live.sandbox_id`), and drops the other two
+  widths (done here: the event's id is not kept, the execution's only as its digest; the
+  doors bound the body, `HOOK_BODY_MAX`), as #6166's own line says; the frozen-bounds counts
+  again with its `SPELLED` place. #6166 also adds `#exactDays` and `dayParts` to
+  `sandbox-time.ts`: at the merge, a UTC day is one helper (`clock.ts`' `utcDay`, or #6166's,
+  whichever the merged file keeps), never two.
 - **#6168**: it rewrites the owner-bound guard's `ledger_messages` and `message_bodies` as
   `record({...})` and reads a room's width from `ledger.ts`' text (`inline`), which this
   slice removes. On its record: a room costed at `ROOM_ID` and a parent at `MESSAGE_ID`
