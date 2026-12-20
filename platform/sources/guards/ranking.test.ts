@@ -195,10 +195,15 @@ describe("a model pattern", () => {
     // (`model-pattern-match.md`), so it fails this test's timeout and then ends.
     expect(matcher(`${"*a".repeat(8)}*b`)("a".repeat(50))).toBe(false);
     expect(matcher(`${"*a".repeat(8)}*`)(`${"a".repeat(50)}b`)).toBe(true);
-    // A part that nearly matches at every place of a long id.
-    const as = "a".repeat(100_000);
-    expect(matcher(`*${"a".repeat(1_000)}b*`)(as)).toBe(false);
-    expect(matcher(`*b${"a".repeat(1_000)}*`)(as)).toBe(false);
-    expect(matcher(`*b${"a".repeat(1_000)}*`)(`${as}b${"a".repeat(1_000)}`)).toBe(true);
+    // A middle part that nearly matches at every place of a long id: a search that compares
+    // the part afresh at each place makes 1e10 compares here (48 s on the host at 1e8 per
+    // 0.5 s), a linear one a few milliseconds.
+    const as = "a".repeat(1_000_000);
+    const near = "a".repeat(10_000);
+    const started = performance.now();
+    expect(matcher(`*${near}b*`)(as)).toBe(false);
+    expect(matcher(`*b${near}*`)(as)).toBe(false);
+    expect(matcher(`*b${near}*`)(`${as}b${near}`)).toBe(true);
+    expect(performance.now() - started).toBeLessThan(1_000);
   });
 });

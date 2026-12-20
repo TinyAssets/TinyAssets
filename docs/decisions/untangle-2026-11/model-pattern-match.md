@@ -30,7 +30,10 @@ model pattern matched in linear time, no backtracking `RegExp` of `.*`s
   one ended and stops where it finds the part, so the id is read once a side. That the search
   is linear in the text is V8's (a linear scan for short parts, else Boyer-Moore-Horspool
   falling back to Boyer-Moore when it degrades, `src/strings/string-search.h`, known, not read
-  this session); the test's parts that nearly match at every place check it on the host.
+  this session); the test checks it on the host: a middle part of 10,001 characters that
+  nearly matches at every place of a 1,000,000-character id, which a search comparing the
+  part afresh at each place would take 1e10 compares on (about 48 s), must finish in under
+  a second.
 - **One difference.** The `RegExp`'s `.` matched no line terminator, so `*` never spanned
   `\n`, `\r`, U+2028 or U+2029. The module's own words (`*` is "any run of characters") say
   otherwise, and no model id holds one (`MODEL_ID` is printable ASCII, and a catalog's ids are
@@ -69,7 +72,8 @@ model pattern matched in linear time, no backtracking `RegExp` of `.*`s
   and each pattern filled, each also behind `v/` and before `/`: the parts match and the
   pattern read as a regular expression (`*` as `[^]*`) agree on all of them.
 - "reads the id once, whatever its stars": the 18-character pattern above against 50 `a`s, and
-  parts that nearly match at every place of a 100,000-character id, in microseconds.
+  a middle part of 10,001 characters that nearly matches at every place of a
+  1,000,000-character id, under a second (a few milliseconds on the host).
 - "is refused whole when it is no ranking" takes a pattern of 100,000 characters.
 
 Each mutation run once on the built tree, restored after:
@@ -77,6 +81,7 @@ Each mutation run once on the built tree, restored after:
 | Mutation | Result |
 |---|---|
 | the backtracking `RegExp` back | fails: "reads the id once", `Test timed out in 5000ms` (it ended at 27 s), and the 100,000-character pattern |
+| a middle part's search comparing the part afresh at each place (`indexOf` swapped for a naive scan) | fails: "reads the id once", `expected ... to be less than 1000` (review 6154) |
 | a part let past the tail's start (`found + part.length > end` dropped) | fails: the reading test, `a*a*a openrouter/auto-beta` and 14 more |
 | a head and tail that overlap taken (`end < head.length` dropped) | fails: the reading test, `ab*ba aba` and 3 more |
 | the next part searched from the last part's start | fails: the reading test, 927 pairs |

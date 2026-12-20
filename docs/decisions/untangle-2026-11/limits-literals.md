@@ -145,7 +145,9 @@ What decided the build, each claim about our code read at that commit:
    sweep of `check.ts` finds no other bare count on a field `ownerRecord` admits.
 5. **`ranking.ts`'s 256 waits on its matcher.** A model pattern is matched by a backtracking
    `RegExp` of `.*`s (`sources/src/ranking.ts`), so the width is the only thing bounding its
-   cost; it is decided once the match is linear (`untangle/model-pattern-match`).
+   cost; it is decided once the match is linear (`untangle/model-pattern-match`). Corrected
+   there (`model-pattern-match.md`): the width bounded nothing, an 18-character pattern taking
+   29 s, so with the match linear the 256 went.
 6. **The module-state rule takes a pattern built from text** (`ci/kit/module-state.ts`). It
    took a literal pattern without `g` or `y` and refused `new RegExp`, so building a pattern
    from its width would have needed an exemption a pattern. A `new RegExp` of a string or

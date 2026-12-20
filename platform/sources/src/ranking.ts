@@ -36,10 +36,8 @@ export interface Ranking {
 
 /**
  * A model pattern as a test of a model id: `*` is any run of characters, nothing else
- * special, matched whole against the id and against its part after the last `/`. The id
- * starts with the text before the first `*` and ends with the text after the last; each part
- * between is taken at its first place after the one before, since a later place leaves the
- * parts after it no more room. So a test reads the id once, whatever the pattern holds.
+ * special, matched whole against the id and against its part after the last `/`, with no
+ * backtracking (`model-pattern-match.md`).
  */
 export function matcher(pattern: string): (id: string) => boolean {
   const [head, ...parts] = pattern.split("*") as [string, ...string[]];
