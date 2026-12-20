@@ -743,6 +743,7 @@ added later too, so a record is listed by name only where every field it may hol
 | `owner/src/backup.ts` | `MANIFEST_BUSY_RETRY_S`, `DAY_S` | timing |
 | `owner/src/bodies.ts` | `READ_PAGE_BYTES`, `WINDOWS_BYTES` | derived |
 | `owner/src/bodies.ts` | `READ_TRIES` | timing |
+| `owner/src/changelog.ts` | `SEGMENT_LINES` | page |
 | `owner/src/codemode.ts` | `CODE_VM_LIMIT` | shown |
 | `owner/src/collections.ts` | `LIMITS.maxPull`, `PRUNE_BATCH` | page |
 | `owner/src/connections.ts` | `CONNECTION_LIMITS.revokesPerPass` | page |
@@ -776,6 +777,7 @@ added later too, so a record is listed by name only where every field it may hol
 | `owner/src/files.ts` | `CURRENT` | protocol |
 | `owner/src/files.ts` | `PLACE_TTL_S`, `GC_RETRY_S`, `HOUSEKEEPING_SLACK_S` | timing |
 | `owner/src/files.ts` | `DELETE_FLOOR_MS` | timing |
+| `owner/src/files.ts` | `UPLOAD_LARGER` | shown |
 | `owner/src/grants.ts` | `GRANT_LIMITS.seenIntervalS`, `GRANT_LIMITS.revokeClockMarginS` | timing |
 | `owner/src/holds.ts` | `EDIT_READ_UNITS`, `EDIT_MAKE_UNITS`, `APPEND_UNITS` | derived |
 | `owner/src/holds.ts` | `SEGMENT_ROW_BYTES`, `SHIP_BYTES`, `BURST_BYTES` | derived |
@@ -789,6 +791,8 @@ added later too, so a record is listed by name only where every field it may hol
 | `owner/src/ledger.ts` | `CHANGE_BIT` | layout |
 | `owner/src/ledger.ts` | `LEDGER_LIMITS.maxRead`, `IMAGE_GROUP` | page |
 | `owner/src/ledger.ts` | `WAKE_LEASE_S`, `HOUR_S` | timing |
+| `owner/src/ledger.ts` | `PURGE_FENCES` | page |
+| `owner/src/ledger.ts` | `HOLDERS_SHOWN` | shown |
 | `owner/src/manifest.ts` | `PAGE_BYTES`, `PAGE_ROOM`, `CELL`, `INDEX_KEPT`, `TABLE_KEPT` | layout |
 | `owner/src/manifest.ts` | `SPILL_KEPT`, `OVERFLOW`, `RECORD_FIXED`, `HASH` | layout |
 | `owner/src/manifest.ts` | `SHARE_BYTES`, `PAGE_USABLE`, `WORST_FILL` | layout |
@@ -806,6 +810,7 @@ added later too, so a record is listed by name only where every field it may hol
 | `owner/src/restore.ts` | `RESTORE_PASS_MS` | timing |
 | `owner/src/runs.ts` | `HANDOFF_S`, `HANDOFF_MISSES` | timing |
 | `owner/src/sandbox-time.ts` | `METER_OPEN_S`, `METER_RETRY_S`, `DAY_MS` | timing |
+| `owner/src/sandbox-time.ts` | `DAYS_READ` | page |
 | `owner/src/schedule.ts` | `LANE_RETRY_S`, `LANE_HUNG_S`, `LANE_PASS_S`, `LANE_CALL_MS` | timing |
 | `owner/src/segments.ts` | `MIN_RECORD_BYTES`, `SEGMENT_LEAST_BYTES` | derived |
 | `owner/src/segments.ts` | `RECORD_TRAILER_BYTES`, `SUFFIX_BYTES`, `HASH_BYTES` | layout |
