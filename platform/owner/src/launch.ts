@@ -133,9 +133,11 @@ export interface AgentRead {
 
 /** The agent's file changed between its read and the admission: the caller tries again. */
 export const AGENT_CHANGED = "agent_changed: agent.json changed as the run was admitted";
-/** A waiting run holds mail by reference (ADR-035). Only the queue's row limit applies. */
-const MAIL_INPUT = "";
-const MAIL_INPUT_BYTES = utf8Bytes(MAIL_INPUT);
+/**
+ * The bytes a mail's run's input takes in the waiting inputs' queue: none, since its row
+ * keeps only the mail's reference (ADR-035); the queue's rows bound it.
+ */
+const MAIL_INPUT_BYTES = 0;
 
 /**
  * One engine run's environment's inputs: the run itself (its base URLs carry it), the CLI
@@ -771,7 +773,7 @@ export class Launcher implements RunHost {
         return admitted.run;
       }
       return { start, tokens: admitted.tokens, network: admitted.network,
-               waitingInput: made.mail === null ? admitted.prompt : MAIL_INPUT };
+               waitingInput: made.mail === null ? admitted.prompt : "" };
     });
     if (typeof admission === "string") {
       return admission;
