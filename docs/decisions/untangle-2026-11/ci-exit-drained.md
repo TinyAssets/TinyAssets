@@ -72,7 +72,8 @@ these folders fails CI.
 ## Decided
 
 1. **`exitDrained` stays in the runner's core** (`sandbox/runner/core/exit.ts`); the ci kit's
-   and the memory legs' layers may import that one path.
+   and the memory legs' layers may import that one path, which the layer table names once
+   (`DRAINED_EXIT`) for them and the deploy kit.
 2. **Each owed site ends by `exitDrained`**: `record.ts`'s end, `coverage.ts`'s end,
    `window.ts`'s refusal, and each leg's failure. The usage lines of `record.ts`, `coverage.ts`
    and `dry-run.ts` too, so the files' every exit is one way.
@@ -81,3 +82,26 @@ these folders fails CI.
 4. **`core/exit.test.ts` proves the drain**: a command writing 4 MiB to stdout and to stderr,
    then `exitDrained(0)`, read through pipes, arrives whole and exits 0. Before, the drain was
    proven only by the device's hook program's test, in the desktop's workspace.
+
+## Mutations
+
+Each applied alone (`ta-work/ci-exit-drained/mutate.py`), its test run, the file restored.
+All killed:
+
+| Mutation | Killed by |
+|----------|-----------|
+| M1 no drain: `exitDrained` calls `process.exit` at once | `core/exit.test.ts` "comes once its whole answer and log are through their pipes" (292352 and 146176 of 1048576 bytes) |
+| M2 `record.ts`' end back to `process.exit` | the exits guard, naming `record.ts`' end |
+| M3 `coverage.ts`' end back to `process.exit` | the exits guard, naming `coverage.ts`' end |
+| M4 `window.ts`' refusal back to `process.exit` | the exits guard, naming `window.ts`' refusal |
+| M5 the egress leg's failure back to `process.exit` | the exits guard, naming `egress.mjs`' failure |
+| M6 the owner leg's failure back to `process.exit` | the exits guard, naming `leg.mjs`' failure |
+| M7 `dry-run.ts`' usage back to `process.exit` | the exits guard, naming `dry-run.ts`' usage |
+| M8 the guard narrowed off the memory folders | the exits guard's "reads every module that ends by `exitDrained`", naming both legs |
+| M9 the guard narrowed off the ci kit | the exits guard: `own-workerd.mjs`' entry no longer holds, and the four ci commands are not read |
+| M10 `window.ts`' refusal without its `else` | `window.test.ts` "runs on the checkout..." (its "may open" line after the refusal; this checkout refuses) |
+| M11 `record.ts`' usage without its `else` | `tsc --noEmit` (`base`, `shard`, `body` possibly undefined) |
+
+The guard's table check failed first on `main` (before this branch's ends), naming the seven
+exits it now reads that no entry allows: `coverage.ts`' two, `dry-run.ts`' one, `record.ts`'
+two, `window.ts`' one and each leg's one.

@@ -272,10 +272,14 @@ stage), and each is one call of the function the hook test proves.
 
 ## Owed
 
-- [ ] `ci/record.ts`, `ci/coverage.ts` and `ci/window.ts:67` print to a workflow's log and end
+- [x] `ci/record.ts`, `ci/coverage.ts` and `ci/window.ts:67` print to a workflow's log and end
   by `process.exit`: `record.ts` just after a recorder's whole `diff -u`, which a pipe cuts
   past its buffer, `window.ts` with exit 1 right after its refusal on stdout; and so do the
   memory legs `gateway/memory/egress.mjs:547` and `owner/memory/leg.mjs:518`, right after their
   rows on stdout. The ci kit's and the legs' layers may not import the runner's core, so where
   their one helper lives, its test, and the exits guard's reach over them are that branch's
-  (`untangle/ci-exit-drained`).
+  (`untangle/ci-exit-drained`). Done: each ends by `exitDrained`, which stays in the core and
+  which the ci kit's and the memory legs' layers may now import by its one path; the usage
+  lines of `record.ts`, `coverage.ts` and `dry-run.ts` too. The exits guard reads the ci kit and
+  every memory folder, allows `own-workerd.mjs`'s three with their reasons, and holds every
+  importer of `core/exit.ts`; `core/exit.test.ts` proves the drain (`ci-exit-drained.md`).
