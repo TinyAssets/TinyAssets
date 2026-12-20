@@ -25,9 +25,13 @@ new open `untangle/limits-literals-rest` line in `limits-literals.md`.
     `SOURCE_ID_CHARS`); an envelope's kid pattern reads `KID_MAX`, which it copied;
   - a model's id and name, and the sources' attacks test, read `NAME_UNITS`
     (`model-record.ts`; `sources/guards/sources-attacks.test.ts` `PATTERN`);
-  - every refusal and error built from a named width says it by its name: an agent id
-    (`AGENT_ID_CHARS`), a connection's host (`doors/src/connect.ts`, `SOURCE_ID_CHARS`), an
-    import's run (`RUN_CHARS`), a placeholder's random part; their texts are unchanged;
+  - every refusal and error built from a named width says it by its name: a connection's host
+    (`doors/src/connect.ts`, `SOURCE_ID_CHARS`), an import's run (`RUN_CHARS`), a
+    placeholder's random part; their texts are unchanged (an agent id's, by
+    `AGENT_ID_CHARS`, is #6150's);
+  - a sealed route's most (`routing-mac.ts` `routeMax`) reads `ROUTING_BYTES`, the token's
+    twin, and `AUTHORITY_HEX`, the client authority's width, named in `ids.ts` and built
+    into `AUTHORITY`; it spelled both as 512 and 64 (review 6153a);
   - the device test parsed `SOURCE_ID`'s source for its width; it now holds the pattern to
     `SOURCE_ID_CHARS` by what it takes (`contract/guards/device.test.ts`).
 - Surplus removed: five widths no fact forces (decisions 2), and the device test's third
@@ -106,7 +110,7 @@ Each with its test first, which failed before the change and passes after.
 - **layout**, a value's fixed shape: `device.ts` `FINGERPRINT_BYTES` (80 bits, 16 base32
   characters); `egress.ts` `GENERATION_DIGITS` (every 15-digit number is below 2^53, so a
   generation reads back as written), `PLACEHOLDER_HEX_LEAST`, `PLACEHOLDER_HEX_MOST`;
-  `ids.ts` `SUBSCRIPTION_HEX`; `import-message.ts`
+  `ids.ts` `SUBSCRIPTION_HEX`, `AUTHORITY_HEX`; `import-message.ts`
   `REHEARSAL_HEX`; `routing-mac.ts` `EXPIRY_DIGITS_LEAST`, `EXPIRY_DIGITS_MOST`.
 - **protocol**: `model-record.ts` `JPEG_QUALITY_MAX` (100, the top of a JPEG encoder's
   quality scale, which a resize's `jpegQuality` is on).
@@ -168,7 +172,7 @@ The ties, in one run of the limits guard, each mutation caught by a finding of i
 | Mutation | Result |
 |---|---|
 | each of the 30 new Not caps names taken out of its line, one by one in the same run (`TABLE_NAME_CHARS` … `BODY_LEAST_BYTES`, `ROUTING_BYTES` and `ROUTING_CHARS` among them) | fails, 30 findings: `platform/contract/src/<file>:<line>: <NAME> is <figure>, in no row of the limits audit and not listed as no cap` |
-| each of the 11 new markers' figures moved by one (`NAME_CHARS`, `PRINCIPAL_CHARS`, `AGENT_ID_CHARS`, `DNS_LABEL_MAX`, and the egress scope's `ID_CHARS`, `HEADER_CHARS`, `SCHEME_CHARS`, `API_PATH_MAX`, `CLIENT_ID_MAX`, `KEY_MAX`, `FIELD_KEYS_MAX`) | fails, 11 findings, each naming its marker (on the base; since the merge with #6150 the `AGENT_ID_CHARS` marker is #6150's row's) |
+| each of this PR's 10 new markers' figures moved by one (`NAME_CHARS`, `PRINCIPAL_CHARS`, `DNS_LABEL_MAX`, and the egress scope's `ID_CHARS`, `HEADER_CHARS`, `SCHEME_CHARS`, `API_PATH_MAX`, `CLIENT_ID_MAX`, `KEY_MAX`, `FIELD_KEYS_MAX`) | fails, a finding each, naming its marker (run on the base with an eleventh, `AGENT_ID_CHARS`, whose marker is #6150's row's since the merge) |
 | the DNS label's twin written back in `policy-document.ts` | fails: `61 bounds a quantifier {0,61}` |
 | the DNS label's twin written back in `wake-records.ts` | fails: `61 bounds a quantifier {0,61}` |
 | `doors/src/connect.ts`' refusal spelling 64 again | fails: `a text spells 64, SOURCE_ID_CHARS's figure` |
@@ -193,6 +197,13 @@ The open owed line, on the merge with main 2be6b0f09 (review 6153), in one run o
 |---|---|
 | `sandbox/runner/core/frames.ts` put back on the line (#6145 named its 128) | fails: `platform/sandbox/runner/core/frames.ts: an open owed line of untangle/limits-literals-rest names it, but it holds no literal cap` |
 | `owner/src/wakes.ts` taken off the line | fails: `platform/owner/src/wakes.ts:190: 15 bounds a quantifier {1,15}: name it, …` |
+
+The sealed route's figure (review 6153a), `contract/guards/wire.test.ts`:
+
+| Mutation | Result |
+|---|---|
+| `PRINCIPAL_CHARS` raised to 1024 with `routeMax` spelling `512 * 4 + 64` again | fails: "fits the longest owner and authority in the shape the sandbox Worker takes", its owner now `PRINCIPAL_CHARS` four-byte code points |
+| `PRINCIPAL_CHARS` raised to 1024, `routeMax` as built | passes: the route follows the name |
 
 ## Owed
 

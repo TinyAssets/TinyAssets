@@ -36,11 +36,13 @@ export const INBOUND_ROUTE = new RegExp(`^(?:${CAPABILITY_ROUTE}|${APP_ROUTE})$`
  * which the deploy kit's key rotation lists to reach every owner (`deploy/operator.ts`).
  */
 export const OWNER_ENTRY = "o:";
+/** An outside client's authority: its id, as hex. */
+export const AUTHORITY_HEX = 64;
 /**
  * Whose authority a sandbox runs under: the owner's own work (`owner`), or an outside
  * client's, by its 64-hex id. One sandbox an authority (`contract/src/sandbox.ts`).
  */
-export const AUTHORITY = /^(?:owner|[0-9a-f]{64})$/;
+export const AUTHORITY = new RegExp(`^(?:owner|[0-9a-f]{${AUTHORITY_HEX}})$`);
 
 /**
  * The client message id a run's hand-off to a vendor's own agent is posted under

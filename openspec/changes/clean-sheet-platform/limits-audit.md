@@ -659,7 +659,7 @@ added later too, so a record is listed by name only where every field it may hol
 | `contract/src/egress.ts` | `GENERATION_DIGITS`, `PLACEHOLDER_HEX_LEAST` | layout |
 | `contract/src/egress.ts` | `PLACEHOLDER_HEX_MOST` | layout |
 | `contract/src/gateway.ts` | `EVENT_ID_CHARS` | operator |
-| `contract/src/ids.ts` | `SUBSCRIPTION_HEX` | layout |
+| `contract/src/ids.ts` | `SUBSCRIPTION_HEX`, `AUTHORITY_HEX` | layout |
 | `contract/src/ids.ts` | `INBOUND_APP_CHARS` | operator |
 | `contract/src/encoded.ts` | `FIT_SLACK` | derived |
 | `contract/src/envelope.ts` | `KID_MAX`, `KEY_BYTES`, `NONCE_BYTES`, `TAG_BYTES` | layout |

@@ -9,11 +9,12 @@ import { describe, expect, it } from "vitest";
 
 import { decideCredential, decideDoor, egressBaseUrl, egressDoor, runUrls, signinUrls,
          SYNC_DOORS } from "../src/egress";
-import { FOREIGN_OWNER, REHEARSAL_OWNER, reservedOwner } from "../src/ids";
+import { AUTHORITY_HEX, FOREIGN_OWNER, REHEARSAL_OWNER, reservedOwner } from "../src/ids";
 import { ownerMessage } from "../src/queues";
 import { refusalOf } from "../src/refusal";
 import { ringText } from "../src/envelope";
 import { openRoute, routeShaped, sealRoute } from "../src/routing-mac";
+import { PRINCIPAL_CHARS } from "../src/text";
 
 const RUN = `run_${"1".repeat(32)}`;
 const SECRET = "2".repeat(64);
@@ -100,10 +101,11 @@ describe("a sealed route", () => {
   });
 
   it("fits the longest owner and authority in the shape the sandbox Worker takes", async () => {
-    const owner = "\u{1F600}".repeat(512);
-    const sealed = await sealRoute(KEY, { owner, authority: "a".repeat(64) });
+    const owner = "\u{1F600}".repeat(PRINCIPAL_CHARS);
+    const authority = "a".repeat(AUTHORITY_HEX);
+    const sealed = await sealRoute(KEY, { owner, authority });
     expect(routeShaped(sealed)).toBe(true);
-    expect(await openRoute(KEY, sealed)).toEqual({ owner, authority: "a".repeat(64) });
+    expect(await openRoute(KEY, sealed)).toEqual({ owner, authority });
     for (const bad of [`${sealed}${"A".repeat(1024)}`, "", "a route", `${sealed}\n`, null]) {
       expect(routeShaped(bad)).toBe(false);
     }
