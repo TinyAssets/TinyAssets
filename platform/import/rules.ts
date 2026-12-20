@@ -2,9 +2,10 @@
  * Rule 0 of the cutover import (`import_research.md` §2): a reviewed rule for every store,
  * table and entry the old stack keeps, so the census and the bundle builder never guess.
  * A store, table or entry no rule names stops that owner loudly; it is never read as a
- * default. The one exception is a rule of its own with its reason: a name the owner or their
- * agent gave at the image root or a center's top is theirs (`OWNER_NAMED`). Every rule says
- * what the import does with it:
+ * default. The two exceptions are rules of their own with their reasons: a name the owner or
+ * their agent gave at the image root or a center's top is theirs (`OWNER_NAMED`), and a folder
+ * at the shared root holding folders alone is what the owner-box move left (`MOVE_LEFT`). Every
+ * rule says what the import does with it:
  *
  * - `carry`: written live into the owner's object (admission, tier, the policy and the
  *   collections), and kept in the owner's archive beside it;
@@ -422,7 +423,12 @@ const SHARED_OWN: Level = level([
   [".command-center-packages", drop("the published blobs the move kept in place (`classify`: " +
                                     "`published`): they drop with the commons, as each " +
                                     "image's `blobs` do")],
-], named(".auth.db .hosted-model-auth.db", store("drop", CREDENTIALS)),
+], named("wiki .wiki", drop("the commons wiki the move kept in place (`classify`: " +
+                            "`published`): its pages name no author and no `commons_writers` " +
+                            "row survived (the move refuses while one exists), so no page has " +
+                            "an owner to carry it to; the commons is gone, as " +
+                            "`.published/.tinyassets.db` drops")),
+   named(".auth.db .hosted-model-auth.db", store("drop", CREDENTIALS)),
    named(".inbound-routing.sqlite3 .remote-ta-receipts.sqlite3 metering.db",
          store("drop", RUNTIME)),
    named(".source_channel_policy.db", store("drop", "a retired store nothing reads " +
@@ -594,6 +600,11 @@ export const CENTER: Level = level(
     [".usage_ledger.db", store("drop", "the old usage ledger")],
     [".authoring.db", store("archive", "drafts and their versions: " + MEMORY)],
     [".effector_consents.db", store("drop", "old consents: the new policy decides")],
+    // `storage/platform_state_move.py` `_move_one`: the center's own consents store, renamed
+    // with `SUPERSEDED_SUFFIX` when consents moved out of the center; none was carried forward.
+    [".effector_consents.db.premigration", store("drop", "the consents store the old stack " +
+                                                 "set aside and stopped reading: old consents, " +
+                                                 "as the store's own")],
     ["rules.db", LEGACY_RULES],
     ["steering.db", store("drop", "mid-turn messages, emptied at every turn's end")],
     // A center's own main and runs stores (`conversation_custody.py`, research §1: a
@@ -626,6 +637,12 @@ export const CENTER: Level = level(
              "(`DEFAULT_IGNORES`) as anywhere in the workspace")),
   named(".wiki_write_back_destination_markers.db .external_write_receipts.db .idempotency.db",
         store("drop", RUNTIME)),
+  // The four locks' names before they were dotted (1871d58cf, e09750aab): `branch_tasks.py`,
+  // `auto_ship_ledger.py`, `subscriptions.py`, `bid/execution_log.py` `_lock_path`. Each
+  // `flock`ed, never removed, and left in place by the rename.
+  named("branch_tasks.json.lock auto_ship_attempts.jsonl.lock subscriptions.json.lock " +
+        "bid_execution_log.json.lock", drop("a lock the old daemon took beside its record " +
+                                            "before the name was dotted: empty")),
 );
 
 /** Python's temporary names' minted part (`tempfile._RandomNameSequence`): eight of these. */
@@ -654,6 +671,9 @@ const MINTED_IN: ReadonlyMap<Level, readonly (readonly [RegExp, EntryRule])[]> =
     // beside the records, then renamed over one; a stop between the two leaves it.
     [mkstemp(".record-", ".tmp"), drop("a session record's write a stop cut short: a " +
                                        "temporary of what drops")],
+    // `agent_sessions.py`, until `cea945a5f`: `_record_path(...).with_suffix(".lock")`, the
+    // `flock` that kept two turns from resuming one native session at once; never removed.
+    [/^[0-9a-f]{32}\.lock$/, drop("a session record's resume lock: empty")],
   ]],
   [SHARED, [
     // `cutover_control.py` `_write`: `mkstemp(prefix=".cutover-")` beside
@@ -858,18 +878,20 @@ function rulesOf(at: Level): (readonly [string, EntryRule])[] {
   ]);
 }
 const RULES = LEVELS.flatMap(rulesOf);
-/** Every name the platform's own rules give, at every level and in every folder one walks. */
-const PUBLISHED_NAMES: ReadonlySet<string> =
-  new Set(RULES.flatMap(([name, rule]) => platforms(rule) ? [name] : []));
-const PUBLISHED_STEMS: ReadonlySet<string> = new Set([...PUBLISHED_NAMES].map(stemOf));
-/** Every name a `user` rule gives somewhere and no platform rule gives anywhere. */
+/**
+ * Every name a `user` rule gives somewhere: an owner's word, wherever else a platform rule
+ * gives it too (the shared root's `wiki`, the commons', is the owner's at the image root).
+ */
 const OWNER_RULED: ReadonlySet<string> =
-  new Set(RULES.flatMap(([name, rule]) => platforms(rule) || PUBLISHED_NAMES.has(name) ? []
-    : [name]));
+  new Set(RULES.flatMap(([name, rule]) => platforms(rule) ? [] : [name]));
+/** Every name the platform's own rules give and no `user` rule does, at every level. */
+const PUBLISHED_NAMES: ReadonlySet<string> = new Set(RULES.flatMap(([name, rule]) =>
+  platforms(rule) && !OWNER_RULED.has(name) ? [name] : []));
+const PUBLISHED_STEMS: ReadonlySet<string> = new Set([...PUBLISHED_NAMES].map(stemOf));
 
 /**
- * Whether `name` is one only a `user` rule gives, at some level: a name an owner or their agent
- * may have chosen, so what the census prints says that much of it and never the name.
+ * Whether `name` is one a `user` rule gives, at some level: a name an owner or their agent may
+ * have chosen, so what the census prints says that much of it and never the name.
  */
 export function ownerRuled(name: string): boolean {
   return OWNER_RULED.has(name);
@@ -882,9 +904,10 @@ export const TABLED_STORES: readonly (readonly [string, ReadonlySet<string>])[] 
 
 /**
  * Whether a rule for the platform's own entries (any but `user`, whose names are the ones an
- * owner or their agent writes under) gives `name` exactly, at any level: a name this public
- * file already prints, which the census may print wherever it finds it unruled. A minted
- * family's member never is: its minted part is no schema name.
+ * owner or their agent writes under) gives `name` exactly, at any level, and no `user` rule
+ * does (`ownerRuled`): a name this public file already prints, which the census may print
+ * wherever it finds it unruled. A minted family's member never is: its minted part is no
+ * schema name.
  */
 export function published(name: string): boolean {
   return PUBLISHED_NAMES.has(name);
@@ -898,7 +921,7 @@ export function published(name: string): boolean {
  * is the platform's out of place, never taken by it: refused, by its name; and so is a name
  * made from one (`fromPlatform`: an orphan store's log, a copy, a temporary, a lock), by its
  * digest, since what was appended may carry a tag no rule publishes. At every other level a name no
- * rule gives is refused.
+ * rule gives is refused, but a folder of folders at the shared root (`MOVE_LEFT`).
  */
 export const OWNER_NAMED: UserRule = user("what the owner or their agent named: owner-made " +
   "names are the owner's files, carried verbatim (Fact 9), since dropping them cannot be " +
@@ -913,6 +936,25 @@ const OWNED_AT: ReadonlySet<Level> = new Set([ROOT, CENTER]);
 export function ownerNamed(at: Level, name: string): UserRule | null {
   return OWNED_AT.has(at) && ruleOf(at, name) === null && madeFrom(at, name) === null
     ? OWNER_NAMED : null;
+}
+
+/**
+ * The one rule for a folder no rule names at the shared root, taken only when every entry
+ * below it, at any depth, is a folder: what the owner-box move left of a folder it could not
+ * place (`box_layout_migration.py` `classify`: an `unknown_dir`'s every file `dropped`, which
+ * `_publish_cutover` unlinked, its folders kept). Its name may be an owner's, but nothing in it
+ * is a file, so it drops whole. A folder holding any file, link or other entry is refused as
+ * before.
+ */
+export const MOVE_LEFT: DropRule = drop("what the owner-box move left of a folder it could " +
+  "not place, its files unlinked: folders alone, kept in the final backup");
+
+/**
+ * `MOVE_LEFT` where it holds (the shared root, the old data root), else `null`. `ruleOf` never
+ * answers it: the walk takes it only for a folder that holds folders alone.
+ */
+export function moveLeft(at: Level): DropRule | null {
+  return at === SHARED ? MOVE_LEFT : null;
 }
 
 /**
