@@ -5,9 +5,9 @@ guard's net (`ci/guards/limits.test.ts` `literalCaps`) finds in the contract's s
 brief's slice was the contract's, the gateway's and the sources' source (but
 `contract/src/run-events.ts`, the frozen widths' and `sources/src/ranking.ts`); its 166 findings
 are past a reviewable PR, so the contract's, one coherent part, lands here: 71 findings on main
-1b148735d, four left, in three files, each owed by name. Merged with main at 303d1606f (#6145,
-#6149, #6150, #6151, #6152), then fe0ba3fb1 (#6148, #6154, which move neither figure), the
-rest is 210 findings in 49 files. The gateway's (5) and the
+1b148735d, four left, in three files, each owed by name; the rest, counted on main 303d1606f
+with this slice, is 210 findings in 49 files. Each figure is the count at the commit it
+names; the guard, not this log, holds the files at each later merge. The gateway's (5) and the
 sources' (`sources/src/check.ts`, `sources/src/signin.ts`) are owed anew with the rest, on the
 new open `untangle/limits-literals-rest` line in `limits-literals.md`.
 
@@ -161,12 +161,9 @@ The engines' install bundle, which the image bakes in, reads `contract/src/text.
 `contract/src/ids.ts`, so the built `SOURCE_ID` (a `RegExp` of a template, no longer a
 literal) moves its bytes though no behaviour changes: `sandbox/guards/template.test.ts`
 `RECIPE` moves from main's `9802d1ba…` (#6150's, at 303d1606f) to `1f104491…`, and the
-tree's image tag to `tinyassets-sandbox:s5a015cb6e45fe005`, on this PR's merge with
-fe0ba3fb1 once `limits.ts` `PART_ENTRY` and `SEGMENT_ENTRY` read `SHA256_HEX` (before that,
-`86c0fe96…` on its merges with 303d1606f and fe0ba3fb1; on its base, 1b148735d, it moved
-`4efc0280…` to `179960ce…`, and on the merge with 2be6b0f09 `6e0d177d…` to `6729d39e…`; a
-later merge of `main` that moves any of the three moves it again, and the recipe test then prints
-the figure).
+tree's image tag to `tinyassets-sandbox:s5a015cb6e45fe005`, once `limits.ts` `PART_ENTRY`
+and `SEGMENT_ENTRY` read `SHA256_HEX`. The figure is this tree's: the recipe test holds it at
+each merge of `main` and prints the new figure when a merge moves any of the three files.
 The recipe passes at the base and fails on this tree until moved, so it is this PR's.
 Keeping the literal would keep an unnamed cap, which the guard fails. The runner bundles more
 of the contract, so the runner's bytes, and the sandbox pair, move too. As every recipe change
