@@ -66,13 +66,6 @@ const DAY_MS = 86_400_000;
  * E2B's longest session is 24 hours (Pro; e2b.dev/pricing, read 2026-12-20), far inside.
  */
 export const EXECUTION_MAX_MS = 31 * DAY_MS;
-/**
- * An execution's vCPUs, or its memory in MB, at most: the meter multiplies each by its ms in
- * a day (`vcpu_ms`, `mb_ms`), which stays a safe integer (at most 2^53 - 1), so exact; the
- * meter refuses an event whose day's sum would pass it. E2B's largest sandbox (32 vCPUs,
- * 32 GiB; e2b.dev/pricing) is far inside.
- */
-export const BILLED_UNITS_MAX = (2 ** 53 - 1 - (2 ** 53 - 1) % DAY_MS) / DAY_MS;
 
 /**
  * A delivered event, checked: the billed execution and the sealed route it names, `ignored`
@@ -111,7 +104,7 @@ export function lifecycleEvent(body: string):
   const vcpu = execution["vcpu_count"];
   const memory = execution["memory_mb"];
   if (!Number.isFinite(started) || started < 0 || !whole(ms, 0, EXECUTION_MAX_MS)
-      || !whole(vcpu, 0, BILLED_UNITS_MAX) || !whole(memory, 0, BILLED_UNITS_MAX)) {
+      || !whole(vcpu, 0) || !whole(memory, 0)) {
     return null;
   }
   return { id: parsed["id"], execution_id, sandbox_id, at,

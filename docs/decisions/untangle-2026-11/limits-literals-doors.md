@@ -22,9 +22,11 @@ this line at #6163's a86d5a104.
 - Hidden link held, owed where its other half is another slice's (review 6166): the
   owner-bound guard's `sandbox_live` term, which still costs the id at a literal 128 (owed
   below, to `untangle/owner-bound-widths`).
-- Surplus removed: eight widths no fact forces (decision 2), three with a test that failed
+- Surplus removed: ten widths no fact forces (decision 2), three with a test that failed
   first. The authorization code's is dropped here and at the gateway (#6171) alike, so neither
-  holds a copy of the other's (review 6166); its end-to-end test needs #6171 on `main`.
+  holds a copy of the other's (review 6166); its end-to-end test needs #6171 on `main`. An
+  execution's vCPUs and memory hold no doors' copy of the meter's arithmetic: the meter
+  refuses at the source what it cannot keep exact (review 6166b).
 - Special cases: none added; `count`, a wrapper with a bound only one caller passed, is gone.
 - Left, each with its reason: the app id's class, also spelled in `ids.ts` `APP_ROUTE`
   (decision 1: folding it moves the sandbox image for no change of behaviour); `connect.ts`
@@ -44,7 +46,7 @@ Each finding, what bounds it, and the decision (numbers below):
 | `connect.ts:109` | a provider's authorization code, `{1,2048}` | no standard: RFC 6749 §4.1.2 leaves a code's size to its issuer ("The authorization server SHOULD document the size of any value it issues"). On main the gateway holds the code to the same 2,048 (`gateway/src/oauth.ts` `CODE`, in `authorizationGrant`), and refuses a wider one `invalid_request` only after the doors' `flowFinish` has spent the flow (review 6166); #6171, which lands before this PR, removes it | removed (2), with the gateway's |
 | `e2b-hooks.ts:56` | an event's, an execution's and a sandbox's id, `{1,128}` | a sandbox's: `sandbox_live.sandbox_id`'s frozen CHECK, 128; an execution's is kept as 8 bytes of its SHA-256 (`sandbox_billed`, `sandbox_live.digest`), an event's not at all, each inside `HOOK_BODY_MAX` | all three at one frozen bound (1) |
 | `e2b-hooks.ts:95` | an execution's billed time, 31 days | the owner's meter, one row written a UTC day an execution ran (`owner/src/sandbox-time.ts` `billed`); E2B's longest session is 24 hours (Pro: "up to 24 hours per sandbox session", e2b.dev/pricing) | named, a technical ceiling (1) |
-| `e2b-hooks.ts:96`, `:97` | an execution's vCPUs, 1,024, and memory, 16 TiB in MB | E2B's plans bound what runs (8 vCPUs and 8 GiB, 32 of each on request or on Enterprise, e2b.dev/pricing), but not what an event says. The owner's meter multiplies each by an execution's ms in a day, at most 86,400,000 (`owner/src/sandbox-time.ts` `billed`, `vcpu_ms`, `mb_ms`): past 104,249,991 the product leaves the safe integers, and is written inexact with no error (Fact 8; review 6166) | named, a technical ceiling (1) |
+| `e2b-hooks.ts:96`, `:97` | an execution's vCPUs, 1,024, and memory, 16 TiB in MB | E2B's plans bound what runs (8 vCPUs and 8 GiB, 32 of each on request or on Enterprise, e2b.dev/pricing), but not what an event says. The owner's meter multiplies each by an execution's ms in a day and adds it into the day's row (`owner/src/sandbox-time.ts` `billed`, `vcpu_ms`, `mb_ms`); a day's sum past the safe integers is refused there, with nothing written (`#exactDays`, review 6166a), so the doors bound neither (review 6166b) | removed (2) |
 | `e2b-hooks.ts:117` | the webhook's signature secret, at least 16 characters | the platform's own secret, which the deploy kit registers with E2B: a shorter one is a misconfiguration, refused `503` as none | named, operator (3) |
 | `egress.ts:88` | a call's `Content-Length`, `{1,15}` digits | RFC 9110 §8.6: any length is valid, and a recipient must anticipate large numerals without overflow; the door compares the length with `EGRESS_BODY_MAX` | removed (2) |
 | `egress.ts:387` | base64's padding, `={0,2}` | RFC 4648 §4: at most two `=` | shape, no figure (4) |
@@ -70,9 +72,9 @@ What else the reading found:
   three ids to its own 128, on the owner's line, and refuses a wider one with a plain `Error`,
   which E2B gets as a 5xx and retries; that slice reads `SANDBOX_ID_CHARS` there.
 - **The meter's day sum** (review 6166a). `billed` adds each execution's day part into the
-  day's row (`vcpu_ms = vcpu_ms + excluded.vcpu_ms`, and `billed_ms`, `mb_ms` alike), so
-  `BILLED_UNITS_MAX` keeps one execution's product exact, not the day's sum: two full days
-  of the most memory pass 2^53, `days` reads the sum back inexact, and SQLite keeps an
+  day's row (`vcpu_ms = vcpu_ms + excluded.vcpu_ms`, and `billed_ms`, `mb_ms` alike), so a
+  bound on one execution keeps no day's sum exact: two full days of 104,249,991 MB pass
+  2^53, `days` reads the sum back inexact, and SQLite keeps an
   integer past its range as a REAL, both silently. A CHECK would move the frozen schema (a
   migration) and could not see a sum past 2^53 that JavaScript has already rounded; a check
   before the write sees it exactly (`Number.isSafeInteger` of two safe integers' sum). It
@@ -109,11 +111,7 @@ What else the reading found:
   image byte (the recipe test passes with it).
 - **An execution's billed time** (`e2b-hooks.ts` `EXECUTION_MAX_MS`, 31 days): a technical
   ceiling, the owner's meter's writes a day an execution ran, held to 32.
-- **An execution's vCPUs and memory** (`e2b-hooks.ts` `BILLED_UNITS_MAX`, 104,249,991 vCPUs
-  or MB): a technical ceiling, beside `EXECUTION_MAX_MS`: each times a day's ms
-  (`DAY_MS`, the meter's own day) stays a safe integer, so the meter's `vcpu_ms` and `mb_ms`
-  for one execution's day are exact. E2B's largest sandbox (32 vCPUs, 32 GiB) is far inside.
-  Test: "holds an event's ids, vCPUs and memory to what the owner's meter keeps exact".
+  Test: "holds an event's ids and billed time to what the owner keeps".
 - **A day's sums in the owner's meter** (`owner/src/sandbox-time.ts` `#exactDays`, review
   6166a): `billed` refuses an execution, with nothing of it written, when any day it ran
   would hold billed ms, vCPU-ms or MB-ms past `Number.MAX_SAFE_INTEGER` with it added; no
@@ -122,6 +120,16 @@ What else the reading found:
   safe integers' end, and refuses one past it, loudly and with nothing of it kept".
 
 ### 2. Removed: no fact forces them (Fact 15)
+
+- **An execution's vCPUs and memory** (`e2b-hooks.ts`): any whole number, as the owner's
+  `billedEvent` takes them. The meter's `#exactDays` (decision 1) refuses an execution
+  whose day's vCPU-ms or MB-ms it could not keep exact, so a doors' bound built of the
+  meter's own arithmetic (review 6166's, dropped at review 6166b) added no refusal the owner
+  lacks and would go stale with it. E2B's largest sandbox (32 vCPUs, 32 GiB) is far inside
+  any day the meter refuses. Test: "hands on any whole vCPUs and memory, and answers the
+  meter's refusal of a day it could not keep exact, with nothing of it counted": a full day
+  of 2^40 vCPUs, or of 2^40 MB, is handed on and refused `400` with the meter's message, its
+  retry alike, and the owner shows no day.
 
 - **A tool's name** (`api.ts` `TOOL_PATH`): `[a-z_]+`. Behaviour unchanged: a name past 64 was
   `404 no such tool` before the lookup, and is now after it.
@@ -205,16 +213,13 @@ its test run, the file restored from git; the code's and the E2B event's rows ar
 | a chunk index's `{0,5}` put back | fails: "refuses bytes that are not the declared chunk, …, and no such index" |
 | the cookie's 32 to 512 put back | fails: "with a 31-character cookie", "with a 513-character cookie" |
 | the empty cookie taken as a session | fails: "with an empty cookie" |
-| the E2B ids' width dropped, as 9b6dfeaa9 had it | fails: "holds an event's ids, vCPUs and memory to what the owner's meter keeps exact" |
-| the vCPUs' bound dropped, as 9b6dfeaa9 had it | fails: the same test |
-| the memory's bound dropped, as 9b6dfeaa9 had it | fails: the same test |
+| the E2B ids' width dropped, as 9b6dfeaa9 had it | fails: "holds an event's ids and billed time to what the owner keeps" |
 | `EXECUTION_MAX_MS` dropped | fails: the same test |
-| `BILLED_UNITS_MAX` one past the safe products | fails: the same test |
+| the vCPUs' and memory's bound of review 6166 put back (`whole(v, 0, 104_249_991)`, review 6166b) | fails: "hands on any whole vCPUs and memory, and answers the meter's refusal …" (the doors' own `400`, out of shape) |
 | `SANDBOX_ID_CHARS` moved to 129 | fails: frozen-bounds "are each what every place the frozen SQL spells it says" |
 | `SANDBOX_ID_CHARS` out of `SPELLED` | fails: frozen-bounds "list every frozen bound, and only those" |
 | `SANDBOX_ID_CHARS`' figure moved by one | fails: limits "ties every number in Worker and runner source" |
 | `EXECUTION_MAX_MS`' figure moved by one | fails: the same |
-| `BILLED_UNITS_MAX`' figure moved by one | fails: the same |
 | `DAY_MS` off its Not caps line | fails: the same |
 | each of `ISSUER_HEX`, `FLOW_NAME_HEX`, `SHOWN_CHARS`, `SECRET_LEAST`, `PREFIX_SHOWN` off its Not caps line, one by one | fails, each: the same |
 | `PREFIX_SHOWN` out of the cutover's audit edit | fails: limits "ties them on the tree the cutover leaves" |
@@ -223,6 +228,7 @@ its test run, the file restored from git; the code's and the E2B event's rows ar
 | the vCPU-ms's sum unchecked | fails: the same test |
 | the MB-ms's sum unchecked | fails: the same test |
 | the check run after the event's `sandbox_live` row is written | fails: the same test (the retry is `counted: false`) |
+| only the first day checked (`parts.slice(0, 1)`, review 6166b) | fails: the same test (its midnight case: the earlier day written) |
 | one past the safe integers let through (`> MAX_SAFE_INTEGER + 1`) | fails: the same test |
 
 The removals that change no answer (a tool's name, a route token, a shared app's endpoint and

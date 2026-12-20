@@ -259,6 +259,17 @@ describe("E2B's billed executions", () => {
       expect(await sqlIn(r.stub, "SELECT COUNT(*) AS n FROM sandbox_live WHERE sandbox_id = ?",
                          `sbx-${execution_id}`)).toEqual([{ n: 0 }]);
     }
+    // Across UTC midnight, past only on the later day: every day it ran is checked, and the
+    // earlier day, which alone it fits, is not written either.
+    await sqlIn(r.stub, "UPDATE sandbox_days SET billed_ms = 0, vcpu_ms = ?, mb_ms = 0 " +
+                  "WHERE day = ?", PAST, day);
+    const midnight = at({ execution_id: "exec-midnight", sandbox_id: "sbx-midnight",
+                          started_at: start - ms, execution_ms: 2 * ms, vcpu: 1,
+                          memory_mb: 0 });
+    expect((await failure(() => r.stub.sandboxBilled(midnight as never))).message)
+      .toMatch(/the day's sums the meter keeps exact/);
+    expect(await sqlIn(r.stub, "SELECT day, billed_ms, vcpu_ms, mb_ms FROM sandbox_days"))
+      .toEqual([{ day, billed_ms: 0, vcpu_ms: PAST, mb_ms: 0 }]);
     expect(await sqlIn(r.stub, "SELECT COUNT(*) AS n FROM sandbox_billed")).toEqual([{ n: 1 }]);
   });
 });

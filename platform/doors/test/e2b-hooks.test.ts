@@ -12,7 +12,7 @@ import { describe, expect, it, vi } from "vitest";
 import { E2B_HOOK_PATH } from "../src/config";
 import type { DoorsEnv } from "../src/env";
 import {
-  BILLED_UNITS_MAX, EXECUTION_MAX_MS, lifecycleEvent, signed,
+  EXECUTION_MAX_MS, lifecycleEvent, signed,
 } from "../src/e2b-hooks";
 import { HOOK_BODY_MAX, SANDBOX_ID_CHARS } from "../../contract/src/limits";
 import { parseRing, ringText } from "../../contract/src/envelope";
@@ -145,23 +145,19 @@ describe("E2B's lifecycle webhook", () => {
     expect(lifecycleEvent(JSON.stringify(unnamed))).toBeNull();
   });
 
-  it("holds an event's ids, vCPUs and memory to what the owner's meter keeps exact", async () => {
-    // At each bound: counted by the object, each day's vCPU-ms and MB-ms a safe integer.
+  it("holds an event's ids and billed time to what the owner keeps", async () => {
+    // At each bound: counted by the object.
     const who = await admitted();
     const widest = await event(who, { id: "e".repeat(SANDBOX_ID_CHARS),
                                       sandbox_execution_id: "x".repeat(SANDBOX_ID_CHARS),
                                       sandbox_id: "s".repeat(SANDBOX_ID_CHARS) });
-    widest.event_data.execution.vcpu_count = BILLED_UNITS_MAX;
-    widest.event_data.execution.memory_mb = BILLED_UNITS_MAX;
-    expect(Number.isSafeInteger(BILLED_UNITS_MAX * 86_400_000)).toBe(true);
+    widest.event_data.execution.execution_time = EXECUTION_MAX_MS;
     expect(await (await deliver(JSON.stringify(widest))).json()).toEqual({ counted: true });
     // One past any of them: refused at the doors, out of shape, before the object.
     const past: ((each: Awaited<ReturnType<typeof event>>) => void)[] = [
       (each) => { each.id = "e".repeat(SANDBOX_ID_CHARS + 1); },
       (each) => { each.sandbox_execution_id = "x".repeat(SANDBOX_ID_CHARS + 1); },
       (each) => { each.sandbox_id = "s".repeat(SANDBOX_ID_CHARS + 1); },
-      (each) => { each.event_data.execution.vcpu_count = BILLED_UNITS_MAX + 1; },
-      (each) => { each.event_data.execution.memory_mb = BILLED_UNITS_MAX + 1; },
       (each) => { each.event_data.execution.execution_time = EXECUTION_MAX_MS + 1; },
     ];
     for (const change of past) {
@@ -169,6 +165,26 @@ describe("E2B's lifecycle webhook", () => {
       change(wider);
       expect(lifecycleEvent(JSON.stringify(wider))).toBeNull();
       expect((await deliver(JSON.stringify(wider))).status).toBe(400);
+    }
+  });
+
+  it("hands on any whole vCPUs and memory, and answers the meter's refusal of a day it could " +
+     "not keep exact, with nothing of it counted", async () => {
+    // A full day of 2^40 vCPUs, or of 2^40 MB: the doors take it; the owner's meter
+    // (`sandbox-time.ts` `#exactDays`) refuses it, and E2B's retry alike, writing nothing.
+    for (const unit of ["vcpu_count", "memory_mb"] as const) {
+      const who = await admitted();
+      const vast = await event(who);
+      vast.event_data.execution.started_at = "2026-11-02T00:00:00.000Z";
+      vast.event_data.execution.execution_time = 86_400_000;
+      vast.event_data.execution[unit] = 2 ** 40;
+      expect(lifecycleEvent(JSON.stringify(vast))).not.toBeNull();
+      for (let attempt = 0; attempt < 2; attempt++) {
+        const refused = await deliver(JSON.stringify(vast));
+        expect([refused.status, await refused.json()]).toEqual(
+          [400, { error: "a billed execution would pass the day's sums the meter keeps exact" }]);
+      }
+      expect((await daysOf(who)).days).toEqual([]);
     }
   });
 
