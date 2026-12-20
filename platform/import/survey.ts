@@ -709,17 +709,19 @@ function fleetStores(shared: string, problems: Problem[], stores: StoreCount[]) 
 
 /**
  * The old stack's record of which universe was whose (`universe_owner.py`), as the owner-box
- * move carried it into each image's main stores: at its root and in each listed center. Only
- * a record naming the image's own owner counts; a founder's home was theirs before its record
- * was written (`backfill_from_founder_home`), so it holds from the start (`since` null).
+ * move carried it into each image's main stores: at its root and in each listed center, with
+ * the image's owner and the `owner_id` it names (`attributeOwned` decides whom that is). A
+ * founder's home was theirs before its record was written (`backfill_from_founder_home`), so
+ * it holds from the start (`since` null).
  */
 interface Binding {
   readonly universe: string;
-  readonly owner: Owner;
+  readonly named: string;
+  readonly image: Owner;
   readonly since: number | null;
 }
 
-function imageBindings(root: string, owner: Owner): Binding[] {
+function imageBindings(root: string, image: Owner): Binding[] {
   const found: Binding[] = [];
   const stores = [join(root, ".tinyassets.db")];
   const isFile = (path: string) => lstatExists(path) && lstatSync(path).isFile();
@@ -733,11 +735,9 @@ function imageBindings(root: string, owner: Owner): Binding[] {
   }
   for (const path of stores.filter(isFile)) {
     for (const row of rows(path, "universe_owner")) {
-      if (String(row["owner_id"]) === owner.principal) {
-        found.push({ universe: String(row["universe_id"]), owner,
-                     since: row["source"] === "founder_home" ? null
-                       : Number(row["bound_at"]) * 1000 });
-      }
+      found.push({ universe: String(row["universe_id"]), named: String(row["owner_id"]), image,
+                   since: row["source"] === "founder_home" ? null
+                     : Number(row["bound_at"]) * 1000 });
     }
   }
   return found;
@@ -746,8 +746,13 @@ function imageBindings(root: string, owner: Owner): Binding[] {
 /**
  * Each owned shared table's rows given out (`RowOwner`), once every image is read, row by
  * row as the old stack charged them: a principal to that imported owner; `universe:<id>` to
- * the one owner whose record of it (`Binding`) held when the row was written, an imported
- * owner's archived and a withheld owner's withheld. An imported owner's rows are archived to
+ * the one holder whose record of it (`Binding`) held when the row was written, an imported
+ * owner's archived, and a withheld owner's or an erased person's withheld. A record holds for
+ * its own image's owner when it names them, and for an erased person when it names their
+ * fingerprint: `account_deletion` rewrites a surviving universe's owner to `deleted:` and the
+ * first 16 hex of their tombstone's digest, and only a tombstone's counts
+ * (`_redacted_owner_exemption`). Any other record holds for no one, the owner it names
+ * included. An imported owner's rows are archived to
  * them at `.records/shared/<store>` (`owner`, by `rowid`, so the bundle copies exactly
  * these); the platform's own and a withheld owner's are counted apart; each actor that
  * reaches no one is refused (`orphan_row`, by its digest, placed on the host). The store's
@@ -761,15 +766,21 @@ function attributeOwned(owned: readonly OwnedStore[], owners: readonly Owner[],
     .map((owner) => [owner.principal, owner]));
   const withheld = new Set(owners.filter((owner) => owner.erasure !== null)
     .map((owner) => owner.principal));
-  // `account_for_actor`: a person is their own account; `universe:<id>` is its owner's, by
-  // the record that held at `when` (ms); none, or two owners' records, is no one's.
-  const ownerOf = (actor: string, when: number): Owner | null => {
+  const erased = new Set([...facts.facts.keys()]
+    .map((digest) => `deleted:${digest.slice(0, 16)}`));
+  const holderOf = (binding: Binding): Owner | string | null =>
+    binding.named === binding.image.principal ? binding.image
+      : erased.has(binding.named) ? binding.named : null;
+  // `account_for_actor`: a person is their own account; `universe:<id>` is its holder's, by
+  // the record that held at `when` (ms); none, or two holders' records, is no one's.
+  const ownerOf = (actor: string, when: number): Owner | string | null => {
     if (!actor.startsWith("universe:")) {
       return byPrincipal.get(actor) ?? null;
     }
     const universe = actor.slice("universe:".length);
     const holders = new Set(bindings.filter((binding) => binding.universe === universe
-      && (binding.since === null || binding.since <= when)).map((binding) => binding.owner));
+      && (binding.since === null || binding.since <= when)).map(holderOf));
+    holders.delete(null);
     return holders.size === 1 ? [...holders][0]! : null;
   };
   const counted: Record<string, SharedRows> = {};
@@ -792,7 +803,7 @@ function attributeOwned(owned: readonly OwnedStore[], owners: readonly Owner[],
           const actor = String(row["actor"] ?? "");
           const text = actor.trim();
           const owner = ownerOf(text, Date.parse(String(row["at"] ?? "")));
-          if (owner !== null && owner.erasure === null) {
+          if (owner !== null && typeof owner !== "string" && owner.erasure === null) {
             count.archive += 1;
             given.set(owner, [...(given.get(owner) ?? []), Number(row["id"])]);
           } else if (owner !== null || withheld.has(text) || names(facts, actor)) {

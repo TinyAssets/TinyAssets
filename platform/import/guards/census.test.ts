@@ -448,12 +448,17 @@ describe("rule 0", () => {
 
   it("archives each owner's own rows of the commons' copy of their published branch versions " +
      "to them alone, by their principal or a universe the old stack recorded as theirs when " +
-     "it published, and counts apart the platform's own and a withheld owner's", () => {
+     "it published, and counts apart the platform's own and a withheld or erased owner's, " +
+     "a universe that outlived its erased owner's among them", () => {
     const f = fresh();
     // The old stack's ownership records, as the move carried them into each image.
     bindUniverse(f.tree(ALICE), "novel", ALICE, BEFORE);
-    // An image's copy of a record naming another owner is that owner's, never the image's.
+    // A record naming another owner counts for no one, neither the image's owner nor the
+    // owner it names: `novel` is Alice's by her own image's record alone.
     bindUniverse(f.tree(BOB), "novel", ALICE, BEFORE);
+    // A universe that outlived its owner's erasure: `account_deletion` rewrote its record to
+    // `deleted:` and the first 16 hex of their tombstone's digest, which names no one.
+    bindUniverse(f.tree(BOB), "kept", `deleted:${keyOf("user_gone")}`, BEFORE);
     // A founder's home, backfilled after its versions (`backfill_from_founder_home`).
     bindUniverse(f.tree(ALICE), "old", ALICE, AFTER, "founder_home");
     bindUniverse(join(f.tree(BOB), "main"), "main", BOB, BEFORE);
@@ -468,6 +473,8 @@ describe("rule 0", () => {
         // universe of an owner whose erasure is not through.
         branchVersion("v7", "user_gone"), branchVersion("v8", ERASED),
         branchVersion("v10", "universe:diary"),
+        // And a universe of an owner erased before the move, which outlived them.
+        branchVersion("v11", "universe:kept"),
         // `selector_dispatch.py`: the platform's default selector, published by the platform.
         branchVersion("v9", "platform", "platform_default_selector_v1_20260521"),
       ],
@@ -477,10 +484,10 @@ describe("rule 0", () => {
     expect(ready).toBe(true);
     expect(report["stores"])
       .toMatchObject({ "shared/.published/.runs.db/branch_versions archive": 6,
-                       "shared/.published/.runs.db/branch_versions drop": 4 });
+                       "shared/.published/.runs.db/branch_versions drop": 5 });
     expect(report["shared_rows"]).toEqual({
       "shared/.published/.runs.db/branch_versions":
-        { archive: 6, platform: 1, withheld: 3, orphan: 0 },
+        { archive: 6, platform: 1, withheld: 4, orphan: 0 },
     });
     const path = `${IMPORTED}/.records/shared/.published/.runs.db`;
     const records = (principal: string) => fleet.owners
@@ -498,28 +505,33 @@ describe("rule 0", () => {
 
   it("refuses each row of a shared store it can give no imported owner, by its actor's digest " +
      "on the host alone: the host's, the platform's beyond its selector, an empty one, an " +
-     "unknown principal, a universe no record names, one two owners' records name, and one " +
-     "recorded only after it published", () => {
+     "unknown principal, a universe no record names, one two owners' records name, one " +
+     "recorded only after it published, one whose only record sits in another owner's " +
+     "image, and one recorded to an erased person no tombstone names", () => {
     const f = fresh();
     bindUniverse(join(f.tree(BOB), "main"), "main", BOB, BEFORE);
     bindUniverse(f.tree(FOUNDER), "main", FOUNDER, BEFORE);
     // A center Bob made after the move under the name of a universe whose owner is gone.
     bindUniverse(f.tree(BOB), "u-gone", BOB, AFTER);
+    // Bob's universe, recorded only in the founder's image: no one's, not Bob's.
+    bindUniverse(f.tree(FOUNDER), "lent", BOB, BEFORE);
+    // An erased person's fingerprint that no tombstone has: a live principal could be named so.
+    bindUniverse(f.tree(BOB), "faked", "deleted:0123456789abcdef", BEFORE);
     const actors = ["host", "system", "", "user_stranger", "universe:nowhere", "universe:main",
-                    "platform", "universe:u-gone"];
+                    "platform", "universe:u-gone", "universe:lent", "universe:faked"];
     makeStore(join(f.work, "data", "_data", ".published", ".runs.db"), BRANCH_VERSIONS, {
       branch_versions: [...actors.map((actor, n) => branchVersion(`v${n}`, actor)),
-                        branchVersion("v9", "host")],
+                        branchVersion("v99", "host")],
     });
     const { report, ready, table } = census(f.copy, TIERS);
     expect(ready).toBe(false);
-    expect(report["problems"]).toEqual({ orphan_row: 8 });
+    expect(report["problems"]).toEqual({ orphan_row: 10 });
     expect(report["owners"]).toMatchObject({
-      orphan_rows: { admission: 0, plans: 0, volumes: 0, apps: 0, shared_rows: 9 },
+      orphan_rows: { admission: 0, plans: 0, volumes: 0, apps: 0, shared_rows: 11 },
     });
     expect(report["shared_rows"]).toEqual({
       "shared/.published/.runs.db/branch_versions":
-        { archive: 0, platform: 0, withheld: 0, orphan: 9 },
+        { archive: 0, platform: 0, withheld: 0, orphan: 11 },
     });
     expect(report["stores"])
       .toMatchObject({ "shared/.published/.runs.db/branch_versions archive": 0 });

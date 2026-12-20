@@ -137,8 +137,14 @@ code that writes each name, read here at main `bd964b4b5` (`tinyassets/`, read o
    gives each row out (`attributeOwned`): to the imported owner whose principal it names,
    or, for `universe:<id>`, to the one owner whose image's ownership record of `<id>` held when
    the row was published (`bound_at` at or before `published_at`, or a founder's home), read
-   from every pinned image, a withheld owner's too, never from center names. A withheld
-   owner's universe is withheld; two owners' records, or none, refuse it. The builder copies
+   from every pinned image, a withheld owner's too, never from center names. A record holds
+   for its own image's owner when it names them, and for an erased person when it names their
+   fingerprint: `account_deletion` rewrites the owner of a universe that outlives its owner's
+   erasure to `deleted:` and the first 16 hex of their tombstone's digest, and the census, as
+   the old stack's `_redacted_owner_exemption` does, counts it only when an erasure fact's
+   digest begins with those 16 hex. Any other record holds for no one, the owner it names
+   included. A universe held by a withheld owner or an erased person is withheld; two
+   holders' records, or none, refuse it. The builder copies
    exactly those rows (`tablesCopy`, by `rowid`), at
    `imported/.records/shared/.published/.runs.db`, listed in the README. The store's
    `archive` count in the report is the sum of those rows, what the bundles copy (the
@@ -148,12 +154,15 @@ code that writes each name, read here at main `bd964b4b5` (`tinyassets/`, read o
      `branch_def_id`: the selector the old platform published for itself, which nothing now
      runs. Dropped and counted (`shared_rows` `platform`).
    - a withheld owner's rows (an erasure fact names the principal, or its identity is
-     withheld): withheld as everything of theirs is. Counted (`withheld`).
+     withheld, or their universe's record names them) and an erased person's surviving
+     universe's (its record names their fingerprint): withheld as everything of theirs is.
+     Counted (`withheld`).
 
    Every other row is refused, never dropped: one `orphan_row` per actor, by its digest, its
    place the store, on the host alone (`host`, `system`, `""`, the platform beyond its
-   selector, a principal no identity holds, a universe no record or two owners' records
-   name, or one recorded only after it published), counted
+   selector, a principal no identity holds, a universe no record or two holders' records
+   name, a record in another owner's image or a fingerprint no tombstone has naming none, or
+   one recorded only after it published), counted
    in `orphan_rows` `shared_rows` and `shared_rows` `orphan`. Rejected: a named drop for the
    host's and the empty actor's rows. Nothing in the code shows them the platform's own data
    rather than a person's (a host call carries the operator's subject), so they are read on
@@ -165,11 +174,12 @@ code that writes each name, read here at main `bd964b4b5` (`tinyassets/`, read o
    rule for both).
 8. **`outbound.db` at a center's top drops**: the same rule as the broker's (`OUTBOUND`,
    credentials; every owner connects again).
-9. **The table on the host says where each refused entry is.** Each `unknown_entry` and
-   `unknown_center` problem carries its path (`Problem.place`, never in the report); the table
-   writes it on a `place <at>` line, from the run's work folder, as JSON text or `hex:` and its
-   bytes (`census.ts` `placeIn`). `checklist.md` says how to read them on the import host and
-   how each is settled. The `#` entries stay refused by their digest until then.
+9. **The table on the host says where each refused entry is.** Each `unknown_entry`,
+   `unknown_center` and shared `orphan_row` problem carries its path (`Problem.place`, never
+   in the report); the table writes it on a `place <at>` line, from the run's work folder, as
+   JSON text or `hex:` and its bytes (`census.ts` `placeIn`). `checklist.md` says how to
+   read them on the import host and how each is settled. The `#` entries stay refused by
+   their digest until then.
 10. **An image's uploads are carried, verbatim** (`IMAGE_CUSTODY`): each `<file_id>.body` is
     the owner's (a minted `user` rule), at `imported/.run-file-custody/`, and its record,
     `run_file_objects`, is archived with the run store (`RUNS`), so the name, type and digest
@@ -224,9 +234,8 @@ At the review of `67fe67557`, tests first again: 5 failed against that head. The
 - `census.test.ts` "archives each owner's own rows ... by their principal or a universe the
   old stack recorded as theirs when it published ...": `universe:<id>` rows reach the owner
   whose image's `universe_owner` record held at `published_at`, a founder's home bound since
-  among them; a record in another owner's image naming the first counts for no one, neither
-  the image's owner nor the owner it names; a withheld owner's universe is withheld; rows
-  counted by `rowid`.
+  among them; a record in another owner's image naming the first is not the image's
+  owner's; a withheld owner's universe is withheld; rows counted by `rowid`.
 - "refuses each row of a shared store ...": now also a universe whose only record is dated
   after its row, and two owners' records of one universe: 8 `orphan_row` for 9 rows.
 - "carries each upload in an image's run-file custody as the owner's ...": the upload alone
@@ -237,6 +246,18 @@ At the review of `67fe67557`, tests first again: 5 failed against that head. The
   none of its rows.
 - `rules.test.ts` "keeps each upload's record ... wherever its run store is": `run_file_objects`
   archived at the root and a center's top.
+
+At the review of `b3e4042e0`, tests first again: 1 failed against that head (an erased
+person's surviving universe refused as an `orphan_row`). Then the code: 11 files, 274 tests
+pass.
+
+- `census.test.ts` "archives each owner's own rows ... a withheld or erased owner's, a
+  universe that outlived its erased owner's among them": a universe recorded in Bob's image
+  to `deleted:` and the first 16 hex of a tombstoned principal's digest is withheld, given to
+  no one: 4 withheld, 5 dropped, Alice's and Bob's rows unchanged.
+- "refuses each row of a shared store ...": now also Bob's universe recorded only in the
+  founder's image (no one's, not Bob's, so a record counts for no one, the owner it names
+  included), and a `deleted:` fingerprint no tombstone has: 10 `orphan_row` for 11 rows.
 
 ## Mutations
 
@@ -280,6 +301,13 @@ At the review of `67fe67557` (112 tests), 21, each caught:
   to any name: 1. The custody without its index: 1; without its interrupted writes: 1. The
   image's `.platform` dropped whole: 1. `run_file_objects` dropped: 1.
 
+At the review of `b3e4042e0` (112 tests), 6, each caught:
+
+- A record in another owner's image bound to the owner it names: 1 fails. Bound to the
+  image's owner: 2. An erased person's surviving universe refused: 1. Any `deleted:` record
+  taken as an erased person's: 1. The fingerprint matched against the whole digest: 1. An
+  erased person's universe counted as an orphan: 1.
+
 ## Untangle check
 
 - One list, two levels: `MOVE_REGENERATED` is the move's own list, part of `ROOT`'s
@@ -291,9 +319,10 @@ At the review of `67fe67557` (112 tests), 21, each caught:
 - One attribution: `attributeOwned` reads each row's actor as `account_for_actor` did, a
   universe by the old stack's own `universe_owner` record at the row's time (`imageBindings`,
   every pinned image, withheld owners' too), never by a folder's name, once every image is
-  read; it gives the builder the very rows (`rowid`) the census counted, so the two cannot
-  disagree. The platform's own rows are data on the rule (`RowOwner` `platform`), not a
-  branch in the code.
+  read; whom a record names is decided in one place (`holderOf`), an erased person by the
+  old stack's own fingerprint test; it gives the builder the very rows (`rowid`) the census
+  counted, so the two cannot disagree. The platform's own rows are data on the rule
+  (`RowOwner` `platform`), not a branch in the code.
 - One rule each, shared: `LEGACY_DOMAIN` (root and center), `LEGACY_RULES` (center and
   sessions), `OUTBOUND` (broker and center).
 - One new shape, not a special case: `owned` is a `StoreRule` with its `owner` column; every
