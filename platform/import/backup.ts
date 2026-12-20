@@ -48,7 +48,17 @@ export const UID_LAST = 399_999;
  */
 export const MOUNT_OPTIONS = "ro,norecovery,nosuid,nodev,loop,nouuid";
 
-const ARCHIVE = /^tinyassets-data-\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}Z\.tar\.gz$/;
+const ARCHIVE = /^tinyassets-data-(\d{4})-(\d{2})-(\d{2})T(\d{2})-(\d{2})-(\d{2})Z\.tar\.gz$/;
+
+/** When the backup was taken (ms, UTC): its archive's own stamp, which `manifestOf` holds. */
+export function backupTime(manifest: Manifest): number {
+  const stamp = ARCHIVE.exec(manifest.archive);
+  if (stamp === null) {
+    throw new Error("the manifest's archive carries no stamp");
+  }
+  const [, year, month, day, hour, minute, second] = stamp.map(Number);
+  return Date.UTC(year!, month! - 1, day!, hour!, minute!, second!);
+}
 
 /** The work folder's layout. */
 export function layout(work: string) {

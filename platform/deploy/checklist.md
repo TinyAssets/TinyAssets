@@ -812,33 +812,40 @@ published 15 minutes after the stop (`SNAPSHOT_QUIET`, `tinyassets/broker/owner_
 at once when its newest is a day old; a scheduled wake can still start one. The backup pins
 each owner's published snapshot alone, so the census refuses an owner whose volume row still
 holds work (`pending_work`). The old broker's readiness cannot show it: it skips `running`.
-On the droplet, run this read until it prints nothing (each line is a work kind and how many
-boxes hold it; a box never run, or an erased one's, holds none the census counts:
-`platform/import/survey.ts` `noImage`):
-```sh
-sudo python3 - <<'EOF'
-import sqlite3
-db = sqlite3.connect("file:/var/lib/docker/volumes/tinyassets-data/_data/.broker/state/"
-                     "owner-identities.db?mode=ro", uri=True)
-for kind, boxes in db.execute(
-        "SELECT json_extract(work, '$.kind'), COUNT(*) FROM owner_volumes "
-        "WHERE work IS NOT NULL AND NOT (snapshot_id IS NULL "
-        "AND json_extract(work, '$.kind') IN ('create', 'erase')) GROUP BY 1"):
-    print(kind, boxes)
-EOF
-```
-Then take the full backup at once, `sudo systemctl start tinyassets-backup.service`: it
-publishes the newest manifest, the one `census` copies. A line that does not clear (a box
-still `running`, a `restore` or `evict`, a lifecycle fault) stops the window: go to the
-founder. A wake between the read and the backup shows as `pending_work` in the census, whose
-words say so: read again, and back up again.
+The drain read and the backup are one dispatch: `gh workflow run install-host-services.yml -f
+run_backup=true` (it installs what every deploy installs, then its backup step reads, then
+backs up). Its log's `drain read:` lines, printed right before the backup starts, are each a
+work kind and how many boxes hold it; a box never run, or an erased one's, holds none the
+census counts (`platform/import/survey.ts` `noImage`). The backup publishes the newest
+manifest, the one `census` copies. It is drained when its read listed no kind: otherwise
+dispatch again once the boxes sleep (a snapshot is published 15 minutes after a box stops).
+The read is that step's script, the one copy of it; at the window it can also be run by hand
+on the droplet, then `sudo systemctl start tinyassets-backup.service` at once. A line that does
+not clear (a box still `running`, a `restore` or `evict`, a lifecycle fault) stops the window:
+go to the founder. A wake between the read and the backup shows as `pending_work` in the
+census, whose words say so: read again, and back up again. A rehearsal stops nothing, so its
+backup is drained only while no box wakes; one that never sleeps without the stop waits for
+the window. A fresh backup needs a fresh copy: `clean` the run, then `census` again.
 
-**A census's unknown entries are read on the import host, never in its log.** The report's
-`unknown_entries` counts each by its level: by its name when a platform rule gives that name
-elsewhere (a platform file out of place), else `<level>/#` (a name that is not UTF-8, one made
-from a platform file's name, or at the shared root, a sessions folder or an account any name no
-rule gives). Each `unknown_center` is a folder holding a center's files that no centers list
-names. The per-owner table names each by its digest and, on a `place` line, where it is in the
+**A census's refusals are settled from its log, by what each is, never its name.** The
+report's `described` counts each `unknown_entry`, `unknown_center` and `orphan_row` by its
+code, its level and its shape. The level is the entry's name when a platform rule gives that
+name elsewhere (a platform file out of place), else `<level>/#` (a name that is not UTF-8, one
+made from a platform file's name, or at the shared root, a sessions folder or an account any
+name no rule gives). Each `unknown_center` is a folder holding a center's files that no centers
+list names. The shape is words from closed lists (`platform/import/describe.ts`): the name's
+kind (the platform name it is made from and its suffix's family, a name the rules hold, or a
+generic shape), what it is (a file's size and, for a SQLite store, which ruled store's tables
+it holds; a folder's contents and the rules its top names match), its age against the backup,
+and an orphan row's actor's kind. It holds no owner's name, no path, no content and no
+digest. Settle each from it: a platform file the rules do not name is ruled in
+`platform/import/rules.ts` with its reason, from the old code that writes that shape, and the
+census runs again; anything else (an owner's own file under a name the census reads as the
+platform's, a folder holding a center's files) is settled in the window's decision log by its
+count and kind, never its name. Until then the census refuses its owner.
+
+Only an entry its shape cannot settle needs a read on the host, by a person with its key. The
+per-owner table names each by its digest and, on a `place` line, where it is in the
 run's copy. On the host (`ssh root@<IMPORT_RESERVED_IP>` with the deploy key; trust the host key
 whose SHA-256 is the hex of the Droplet's `ta-hostkey-<hex>` tag, as `host.py pin` does), run
 `grep -P '\tplace ' /var/tmp/ta-import-<run>/census/census.private.tsv`: each line is the
@@ -848,19 +855,15 @@ path from `/var/tmp/ta-import-<run>`, as JSON text (`data/_data/...` is the shar
 mounted only while a job runs: to read one, mount it read-only with the census's own options
 (`platform/import/backup.ts` `MOUNT_OPTIONS`, from the run folder:
 `mount -t xfs -o ro,norecovery,nosuid,nodev,loop,nouuid <uid>.img mnt/<uid>`), and `umount` it
-after, as the next job refuses an image a loop device still holds. Settle each one there: a
-platform file the rules do not name is ruled in `platform/import/rules.ts` with its reason,
-from the old code that writes it, and the census runs again; anything else (an owner's own file
-under a name the census reads as the platform's, a folder holding a center's files) is settled
-in the window's decision log by its count and kind, never its name. Until then the census
-refuses its owner.
+after, as the next job refuses an image a loop device still holds. Settle it as above.
 
-An `orphan_row` at `shared/<store>/<table>/#<digest>` is the same read: rows of a shared table
-whose rows are each an owner's (`rules.ts` `RowOwner`) that name an actor no imported owner
-answers to (`shared_rows` counts them). Its `place` is the store; the digest is the first 12
-hex of the SHA-256 of the actor column's value (`publisher` in `.published/.runs.db`), so a
-read-only `GROUP BY` of that column on the host finds it. A `universe:<id>` row is refused
-when no image's `universe_owner` record of `<id>` held when it was published, or two
+An `orphan_row` at `shared/<store>/<table>/#<digest>` is settled the same way: rows of a shared
+table whose rows are each an owner's (`rules.ts` `RowOwner`) that name an actor no imported
+owner answers to (`shared_rows` counts them), its shape saying which kind of actor and, for a
+universe, why its records reach no one. Read on the host, its `place` is the store; the digest
+is the first 12 hex of the SHA-256 of the actor column's value (`publisher` in
+`.published/.runs.db`), so a read-only `GROUP BY` of that column finds it. A `universe:<id>` row
+is refused when no image's `universe_owner` record of `<id>` held when it was published, or two
 holders' did: read those records in the images. A record holds for its own image's owner
 when it names them, and for an erased person when it names `deleted:<fingerprint>` (what an
 erasure leaves on a universe that outlived its owner) whose fingerprint is the first 16 hex

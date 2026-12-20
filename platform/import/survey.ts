@@ -22,8 +22,10 @@ import {
 import { DEFAULT_IGNORES, ignoredBy, type Matcher } from "../contract/src/sync-ignore";
 
 import {
-  intact, isStore, layout, type Manifest, nameText, openStore, quoted, readSmall, rowsIn, tablesOf,
+  backupTime, intact, isStore, layout, type Manifest, nameText, openStore, quoted, readSmall,
+  rowsIn, tablesOf,
 } from "./backup";
+import { actorShape, entryShape, type Unheld } from "./describe";
 import {
   type ErasureFacts, erasureFacts, imageTombstones, names, withImageFacts,
 } from "./erasure";
@@ -80,6 +82,17 @@ export interface Problem {
    * per-owner table on the host alone, so the operator reads that entry there.
    */
   readonly place?: Buffer;
+  /**
+   * What a placed problem is, in words from closed lists alone (`describe.ts`), made with its
+   * `place`: what the report says of it, so the operator settles it from the log.
+   */
+  readonly shape?: string;
+}
+
+/** A refused entry or unknown center at `place`, found in a folder `level`'s rules hold. */
+function refusedEntry(code: "unknown_entry" | "unknown_center", at: string, place: Buffer,
+                      level: Level | null, backup: number): Problem {
+  return { code, at, place, shape: entryShape(place, level, backup) };
 }
 
 /** A folder or file the bundle writes at `path`, read from `source` (a folder may have none). */
@@ -368,10 +381,11 @@ export interface LevelVisit {
 /**
  * Every entry of the folder `dir`, held to `rules` (`where` names the level in problems):
  * stores checked, their sidecars claimed, folders with rules of their own walked, user
- * entries handed on, dropped entries left unread.
+ * entries handed on, dropped entries left unread; a refused one described against the
+ * backup's time (`backup`).
  */
-export function visitLevel(dir: Buffer, rules: Level, where: string, visit: LevelVisit,
-                           problems: Problem[], stores: StoreCount[]): void {
+function visitLevel(dir: Buffer, rules: Level, where: string, visit: LevelVisit,
+                    problems: Problem[], stores: StoreCount[], backup: number): void {
   const names = entriesOf(dir).map((name) => ({ name, value: nameText(name) }));
   const present = new Set(names.map((entry) => entry.value));
   const sidecars = new Map<string, Map<string, Stats>>();
@@ -390,15 +404,15 @@ export function visitLevel(dir: Buffer, rules: Level, where: string, visit: Leve
     if (value !== null && claimed.has(value)) {
       continue;
     }
+    const path = at(dir, name);
     if (value === null) {
-      problems.push({ code: "unknown_entry", at: unknownAt(where, name), place: at(dir, name) });
+      problems.push(refusedEntry("unknown_entry", unknownAt(where, name), path, rules, backup));
       continue;
     }
-    const path = at(dir, name);
     const rule: EntryRule | null = ruleOf(rules, value);
     if (rule === null) {
       if (visit.other === undefined) {
-        problems.push({ code: "unknown_entry", at: unknownAt(where, name), place: path });
+        problems.push(refusedEntry("unknown_entry", unknownAt(where, name), path, rules, backup));
       } else {
         visit.other(value, path);
       }
@@ -411,18 +425,19 @@ export function visitLevel(dir: Buffer, rules: Level, where: string, visit: Leve
       }
     } else if (rule.kind === "dir") {
       if (!lstatSync(path).isDirectory()) {
-        problems.push({ code: "unknown_entry", at: `${where}/${value}`, place: path });
+        problems.push(refusedEntry("unknown_entry", `${where}/${value}`, path, rules, backup));
       } else {
-        visitLevel(path, rule.entries, `${where}/${value}`, nested(visit, value), problems, stores);
+        visitLevel(path, rule.entries, `${where}/${value}`, nested(visit, value), problems, stores,
+                   backup);
       }
     } else if (rule.kind === "user") {
       if (visit.user === undefined) {
-        problems.push({ code: "unknown_entry", at: `${where}/${value}`, place: path });
+        problems.push(refusedEntry("unknown_entry", `${where}/${value}`, path, rules, backup));
       } else {
         visit.user(value, path);
       }
     } else if (rule.kind === "hollow") {
-      hollowFiles(path, `${where}/${value}`, problems);
+      hollowFiles(path, `${where}/${value}`, rules, problems, backup);
     } else if (rule.kind === "empty") {
       // Absent or empty is fine; a link, a file, or a folder holding anything is not.
       const stat = lstatSync(path);
@@ -436,18 +451,20 @@ export function visitLevel(dir: Buffer, rules: Level, where: string, visit: Leve
 /**
  * Every entry below `path`, a folder the move emptied (`HollowRule`), that is no folder:
  * each refused where it is, by its own name at `where` (`unknownAt`). Links are not followed.
+ * The folder is found where `level`'s rules hold; what is below it, where none do.
  */
-function hollowFiles(path: Buffer, where: string, problems: Problem[]): void {
+function hollowFiles(path: Buffer, where: string, level: Level | null, problems: Problem[],
+                     backup: number): void {
   if (!lstatSync(path).isDirectory()) {
-    problems.push({ code: "unknown_entry", at: where, place: path });
+    problems.push(refusedEntry("unknown_entry", where, path, level, backup));
     return;
   }
   for (const name of entriesOf(path)) {
     const child = at(path, name);
     if (lstatSync(child).isDirectory()) {
-      hollowFiles(child, where, problems);
+      hollowFiles(child, where, null, problems, backup);
     } else {
-      problems.push({ code: "unknown_entry", at: unknownAt(where, name), place: child });
+      problems.push(refusedEntry("unknown_entry", unknownAt(where, name), child, null, backup));
     }
   }
 }
@@ -690,7 +707,8 @@ export interface SharedRows {
 }
 
 /** The shared layer's fleet stores, read once, and those whose rows are each an owner's. */
-function fleetStores(shared: string, problems: Problem[], stores: StoreCount[]) {
+function fleetStores(shared: string, problems: Problem[], stores: StoreCount[],
+                     backup: number) {
   const seen = new Map<string, readonly TableCount[]>();
   const owned: OwnedStore[] = [];
   visitLevel(Buffer.from(shared), SHARED, "shared", {
@@ -700,7 +718,7 @@ function fleetStores(shared: string, problems: Problem[], stores: StoreCount[]) 
         owned.push({ name, path, owner: rule.owner, tables });
       }
     },
-  }, problems, stores);
+  }, problems, stores, backup);
   const read = (store: string, table: string): Record<string, unknown>[] =>
     seen.get(store)?.some((t) => t.table === table) === true
       ? rows(join(shared, store), table) : [];
@@ -771,17 +789,31 @@ function attributeOwned(owned: readonly OwnedStore[], owners: readonly Owner[],
   const holderOf = (binding: Binding): Owner | string | null =>
     binding.named === binding.image.principal ? binding.image
       : erased.has(binding.named) ? binding.named : null;
+  // A universe's records, those that held at `when` (ms), and the holders they name.
+  const recordsOf = (universe: string, when: number) => {
+    const records = bindings.filter((binding) => binding.universe === universe);
+    const held = records.filter((binding) => binding.since === null || binding.since <= when);
+    const holders = new Set(held.map(holderOf));
+    holders.delete(null);
+    return { records, held, holders };
+  };
   // `account_for_actor`: a person is their own account; `universe:<id>` is its holder's, by
-  // the record that held at `when` (ms); none, or two holders' records, is no one's.
+  // the record that held at `when`; none, or two holders' records, is no one's.
   const ownerOf = (actor: string, when: number): Owner | string | null => {
     if (!actor.startsWith("universe:")) {
       return byPrincipal.get(actor) ?? null;
     }
-    const universe = actor.slice("universe:".length);
-    const holders = new Set(bindings.filter((binding) => binding.universe === universe
-      && (binding.since === null || binding.since <= when)).map(holderOf));
-    holders.delete(null);
+    const { holders } = recordsOf(actor.slice("universe:".length), when);
     return holders.size === 1 ? [...holders][0]! : null;
+  };
+  // Why a universe reaches no one, for its orphan row's shape (null: no universe).
+  const unheld = (actor: string, when: number): Unheld | null => {
+    if (!actor.startsWith("universe:")) {
+      return null;
+    }
+    const { records, held, holders } = recordsOf(actor.slice("universe:".length), when);
+    return records.length === 0 ? "unrecorded" : held.length === 0 ? "recorded_later"
+      : holders.size === 0 ? "no_holder" : "two_holders";
   };
   const counted: Record<string, SharedRows> = {};
   let orphans = 0;
@@ -802,7 +834,8 @@ function attributeOwned(owned: readonly OwnedStore[], owners: readonly Owner[],
         for (const row of found) {
           const actor = String(row["actor"] ?? "");
           const text = actor.trim();
-          const owner = ownerOf(text, Date.parse(String(row["at"] ?? "")));
+          const when = Date.parse(String(row["at"] ?? ""));
+          const owner = ownerOf(text, when);
           if (owner !== null && typeof owner !== "string" && owner.erasure === null) {
             count.archive += 1;
             given.set(owner, [...(given.get(owner) ?? []), Number(row["id"])]);
@@ -815,7 +848,7 @@ function attributeOwned(owned: readonly OwnedStore[], owners: readonly Owner[],
             if (!refused.has(actor)) {
               refused.add(actor);
               problems.push({ code: "orphan_row", at: `${where}/${hidden(actor)}`,
-                              place: store.path });
+                              place: store.path, shape: actorShape(actor, unheld(text, when)) });
             }
           }
         }
@@ -925,7 +958,8 @@ export function survey(copy: Copy): Fleet {
   const where = layout(copy.work);
   const problems: Problem[] = [];
   const stores: StoreCount[] = [];
-  const { read, owned } = fleetStores(where.shared, problems, stores);
+  const backup = backupTime(copy.manifest);
+  const { read, owned } = fleetStores(where.shared, problems, stores, backup);
   const admitted = admissions(read);
   const volumes = new Map(read(".broker/state/owner-identities.db", "owner_volumes")
     .map((row) => [String(row["principal"]), {
@@ -985,8 +1019,8 @@ export function survey(copy: Copy): Fleet {
     if (lstatSync(accounts).isDirectory()) {
       accountNames = entriesOf(Buffer.from(accounts));
     } else {
-      problems.push({ code: "unknown_entry", at: "shared/.broker/accounts",
-                      place: Buffer.from(accounts) });
+      problems.push(refusedEntry("unknown_entry", "shared/.broker/accounts",
+                                 Buffer.from(accounts), null, backup));
     }
   }
   const accountDirs = new Set<string>();
@@ -994,8 +1028,8 @@ export function survey(copy: Copy): Fleet {
     const text = nameText(name);
     if (text === null || !ACCOUNT_NAME.test(text)
         || !lstatSync(at(Buffer.from(accounts), name)).isDirectory()) {
-      problems.push({ code: "unknown_entry", at: unknownAt("shared/.broker/accounts", name),
-                      place: at(Buffer.from(accounts), name) });
+      problems.push(refusedEntry("unknown_entry", unknownAt("shared/.broker/accounts", name),
+                                 at(Buffer.from(accounts), name), null, backup));
     } else if (!digests.has(text)) {
       orphanAccounts += 1;
     } else {
@@ -1057,14 +1091,14 @@ export function survey(copy: Copy): Fleet {
       return owner;
     }
     if (accountDirs.has(digest)) {
-      surveyAccount(owner, join(accounts, digest));
+      surveyAccount(owner, join(accounts, digest), backup);
     }
     if (volume === null && pins.has(identity.uid)) {
       // A pinned image no volume row binds: never left unread.
       owner.tree.problems.push({ code: "pin_mismatch", at: `volume/${identity.uid}` });
       return owner;
     }
-    return surveyVolume(owner, copy, pins.get(volume?.uid ?? -1) ?? null, matcher);
+    return surveyVolume(owner, copy, pins.get(volume?.uid ?? -1) ?? null, matcher, backup);
   });
   // The owned shared stores' rows, once every image's ownership records are read: a withheld
   // owner's too, whose image is read for its tombstones already, so their universes are not
@@ -1116,7 +1150,7 @@ function lstatExists(path: string): boolean {
 }
 
 /** The owner's own broker stores: the carried and archived ones under `.records/broker/`. */
-function surveyAccount(owner: Owner, dir: string): void {
+function surveyAccount(owner: Owner, dir: string, backup: number): void {
   if (!lstatExists(dir)) {
     return;
   }
@@ -1141,12 +1175,12 @@ function surveyAccount(owner: Owner, dir: string): void {
         }
       }
     },
-  }, tree.problems, tree.stores);
+  }, tree.problems, tree.stores, backup);
 }
 
 /** The owner's image: its root, each center and each center's sessions. */
 function surveyVolume(owner: Owner, copy: Copy, pin: { snapshot_id: string; sha256: string } | null,
-                      matcher: Matcher): Owner {
+                      matcher: Matcher, backup: number): Owner {
   const tree = owner.tree;
   const volume = owner.volume;
   if (volume === null) {
@@ -1189,7 +1223,7 @@ function surveyVolume(owner: Owner, copy: Copy, pin: { snapshot_id: string; sha2
     other: (name) => {
       others.push(name);
     },
-  }, tree.problems, tree.stores);
+  }, tree.problems, tree.stores, backup);
   const centers = checked.has(".centers.db")
     ? rows(join(mounted.root, ".centers.db"), "centers")
       .map((row) => ({ name: String(row["center"]), retired: Number(row["retired"]) !== 0 }))
@@ -1214,10 +1248,12 @@ function surveyVolume(owner: Owner, copy: Copy, pin: { snapshot_id: string; sha2
       centerDirs.push(name);
     } else if (names.has(name) || ownerNamed(ROOT, name) === null) {
       // A listed center that is no folder, or a name a platform rule gives elsewhere.
-      tree.problems.push({ code: "unknown_entry", at: unknownAt("root", name), place: path });
+      tree.problems.push(refusedEntry("unknown_entry", unknownAt("root", name), path, ROOT,
+                                      backup));
     } else if (holdsCenterEntry(path)) {
       // A center's by what it holds, its list not naming it: never carried as plain files.
-      tree.problems.push({ code: "unknown_center", at: `root/${hidden(name)}`, place: path });
+      tree.problems.push(refusedEntry("unknown_center", `root/${hidden(name)}`, path, ROOT,
+                                      backup));
     } else {
       owned.push(name);
     }
@@ -1235,12 +1271,13 @@ function surveyVolume(owner: Owner, copy: Copy, pin: { snapshot_id: string; sha2
         walkUser(path, `${base}/${name}`, Buffer.from(`${center}/${name}`), tree, matcher),
       other: (name, path) => {
         if (ownerNamed(CENTER, name) === null) {
-          tree.problems.push({ code: "unknown_entry", at: unknownAt("center", name), place: path });
+          tree.problems.push(refusedEntry("unknown_entry", unknownAt("center", name), path,
+                                          CENTER, backup));
         } else {
           ownedHere.push(name);
         }
       },
-    }, tree.problems, tree.stores);
+    }, tree.problems, tree.stores, backup);
     carryOwned(dir, ownedHere, base, Buffer.from(center), MADE_AT_CENTER, "center", tree, matcher);
   }
   const sessions = join(mounted.root, ".agent-sessions");
@@ -1249,14 +1286,14 @@ function surveyVolume(owner: Owner, copy: Copy, pin: { snapshot_id: string; sha2
       const center = nameText(name);
       if (center === null || !names.has(center)
           || !lstatSync(at(Buffer.from(sessions), name)).isDirectory()) {
-        tree.problems.push({ code: "unknown_center", at: `sessions/${hidden(name)}`,
-                             place: at(Buffer.from(sessions), name) });
+        tree.problems.push(refusedEntry("unknown_center", `sessions/${hidden(name)}`,
+                                        at(Buffer.from(sessions), name), null, backup));
         continue;
       }
       visitLevel(at(Buffer.from(sessions), name), SESSIONS, "sessions", {
         store: (store, path, rule, tables) =>
           archive(tree, `${IMPORTED}/${center}/${RECORDS}/sessions/${store}`, path, rule, tables),
-      }, tree.problems, tree.stores);
+      }, tree.problems, tree.stores, backup);
     }
   }
   const paths = new Set<string>();
