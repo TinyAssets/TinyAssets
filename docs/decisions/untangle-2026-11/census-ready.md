@@ -446,10 +446,12 @@ Each run against `guards/census.test.ts` and `guards/rules.test.ts`, then restor
   `refused: a content id names other stored content`, exit 2, before the census's counts. The
   cause is the census's own storage binding empty bytes as NULL, fixed in
   `untangle/census-content-id` (`census-content-id.md`). Its counts are still owed below.
-- [ ] Re-run `census` on `reh2` once `untangle/census-content-id` merges: no refusal,
+- [x] ~~Re-run `census` on `reh2` once `untangle/census-content-id` merges: no refusal,
   `unknown_entry: 0`, no `described` line, so nothing else unknown; `ready` still false on that
   copy's `pending_work: 1` alone, so `ready: true` is the proof run's below (live: the
-  operator's dispatch).
+  operator's dispatch).~~ It ran as Actions run 50597833880 (main `d7f5de1df`), exit 3: its
+  1,262 stores intact, its 8 owners imported, `problems` holding `pending_work: 1` alone,
+  so no `unknown_entry`; `described` empty and `ready: false`; no `refused:` line.
 - [x] ~~Founder call: what the import does with entries an owner or their agent named at a
   center's or the image root's top, which no public rule can name and `rules.ts` forbids a
   default for, and whether an owner's entry that happens to carry a platform rule's name may
