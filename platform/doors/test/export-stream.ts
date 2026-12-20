@@ -1,9 +1,12 @@
 /** Read the owner's export through the app, following each response's final cursor. */
-import { exportHeader } from "../../contract/src/export-header";
+import { keyed, whole } from "../../contract/src/checks";
+import { type ExportHeader, exportHeader } from "../../contract/src/export-header";
 import { appPost } from "./support";
 
 export async function readExport(token: string, session: string | null) {
   const lines: Record<string, unknown>[] = [];
+  let header: ExportHeader | null = null;
+  let through = 0;
   let ask: Record<string, unknown> = {};
   // The owner's lane may still be writing. Bound the wait as in the original door test.
   for (let tries = 0; tries < 400; tries++) {
@@ -18,22 +21,33 @@ export async function readExport(token: string, session: string | null) {
       .map((line) => JSON.parse(line) as Record<string, unknown>);
     const last = page.at(-1)!;
     for (const line of page) {
-      if (line.t === "header" && lines.length > 0) {
-        throw new Error("export restarted with another header");
+      if (line.t === "cursor") {
+        continue;
       }
-      if (line.t === "end" && line !== last) {
-        throw new Error("export continued after its end");
-      }
-      if (line.t !== "cursor") {
-        lines.push(line);
-      }
-    }
-    if (last.t === "end") {
-      const header = exportHeader(lines[0]);
+      lines.push(line);
       if (header === null) {
-        throw new Error("export needs a valid header before its end");
+        header = exportHeader(line);
+        if (header === null) {
+          throw new Error("export needs a valid header before its end");
+        }
+        through = header.s - 1;
+      } else if (line.t === "header") {
+        throw new Error("export restarted with another header");
+      } else if (line.t === "end") {
+        if (line !== last) {
+          throw new Error("export continued after its end");
+        }
+        if (!keyed(line, ["t", "at", "seq"]) || !whole(line.at, 0) || line.seq !== through) {
+          throw new Error("export end does not match the log cutoff");
+        }
+        return { header, lines };
+      } else if (line.t === "gone" || "seq" in line) {
+        // Compaction keeps the last change per key. Gaps are valid, reversals are not.
+        if ((line.t !== "row" && line.t !== "gone") || !whole(line.seq, through + 1)) {
+          throw new Error("export log must advance to its cutoff");
+        }
+        through = line.seq;
       }
-      return { header, lines };
     }
     if (last.t !== "cursor" || typeof last.cursor !== "string"
         || typeof last.export_id !== "string") {

@@ -44,7 +44,9 @@ describe("the owner export door", () => {
     const who = owner();
     const app = await signInApp({ owner: who });
     await env.OWNER_GATE.arm({ method: "ownerExport", name: who, answer: {
-      lines: [JSON.stringify({ t: "header" })], next: null, export_id: "ab".repeat(16) } });
+      lines: [JSON.stringify(headerLine({
+        schema: 1, owner: who, at: 1, gen: "ab".repeat(8), s: 5,
+      }))], next: null, export_id: "ab".repeat(16) } });
     await expect(readExport(app.access_token, app.session)).rejects.toThrow("end");
   });
 
@@ -55,6 +57,45 @@ describe("the owner export door", () => {
       lines: [JSON.stringify({ t: "end", at: Date.now(), seq: 0 })],
       next: null, export_id: "ab".repeat(16) } });
     await expect(readExport(app.access_token, app.session)).rejects.toThrow("header");
+  });
+
+  const gone = (seq: number) => ({
+    t: "gone", table: "file_chunks", key: [String(seq).repeat(64)], seq,
+  });
+  const chunk = { t: "chunk", sha256: "ab".repeat(32), size: 1 };
+  const empty = { at: 2, seq: 4 };
+  // A segment keeps the last change per key, so earlier seqs can be absent.
+  it.each([
+    ["missing log", [], { at: 2, seq: 5 }, false],
+    ["short log", [gone(7)], { at: 2, seq: 8 }, false],
+    ["reversal", [gone(7), gone(6)], { at: 2, seq: 6 }, false],
+    ["duplicate", [gone(5), gone(5)], { at: 2, seq: 5 }, false],
+    ["before start", [gone(4)], empty, false],
+    ["chunk as change", [{ ...chunk, seq: 5 }], { at: 2, seq: 5 }, false],
+    ["unsequenced deletion", [{ ...gone(5), seq: undefined }], empty, false],
+    ["missing time", [], { seq: 4 }, false],
+    ["fractional time", [], { ...empty, at: 2.5 }, false],
+    ["empty log", [chunk], empty, true],
+    ["first change", [gone(5)], { at: 2, seq: 5 }, true],
+    ["compacted log", [gone(7)], { at: 2, seq: 7 }, true],
+  ] as const)("checks the export cutoff: %s", async (_name, changes, end, complete) => {
+    const who = owner();
+    const app = await signInApp({ owner: who });
+    const lines = [JSON.stringify(headerLine({
+      schema: 1, owner: who, at: 1, gen: "ab".repeat(8), s: 5,
+    }))];
+    for (const line of changes) {
+      lines.push(JSON.stringify(line));
+    }
+    lines.push(JSON.stringify({ t: "end", ...end }));
+    await env.OWNER_GATE.arm({ method: "ownerExport", name: who, answer: {
+      lines, next: null, export_id: "cd".repeat(16) } });
+    const reading = readExport(app.access_token, app.session);
+    if (complete) {
+      expect((await reading).lines.at(-1)).toEqual({ t: "end", ...end });
+    } else {
+      await expect(reading).rejects.toThrow("cutoff");
+    }
   });
 
   it.each(["header", "end"])("rejects an extra %s across a pending export", async (extra) => {

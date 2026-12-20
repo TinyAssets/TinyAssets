@@ -22,3 +22,12 @@ The first header and last end alone can also surround a restart. A pending
 page separates responses but does not start another export. The reader now
 rejects a header after any data and an end followed by another line, including
 a cursor. A cursor before the first data page is still valid.
+
+A final tag alone did not prove the reader reached the advertised cutoff.
+An empty log ends one before the header's first sequence. Otherwise the
+change log keeps the final change per key in each segment, in order.
+Earlier numbers can be absent, but the final change survives. The reader
+checks the end time in whole milliseconds and compares the end sequence
+with the last change it received. Only a logged row or deletion advances
+that sequence. This check cannot detect a missing interior change from
+sequence gaps alone.
