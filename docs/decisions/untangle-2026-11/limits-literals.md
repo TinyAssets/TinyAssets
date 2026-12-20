@@ -248,13 +248,56 @@ from a constant. Then each mutation, run once on the built tree, restored by `se
   after that branch; no list or pattern here defines what is left.~~ Re-scoped by
   `limits-literals-guard.md`: the guard is built, so
   what is left is the guard's findings in the files the next line names, owed anew.
-- [ ] `untangle/limits-literals-rest`: name, or remove where no fact forces it, every literal
+- [x] ~~`untangle/limits-literals-rest`: name, or remove where no fact forces it, every literal
   cap the limits guard's net (`limits-literals-guard.md`) finds in these files: a cap with its
   row, as a constant the guard ties; a shape (a digest's prefix, a date's parts, an address's
   octets, a list's arity) as a constant the audit's Not caps lists under its kind, or written
   with no figure. Among them, the caps first owed here: `owner/src/export.ts` (128),
   `contract/src/binding.ts` and `owner/src/ledger.ts` (512, one twin of the other),
   `contract/src/device.ts` (32), `sandbox/runner/core/frames.ts` (128), `owner/src/ledger.ts`
+  (a display name's 80, a dead cut), the validators' widths (`contract/src/text.ts`,
+  `owner/src/grants.ts`, `owner/src/collections.ts`, `owner/src/policy.ts`,
+  `owner/src/sessions.ts`, `doors/src/session.ts`, `contract/src/wake-kinds.ts`),
+  `contract/src/model-record.ts` (`MODEL_ID`'s and `NAME`'s 200, copies of `NAME_UNITS`, and
+  the attacks test's `PATTERN = 200` with them), every literal count or width
+  `sources/src/check.ts` still spells (each on a platform record, as `limits-guard.md`'s
+  `untangle/limits-literals` line says: `cli.secret_paths`' count, `argv`'s and
+  `check.strings`' counts, `CLIENT_ID`'s width, a `{home}` path's), a route token's width
+  (`doors/src/inbound.ts` `TOKEN`, against what `randomToken` mints). The two caps of the
+  owner's files module the net cannot see are owed in `limits-literals-guard.md` (decision
+  4), not here, where the guard would clear them with the file. The rest the net
+  finds, on main 41cc0dc6e 281 in 72 files: `contract/src/acts.ts`,
+  `contract/src/agent-definition.ts`, `contract/src/api-rules.ts`, `contract/src/apps.ts`,
+  `contract/src/canary.ts`, `contract/src/control.ts`, `contract/src/doors.ts`,
+  `contract/src/egress-scope.ts`, `contract/src/egress.ts`, `contract/src/envelope.ts`,
+  `contract/src/gateway.ts`, `contract/src/ids.ts`, `contract/src/import-message.ts`,
+  `contract/src/inbound-proof.ts`, `contract/src/operator-message.ts`,
+  `contract/src/policy-document.ts`, `contract/src/routing-mac.ts`, `contract/src/signin.ts`,
+  `contract/src/sync-ignore.ts`, `contract/src/wake-records.ts`, `doors/src/api.ts`,
+  `doors/src/binder.ts`, `doors/src/connect.ts`, `doors/src/e2b-hooks.ts`,
+  `doors/src/egress.ts`, `doors/src/file-bytes.ts`, `doors/src/import/index.ts`,
+  `doors/src/inbound.ts`, `doors/src/oidc.ts`, `doors/src/pages.ts`, `gateway/src/forward.ts`,
+  `gateway/src/meter.ts`, `gateway/src/oauth.ts`, `owner/src/actions.ts`,
+  `owner/src/archive.ts`, `owner/src/backup.ts`, `owner/src/connections.ts`,
+  `owner/src/cron.ts`, `owner/src/erase.ts`, `owner/src/file-search.ts`, `owner/src/files.ts`,
+  `owner/src/money.ts`, `owner/src/ordered.ts`, `owner/src/pages.ts`, `owner/src/runs.ts`,
+  `owner/src/sandbox-time.ts`, `owner/src/sandbox.ts`, `owner/src/wakes.ts`,
+  `sandbox/runner/core/decide.ts`, `sandbox/runner/core/guards.ts`,
+  `sandbox/runner/core/pid-lock.ts`,
+  `sandbox/runner/core/install.ts`, `sandbox/runner/core/sync.ts`,
+  `sandbox/runner/egress-probe.ts`, `sandbox/runner/runner.ts`, `sandbox/src/control.ts`,
+  `sandbox/src/e2b.ts`, `sources/src/signin.ts`. Done when the guard's "finds no literal cap
+  in Worker and runner source" passes with this line ticked and its branch out of `LITERALS`
+  (`ci/guards/limits.test.ts`); the guard, not this list, says what is left.~~ Done in
+  part by `untangle/claude-cap-continuation` (review 6145): the runner's frames file's 128 is
+  `MATCH_TEXT_MAX`, listed under the audit's Not caps; the rest owed anew.
+- [ ] `untangle/limits-literals-rest`: name, or remove where no fact forces it, every literal
+  cap the limits guard's net (`limits-literals-guard.md`) finds in these files: a cap with its
+  row, as a constant the guard ties; a shape (a digest's prefix, a date's parts, an address's
+  octets, a list's arity) as a constant the audit's Not caps lists under its kind, or written
+  with no figure. Among them, the caps first owed here: `owner/src/export.ts` (128),
+  `contract/src/binding.ts` and `owner/src/ledger.ts` (512, one twin of the other),
+  `contract/src/device.ts` (32), `owner/src/ledger.ts`
   (a display name's 80, a dead cut), the validators' widths (`contract/src/text.ts`,
   `owner/src/grants.ts`, `owner/src/collections.ts`, `owner/src/policy.ts`,
   `owner/src/sessions.ts`, `doors/src/session.ts`, `contract/src/wake-kinds.ts`),

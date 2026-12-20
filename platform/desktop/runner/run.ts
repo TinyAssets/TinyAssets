@@ -40,7 +40,7 @@ import { dirname, join, relative } from "node:path";
 import { createInterface } from "node:readline";
 
 import {
-  FRAME_UNITS_MAX, readEvent, type RunRefusalCode, SESSION_ID,
+  answerFields, FRAME_UNITS_MAX, readEvent, type RunRefusalCode, SESSION_ID,
 } from "../../contract/src/run-events.ts";
 import { sha256Hex } from "../../contract/src/digest.ts";
 import { EGRESS_ORIGIN, decideDoor } from "../../contract/src/egress.ts";
@@ -914,7 +914,7 @@ export class DeviceRun {
     createInterface({ input: cli.child.stdout! }).on("line", (line) => {
       if (line.trim() !== "") {
         const event = lineEvent(line);
-        this.outbox.push(event);
+        this.outbox.push(event, Date.now(), answerFields(rec.cli.engine.events));
         const { session_id } = readEvent(rec.cli.engine.events, event);
         this.#owing = Promise.all([this.#owing, this.#owe(rec, session_id)]);
       }

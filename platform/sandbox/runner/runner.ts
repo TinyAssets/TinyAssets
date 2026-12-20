@@ -103,7 +103,7 @@ import { SIGNIN_REFUSALS, type SigninRefusal, signinShape } from "../../sources/
 import { DECIDE_HEADER, decideDoor, RUNNER_HEADER, SYNC_HEADER } from "../../contract/src/egress";
 import { CHUNK_BYTES, HEARTBEAT_MS, SIGNIN_PASTE_MAX } from "../../contract/src/limits";
 import { WORKSPACE } from "../../contract/src/paths";
-import { FRAME_UNITS_MAX, readEvent } from "../../contract/src/run-events";
+import { answerFields, FRAME_UNITS_MAX, readEvent } from "../../contract/src/run-events";
 
 import {
   type Invocation, invocation, isKept, keptPaths, resumePaths,
@@ -1771,6 +1771,7 @@ async function runCommand(run: string, recovering: boolean): Promise<number> {
           await hooksCheck(checkAt(as), call, cli.definition.hooks, system);
         }
         const events = cli.engine.events;
+        const answer = answerFields(events);
         for (let attempt = 0; ; attempt += 1) {
           renewed = false;
           if (work.stopped) {
@@ -1801,7 +1802,7 @@ async function runCommand(run: string, recovering: boolean): Promise<number> {
               return;
             }
             const event = lineEvent(line);
-            outbox.push(event);
+            outbox.push(event, Date.now(), answer);
             const read = readEvent(events, event);
             if (read.session_id !== null) {
               state.session_id = read.session_id;

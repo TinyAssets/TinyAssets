@@ -34,8 +34,8 @@ import {
 import { restored } from "./generation-support";
 import { gated, type Gated } from "./gateway-support";
 import {
-  defineAgent, keyPin, later, meteredFallback, ownerFile, ownerPlaces, ownerRun, pinSource,
-  recorder, runnerBinding, startOf,
+  claudeAnswer, defineAgent, framed, keyPin, later, meteredFallback, ownerFile, ownerPlaces,
+  ownerRun, pinSource, recorder, runnerBinding, startOf,
 } from "./runs-support";
 import { signedIn } from "./ledger-support";
 import { drainDue, failure } from "./support";
@@ -302,7 +302,7 @@ describe("a schedule the vendor's limit met", () => {
     await report(r, device, link, { capacity: 1 });
     const served = (await placedAt(r, device, link)).start;
     await r.stub.runEvents(asRun(r, deviceToken("device", device, secretOf(served)), served.run),
-                           { frames: framed(1, INIT("sess-1")), end: { exit_code: 0 } });
+                           { frames: framed([INIT("sess-1")], 1), end: { exit_code: 0 } });
     expect(await holding()).toEqual(["main"]);
     // The agent kept to the sandbox: its next fire is held there, and the notice says why.
     await ownerPlaces(r.stub, r.bind(), (places) => ({
@@ -419,8 +419,7 @@ describe("a scheduled run waiting when the vendor's limit met its plan", () => {
     // run starts there.
     const { run, start } = await ownerRun(cron.stub, cron.bind());
     expect(run).toMatchObject({ engine: "claude-code", place: "sandbox" });
-    await cron.stub.runEvents(runnerBinding(cron, start), { frames: [
-      { seq: 1, at: 1, event: { type: "result", is_error: false, result: "done" } }],
+    await cron.stub.runEvents(runnerBinding(cron, start), { frames: framed(claudeAnswer("done")),
                                                             end: { exit_code: 0 } });
     expect(await status(cron, run)).toMatchObject({ state: "succeeded" });
     await drainDue(cron.stub);
@@ -611,7 +610,7 @@ describe("a device's run away", () => {
       const own = (at: Gated) => asRun(at, deviceToken("device", device, secretOf(start)),
                                        start.run);
       if (state === "running") {
-        await r.stub.runEvents(own(r), { frames: framed(1, { type: "system" }) });
+        await r.stub.runEvents(own(r), { frames: framed([{ type: "system" }], 1) });
       } else if (state === "away") {
         later();
         await lanePass(r);
@@ -627,7 +626,7 @@ describe("a device's run away", () => {
       expect((await failure(() => report(again, device, link, {
         runs: [{ run_id: run.run_id, epoch }] }))).message).toBe(NOT_DEVICE);
       expect((await failure(() => again.stub.runEvents(own(again), {
-        frames: framed(2, { type: "system" }) }))).message).toBe(NOT_DEVICE);
+        frames: framed([{ type: "system" }], 2) }))).message).toBe(NOT_DEVICE);
       expect(await sqlIn(again.stub, "SELECT (SELECT COUNT(*) FROM run_grants) AS grants, " +
                          "(SELECT COUNT(*) FROM sandbox_leases) AS leases"))
         .toEqual([{ grants: 0, leases: 0 }]);
@@ -648,7 +647,7 @@ describe("a device's run whose TinyAssets quit", () => {
   const posted = (r: Gated, device: string, start: SandboxStart, seq: number,
                   events: unknown[], end: { exit_code: number } | null = null) =>
     r.stub.runEvents(asRun(r, deviceToken("device", device, secretOf(start)), start.run),
-                     { frames: framed(seq, ...events), ...end === null ? {} : { end } });
+                     { frames: framed([...events], seq), ...end === null ? {} : { end } });
 
   it("is settled failed for the quit at its end, whatever its CLI's exit; an end with no " +
      "quit is today's exit", async () => {
@@ -693,13 +692,13 @@ describe("a device's run whose TinyAssets quit", () => {
     const link = await attach(r, device);
     await report(r, device, link);
     const { run, start } = await placedAt(r, device, link);
-    await posted(r, device, start, 1, [INIT("sess-q"), { type: "result", result: "I'll check" },
+    await posted(r, device, start, 1, [INIT("sess-q"), ...claudeAnswer("I'll check"),
                                        { type: QUIT_FRAME }], { exit_code: 0 });
     expect(await status(r, run)).toMatchObject({ state: "failed", code: DEVICE_QUIT });
   });
 
   describe("keeps its quit beside each other fact its batches read, so it fails for it", () => {
-    const ANSWER = { type: "result", result: "half done" };
+    const ANSWER = claudeAnswer("half done");
     const LIMIT = { type: "rate_limit_event", rate_limit_info: {
       status: "rejected", isUsingOverage: false,
       resetsAt: Math.floor(Date.now() / 1000) + 3_600 } };
@@ -723,12 +722,12 @@ describe("a device's run whose TinyAssets quit", () => {
     };
 
     it("a vendor's limit read in the quit's batch, its end in the next", async () => {
-      expect(await ended([[ANSWER, LIMIT, { type: QUIT_FRAME }], []]))
+      expect(await ended([[...ANSWER, LIMIT, { type: QUIT_FRAME }], []]))
         .toEqual({ state: "failed", code: VENDOR_LIMIT });
     });
 
     it("a vendor's limit read in a batch after the quit's", async () => {
-      expect(await ended([[ANSWER, { type: QUIT_FRAME }], [LIMIT], []]))
+      expect(await ended([[...ANSWER, { type: QUIT_FRAME }], [LIMIT], []]))
         .toEqual({ state: "failed", code: VENDOR_LIMIT });
     });
 
@@ -771,7 +770,7 @@ describe("a device's run whose TinyAssets quit", () => {
     const r = await gated();
     await defineAgent(r.stub, r.bind(), "main", CLAUDE);
     const start = await startOf(r.stub, (await submit(r, "main")).run_id);
-    await r.stub.runEvents(runnerBinding(r, start), { frames: framed(1, { type: QUIT_FRAME }) });
+    await r.stub.runEvents(runnerBinding(r, start), { frames: framed([{ type: QUIT_FRAME }], 1) });
     expect(await sqlIn(r.stub, "SELECT code FROM runs")).toEqual([{ code: null }]);
     await r.stub.runEvents(runnerBinding(r, start), { frames: [], end: { exit_code: 143 } });
     expect(await sqlIn(r.stub, "SELECT state, code FROM runs"))
@@ -1185,11 +1184,6 @@ describe("the protected install's helper, the one word for a device's install (Â
 /** Claude Code's stream-json event naming its session, as its record's matcher reads it. */
 const INIT = (session: string) => ({ type: "system", subtype: "init", session_id: session });
 
-/** `events` as one batch's frames, from `seq` on. */
-function framed(seq: number, ...events: unknown[]) {
-  return events.map((event, i) => ({ seq: seq + i, at: 1_800_000_000 + i, event }));
-}
-
 describe("a conversation's session across its places", () => {
   it("tells a run its session moved only when the session was named at another place, and " +
      "keeps a run refused before its engine started from moving it", async () => {
@@ -1204,14 +1198,14 @@ describe("a conversation's session across its places", () => {
       (await placedAt(r, device, link, "main", conversation)).start;
     const ended = (start: SandboxStart, ...events: unknown[]) => r.stub.runEvents(
       asRun(r, deviceToken("device", device, secretOf(start)), start.run),
-      { frames: framed(1, ...events), end: { exit_code: events.length === 0 ? 0 : 1 } });
+      { frames: framed([...events], 1), end: { exit_code: events.length === 0 ? 0 : 1 } });
     // At the sandbox, its first run names sess-1.
     await at("sandbox");
     const first = await submit(r, "main");
     const conversation = first.conversation_id;
     let start = await startOf(r.stub, first.run_id);
     expect(start).toMatchObject({ session_id: null, session_moved: false });
-    await r.stub.runEvents(runnerBinding(r, start), { frames: framed(1, INIT("sess-1")),
+    await r.stub.runEvents(runnerBinding(r, start), { frames: framed([INIT("sess-1")], 1),
                                                       end: { exit_code: 0 } });
     expect(await sqlIn(r.stub, "SELECT session_id, session_place FROM conversations"))
       .toEqual([{ session_id: "sess-1", session_place: "sandbox" }]);
@@ -1230,7 +1224,7 @@ describe("a conversation's session across its places", () => {
     start = await atDevice(conversation);
     expect(start).toMatchObject({ session_id: "sess-1", session_moved: true });
     await r.stub.runEvents(asRun(r, deviceToken("device", device, secretOf(start)), start.run),
-      { frames: framed(1, INIT("sess-2")), end: { exit_code: 0 } });
+      { frames: framed([INIT("sess-2")], 1), end: { exit_code: 0 } });
     expect(await sqlIn(r.stub, "SELECT session_id, session_place FROM conversations"))
       .toEqual([{ session_id: "sess-2", session_place: `device:${device}` }]);
     start = await atDevice(conversation);
@@ -1263,7 +1257,7 @@ describe("a device's sync report", () => {
     // The sandbox's own notice, which the device's never touches.
     const atSandbox = await ownerRun(r.stub, r.bind(), undefined, "main");
     await r.stub.runEvents(runnerBinding(r, atSandbox.start),
-                           { frames: framed(1, synced(1, 1_000)) });
+                           { frames: framed([synced(1, 1_000)], 1) });
     const sandbox = said("Your sandbox", "in it");
     expect(await told()).toEqual([sandbox]);
     const device = await paired(r);
@@ -1274,7 +1268,7 @@ describe("a device's sync report", () => {
       const seq = (posts.get(start.run) ?? 0) + 1;
       posts.set(start.run, seq);
       await r.stub.runEvents(asRun(r, deviceToken("device", device, secretOf(start)),
-                                   start.run), { frames: framed(seq, event) });
+                                   start.run), { frames: framed([event], seq) });
     };
     const a = (await placedAt(r, device, link, "desk")).start;
     const b = (await placedAt(r, device, link, "desk")).start;
@@ -1318,7 +1312,7 @@ describe("a device's notices", () => {
     let seq = 0;
     const post = (event: unknown, sent?: number) => r.stub.runEvents(
       asRun(r, deviceToken("device", device, secretOf(start)), start.run),
-      { frames: framed(++seq, event), ...sent === undefined ? {} : { sent_at: sent } });
+      { frames: framed([event], ++seq), ...sent === undefined ? {} : { sent_at: sent } });
     return { device, post };
   }
 
@@ -1357,7 +1351,7 @@ describe("a device's notices", () => {
                           "in its TinyAssets folder");
     const atSandbox = await ownerRun(r.stub, r.bind(), undefined, "main");
     const sandbox = (count: number, seq: number, at: number) => r.stub.runEvents(
-      runnerBinding(r, atSandbox.start), { frames: framed(seq, synced(count, at)) });
+      runnerBinding(r, atSandbox.start), { frames: framed([synced(count, at)], seq) });
     await sandbox(0, 1, 2_000);
     expect(await notices(r, "sync_unnamed")).toEqual([named]);
     await sandbox(1, 2, 3_000);
