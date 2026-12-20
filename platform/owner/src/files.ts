@@ -221,8 +221,6 @@ function bands(live: boolean, limits: FileLimits): { keep: number; cap: number |
 }
 /** Rows one alarm run prunes or expires per kind, and paths it re-marks for retention. */
 const HOUSEKEEPING_BATCH = 500;
-/** The chunks one `FILES` call moves, `BATCH_BYTES` in whole chunks: a chunk read's most. */
-export const BATCH_CHUNKS = BATCH_BYTES / CHUNK_BYTES;
 /** Open upload intents, and the chunks they hold in all. */
 export const MAX_OPEN_INTENTS = 64;
 export const MAX_HELD_CHUNKS = 20_000;
@@ -4208,10 +4206,10 @@ export const filesDoors = Object.freeze({
       const first = r["first"];
       const many = r["count"];
       if (typeof first !== "number" || typeof many !== "number" || !Number.isSafeInteger(first)
-          || !Number.isSafeInteger(many) || first < 0 || many < 1 || many > BATCH_CHUNKS
+          || !Number.isSafeInteger(many) || first < 0 || many < 1 || many > GET_READS
           || first + many > chunks.length) {
         throw new Refusal("invalid",
-          `first and count name 1 to ${BATCH_CHUNKS} of the version's chunks`);
+          `first and count name 1 to ${GET_READS} of the version's chunks`);
       }
       return chunks.slice(first, first + many).map(({ sha256 }) => ({ sha256 }));
     });
