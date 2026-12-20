@@ -91,11 +91,11 @@ two lines owed below):
 
 | Shape | Here | Why |
 |---|---|---|
-| a figure in a converted unit (`4 KiB` for 4,096), in JSON, for a constant only another module reads; an answer's refusal in another field | owed: text | `spelledFigures` reads a refusal's text, another mechanism from the net's |
+| a figure in a converted unit (`4 KiB` for 4,096), in JSON, for a constant only another module reads; an answer's refusal in another field | text (`limits-guard-text.md`): a unit and any field read; JSON and another module's constant decided no read | `spelledFigures` reads a refusal's text, another mechanism from the net's |
 | a literal compared with, or clamped beside, a name holding no measure (a parameter, a `let`, a callback's index: `owner/src/files.ts`' `index < 16`; `Math.min(n, 100)` with `n` a parameter) | owed: values | what a measure is (a list method's index, a `let` measured), not what a value holds |
 | a bound passed through an interface's or a type's method or function-typed field (`o.agentsAt(epoch, 4)`) | owed: values | a function given as a value: its callers are calls through a type's signature |
-| a bound into SQL's `LIMIT ?` | owed: text | which `?` a binding fills is the SQL text's |
-| a pattern's text held in a constant before `new RegExp` | owed: text | a pattern is text the quantifier rule reads; on 1b148735d every `new RegExp(name)` takes a record's pattern, no constant's |
+| a bound into SQL's `LIMIT ?` | read: text (`limits-guard-text.md`) | which `?` a binding fills is the SQL text's |
+| a pattern's text held in a constant before `new RegExp` | read: text (`limits-guard-text.md`) | a pattern is text the quantifier rule reads; on 1b148735d every `new RegExp(name)` takes a record's pattern, no constant's |
 | a value held in a name or field assigned again by `=`, or only in the constructor | owed: values | each assignment a value; a running value needs telling apart (below) |
 | a name changed from its own value (`+=`, `++`, `grown = grown * 2`): an accumulator's start | decided: no cap | its start is one addend of a running value (`frames.ts`' `let bytes = 64`, `encoded.ts`' `let bytes = 2`: a JSON's brackets), the offset decision 1 of `limits-literals-guard.md` calls none; the running value's bound is the measure it is compared with |
 | an object passed to a parameter typed apart from it; an object literal typed as an interface | read | `typed`: the contextual type's field |
@@ -104,7 +104,7 @@ two lines owed below):
 | a value changed by a method (`caps.push`, `Object.assign`) | owed: values | the method's effect, not a declaration |
 | a function's or a getter's result | read | `returns`: the resolved declaration's returns, as alternatives |
 | an argument of a call through a function value (`run(fn)` calling `fn(128)`, an element's, a returned function) or `.call`, `.apply`, `.bind` | owed: values (an element's function is read: `fieldsAt` reads a list's elements and confirms the function each copies) | the callee is a type's signature or the library's method |
-| a figure in SQL text (#6137's `log_capture` triggers in `owner/src/schema.ts`) | owed: text | text |
+| a figure in SQL text (#6137's `log_capture` triggers in `owner/src/schema.ts`) | text (`limits-guard-text.md`): a query's read; the migrations' are `frozen-bounds`' | text |
 | a member called by a key of no string-literal type (#6140's final review) | read | `fieldsAt`, the same rule as a read by a key |
 
 ## What was built
@@ -257,14 +257,20 @@ the built tree, and restored after:
 
 ## Owed
 
-- [ ] `untangle/limits-guard-text`: the limits guard reading what a text spells, each read or
+- [x] ~~`untangle/limits-guard-text`: the limits guard reading what a text spells, each read or
   decided with its reason: `spelledFigures`' bounds (`limits-literals.md` decision 7: a figure
   in a converted unit, `4 KiB` for 4,096; a figure in JSON; a constant read only in another
   module; an answer's refusal in a field other than `refused`, `why` or `error`); a figure in
   SQL text a source spells (#6137's `log_capture` triggers in `owner/src/schema.ts`, 1572864
   and 71303168); a bound bound into SQL's `LIMIT ?`; and a pattern's text held in a constant
   before `new RegExp`. With them, the caps found so, each named or removed with its row once
-  the guard reads its shape.
+  the guard reads its shape.~~ Done (`limits-guard-text.md`): a figure in its unit, any field
+  of an answer, a status's answer and a function refused through are read; JSON and another
+  module's constant decided no read; a query's `LIMIT`, its `LIMIT ?`'s value and its order
+  with a function's result read, the migrations `frozen-bounds`'; a held pattern or query read.
+  The copies written from their constants, the caps named (`SEGMENT_LINES`, `PURGE_FENCES`,
+  `HOLDERS_SHOWN`, `DAYS_READ`) or removed (`ledger.ts`' `LIMIT 2`). agentsAt's 4 is not
+  reached by `LIMIT ?` alone: it stays on `untangle/limits-guard-values`.
 - [ ] `untangle/limits-guard-values`: the limits guard's net reading a value given after its
   declaration or through a function value, each read or decided with its reason: a literal
   compared with, or clamped beside, a name holding no measure it reads (a parameter, a `let`,
