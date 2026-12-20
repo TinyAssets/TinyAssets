@@ -311,7 +311,7 @@ export function packagesOf(entry: string): string[] {
     for (const specifier of specifiers(path, source)) {
       if (specifier === null) {
         found.add(`<computed in ${path}>`);
-      } else if (!specifier.startsWith(".") && !isBuiltin(specifier)) {
+      } else if (!isRelative(specifier) && !isBuiltin(specifier)) {
         found.add(specifier);
       }
     }
@@ -527,7 +527,7 @@ function specifiers(path: string, source: string): (string | null)[] {
   const named = ts.preProcessFile(source, true, true);
   const found: (string | null)[] = [
     ...named.referencedFiles, ...named.importedFiles,
-    ...named.typeReferenceDirectives.filter((each) => each.fileName.startsWith(".")),
+    ...named.typeReferenceDirectives.filter((each) => isRelative(each.fileName)),
   ].map((each) => each.fileName);
   if (!/\b(?:import|require|createRequire)\s*\(|=\s*require\b|\bimport\.meta\.|\bvi\./
     .test(source)) {
@@ -638,12 +638,24 @@ const PACKAGE =
  */
 const ROOTED = /^(?:\$\{\{[^}]*\}\}|\$\{[^}]*\}|\$[A-Za-z_]\w*)\/(.+)$/;
 
+/** A specifier relative to its file (`./x`, `../x`, `.`, `..`), as Node reads one. */
+function isRelative(specifier: string): boolean {
+  return /^\.\.?(?:\/|$)/.test(specifier);
+}
+
+/**
+ * A specifier that names a folder alone (`.`, `..`, `../..`, `./x/`): Node loads only its
+ * index, never a file beside it of the folder's name.
+ */
+const FOLDER = /(?:^|\/)(?:\.\.?)?$/;
+
 /** Where `specifier`, relative, from `from`, lands: the file it names, by the bundler's tries. */
 function landing(from: string, specifier: string, has: (path: string) => boolean): string {
-  const at = posix.normalize(posix.join(posix.dirname(from), specifier));
-  const tries = [at, ...SCRIPTS.map((extension) => `${at}${extension}`),
-                 ...SCRIPTS.map((extension) => `${at}/index${extension}`),
-                 at.replace(/\.([cm]?)js$/, ".$1ts")];
+  const at = posix.normalize(posix.join(posix.dirname(from), specifier)).replace(/\/$/, "");
+  const index = SCRIPTS.map((extension) => `${at}/index${extension}`);
+  const tries = FOLDER.test(specifier) ? index
+    : [at, ...SCRIPTS.map((extension) => `${at}${extension}`), ...index,
+       at.replace(/\.([cm]?)js$/, ".$1ts")];
   return tries.find(has) ?? at;
 }
 
@@ -652,8 +664,7 @@ function landing(from: string, specifier: string, has: (path: string) => boolean
  * names a workspace by its package. Null for any other (a package, a runtime's module).
  */
 function pathOf(from: string, specifier: string, has: (path: string) => boolean): string | null {
-  return /^\.\.?(?:\/|$)/.test(specifier) ? landing(from, specifier, has)
-    : workspaceNamed(specifier, has);
+  return isRelative(specifier) ? landing(from, specifier, has) : workspaceNamed(specifier, has);
 }
 
 /**

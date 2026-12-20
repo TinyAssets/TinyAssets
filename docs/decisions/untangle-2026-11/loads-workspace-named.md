@@ -39,6 +39,14 @@ and disagreed with the edge check on `.`.
 - **`pathOf` read `.` and `..` as packages**: it took `./` and `../` alone as relative, so
   `import x from ".."` (a folder's index, relative in Node and TypeScript) was a package to
   the layer table and would have been dropped by the new reader. No source writes one today.
+- **`.`, `..` and a trailing `/` name a folder alone** (review 6184a): Node's CommonJS reads
+  them as ending in a slash and tries only the folder's index, ESM tries no extension, and
+  TypeScript adds the separator for the same reason (`normalizePathForCJSResolution`).
+  `landing` tried `<folder>.ts` first, so where both `x.ts` and `x/index.ts` exist, `.` from
+  `x/a.ts` landed on `x.ts` and the module Node loads was never checked.
+- **Other copies of the relative test** (review 6184a): `packagesOf` and `specifiers`'
+  `/// <reference types>` filter each tested `startsWith(".")`, which disagrees with Node on
+  a specifier such as `.x`.
 - **No load names a workspace by its package today.** Over every tracked file, `pathLoads`
   finds no file with more loads than relative specifiers (a probe at dbf2e9454); the only
   `@tinyassets/...` specifiers are the ci isolation guard's fixture strings. So no guard's
@@ -61,8 +69,13 @@ and disagreed with the edge check on `.`.
    its answers between the caller's keys and the root. Each caller states its own: the exits
    guard and the dry run `""`, the model-calls guard `"platform"`. Not a conversion per
    caller, and not a second root guessed from `has`.
-2. **`pathOf` reads `.` and `..` as relative** (`/^\.\.?(?:\/|$)/`), as Node does, so the
-   layer table and the reader hold `import ".."` as the folder's index, not a package.
+2. **One relative test, `isRelative`** (`/^\.\.?(?:\/|$)/`, as Node reads one): `pathOf`,
+   `packagesOf` and `specifiers`' reference filter read it, so the layer table and the reader
+   hold `import ".."` as a path, not a package. **`landing` lands a specifier that names a
+   folder alone (`FOLDER`: `.`, `..`, `../..`, `./x/`, and a package-named one ending so) on
+   the folder's index and nothing else**, never on a file beside it of the folder's name, as
+   Node does (review 6184a). The closure walk's `relativeImports` keeps its own test until it
+   goes (Owed).
 3. **Every reader lands through `pathOf`** (review 6184): the name check's `limited` is gone,
    and it takes the module `pathOf` lands, the edge check's own, so one relative test and one
    resolution serve the edge check, the name check and `pathLoads`. A package-named import of
@@ -86,7 +99,8 @@ model-calls guards, and restored (`/home/user/ta-work/loads-workspace-named/muta
 |---|---|
 | `pathLoads` reads relative specifiers alone (as `relativeLoads` did) | ci isolation: "land each path, a workspace's package's too, by the caller's files, in its keys"; exits: "sees a module that loads `exitDrained` by a path, its workspace's package's too"; model-calls: "finds a call on a receiver it cannot resolve where the module reaches pi-ai by a path, its workspace's package's too, and only there" |
 | `pathLoads` ignores `root` (keys from the repository root) | ci isolation's case; model-calls' case |
-| `pathOf` reads `.` and `..` as packages, as on main | ci isolation's case; ci isolation: "checks the names taken of a limited module wherever its import lands it: by `.`, and by its workspace's package" |
+| `isRelative` reads `.` and `..` as packages, as on main | ci isolation's loads case; ci isolation: "checks the names taken of a limited module wherever its import lands it: a folder's index by `.` or `../`, never the file beside it, and by its workspace's package" |
+| `landing` tries a folder's sibling file for `.`, `..` and `./x/`, as before (review 6184a) | the loads case; the names case |
 | the model-calls guard passes `root` `""` | model-calls' case |
 | the exits guard passes `root` `"platform"` | exits' case |
 | the name check lands `./` and `../` alone, by its own `landing` (as on main; review 6184) | the names case |

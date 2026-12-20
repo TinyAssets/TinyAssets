@@ -555,21 +555,25 @@ describe("the import layers", () => {
       ["source may import platform/contract/src/text.ts, which none of its files imports"], []]);
   });
 
-  it("checks the names taken of a limited module wherever its import lands it: by `.`, and " +
-     "by its workspace's package", () => {
+  it("checks the names taken of a limited module wherever its import lands it: a folder's " +
+     "index by `.` or `../`, never the file beside it, and by its workspace's package", () => {
     const layers: Layer[] = [{
       name: "probe", files: ["platform/doors/**"], packages: [],
       may: ["platform/doors/**", "platform/sandbox/runner/protocol.ts"],
-      names: { "platform/doors/x.ts": ["A"], "platform/sandbox/runner/protocol.ts": ["COMMAND"] },
+      names: { "platform/doors/x/index.ts": ["A"],
+               "platform/sandbox/runner/protocol.ts": ["COMMAND"] },
     }];
     const files = new Map([
       ["platform/doors/x.ts", "export const A = 1, B = 2;"],
+      ["platform/doors/x/index.ts", "export const A = 1, B = 2;"],
       ["platform/doors/x/a.ts", 'import { A, B } from ".";'],
+      ["platform/doors/x/c/d.ts", 'export { A, B } from "../";'],
       ["platform/doors/b.ts",
        'import { COMMAND, EXIT } from "@tinyassets/sandbox/runner/protocol.ts";']]);
     expect(layerProblems({ files, layers, workers: WORKERS }).violations
       .map((each) => each.what)).toEqual([
-      "platform/doors/x/a.ts imports B from platform/doors/x.ts",
+      "platform/doors/x/a.ts imports B from platform/doors/x/index.ts",
+      "platform/doors/x/c/d.ts imports B from platform/doors/x/index.ts",
       "platform/doors/b.ts imports EXIT from platform/sandbox/runner/protocol.ts"]);
   });
 
@@ -636,7 +640,8 @@ describe("the loads the exits guard, the model-calls guard and the dry run read"
                   'import "@tinyassets/contract/src/ids.ts";', 'import "vitest";'].join("\n");
     const has = (keys: readonly string[]) => (path: string) => keys.includes(path);
     expect(pathLoads("platform/ci/a.ts", text,
-                     has(["platform/ci/probe-x.ts", "platform/ci/index.ts"]), ""))
+                     has(["platform/ci/probe-x.ts", "platform/ci.ts", "platform/ci/index.ts"]),
+                     ""))
       .toEqual(["platform/ci/probe-x.ts", "platform/ci/index.ts", "platform/ci/probe-x.ts",
                 "platform/contract/src/ids.ts"]);
     expect(pathLoads("ci/a.ts", text, has(["ci/probe-x.ts", "ci/index.ts"]), "platform"))
