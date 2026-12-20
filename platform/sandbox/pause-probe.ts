@@ -19,6 +19,7 @@ import { fileURLToPath } from "node:url";
 import type { NetworkDocument } from "../contract/src/sandbox";
 
 import type { Handle } from "./e2b/transport";
+import { exitDrained } from "./runner/core/exit";
 import { type E2b, runtimeE2b } from "./src/e2b";
 import { pinned } from "./template/pair";
 
@@ -417,8 +418,8 @@ async function main(argv: readonly string[]): Promise<number> {
 
 if (process.argv[1] !== undefined
     && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  main(process.argv.slice(2)).then((code) => process.exit(code), (error: unknown) => {
+  main(process.argv.slice(2)).then(exitDrained, (error: unknown) => {
     process.stderr.write(`pause-probe: ${reason(error)}\n`);
-    process.exit(1);
+    exitDrained(1);
   });
 }
