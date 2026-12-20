@@ -514,11 +514,38 @@ async function peerOf(tool, client, requirement, work) {
 }
 
 /**
+ * The daemon registered from the bundle by its tool, as this runner's user, and unregistered:
+ * `SMAppService` says it awaits an administrator's approval (or is enabled), so it found the
+ * daemon's plist in the bundle. Before it, the tool's `status` answers for a daemon never
+ * registered (`not-found` or `not-registered`, which macOS does not keep apart for it).
+ */
+function registered(tool) {
+  const said = (verb) => {
+    const done = spawnSync(tool, [verb], { encoding: "utf8" });
+    return { status: done.status, out: done.stdout.trim(), err: done.stderr.trim() };
+  };
+  const before = said("status");
+  assert.ok(before.status === 0 && ["not-found", "not-registered"].includes(before.out),
+            `the service tool's status before it registers: ${JSON.stringify(before)}`);
+  const register = said("register");
+  try {
+    console.log(`register: ${JSON.stringify(register)}`);
+    assert.ok((register.status === 2 && register.out === "requires-approval")
+              || (register.status === 0 && register.out === "enabled"),
+              `the daemon was not registered from the bundle: ${JSON.stringify(register)}`);
+    const after = said("status");
+    assert.equal(after.out, register.out, `its status after: ${JSON.stringify(after)}`);
+  } finally {
+    console.log(`unregister: ${JSON.stringify(said("unregister"))}`);
+  }
+}
+
+/**
  * The protected install's service bundle, packaged beside the app (`device-install-macos-
  * signed.md`): its signature holds, nested code and all; its daemon's plist is `serviceDaemon`'s,
- * where `SMAppService` finds it, which its tool's `status` shows by answering for that daemon
- * (`not-registered`: no runner registers it); its tool runs as the daemon only as root from
- * the install's root; and its `peer` takes a client only as the requirement says: Node's own
+ * where `SMAppService` finds it, which its tool shows by registering it (`registered`); its
+ * tool runs as the daemon only as root from the install's root; and its `peer` takes a client
+ * only as the requirement says: Node's own
  * Developer ID release (this check's Node) under Node's Team ID, never under another team, an
  * ad-hoc copy of it never under Node's, and no descriptor that is not a socket. Developer ID's
  * (the release's `check-app`): the app and the bundle are each the release's team's, the app
@@ -537,13 +564,10 @@ async function service(app, { kind }) {
   assert.equal(readFileSync(plist, "utf8"), serviceDaemon(), "the daemon's plist is not ours");
   const lint = spawnSync("plutil", ["-lint", plist], { encoding: "utf8" });
   assert.equal(lint.status, 0, `the daemon's plist is not a plist: ${lint.stdout}`);
-  const state = spawnSync(tool, ["status"], { encoding: "utf8" });
-  assert.deepEqual([state.status, state.stdout.trim()], [0, "not-registered"],
-                   `the service tool's status: ${state.stdout}${state.stderr}`);
   const daemon = spawnSync(tool, ["daemon"], { encoding: "utf8" });
   assert.equal(daemon.status, 1, "the service tool ran as the daemon from a copy, as a user");
   assert.match(daemon.stderr, /the daemon runs as root from .* alone/);
-  console.log(`${bundle}: signed, its daemon ${state.stdout.trim()}`);
+  console.log(`${bundle}: signed, its daemon's plist ours, \`daemon\` refused from a copy`);
 
   const node = process.execPath;
   const team = teamOf(node);
@@ -572,6 +596,8 @@ async function service(app, { kind }) {
   } finally {
     rmSync(work, { recursive: true, force: true });
   }
+
+  registered(tool);
 
   if (kind === "developer-id") {
     const signed = teamOf(app);

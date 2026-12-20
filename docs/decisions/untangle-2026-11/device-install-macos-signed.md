@@ -197,8 +197,10 @@ by its Developer ID signature against the Team ID the attested manifest names.
   the hint names the `.pkg` and Login Items, and two stale claims that the install came from
   the app's own files until it installs from signed releases are gone (Fact 17).
 - `platform/desktop/test/packaged.mjs` `service`: the bundle's signature, its daemon's plist
-  where `SMAppService` reads it (`status` answering `not-registered`), `daemon` refused from a
-  copy, and `peer` on a real connection: this runner's Node, Node's own Developer ID release,
+  where `SMAppService` reads it (registered from the bundle as the runner's user, then
+  unregistered; before it, `status` says `not-found`, which macOS answers for a daemon never
+  registered, as the first run showed), `daemon` refused from a copy, and `peer` on a real
+  connection: this runner's Node, Node's own Developer ID release,
   taken under Node's Team ID and refused under another, an ad-hoc copy of it refused, a
   descriptor that is no socket refused; on Developer ID, the app as `clientRequirement`, the
   bundle as its team's, and Gatekeeper's `Notarized Developer ID`.
