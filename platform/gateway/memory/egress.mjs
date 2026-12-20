@@ -39,6 +39,7 @@ import { keyring as newKeyring } from "../../ci/fixtures.ts";
 import { capnpModules, freePorts, legFolder, ownWorkerd, WORKERD } from "../../ci/own-workerd.mjs";
 import { bundle, workerConfig } from "../../ci/workers.ts";
 import { CHUNK_BYTES, SLOT_WAIT_MS } from "../../contract/src/limits.ts";
+import { exitDrained } from "../../sandbox/runner/core/exit.ts";
 
 installed();
 const GATEWAY = dirname(dirname(fileURLToPath(import.meta.url)));
@@ -544,5 +545,5 @@ try {
 console.log(JSON.stringify({ egress: rows }, null, 1));
 if (problems.length > 0) {
   console.error(problems.join("\n"));
-  process.exit(1);
+  exitDrained(1);
 }
