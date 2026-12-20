@@ -969,14 +969,10 @@ function dropped(table: string): string[] {
     .filter(([, on]) => on === table).map(([, , column]) => column!);
 }
 
-/** A term's widths: its row's bytes and its index entries' keys. */
-function widths(term: Term): number {
-  return Object.values(term.indexes ?? {}).reduce((sum, key) => sum + key, term.bytes);
-}
-
 /**
- * Each frozen bound, and each live table its places name, whose term does not move when the
- * bound is doubled: a width the term spells as a figure, or does not count. A place whose
+ * Each frozen bound, and each live table its places name, whose term's row does not widen when
+ * the bound is doubled: a width the term spells as a figure, or does not count (a row holds
+ * every column; an index's key only some, so a key alone is not the column). A place whose
  * column a later migration drops spells no width the table keeps; a term charged in bytes
  * counts its rows' charge, not their widths. Doubled, so a term that counts the wider of two
  * bounds moves too.
@@ -1000,7 +996,7 @@ export function unmoved(terms: (bounds: Bounds) => Readonly<Record<string, Term>
     for (const table of tables) {
       const [name, term] = now.find(([name, term]) => (name === "file_manifest"
         ? Object.keys(MANIFEST_TABLES) : term.tables ?? [name]).includes(table))!;
-      if (term.charged !== true && !(widths(wider[name]!) > widths(term))) {
+      if (term.charged !== true && !(wider[name]!.bytes > term.bytes)) {
         found.push(`${bound}: ${table}`);
       }
     }
