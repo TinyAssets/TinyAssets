@@ -3,9 +3,11 @@
  * object takes `admissionSet` only from the caller named `PLATFORM_CALLER` (the contract's,
  * `contract/src/binding.ts`), and refuses that name at every other door and as an owner. So
  * no source may spell the name but where it is defined, and no source but the binder, which
- * sends it (the sign-up's explicit admit, slice L), the owner's object, which reads it, and the
- * operator channel's contract, which addresses the platform's own ops to it as the principal no
- * owner is named (`addressed`, `contract/src/operator-message.ts`), may name the constant.
+ * sends it (the sign-up's explicit admit, slice L), the postmaster, which sends it marked as
+ * its own (a `postmaster` binding, which only the outbox's doors take), the owner's object,
+ * which reads it, and the operator channel's contract, which addresses the platform's own ops
+ * to it as the principal no owner is named (`addressed`, `contract/src/operator-message.ts`),
+ * may name the constant.
  *
  * In every Worker source, this guard finds the name spelled as a string (a literal, a
  * template with no substitution, or the obvious split spellings: literals joined by `+`, a
@@ -39,6 +41,8 @@ const DEFINED = "contract/src/binding.ts";
 const READER = "owner/src/owner-do.ts";
 /** The binder, which sends it. */
 const SENDER = "doors/src/binder.ts";
+/** The postmaster, which sends it marked as the carrier's (`postmasterBinding`). */
+const CARRIER = "postmaster/src/index.ts";
 /** The operator channel's contract, which addresses the platform's own ops to it. */
 const CHANNEL = "contract/src/operator-message.ts";
 
@@ -107,9 +111,10 @@ export function callerReach(fileName: string, source: string): string[] {
       }
     }
     if (ts.isIdentifier(node) && node.text === CONSTANT && fileName !== DEFINED
-        && fileName !== READER && fileName !== SENDER && fileName !== CHANNEL) {
-      report(node, `names ${CONSTANT}, which only the object reads, the binder sends and the ` +
-                   "operator channel addresses");
+        && fileName !== READER && fileName !== SENDER && fileName !== CARRIER
+        && fileName !== CHANNEL) {
+      report(node, `names ${CONSTANT}, which only the object reads, the binder and the ` +
+                   "postmaster send and the operator channel addresses");
     }
     ts.forEachChild(node, visit);
   };
@@ -126,10 +131,11 @@ describe("admission caller guard", () => {
     expect([...sources.keys()]).toContain(DEFINED);
     expect([...sources].flatMap(([path, source]) => callerReach(path, source))).toEqual([]);
     expect(sources.get(DEFINED)).toContain(`export const ${CONSTANT} = "${NAME}";`);
-    // The object reads the constant, the binder sends it (the sign-up's admit), and the
-    // operator channel addresses the platform's own ops to it.
+    // The object reads the constant, the binder sends it (the sign-up's admit), the
+    // postmaster sends it as its own, and the operator channel addresses the platform's own ops
+    // to it.
     expect([...sources].filter(([path, source]) => path !== DEFINED && names(path, source))
-      .map(([path]) => path).sort()).toEqual([CHANNEL, SENDER, READER]);
+      .map(([path]) => path).sort()).toEqual([CHANNEL, SENDER, READER, CARRIER]);
   });
 
   it.each([

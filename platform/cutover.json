@@ -64,6 +64,7 @@
         { "edit": "platform/contract/handed.json", "names": ["\"import\"", "import_bundle"], "anchors": true, "what": "the import kind's shapes" },
         { "edit": "platform/contract/guards/binding.test.ts", "names": ["\"import\""], "anchors": true, "what": "where the import kind's shapes sit" },
         { "edit": "platform/contract/src/owner.ts", "names": ["importCheck", "CheckPart", "doors/src/import/", "import/survey.ts"], "imports": ["platform/contract/src/import-message.ts"], "anchors": true, "what": "the import doors' types" },
+        { "edit": "platform/contract/src/owner-record.ts", "names": ["deleteOwner", "import's discard"], "anchors": true, "what": "the import discard's delete of an owner's record, and the header's words on it" },
         { "edit": "platform/contract/src/paths.ts", "names": ["IMPORTED", "platform/import/", "owner/src/import.ts", "/workspace/imported"], "anchors": true, "what": "the imported tree's path" },
         { "edit": "platform/contract/src/files.ts", "names": ["import/window.ts"], "anchors": true, "what": "the importer's wipe, in the object prefix's note" },
         { "edit": "platform/contract/services.json", "names": ["IMPORTS"], "anchors": true, "what": "the import queue's message, by its producer's binding" },

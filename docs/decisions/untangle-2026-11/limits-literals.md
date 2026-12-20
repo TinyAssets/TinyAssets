@@ -145,7 +145,9 @@ What decided the build, each claim about our code read at that commit:
    sweep of `check.ts` finds no other bare count on a field `ownerRecord` admits.
 5. **`ranking.ts`'s 256 waits on its matcher.** A model pattern is matched by a backtracking
    `RegExp` of `.*`s (`sources/src/ranking.ts`), so the width is the only thing bounding its
-   cost; it is decided once the match is linear (`untangle/model-pattern-match`).
+   cost; it is decided once the match is linear (`untangle/model-pattern-match`). Corrected
+   there (`model-pattern-match.md`): the width bounded nothing, an 18-character pattern taking
+   29 s, so with the match linear the 256 went.
 6. **The module-state rule takes a pattern built from text** (`ci/kit/module-state.ts`). It
    took a literal pattern without `g` or `y` and refused `new RegExp`, so building a pattern
    from its width would have needed an exemption a pattern. A `new RegExp` of a string or
@@ -217,13 +219,19 @@ from a constant. Then each mutation, run once on the built tree, restored by `se
   `limits-literals-guard.md` (review 6140): the limits guard reads each source path an
   open line of this branch names as a file it owes, and fails one that holds no literal
   cap, so the place the widths go is named in words, owed anew:
-- [ ] `untangle/limits-literals-frozen`: name, as frozen bounds in the contract's limits
+- [x] ~~`untangle/limits-literals-frozen`: name, as frozen bounds in the contract's limits
   module, held by `owner/guards/frozen-bounds.test.ts` (`SPELLED`, `SHARED` shrinking), the
   widths the owner's frozen SQL also spells: `contract/src/run-events.ts` (a session id's
   256), `owner/src/runs.ts` (an error's 256), `owner/src/notices.ts` (64),
   `owner/src/relay.ts` and `owner/src/tickets.ts` (a grant id's 128), `owner/src/files.ts`
   (a lease holder's 128), `owner/src/connections.ts` (a connection's name, 128), and any
-  other `SHARED` then shows; each with its row, or removed where no fact forces it.
+  other `SHARED` then shows; each with its row, or removed where no fact forces it.~~ Done in
+  part (`limits-literals-frozen.md`): a session id's, a schedule's last error's, a grant id's,
+  a connection's name's and an agent id's widths named, each a frozen bound with its row; a
+  notice's type's and a lease holder's code caps removed (the object's own names, which only
+  their columns bound); an E2B sandbox's id, which `SHARED` then showed, and a model's 256,
+  each a width in a file the rest's line names, owed anew in that log to
+  `untangle/limits-literals-rest`.
 - [x] ~~`untangle/limits-literals-rest`: name, or remove where no fact forces it, the rest of
   the line: `owner/src/export.ts` (128), `contract/src/binding.ts` and `owner/src/ledger.ts`
   (512, one twin of the other), `contract/src/device.ts` (32),
@@ -242,7 +250,7 @@ from a constant. Then each mutation, run once on the built tree, restored by `se
   after that branch; no list or pattern here defines what is left.~~ Re-scoped by
   `limits-literals-guard.md`: the guard is built, so
   what is left is the guard's findings in the files the next line names, owed anew.
-- [ ] `untangle/limits-literals-rest`: name, or remove where no fact forces it, every literal
+- [x] ~~`untangle/limits-literals-rest`: name, or remove where no fact forces it, every literal
   cap the limits guard's net (`limits-literals-guard.md`) finds in these files: a cap with its
   row, as a constant the guard ties; a shape (a digest's prefix, a date's parts, an address's
   octets, a list's arity) as a constant the audit's Not caps lists under its kind, or written
@@ -282,9 +290,55 @@ from a constant. Then each mutation, run once on the built tree, restored by `se
   `sandbox/runner/egress-probe.ts`, `sandbox/runner/runner.ts`, `sandbox/src/control.ts`,
   `sandbox/src/e2b.ts`, `sources/src/signin.ts`. Done when the guard's "finds no literal cap
   in Worker and runner source" passes with this line ticked and its branch out of `LITERALS`
+  (`ci/guards/limits.test.ts`); the guard, not this list, says what is left.~~ Done in
+  part by `untangle/claude-cap-continuation` (review 6145): the runner's frames file's 128 is
+  `MATCH_TEXT_MAX`, listed under the audit's Not caps; the rest owed anew.
+- [ ] `untangle/limits-literals-rest`: name, or remove where no fact forces it, every literal
+  cap the limits guard's net (`limits-literals-guard.md`) finds in these files: a cap with its
+  row, as a constant the guard ties; a shape (a digest's prefix, a date's parts, an address's
+  octets, a list's arity) as a constant the audit's Not caps lists under its kind, or written
+  with no figure. Among them, the caps first owed here: `owner/src/export.ts` (128),
+  `contract/src/binding.ts` and `owner/src/ledger.ts` (512, one twin of the other),
+  `contract/src/device.ts` (32), `owner/src/ledger.ts`
+  (a display name's 80, a dead cut), the validators' widths (`contract/src/text.ts`,
+  `owner/src/grants.ts`, `owner/src/collections.ts`, `owner/src/policy.ts`,
+  `owner/src/sessions.ts`, `doors/src/session.ts`, `contract/src/wake-kinds.ts`),
+  `contract/src/model-record.ts` (`MODEL_ID`'s and `NAME`'s 200, copies of `NAME_UNITS`, and
+  the attacks test's `PATTERN = 200` with them), every literal count or width
+  `sources/src/check.ts` still spells (each on a platform record, as `limits-guard.md`'s
+  `untangle/limits-literals` line says: `cli.secret_paths`' count, `argv`'s and
+  `check.strings`' counts, `CLIENT_ID`'s width, a `{home}` path's), a route token's width
+  (`doors/src/inbound.ts` `TOKEN`, against what `randomToken` mints). The two caps of the
+  owner's files module the net cannot see are owed in `limits-literals-guard.md` (decision
+  4), not here, where the guard would clear them with the file. The rest the net
+  finds, on main 41cc0dc6e 281 in 72 files: `contract/src/acts.ts`,
+  `contract/src/agent-definition.ts`, `contract/src/api-rules.ts`, `contract/src/apps.ts`,
+  `contract/src/canary.ts`, `contract/src/control.ts`, `contract/src/doors.ts`,
+  `contract/src/egress-scope.ts`, `contract/src/egress.ts`, `contract/src/envelope.ts`,
+  `contract/src/gateway.ts`, `contract/src/ids.ts`, `contract/src/import-message.ts`,
+  `contract/src/inbound-proof.ts`, `contract/src/operator-message.ts`,
+  `contract/src/policy-document.ts`, `contract/src/routing-mac.ts`, `contract/src/signin.ts`,
+  `contract/src/sync-ignore.ts`, `contract/src/wake-records.ts`, `doors/src/api.ts`,
+  `doors/src/binder.ts`, `doors/src/connect.ts`, `doors/src/e2b-hooks.ts`,
+  `doors/src/egress.ts`, `doors/src/file-bytes.ts`, `doors/src/import/index.ts`,
+  `doors/src/inbound.ts`, `doors/src/oidc.ts`, `doors/src/pages.ts`, `gateway/src/forward.ts`,
+  `gateway/src/meter.ts`, `gateway/src/oauth.ts`, `owner/src/actions.ts`,
+  `owner/src/archive.ts`, `owner/src/backup.ts`, `owner/src/connections.ts`,
+  `owner/src/cron.ts`, `owner/src/erase.ts`, `owner/src/file-search.ts`, `owner/src/files.ts`,
+  `owner/src/money.ts`, `owner/src/ordered.ts`, `owner/src/pages.ts`, `owner/src/runs.ts`,
+  `owner/src/sandbox-time.ts`, `owner/src/sandbox.ts`, `owner/src/wakes.ts`,
+  `sandbox/runner/core/decide.ts`, `sandbox/runner/core/guards.ts`,
+  `sandbox/runner/core/pid-lock.ts`,
+  `sandbox/runner/core/install.ts`, `sandbox/runner/core/sync.ts`,
+  `sandbox/runner/egress-probe.ts`, `sandbox/runner/runner.ts`, `sandbox/src/control.ts`,
+  `sandbox/src/e2b.ts`, `sources/src/signin.ts`. Done when the guard's "finds no literal cap
+  in Worker and runner source" passes with this line ticked and its branch out of `LITERALS`
   (`ci/guards/limits.test.ts`); the guard, not this list, says what is left.
-- [ ] `untangle/model-pattern-match`: a model pattern matched in linear time, no backtracking
-  `RegExp` of `.*`s (`sources/src/ranking.ts`), then its 256 removed or given its reason.
+- [x] ~~`untangle/model-pattern-match`: a model pattern matched in linear time, no backtracking
+  `RegExp` of `.*`s (`sources/src/ranking.ts`), then its 256 removed or given its reason.~~
+  Done (`model-pattern-match.md`): `matcher` takes each part between `*`s at its first place
+  after the one before, reading the id once; the 256 is removed, a pattern's width its file's
+  (`ADMITTED_FILE_BYTES`), and the branch is out of the guard's `LITERALS`.
 - [x] ~~`untangle/limits-literals-guard`: research first (Fact 14) on the limits guard reading
   the literal positions (a call, a comparison, a default, a quantifier: its net and the numbers
   it ignores), then the guard failing an unnamed literal cap in any file, so a new one is no

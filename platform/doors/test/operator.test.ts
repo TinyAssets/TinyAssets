@@ -30,7 +30,8 @@ import { newKey } from "../../contract/src/api-key";
 import { PROBE_KEY_S } from "../../contract/src/limits";
 import { readExport } from "./export-stream";
 import { now } from "../src/config";
-import { putKey, putOwner, readKey, readOwner } from "../src/directory";
+import { putOwner, readOwner } from "../../contract/src/owner-record";
+import { putKey, readKey } from "../src/directory";
 import type { DoorsEnv } from "../src/env";
 import {
   admissionOf, appCallback, call, deliver, doorsEnv, DARK, held, OPEN, refuseOnce,

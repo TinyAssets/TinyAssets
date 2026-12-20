@@ -8,9 +8,11 @@
 // CONTROL, the platform's control record alone (the doors' namespace of it, whose id the
 // deploy kit writes), which code mode's calls read for the gates the door read; it holds no
 // owner's state. ERASURES is the erasure queue's producer, which tells the doors an erasure's
-// outside record is due. `disable_ctx_exports` keeps the runtime from handing the object its
-// own namespaces as `ctx.exports` (guards/config.test.ts checks this config and every Worker
-// it binds).
+// outside record is due; POSTMASTER the postmaster's queue's, its ring: the object's own name,
+// read from its ctx.id (`outbox.ts` `boundRing`), which tells the postmaster that owner's
+// outbox holds a message to carry to another owner (ADR-032 decision 2).
+// `disable_ctx_exports` keeps the runtime from handing the object its own namespaces as
+// `ctx.exports` (guards/config.test.ts checks this config and every Worker it binds).
 // `limits.subrequests` is the platform's per-invocation count of the calls the object
 // makes (FILES and the gateway as subrequests), reset as the work moves across events
 // (live probe P1, `store-probe.md`: at 10,000, calls stopped at exactly 10,000 in one
@@ -45,7 +47,8 @@
   ],
   "queues": {
     "producers": [
-      { "binding": "ERASURES", "queue": "tinyassets-erasure" }
+      { "binding": "ERASURES", "queue": "tinyassets-erasure" },
+      { "binding": "POSTMASTER", "queue": "tinyassets-postmaster" }
     ]
   },
   "migrations": [

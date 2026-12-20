@@ -72,7 +72,7 @@ import {
   FILES_BUCKET, FORWARD, forwardCounts, IDENTITY,
   IMPORT_NAMES,
   KEYRINGS, MADE, MIGRATES, NAMES, NAMESPACES, OPERATOR_NAMES, OPTIONAL, QUEUES, RETIRED,
-  retiredWorkers, ROUTES, SECRET_INPUTS, SECRETS, STAGES, stagesOf, UNREACHED, unreachedOf,
+  retiredWorkers, ROUTES, SECRET_INPUTS, SECRETS, STAGES, stagesOf,
   WORKERS,
   workerNames,
 } from "../facts";
@@ -1148,30 +1148,6 @@ describe("the deploy kit's facts", () => {
     expect(boundBy("doors")).toContain("owner");
   });
 
-  it("knows each Worker nothing reaches, and fails the facts' load on a way to reach one it " +
-     "does not read", () => {
-    const configs = new Map(WORKERS.map((worker) => [worker, configOf(worker)]));
-    expect(unreachedOf(configs, IDENTITY)).toEqual([NAMES["postmaster"]]);
-    expect(UNREACHED).toEqual([NAMES["postmaster"]]);
-    // Each way it reads reaches the postmaster.
-    for (const reach of [{ routes: [] }, { workers_dev: true }, { preview_urls: true },
-                         { triggers: { crons: ["0 * * * *"] } },
-                         { queues: { consumers: [{ queue: "q" }] } }]) {
-      const reached = new Map(configs).set("postmaster", { ...configOf("postmaster"), ...reach });
-      expect(unreachedOf(reached, IDENTITY), JSON.stringify(reach)).toEqual([]);
-    }
-    expect(unreachedOf(configs, "postmaster")).toEqual([]);
-    // A key it neither reads nor knows to reach nothing throws, a tail consumer's among them.
-    const tailed = new Map(configs).set("files", { ...configOf("files"),
-      tail_consumers: [{ service: NAMES["postmaster"] }] });
-    expect(() => unreachedOf(tailed, IDENTITY)).toThrow("platform/files's Worker config " +
-      "holds tail_consumers, which the deploy facts neither read as a way to reach a Worker " +
-      "nor know to reach none: name each in facts.ts REACHES or NO_REACH, with its reason");
-    const pulled = new Map(configs).set("owner", { ...configOf("owner"),
-      queues: { consumers: [], pull: true } });
-    expect(() => unreachedOf(pulled, IDENTITY)).toThrow("holds queues.pull,");
-  });
-
   it("names each Worker by its config's name, set in every config and shared by none", () => {
     const owner = configOf("owner");
     expect(workerNames(new Map([["owner", owner]]))).toEqual({ owner: NAMES["owner"] });
@@ -1875,7 +1851,8 @@ describe("a dark run", () => {
       consumers: { queue: string; dead_letter_queue?: string }[] }).consumers
       .find((each) => each.queue === QUEUE_NAMES.PAGES)!).dead_letter_queue;
     expect(QUEUES).toEqual([QUEUE_NAMES.RING, QUEUE_NAMES.PAGES, QUEUE_NAMES.ERASURES,
-                            QUEUE_NAMES.IMPORTS, QUEUE_NAMES.OPERATOR, pagerDeadLetters,
+                            QUEUE_NAMES.POSTMASTER, QUEUE_NAMES.IMPORTS, QUEUE_NAMES.OPERATOR,
+                            pagerDeadLetters,
                             IMPORT_NAMES.dead_letter_queue, OPERATOR_NAMES.dead_letter_queue]);
     const fresh = world();
     await runMode(fresh, "dark", ["--yes"]);
@@ -3324,28 +3301,18 @@ describe("the rollout record and mode rollback", () => {
       "one\\)$")));
   });
 
-  it("leaves a Worker the run made first that nothing reaches, and takes the rest back; one " +
-     "something reaches stops it", async () => {
-    // The postmaster made by the run: nothing reaches it, so every other Worker goes back.
-    expect(UNREACHED).toEqual([NAMES["postmaster"]]);
+  it("stops at a Worker the run made first, holding each before it, the postmaster, which the " +
+     "owner's ring reaches, among them", async () => {
+    // The postmaster made by the run: the owner rings it, so it stops there, first.
     const made = world({ held: true, unheld: ["postmaster"] });
     // The plan says what the rollback does, from the same rule (`rollbackAt`).
     expect((await runMode(made, "dark", ["--yes"], RUN)).plan).toContain(
-      `${NAMES["postmaster"]}: deployed by this run first, so a rollback leaves it on the run's ` +
-      "version and goes on past it, as nothing reaches it");
+      `${NAMES["postmaster"]}: deployed by this run first, so a rollback stops at it`);
     made.events.splice(0);
-    const work = await runMode(made, "rollback", ["--yes", "--record", "7001"], RUN);
-    expect(deployed(made)).toEqual([...WORKERS].reverse().filter((worker) =>
-      worker !== "postmaster").map((worker) => NAMES[worker]));
-    expect(work.plan).toContainEqual(expect.stringMatching(new RegExp(
-      `^leave ${NAMES["postmaster"]} on .*: the run deployed it first: no version comes ` +
-      "before it; nothing reaches it, so it holds no other Worker to the run's version$")));
-    // Taken back again, it says what it leaves, not that every Worker serves its version before.
-    made.events.splice(0);
-    const again = await runMode(made, "rollback", ["--yes", "--record", "7001"], RUN);
+    await expect(runMode(made, "rollback", ["--yes", "--record", "7001"], RUN)).rejects.toThrow(
+      `nothing can be rolled back: ${NAMES["postmaster"]} stays on run 7001's version (the run ` +
+      "deployed it first: no version comes before it)");
     expect(deployed(made)).toEqual([]);
-    expect(again.plan.at(-1)).toBe(`no Worker to take back; ${NAMES["postmaster"]} left on run ` +
-                                   "7001's version, as named");
     // The gateway made by the run: the owner and the sandbox bind it, so it stops there.
     const bound = world({ held: true, unheld: ["gateway"] });
     expect((await runMode(bound, "dark", ["--yes"], RUN)).plan).toContain(
@@ -3356,21 +3323,19 @@ describe("the rollout record and mode rollback", () => {
     expect(stopped.plan).toContainEqual(expect.stringMatching(new RegExp(
       `^leave ${NAMES["gateway"]} on .*: the run deployed it first: no version comes before ` +
       "it$")));
-    // One a rollback cannot take back: reached, it stops there and holds each before it;
-    // unreached, it is left alone, and holds none.
+    // One a rollback cannot take back stops there and holds each before it, the postmaster
+    // too.
     const rolled = (name: string): Rolled => ({ name, before: { version: "v", tag: null },
       counts: {}, whole: true, secrets: [], forward: 0 });
     const whole = forwardOnly(rolled("w"))!;
-    expect(rollbackAt(rolled(NAMES["gateway"]!), null)).toEqual(
-      { leave: whole, stop: { name: NAMES["gateway"], reason: whole } });
-    expect(rollbackAt(rolled(NAMES["postmaster"]!), null)).toEqual({ leave: `${whole}; ` +
-      "nothing reaches it, so it holds no other Worker to the run's version", stop: null });
+    for (const worker of ["gateway", "postmaster"]) {
+      expect(rollbackAt(rolled(NAMES[worker]!), null)).toEqual(
+        { leave: whole, stop: { name: NAMES[worker], reason: whole } });
+    }
     const stop = { name: "x", reason: "r" };
     expect(rollbackAt(rolled(NAMES["owner"]!), stop)).toEqual({ leave: "it comes before x in " +
       "the deploy order, and x stays on the run's version", stop });
     expect(rollbackAt(rolled(NAMES["owner"]!), stop, true)).toEqual({ leave: null, stop });
-    expect(rollbackAt({ ...rolled(NAMES["postmaster"]!), whole: false }, stop)).toEqual(
-      { leave: null, stop });
   });
 
   it("names why each Worker is forward-only, from the record's facts alone", () => {
@@ -6804,9 +6769,8 @@ const DARK_FRESH = [
       OPTIONAL.includes(name) ? " if the run is given it: it is" : ""}`)),
   holdLine("none serves yet"),
   RECORDED,
-  ...WORKERS.map((worker) => `${NAMES[worker]}: deployed by this run first, so a rollback ${
-    UNREACHED.includes(NAMES[worker]!) ? "leaves it on the run's version and goes on past it, " +
-      "as nothing reaches it" : "stops at it"}`),
+  ...WORKERS.map((worker) => `${NAMES[worker]}: deployed by this run first, so a rollback ` +
+    "stops at it"),
   ...WORKERS.flatMap((worker, at) => [onceLine(worker, FIRST, true),
                                        readBack(worker, [MADE_ID(at + 1), 100])]),
   "write the control record closed (outside off, canary none, inbound off, the founder's " +

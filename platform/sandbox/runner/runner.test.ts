@@ -11,7 +11,7 @@
  * `events_busy`, the renewal's held posts and resume, the projection and big files are here
  * too.
  */
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { createServer, type Server } from "node:net";
 import { chmodSync, chownSync, existsSync, lchownSync, lstatSync, mkdirSync, mkdtempSync,
          readdirSync, readFileSync, renameSync, rmSync, statfsSync, statSync, symlinkSync,
@@ -30,7 +30,7 @@ import { runEnv } from "../../sources/src/run-env";
 import { FOLDERS_ENV } from "../../contract/src/device";
 import { EGRESS_ORIGIN, runUrls, sandboxEnv } from "../../contract/src/egress";
 import { HEARTBEAT_MS, LEASE_TTL_S } from "../../contract/src/limits";
-import { readEvent } from "../../contract/src/run-events";
+import { answerAfter, NO_ANSWER, readEvent } from "../../contract/src/run-events";
 import { AUTOMATON_STATES, LIST_BYTES } from "../../contract/src/sync-ignore";
 import { sha256Hex } from "../../contract/src/digest";
 import type { ModelRecord } from "../../contract/src/model-record";
@@ -147,10 +147,24 @@ const dispatcherLine = (event: string) => expect.stringMatching(new RegExp(
 
 /** Each record's own event shapes: a session id, a tool call, the final text, usage. */
 const SHAPES: Record<string, { lines: unknown[]; session: string; text: string }> = {
+  // Its answer continued past its output cap: the answer is both segments, `result` the last.
   "claude-code": {
     lines: [{ type: "system", subtype: "init", session_id: "cs-1" },
-            { type: "assistant", message: { content: [{ type: "tool_use", name: "Bash" }] } },
-            { type: "result", subtype: "success", is_error: false, result: "all done",
+            { type: "assistant", parent_tool_use_id: null,
+              message: { content: [{ type: "tool_use", name: "Bash" }] } },
+            { type: "stream_event", parent_tool_use_id: null,
+              event: { type: "message_delta", delta: { stop_reason: "tool_use" } } },
+            { type: "assistant", parent_tool_use_id: "toolu_1",
+              message: { content: [{ type: "text", text: "a subagent's" }] } },
+            { type: "assistant", parent_tool_use_id: null,
+              message: { content: [{ type: "text", text: "all " }] } },
+            { type: "stream_event", parent_tool_use_id: null,
+              event: { type: "message_delta", delta: { stop_reason: "max_tokens" } } },
+            { type: "assistant", parent_tool_use_id: null,
+              message: { content: [{ type: "text", text: "done" }] } },
+            { type: "stream_event", parent_tool_use_id: null,
+              event: { type: "message_delta", delta: { stop_reason: "end_turn" } } },
+            { type: "result", subtype: "success", is_error: false, result: "done",
               usage: { input_tokens: 3 } }],
     session: "cs-1", text: "all done" },
   codex: {
@@ -321,11 +335,13 @@ describe.each(Object.keys(SHAPES))("a run of %s", (engine) => {
     const events = sources.get(engine)!.cli!.engine.events;
     const reads = frames.map((frame) => readEvent(events, frame.event));
     expect(reads.find((read) => read.session_id !== null)?.session_id).toBe(shape.session);
-    const texts = reads.filter((read) => read.text !== null).map((read) => read.text!);
-    const result = texts.some((text) => text.accumulate)
-      ? texts.map((text) => text.value).join("") : texts.at(-1)?.value;
-    expect(result).toBe(shape.text);
-    expect(reads.some((read) => read.kind === "tool_call")).toBe(true);
+    expect(reads.reduce(answerAfter, NO_ANSWER))
+      .toEqual({ text: shape.text, cut: false, unfinished: false });
+    // Its tool call is read as one, but Claude Code's main thread's: its assistant events meet
+    // its `final_text` first (its answer's, a tool call among them), so its tool calls read are
+    // its subagents', each still a model call answered (`quiet`).
+    expect(reads[1]!.kind).toBe(engine === "claude-code" ? "result" : "tool_call");
+    expect(reads.filter((read) => read.kind === "tool_call")).toHaveLength(1);
     // The CLI ran as a pool user of its own, in group ta, on the allow-list alone, its
     // HOME a home of its own.
     const seen = box.ran(engine).at(-1)!;
@@ -2193,7 +2209,12 @@ describe("the route probe", () => {
       url: "{argv:model_providers.tinyassets.base_url}/responses",
       headers: { authorization: "Bearer {env:CODEX_API_KEY}" },
       body: JSON.stringify({ input: CODEX_COMPACT.marker }) }] });
-    box.cli("gemini", { lines: said("gemini"), history: "~/.gemini/tmp/p/chats/session-t-g-1.jsonl",
+    // Its answer past a pipe's buffer before its `result`, its CLI exiting at once as Gemini's
+    // does: whole only as its stdout's file (`core/follow.ts`).
+    const gemini = said("gemini");
+    const long = { type: "message", role: "assistant", content: ` ${"x".repeat(1024 * 1024)}` };
+    box.cli("gemini", { lines: [...gemini.slice(0, -1), long, gemini.at(-1)],
+                        history: "~/.gemini/tmp/p/chats/session-t-g-1.jsonl",
                         ...unheld("gemini"), requests: [...door("gemini", {
       url: "{env:GOOGLE_GEMINI_BASE_URL}v1beta/models/m:generateContent", body: "{history}",
       headers: { "x-goog-api-key": "{env:GEMINI_API_KEY}" } })] });
@@ -3314,6 +3335,59 @@ describe("the posts", () => {
       .toEqual([["529 overloaded", ""], [null, "all done"]]);
   });
 
+  it("keeps the whole of a CLI's stream when it exits before its stdout drains, as Gemini's " +
+     "does: its stdout a file the runner follows, gone at the end", async () => {
+    // An answer past what a pipe takes before its writer's exit, then its `result`.
+    const lines = SHAPES["gemini"]!.lines;
+    const long = { type: "message", role: "assistant", content: "x".repeat(4 * 1024 * 1024) };
+    box.cli("gemini", { lines: [...lines.slice(0, -1), long, lines.at(-1)] });
+    const { start, end } = await run("gemini");
+    expect(end).toEqual({ exit_code: 0 });
+    expect(doors.frames().map((event) => String(event["type"]))
+      .filter((type) => !type.startsWith("ta."))).toEqual(
+      ["init", "tool_use", "message", "message", "message", "result"]);
+    expect(existsSync(box.path(`/var/lib/ta/stdout/${start.run}`))).toBe(false);
+  });
+
+  it("removes the stdout file a dead runner left at its run's recover, though the restart " +
+     "never reaches the CLI", async () => {
+    box.cli("claude-code", { lines: SHAPES["claude-code"]!.lines });
+    const { start, end } = await run("claude-code");
+    expect(end).toEqual({ exit_code: 0 });
+    const ran = box.ran("claude-code").length;
+    // Its runner dead (a pid gone) mid-run, its CLI's stream left in its file; the run has no
+    // session, so its restart is refused (`recover_unresumable`) before any CLI starts.
+    const dead = Number(box.exec(["/bin/sh", "-c", "echo $$"]).stdout.trim());
+    const stateFile = `/var/lib/ta/runs/${start.run}/state.json`;
+    const runState = () => JSON.parse(readFileSync(box.path(stateFile), "utf8")) as
+      Record<string, unknown>;
+    box.write(stateFile, JSON.stringify({ ...runState(), pid: dead, ended: false }));
+    const out = `/var/lib/ta/stdout/${start.run}`;
+    box.write(out, `${JSON.stringify({ type: "assistant", message: { content: [] } })}\n`);
+    expect(box.runner("recover").code).toBe(0);
+    await waitFor(() => runState()["ended"] === true, 30_000);
+    expect(doors.frames().map((event) => event["type"])).toContain("ta.recovered");
+    expect(box.ran("claude-code")).toHaveLength(ran);
+    expect(existsSync(box.path(out))).toBe(false);
+  });
+
+  it("cut an event whose shape alone is past a frame to its head, keeping its value at each " +
+     "path the record's answer is matched by, so a subagent's never stands as Claude Code's " +
+     "answer lost (review 6145)", async () => {
+    const blocks = Array.from({ length: 20_000 }, () => ({ type: "text", text: "x" }));
+    const lines = [...SHAPES["claude-code"]!.lines];
+    lines.splice(-1, 0, { type: "assistant", parent_tool_use_id: "toolu_1",
+                          message: { content: blocks } });
+    box.cli("claude-code", { lines });
+    await run("claude-code");
+    const cut = doors.frames().filter((event) => event["ta_cut"] !== undefined);
+    expect(cut).toEqual([expect.objectContaining({ type: "assistant",
+      ta_cut: { "": expect.any(Number) }, kept: { parent_tool_use_id: "toolu_1" } })]);
+    const events = sources.get("claude-code")!.cli!.engine.events;
+    expect(doors.frames().map((event) => readEvent(events, event)).reduce(answerAfter, NO_ANSWER))
+      .toEqual({ text: SHAPES["claude-code"]!.text, cut: false, unfinished: false });
+  });
+
   it("stop the CLI when the object ended the run", { tags: ["large"] }, async () => {
     box.cli("codex", { lines: [], sleepMs: 20_000 });
     const start = startDoc("codex", { config: config("codex") });
@@ -4374,5 +4448,28 @@ describe("a template move's carry", () => {
     expect(existsSync(box.path(CARRY_FILE))).toBe(true);
     expect(box.runner(COMMAND.carryDrop).code).toBe(0);
     expect(existsSync(box.path(CARRY_FILE))).toBe(false);
+  });
+});
+
+describe("the runner's own warnings", () => {
+  it("prints each of Node's warnings as Node does, but an ExperimentalWarning", () => {
+    // The runner's bundle loaded as the loader loads it, `node:sqlite`'s warning queued by the
+    // load, then one warning of each kind, after `quietExperimental` as the runner's entry.
+    const dir = mkdtempSync(join(tmpdir(), "ta-warnings-"));
+    try {
+      const script = join(dir, "warns.mjs");
+      writeFileSync(script, [
+        `import { quietExperimental } from ${JSON.stringify(runnerBundle())};`,
+        "quietExperimental();",
+        'process.emitWarning("held", "ExperimentalWarning");',
+        'process.emitWarning("kept", { type: "DeprecationWarning", code: "DEP0999" });', ""]
+        .join("\n"));
+      const { status, stderr } = spawnSync(process.execPath, [script], { encoding: "utf8" });
+      expect(status).toBe(0);
+      expect(stderr).toMatch(/^\(node:\d+\) \[DEP0999\] DeprecationWarning: kept$/m);
+      expect(stderr).not.toContain("ExperimentalWarning");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

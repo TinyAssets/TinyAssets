@@ -1,4 +1,5 @@
 /** Text and byte rules every Worker reads. */
+import { AGENT_ID_CHARS, PRINCIPAL_CHARS } from "./limits.ts";
 import { Refusal } from "./refusal.ts";
 
 /** Characters Python's `str.isprintable()` refuses: other, and separators but the space. */
@@ -87,9 +88,10 @@ export const SOURCE_ID_CHARS = 64;
 
 /**
  * One of the owner's agents: its directory's name under `/workspace/agents/`, which its runs,
- * its ledger identity and an action rule's `agent` name it by (`policy-document.ts`).
+ * its ledger identity and an action rule's `agent` name it by (`policy-document.ts`), at most
+ * `AGENT_ID_CHARS`.
  */
-export const AGENT_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
+export const AGENT_ID = new RegExp(`^(?=[A-Za-z0-9])[A-Za-z0-9._-]{1,${AGENT_ID_CHARS}}$`);
 
 /**
  * The owner's default agent, the starter's package: the one a grant is until the owner names
@@ -101,8 +103,8 @@ export const MAIN_AGENT = "main";
 /** An agent's id (`AGENT_ID`), or refused `invalid`. */
 export function agentId(value: unknown): string {
   if (typeof value !== "string" || !AGENT_ID.test(value)) {
-    throw new Refusal("invalid", "an agent id is 1 to 128 letters, digits, dots, dashes and " +
-                      "underscores");
+    throw new Refusal("invalid", `an agent id is 1 to ${AGENT_ID_CHARS} letters, digits, dots, ` +
+                      "dashes and underscores");
   }
   return value;
 }
@@ -139,10 +141,10 @@ export function name(value: unknown, what: string): string {
   return printable(value, 256, what);
 }
 
-/** An owner or caller: trimmed, 1 to 512 printable characters. */
+/** An owner or caller: trimmed, 1 to `PRINCIPAL_CHARS` printable characters. */
 export function principal(value: unknown): string {
   if (typeof value !== "string" || !value.trim() || value !== value.trim()
-      || codePoints(value) > 512 || !isPrintable(value)) {
+      || codePoints(value) > PRINCIPAL_CHARS || !isPrintable(value)) {
     throw new Refusal("invalid", "invalid owner principal");
   }
   return value;

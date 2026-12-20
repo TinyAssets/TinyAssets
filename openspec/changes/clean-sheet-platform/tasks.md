@@ -930,8 +930,12 @@ platform's tests, and `platform/deploy/` is release-critical (d3 §B2–§B4, §
           session home, which fails the resume, named (`untangle/sync-unwritable`, owed in
           `sync-unremovable.md`). Done: `sync-unwritable.md`; the resume stays failed, named,
           by its research.
-          - [ ] `fsafe.ts` `commit` lets its temp file go where its rename is refused, with the
+          - [x] `fsafe.ts` `commit` lets its temp file go where its rename is refused, with the
             next image build (`untangle/fsafe-commit-temp`, owed in `sync-unwritable.md`).
+            Done: `fsafe-commit-temp.md`; the image pin follows.
+            - [x] Its image built and pinned (`land/template-pin-fsafe-commit-temp`, owed in
+              `fsafe-commit-temp.md`). Done: `template-pin.md`'s "The pin to
+              s5b3331b3841fc566".
     - [x] The core's `homeDirs` makes a home's `tmp` by `homeTmp`, landing with the image build it
       needs (`untangle/home-tmp-image`, owed in `device-scratch.md`). Done: `home-tmp-image.md`;
       its image pinned as `template-pin.md`'s "The pin to s3f36f8dae01ad1cd".
@@ -1060,10 +1064,15 @@ platform's tests, and `platform/deploy/` is release-critical (d3 §B2–§B4, §
     one owner's package found and installed by another through the postmaster
     (`postmaster.md`): its publisher's half landed (`untangle/package-directory`,
     `package-directory.md`); the rest is owed on the line below.
-  - [ ] 9, its rest: one owner's published package installed by another, through the sender's
-    half of the postmaster (a queue ring and an outbox, `postmaster-worker.md`'s Owed line), the
-    copy landing whole, verbatim and the installer's own (`untangle/package-directory-2`,
-    `package-directory.md`).
+  - [x] ~~9, its rest: one owner's published package installed by another, through the
+    sender's half of the postmaster (a queue ring and an outbox, `postmaster-worker.md`'s Owed
+    line), the copy landing whole, verbatim and the installer's own
+    (`untangle/package-directory-2`, `package-directory.md`).~~ Split by
+    `untangle/package-directory-2` (`package-directory-2.md`): the sender's half and the listing
+    of another owner's packages landed; the copy is owed on the line below.
+  - [ ] 9, its copy: `package_copy` from another owner through the outbox, landing whole,
+    verbatim and the installer's own, its staging researched first
+    (`untangle/package-directory-3`, `package-directory-2.md`).
   - [x] 10. Code mode off by default until H2 passes (§5; `untangle/codemode-off`): the owner's
     switch off by default, `code` withheld and refused saying why (`codemode-off.md`).
   - [ ] 11. Fact 15: each retention an owner setting, off keeping forever, or a ceiling with its

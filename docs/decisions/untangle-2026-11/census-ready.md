@@ -404,11 +404,32 @@ Each run against `guards/census.test.ts` and `guards/rules.test.ts`, then restor
 
 ## Owed
 
-- [ ] Re-run `census` on `reh2` once this merges (live: the operator's dispatch), and read its
+- [x] ~~Re-run `census` on `reh2` once this merges (live: the operator's dispatch), and read its
   `unknown_entries` and `owner_named`: each `<level>/<name>` is a platform name out of place,
   ruled with its reason (`untangle/census-ready-2`); each `<level>/#` is either a name not
   UTF-8 or a name made from a platform file's name (decision 12), refused by its digest, and
-  both, with each `unknown_center`, are read on the host and settled there.
+  both, with each `unknown_center`, are read on the host and settled there.~~ Re-run as Actions
+  run 50547805271: `unknown_entry: 51`, `owner_named` root 27 and center 4 (carried, not
+  problems). Its 23 platform names out of place are each ruled with its reason in
+  `untangle/census-ready-2` (`census-ready-2.md`); the census's table on the host now says
+  where each refused entry and unknown center is, and `checklist.md` how to read them there.
+- [x] ~~The 28 `#` entries of run 50547805271 (`center/#: 22`, `sessions/#: 2`, `shared/#: 4`),
+  and any `unknown_center`, read on the import host from the table's `place` lines and settled
+  there, with what the next census newly refuses: a file in a shared folder the move emptied
+  or in an image's `.platform`, an upload left in the shared run-file custody, an unknown file
+  in an image's, and each `orphan_row` of `shared_rows` (live:
+  the operator, after the next `reh2` census; `census-ready-2.md`, Owed; `checklist.md`).~~
+  The next census (run 50562970643) newly refused none of those and left 22 `#` entries
+  (`center/#: 16`, `sessions/#: 2`, `shared/#: 4`), no `unknown_center` and no `orphan_row`.
+  The read needs the host only for an entry its shape cannot settle: the census's report
+  describes each refused entry, unknown center and orphan row in words that hold no name an
+  owner may have chosen, only a platform rule's (`described`, `census-host-read.md`), and
+  `checklist.md` settles each from the log. The old code's four minted temporaries no rule
+  named are ruled in `rules.ts` (`census-host-read.md` decision 4).
+- [ ] The 22 `#` entries of run 50562970643 settled from the `described` of `reh2`'s next
+  census: a platform file by a rule in `rules.ts` from the old code that writes its shape,
+  anything else in the window's decision log by count and kind (live: the operator, after the
+  next `reh2` census once `untangle/census-host-read` merges; `checklist.md`).
 - [x] ~~Founder call: what the import does with entries an owner or their agent named at a
   center's or the image root's top, which no public rule can name and `rules.ts` forbids a
   default for, and whether an owner's entry that happens to carry a platform rule's name may
@@ -416,6 +437,13 @@ Each run against `guards/census.test.ts` and `guards/rules.test.ts`, then restor
   of a center as the owner's (`box_layout_migration.py`); the shape follows the answer,
   researched first (`untangle/census-owner-names`).~~ Engineering calls, settled in this PR:
   carried as the owner's by `OWNER_NAMED` (decisions 8 to 11), and decision 5 stands.
-- [ ] The drain read run on the droplet at the window (live: the founder's window), or first in
+- [x] ~~The drain read run on the droplet at the window (live: the founder's window), or first in
   a proof run: `clean` `reh2`, then `census` on a backup taken after the read prints nothing,
-  which then shows `ready: true` end to end (live: the operator's runs).
+  which then shows `ready: true` end to end (live: the operator's runs).~~ The read is now
+  `install-host-services.yml`'s, printed right before the backup that step takes
+  (`run_backup`), so an agent runs it with the backup in one dispatch
+  (`census-host-read.md` decision 5); it has not run yet.
+- [ ] The proof run: `clean` `reh2`; dispatch `install-host-services.yml` with `run_backup`
+  until its `drain read:` lines list no work kind; then `census` on a new run, which shows
+  `ready: true` end to end once the `#` entries are settled (live: the operator's runs; a box
+  that never sleeps without the window's stop waits for the founder's window).

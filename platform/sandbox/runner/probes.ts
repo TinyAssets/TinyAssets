@@ -32,13 +32,12 @@ import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer as createHttpServer, type IncomingMessage } from "node:http";
 import { dirname, join } from "node:path";
-import { createInterface } from "node:readline";
 
 import { DECLARED_PROVIDER, type ModelScope, type Upstream } from "../../contract/src/egress-scope";
 import { ALL_TRAFFIC, closedNetwork, DNS_SERVERS, egressBaseUrl, runUrls, sandboxEnv,
          sealedBase } from "../../contract/src/egress";
 import { EGRESS_BODY_MAX } from "../../contract/src/limits";
-import { FRAME_UNITS_MAX, readEvent, unfinishedAfter } from "../../contract/src/run-events";
+import { answerAfter, FRAME_UNITS_MAX, NO_ANSWER, readEvent } from "../../contract/src/run-events";
 import type { NetworkDocument } from "../../contract/src/sandbox";
 import { type Catalog, builtinCatalog, modelInfos } from "../../gateway/src/catalog";
 import { bundledSources, ownerRecord } from "../../sources/src/catalog";
@@ -50,6 +49,7 @@ import { SIGNIN_REFUSALS, signinShape } from "../../sources/src/signin";
 
 import { invocation, isKept, keptPaths } from "./core/engine";
 import { relocated } from "./core/forwarder";
+import { exitDrained } from "./core/exit";
 import { lineEvent } from "./core/frames";
 import { sendWith } from "./send";
 import { DOOR_NETWORK, doorProbe } from "./door-probe";
@@ -61,6 +61,7 @@ import { type Layout, scratchOf } from "./core/layout";
 import { agentFolder, skillsOf } from "./core/project";
 import { engineEnv } from "./core/engine-env";
 import { homeOf, record, sortedWalk, storeDir, systemOf } from "./core/session";
+import { spawnFollowed, stdoutOf } from "./core/follow";
 import { spawnBounded } from "./core/spawn";
 import { COMMAND_MS, EXIT, RUNNERS, type StartDoc, STATE_DIR } from "./protocol";
 import { type Captured, mcpLeg, mcpReply, outsideConnects, PROBE_TOOL, reply, type Reply,
@@ -487,16 +488,23 @@ async function probeRoute(rec: Served, provider: string, api: string, model: str
         }
         giveTree(call.cwd, as);
         const argv = [call.argv[0]!, ...extra, ...call.argv.slice(1)];
-        const probe = spawnBounded(["strace", "-f", "-qq", "-e", "trace=connect", "-o", trace,
-                                    "--", ...asUser(as, [shared()], argv)], {
-          cwd: call.cwd, env: call.env,
-          stdio: [call.stdin === null ? "ignore" : "pipe", "pipe", "pipe"] }, ROUTE_PROBE_MS);
-        const { child } = probe;
         let session: string | null = null;
         let said = false;
-        let unfinished = false;
-        let text = "";
+        let answer = NO_ANSWER;
         let stderr = "";
+        const probe = spawnFollowed(["strace", "-f", "-qq", "-e", "trace=connect", "-o", trace,
+                                     "--", ...asUser(as, [shared()], argv)], {
+          cwd: call.cwd, env: call.env, stdin: call.stdin === null ? "ignore" : "pipe" },
+        ROUTE_PROBE_MS, stdoutOf(SANDBOX, name), (line) => {
+          if (line.trim() === "") {
+            return;
+          }
+          const read = readEvent(cli.engine.events, lineEvent(line));
+          session = read.session_id ?? session;
+          answer = answerAfter(answer, read);
+          said ||= answer.text?.includes("OK") === true;
+        });
+        const { child } = probe;
         child.stderr!.on("data", (data: Buffer) => {
           stderr = (stderr + data.toString("utf8")).slice(-STDERR_TAIL);
         });
@@ -504,22 +512,9 @@ async function probeRoute(rec: Served, provider: string, api: string, model: str
           child.stdin!.on("error", () => undefined);
           child.stdin!.end(call.stdin);
         }
-        createInterface({ input: child.stdout! }).on("line", (line) => {
-          if (line.trim() === "") {
-            return;
-          }
-          const read = readEvent(cli.engine.events, lineEvent(line));
-          session = read.session_id ?? session;
-          if (read.text !== null) {
-            // Its final text, as the run reads it: deltas accumulated where the record says.
-            text = read.text.accumulate ? text + read.text.value : read.text.value;
-            said ||= text.includes("OK");
-          }
-          unfinished = unfinishedAfter(unfinished, read);
-        });
         const exit = await probe.exit;
-        return { cwd: call.cwd, stderr, exit, session_id: session, answered: said && !unfinished,
-                 resumed: call.resumed,
+        return { cwd: call.cwd, stderr, exit, session_id: session,
+                 answered: said && !answer.unfinished, resumed: call.resumed,
                  connects: outsideConnects(existsSync(trace) ? readFileSync(trace, "utf8") : "",
                                            resolvers) };
       });
@@ -702,7 +697,7 @@ export async function main(argv: readonly string[]): Promise<number> {
   return routeProbe(engine!, provider!, api!, model, resolvers);
 }
 
-main(process.argv.slice(2)).then((code) => process.exit(code), (error: unknown) => {
+main(process.argv.slice(2)).then(exitDrained, (error: unknown) => {
   process.stderr.write(`probes: ${String(error)}\n`);
-  process.exit(1);
+  exitDrained(1);
 });

@@ -149,7 +149,6 @@ export const LAYERS: readonly Layer[] = Object.freeze([
       doors: { packages: ["@cloudflare/workers-oauth-provider", "@modelcontextprotocol/server",
                           "node:crypto"] },
       files: { packages: ["cloudflare:workers"] },
-      postmaster: { packages: ["cloudflare:workers"] },
       gateway: { packages: ["@earendil-works/pi-ai", "cloudflare:workers"] },
       owner: { may: ["platform/starter/starter.json"],
                packages: ["@earendil-works/pi-ai", "@earendil-works/pi-codemode", "agents",
@@ -266,12 +265,11 @@ export const LAYERS: readonly Layer[] = Object.freeze([
     may: ["platform/desktop/runner/**", "platform/sandbox/runner/core/**",
           "platform/sandbox/runner/protocol.ts", "platform/desktop/install/system.ts",
           "platform/desktop/install/env.ts", ...CONTRACT, ...SOURCES, ...NOT_TESTS],
-    names: { "platform/sandbox/runner/protocol.ts": ["COMMAND", "COMMAND_MS", "EXIT",
-                                                     "HookCommand", "StartDoc"],
+    names: { "platform/sandbox/runner/protocol.ts": ["COMMAND_MS", "StartDoc"],
              "platform/desktop/install/system.ts": ["SYSTEMS", "keychainPlist"],
              "platform/desktop/install/env.ts": ["runnerPath"] },
     packages: ["electron", "node:child_process", "node:crypto", "node:events", "node:fs",
-               "node:net", "node:os", "node:path", "node:readline", "node:stream"],
+               "node:net", "node:os", "node:path", "node:stream"],
   },
   {
     // The device runner's bundle, by the workspace's esbuild, from its entry named by path;
@@ -307,8 +305,9 @@ export const LAYERS: readonly Layer[] = Object.freeze([
     files: ["platform/sandbox/runner/core/**", ...NOT_TESTS],
     may: ["platform/sandbox/runner/core/**", "platform/sandbox/runner/protocol.ts", ...CONTRACT,
           ...SOURCES, ...NOT_TESTS],
-    names: { "platform/sandbox/runner/protocol.ts": ["COMMAND", "COMMAND_MS", "StartDoc",
-                                                     "DocHook", "DocMcpServer"] },
+    names: { "platform/sandbox/runner/protocol.ts": ["COMMAND", "COMMAND_MS", "EXIT",
+                                                     "HookCommand", "StartDoc", "DocHook",
+                                                     "DocMcpServer"] },
     packages: ["node:child_process", "node:crypto", "node:fs", "node:http", "node:net",
                "node:path", "node:sqlite", "node:stream", "node:zlib"],
   },
@@ -321,8 +320,7 @@ export const LAYERS: readonly Layer[] = Object.freeze([
     may: ["platform/sandbox/runner/**",
           "!platform/sandbox/runner/{probes,route,door-probe,egress-probe}.ts", ...CONTRACT,
           ...SOURCES, ...NOT_TESTS],
-    packages: ["node:child_process", "node:fs", "node:net", "node:path", "node:readline",
-               "node:tls", "undici"],
+    packages: ["node:child_process", "node:fs", "node:net", "node:path", "node:tls", "undici"],
   },
   {
     // The plan names each sealed API's model from the gateway's own catalog, the one the
@@ -332,8 +330,7 @@ export const LAYERS: readonly Layer[] = Object.freeze([
     may: ["platform/sandbox/runner/**", "platform/gateway/src/catalog.ts", ...CONTRACT,
           ...SOURCES, ...NOT_TESTS],
     packages: ["node:child_process", "node:crypto", "node:dgram", "node:dns", "node:fs",
-               "node:http", "node:net", "node:path", "node:readline", "node:stream",
-               "node:tls"],
+               "node:http", "node:net", "node:path", "node:stream", "node:tls"],
   },
   {
     // E2B's client outside a Worker's runtime: the transport, the tools' calls and a
@@ -372,12 +369,14 @@ export const LAYERS: readonly Layer[] = Object.freeze([
     // owner to their records. The migration locks' kit names the Workers whose locks it runs,
     // from the contract and the wrangler module alone, which the deploy kit may already
     // import. A file at an earlier commit (`ci/history.ts`) is what its plan reads of the
-    // versions the stage serves.
+    // versions the stage serves. Its commands end as the runner's do, once their output is
+    // written (`runner-exit-drained.md`).
     name: "the deploy kit",
     files: ["platform/deploy/**", "!platform/deploy/guards/**",
             "!platform/deploy/vitest.config.ts", ...NOT_TESTS],
     may: ["platform/deploy/**", "!platform/deploy/guards/**", ...CONTRACT, ...SOURCES,
           "platform/sandbox/e2b/**", "platform/sandbox/template/pair.ts",
+          "platform/sandbox/runner/core/exit.ts",
           "platform/ci/{paths,wrangler,history}.ts", "platform/ci/kit/locks.ts",
           "platform/sandbox/runner/{protocol,speaks,runner-speaks}.json",
           ...NOT_TESTS],

@@ -111,8 +111,8 @@ import {
   placesAt, planProvider, served, servedRecord, signsIn, tierCovers,
 } from "../../sources/src/served";
 import {
-  definitionDirs, EVENTS_RACED, type Frame, FRAME_VERSION, QUIT_FRAME, readEvent, RUN_REFUSALS,
-  type RunRefusalCode, SESSION_ID, unfinishedAfter, VENDOR_LIMIT,
+  answerAfter, definitionDirs, EVENTS_RACED, type Frame, FRAME_VERSION, QUIT_FRAME, readEvent,
+  RUN_REFUSALS, type RunRefusalCode, SESSION_ID, VENDOR_LIMIT,
 } from "../../contract/src/run-events";
 import type { CliSpec, Sources } from "../../sources/src/schema";
 
@@ -129,7 +129,7 @@ import type { RunCapability } from "../../contract/src/capabilities";
 import { AUTHORITY_CHANGED, may, OWNER, type StandingGrant, type Stamped } from "./authority";
 import {
   CONVERSATIONS_KEPT, ERROR_BYTES, INPUT_BYTES, LEASE_TTL_S, MAX_LIST, PLACE_BYTES, QUEUE_BYTES,
-  QUEUE_ROWS, RESULT_BYTES, RUN_WAIT_MS,
+  QUEUE_ROWS, RESULT_BYTES, RUN_WAIT_MS, SCHEDULE_ERROR_CHARS,
 } from "../../contract/src/limits";
 import { type Candidate, type Plan, ranked, type Usable } from "./auto";
 import { pickable, type Ranking } from "../../sources/src/ranking";
@@ -910,8 +910,8 @@ type RunRow = {
   deferred: number;
   limited: number;
   /**
-   * 1 while its answer read last has no word from its engine that it finished
-   * (`unfinishedAfter`), as `result` is replaced by each answer read.
+   * 1 while its answer read last has no word from its engine that it finished, as `result`
+   * is replaced or continued by each answer read (`answerAfter`).
    */
   unfinished: number;
 };
@@ -1062,14 +1062,13 @@ function batch(row: RunRow, cli: CliSpec, frames: readonly PostedFrame[],
     } else if (read.session_id !== null && error === null) {
       error = SESSION_REFUSED;  // its frames still relayed; the id is never kept
     }
-    if (read.text !== null) {
-      const joined = read.text.accumulate && result !== null ? result + read.text.value
-        : read.text.value;
-      const kept = cut(joined, RESULT_BYTES);
-      result = kept.text;
-      resultCut = kept.cut || read.text.cut || (read.text.accumulate && resultCut);
-    }
-    unfinished = unfinishedAfter(unfinished, read);
+    const answer = answerAfter({ text: result, cut: resultCut, unfinished }, read);
+    // Measured to its bound only when a text was read: one that was not leaves it as it was.
+    const kept = answer.text === null || read.text === null ? null
+      : cut(answer.text, RESULT_BYTES);
+    result = kept === null ? answer.text : kept.text;
+    resultCut = answer.cut || kept?.cut === true;
+    unfinished = answer.unfinished;
     if (read.error !== null && error === null) {
       error = cut(read.error, ERROR_BYTES).text;
     }
@@ -3546,7 +3545,8 @@ export class Runs {
   /** In a unit: what came of a schedule's run: the run, or why it was refused. */
   ran(scheduleId: string, run: string | null, error: string | null): void {
     this.#sql.exec("UPDATE run_schedules SET last_run = coalesce(?, last_run), last_error = ? " +
-                     "WHERE id = ?", run, error === null ? null : error.slice(0, 256), scheduleId);
+                     "WHERE id = ?", run,
+                   error === null ? null : error.slice(0, SCHEDULE_ERROR_CHARS), scheduleId);
   }
 
   /** The latest reset `runId`'s vendor stated (`latest`), or null; undefined for no run. A read. */

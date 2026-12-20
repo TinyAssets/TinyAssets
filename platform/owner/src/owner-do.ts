@@ -187,6 +187,7 @@ import type { UnreadAnswers } from "../../contract/src/requests";
 import { pinned, refuseRestoring, restoreDoors, restoreNamespace, restoring } from "./restore";
 import { Sessions, sessionsDoors } from "./sessions";
 import { Signins, signinsDoors } from "./signins";
+import { boundRing, Outbox, outboxDoors } from "./outbox";
 import { packagesDoors } from "./packages";
 import { Starter, starterDoors } from "./starter";
 import { carried } from "./starter-package";
@@ -244,6 +245,9 @@ function notTaken(presented: BindingKind, takes: readonly BindingKind[], tier: b
   }
   if (takes.includes("visitor") && !takes.includes("account")) {
     return new Refusal("refused", VISITORS_ONLY);
+  }
+  if (presented === "postmaster" || takes.includes("postmaster")) {
+    return new Refusal("refused", POSTMASTER_ONLY);
   }
   if (presented === "import" || takes.includes("import")) {
     return new Refusal("refused",
@@ -316,6 +320,8 @@ const OUTSIDE_SESSION = "an outside client's call never carries the owner's sess
 const OWN_CALLERS = "the account answers its owner's own callers only";
 /** Any caller but another owner visiting, at a door only a visitor takes. */
 const VISITORS_ONLY = "only another owner, visiting through the postmaster, reads this door";
+/** The postmaster's binding at any door but the outbox's, and any other binding at those. */
+const POSTMASTER_ONLY = "only the postmaster reads and answers the outbox, and nothing else";
 export const OWN_CARD = "only an outside client files its own agent's registration";
 /** A sandbox token's binding at any door but its own, and any other binding at those. */
 export const SANDBOX_DOORS = "a sandbox's token reaches its own doors only";
@@ -412,6 +418,8 @@ interface Built {
   readonly tickets: Tickets;
   readonly inbound: Inbound;
   readonly erasure: Erasure;
+  /** The messages the owner's acts send another owner, through the postmaster. */
+  readonly outbox: Outbox;
   /** The runners' events posts held at once (`EVENTS_IN_FLIGHT`). */
   readonly posts: PostGate;
 }
@@ -438,8 +446,8 @@ const HANDLERS = Object.freeze({
   egress: egressDoors, erasure: erasureDoors,
   export: exportDoors, files: filesDoors, grants: grantsDoors, import: importDoors,
   inbound: inboundDoors, keys: keysDoors, ledger: ledgerDoors, notices: noticesDoors,
-  packages: packagesDoors, policy: policyDoors, registrations: registrationsDoors,
-  relay: relayDoors,
+  outbox: outboxDoors, packages: packagesDoors, policy: policyDoors,
+  registrations: registrationsDoors, relay: relayDoors,
   restore: restoreDoors, runs: runsDoors, "sandbox-time": sandboxTimeDoors,
   sessions: sessionsDoors, signins: signinsDoors, starter: starterDoors,
 }) satisfies { readonly [M in Module]: DoorsOf<M, Parts> };
@@ -548,6 +556,8 @@ export class OwnerDO extends DurableObject<OwnerEnv> implements OwnerDoors {
   readonly #tombstone: boolean;
   /** The owner's erasure (`erasure.ts`, `erase.ts`), begun at `ownerErase`. */
   readonly #erasure: Erasure;
+  /** The outbox (`outbox.ts`), ringing the postmaster bound to this owner (`boundRing`). */
+  readonly #outbox: Outbox;
   /**
    * The cutover's discard (`#discard`): null until this instance wiped its owner's database
    * for the import, then the namespace it deleted; from then on every door answers `busy`.
@@ -587,6 +597,8 @@ export class OwnerDO extends DurableObject<OwnerEnv> implements OwnerDoors {
     const owner = () => namedOwner(ctx.id);
     this.#ownerName = owner;
     const sandbox = boundSandbox(env.SANDBOX, ctx.id);
+    this.#outbox = new Outbox(storage, (act) => this.#door(act),
+                              boundRing(env.POSTMASTER, ctx.id));
     this.#sender = new Doorbell({
       ledger: this.#ledger, live: (client) => this.#grants.live(client), write,
       reads: (client) => this.#grants.reads(client, "read_collections"),
@@ -742,7 +754,7 @@ export class OwnerDO extends DurableObject<OwnerEnv> implements OwnerDoors {
       egress: this.#egress, runs: this.#runs, launcher: this.#launcher,
       relay: this.#relay, devices: this.#devices, link: this.#link, signins: this.#signins,
       tickets: this.#tickets,
-      inbound: this.#inbound, erasure: this.#erasure, posts: this.#posts,
+      inbound: this.#inbound, erasure: this.#erasure, outbox: this.#outbox, posts: this.#posts,
       env, storage, owner: () => this.#ownerName(), sandbox,
       door: <T>(act: () => T) => this.#door(act),
       quiet: <T>(act: () => T) => this.#quiet(act),
@@ -1217,6 +1229,7 @@ export class OwnerDO extends DurableObject<OwnerEnv> implements OwnerDoors {
                  route: this.#inbound.current(bindingId(route.binding), route.revision) };
       }
       case "reserved":
+      case "postmaster":
       case "import": {
         const { binding: given } = this.#bind(binding, row.caller, row);
         return bound(given, unaccounted(given.owner, given.caller));

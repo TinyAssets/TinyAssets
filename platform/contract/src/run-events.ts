@@ -11,10 +11,10 @@
  * as `event` until a record matches them.
  *
  * What an event changes durably is read here too, once, by the same matchers: the
- * conversation's session id (`init`), the run's result text (`final_text`, the last match,
- * or every match joined where the matcher says `accumulate`; of a list of blocks, its text
- * blocks' alone; cut, when the runner cut it to fit a frame, its `ta_cut`), whether the engine
- * said that answer finished (`finished`, `unfinishedAfter`), its first error,
+ * conversation's session id (`init`), the run's answer (`final_text`, of a list of blocks its
+ * text blocks' alone; cut, when the runner cut it to fit a frame, its `ta_cut`), whether the
+ * engine said that answer finished (`finished`; the two read together by `answerAfter`), its
+ * first error,
  * and whether the engine stopped at a tool call it deferred (`deferred`: Claude Code's
  * `defer`, the turn ended `tool_deferred`), which a resume of its session answers, and whether
  * the vendor refused it for its own rate limit, quota or billing (`vendor_limit`, ADR-034
@@ -22,21 +22,27 @@
  * and then retries it itself says so (`retry`), which withdraws that error: only a call it gave
  * up on fails the run.
  */
-import { RESET_LATEST_S } from "./limits.ts";
+import { RESET_LATEST_S, SESSION_ID_CHARS } from "./limits.ts";
 import { Refusal } from "./refusal.ts";
 
 /**
  * One event matcher, as a source record's `engine.events` holds it: an event whose fields at
- * `match` equal those values, and whose fields at `pattern` are text those regular
+ * `match` equal those values (null a field that is present and null, as Claude Code's main
+ * thread's `parent_tool_use_id`), and whose fields at `pattern` are text those regular
  * expressions find (case-insensitive: an engine that reports a limit only in prose), read at
  * `path`.
  */
 export interface EventMatcher {
-  readonly match: Readonly<Record<string, string | number | boolean>>;
+  readonly match: Readonly<Record<string, string | number | boolean | null>>;
   readonly pattern?: Readonly<Record<string, string>>;
   /** A dotted path into the event; empty for the event itself. */
   readonly path: string;
-  /** Every match's value is joined in order (a streamed text), not only the last. */
+  /**
+   * A match's value continues the answer before it while that answer is unfinished, with no
+   * `finished` word since it (`answerAfter`): a streamed text (Gemini's deltas), or a message
+   * its engine prints a block at a time and continues past its model's output cap (Claude
+   * Code's). Without it, each match is a new answer.
+   */
   readonly accumulate?: true;
 }
 
@@ -50,7 +56,7 @@ export interface EngineEvents {
   readonly tool_call: readonly EventMatcher[];
   /**
    * The engine's word that its answer finished: its turn's end, or its model's own stop. An
-   * answer read with none at or after it was cut short (`unfinishedAfter`): its model's
+   * answer read with none at or after it was cut short (`answerAfter`): its model's
    * output cap stopped it, or its CLI exited before its output drained.
    */
   readonly finished: readonly EventMatcher[];
@@ -232,25 +238,52 @@ function cutOf(event: unknown): string[] {
 }
 
 /**
- * Whether `event` was cut whole to its head (`ta_cut` at `""`, `fitted`) and a `final_text`
- * matcher may have met it: the head keeps the event's `type` alone, so a matcher may have met
- * it unless its own `type` is another. Its answer, if it was one, is lost.
+ * The longest string a matcher's `match` may name (the record check's bound), so the head of an
+ * event cut whole keeps whole every string one could equal (`fitted`'s `kept`).
  */
-function answerLost(events: EngineEvents, event: unknown): boolean {
-  // `cutOf` holds a key only of an object, so `event` is one before its `type` is read.
-  return cutOf(event).includes("") && events.final_text.some((matcher) =>
-    !Object.hasOwn(matcher.match, "type")
-      || matcher.match["type"] === (event as { type?: unknown }).type);
+export const MATCH_TEXT_MAX = 128;
+
+/**
+ * The dotted paths `events`' `final_text` matchers match on, but `type`, which every head
+ * keeps: an event cut whole to its head keeps its value at each (`fitted`'s `kept`), so it is
+ * read as an answer lost only where it could have been one (`answerLost`).
+ */
+export function answerFields(events: EngineEvents): string[] {
+  return [...new Set(events.final_text.flatMap((matcher) => Object.keys(matcher.match)))]
+    .filter((path) => path !== "type");
 }
 
 /**
- * A session id a conversation keeps and a resume hands back to its CLI: 1 to 256 printable
- * ASCII characters, no space (`conversations.session_id`'s CHECK); no `/` or `*`, which would
- * reach past its own files in the engine's store (`resume_paths`); no leading `-`, which the
- * CLI would read as a flag. The VM is untrusted, so the owner keeps no other, and the runner
- * resumes no other.
+ * Whether `event` was cut whole to its head (`ta_cut` at `""`, `fitted`) and a `final_text`
+ * matcher may have met it: its own `type` the head's, and its value at each other path its
+ * head's `kept` value there (`answerFields`), its `pattern` taken as met (the text it reads is
+ * cut). A head with no `kept` (an older runner's) keeps its `type` alone, so a matcher may have
+ * met it unless its own `type` is another. Its answer, if it was one, is lost.
  */
-export const SESSION_ID = /^(?!-)[!-)+-.0-~]{1,256}$/;
+function answerLost(events: EngineEvents, event: unknown): boolean {
+  if (!cutOf(event).includes("")) {
+    return false;
+  }
+  // `cutOf` holds a key only of an object, so `event` is one before its fields are read.
+  const { type, kept } = event as { type?: unknown; kept?: unknown };
+  const known = typeof kept === "object" && kept !== null && !Array.isArray(kept)
+    ? kept as Record<string, unknown> : null;
+  return events.final_text.some((matcher) => Object.entries(matcher.match).every(
+    ([path, value]) => path === "type" ? value === type
+      : known === null || (Object.hasOwn(known, path) && known[path] === value)));
+}
+
+/**
+ * A session id a conversation keeps and a resume hands back to its CLI: 1 to
+ * `SESSION_ID_CHARS` printable ASCII characters, no space (`conversations.session_id`'s
+ * CHECK); no `/` or `*`, which would reach past its own files in the engine's store
+ * (`resume_paths`); no leading `-`, which the CLI would read as a flag. The VM is untrusted,
+ * so the owner keeps no other: an event's id is read as it names it (`readEvent`), and the
+ * owner and the desktop's runner hold it to this shape. The sandbox's runner resumes by it
+ * unchecked, or refuses it where its resume goes through `resume_paths`; either way the owner
+ * refuses the run.
+ */
+export const SESSION_ID = new RegExp(`^(?!-)[!-)+-.0-~]{1,${SESSION_ID_CHARS}}$`);
 
 /** What one event is, by its record's matchers. */
 export interface Read {
@@ -299,8 +332,7 @@ export function readEvent(events: EngineEvents, event: unknown): Read {
   const lost = answerLost(events, event);
   return {
     kind,
-    session_id: typeof session === "string" && session.length > 0 && session.length <= 256
-      ? session : null,
+    session_id: typeof session === "string" && session.length > 0 ? session : null,
     text: lost ? { value: "", accumulate: false, cut: true } : text === null ? null
       : { value: text.text, accumulate: result?.accumulate === true,
           cut: cutUnder(event, text.from) },
@@ -314,12 +346,31 @@ export function readEvent(events: EngineEvents, event: unknown): Read {
 }
 
 /**
- * Whether a run's answer stands unfinished after `read`, from `unfinished` before it: an answer
- * read leaves it so, until the engine's word that it finished, in the same event or a later one
- * (its record's `finished`). The run and the route probe read an answer by it alike.
+ * A run's answer as its events read so far: its text (null, none yet), whether the runner cut
+ * any of it, and whether it stands unfinished, its engine's word that it finished not read since.
  */
-export function unfinishedAfter(unfinished: boolean, read: Read): boolean {
-  return !read.finished && (read.text !== null || unfinished);
+export interface Answer {
+  readonly text: string | null;
+  readonly cut: boolean;
+  readonly unfinished: boolean;
+}
+
+export const NO_ANSWER: Answer = Object.freeze({ text: null, cut: false, unfinished: false });
+
+/**
+ * The answer after `read`, from `before`. An answer read continues the one before when its
+ * matcher accumulates and that one is unfinished, else it is a new answer; it leaves the answer
+ * unfinished until the engine's word that it finished, in the same event or a later one (its
+ * record's `finished`). The run and the route probe read an answer by it alike.
+ */
+export function answerAfter(before: Answer, read: Read): Answer {
+  const unfinished = !read.finished && (read.text !== null || before.unfinished);
+  if (read.text === null) {
+    return { ...before, unfinished };
+  }
+  const continued = read.text.accumulate && before.unfinished;
+  return { text: continued ? `${before.text ?? ""}${read.text.value}` : read.text.value,
+           cut: read.text.cut || (continued && before.cut), unfinished };
 }
 
 /**

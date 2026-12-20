@@ -16,7 +16,9 @@ import {
 } from "../../contract/src/socket-shape";
 import { AGENT_DISABLED, AGENT_FILES, agentPath } from "../../contract/src/agent-definition";
 import { AGENT_CHANGED } from "../src/launch";
-import { ERROR_BYTES, INLINE_BYTES, LEASE_TTL_S, RUN_WAIT_MS } from "../../contract/src/limits";
+import {
+  ERROR_BYTES, GRANT_ID_CHARS, INLINE_BYTES, LEASE_TTL_S, RUN_WAIT_MS,
+} from "../../contract/src/limits";
 import { SAID_BESIDE } from "../src/notices";
 import { SIGNIN_REQUIRED } from "../../contract/src/sandbox";
 import { NO_CONVERSATION, RUN_ENDED, type RunReceipt, RUNS_KEPT } from "../src/runs";
@@ -31,7 +33,8 @@ import { eraseBegun, finished, wipedWhole } from "./erasure-support";
 import { gated, type Gated } from "./gateway-support";
 import { MCP, MUSE, signedIn, dm } from "./ledger-support";
 import {
-  ALL_SCOPES, answeredEnd, cancelled, defineAgent, hashed, keyPin, later, meteredFallback,
+  ALL_SCOPES, answeredEnd, cancelled, claudeAnswer, defineAgent, framed, hashed, keyPin, later,
+  meteredFallback,
   OPEN_RECORD, openRecord, ownerRun, recorder, runBinding, runnerBinding, runnerSandbox,
   sandboxOf, scripted, startOf, syncOf,
 } from "./runs-support";
@@ -528,7 +531,7 @@ describe("the runners' events posts", () => {
     // its settle's schedule sync is done, so the gate fills; a busy one posts again.
     const starts = await Promise.all(runs.map((run) => startOf(r.stub, run.run_id)));
     const bindings = starts.map((start) => runnerBinding(r, start));
-    const body = { frames: [{ seq: 1, at: 1, event: { type: "result", result: "done" } }],
+    const body = { frames: framed(claudeAnswer("done")),
                    end: { exit_code: 0 } };
     const busy = await r.in(async (instance) => {
       let refused = 0;
@@ -667,7 +670,7 @@ describe("a long run's receipt", () => {
       }
     });
     await r.stub.runEvents(runnerBinding(r, long.start), {
-      frames: [{ seq: 1, at: 1, event: { type: "result", result: "the long answer" } }],
+      frames: framed(claudeAnswer("the long answer")),
       end: { exit_code: 0 } });
     expect(await r.stub.agentStatus(r.bind(), { run_id: long.run.run_id }))
       .toMatchObject({ state: "succeeded", result: "the long answer" });
@@ -1098,6 +1101,24 @@ describe("cases no other test holds", () => {
       [CONVERSATION_HEADER]: run.conversation_id, [TICKET_HEADER]: hash } }));
     expect(refused.status).not.toBe(101);
     expect(await r.sql("SELECT COUNT(*) AS n FROM socket_tickets")).toEqual([{ n: 1 }]);
+  });
+
+  it("binds a ticket to a grant as wide as its row keeps it, and refuses a wider one at its " +
+     "mint and its sign-out alike", async () => {
+    const r = await gated();
+    const { run } = await ownerRun(r.stub, r.bind(), SIGNED_IN);
+    const under = (grant: string) =>
+      r.bind({ grant, expires_at: Math.floor(Date.now() / 1000) + 600 });
+    const widest = "g".repeat(GRANT_ID_CHARS);
+    await r.stub.socketTicket(under(widest), { conversation_id: run.conversation_id });
+    expect(await r.sql("SELECT grant_id FROM socket_tickets")).toEqual([{ grant_id: widest }]);
+    expect((await failure(() => r.stub.socketTicket(under(`${widest}g`),
+                                                    { conversation_id: run.conversation_id })))
+      .message).toBe("a socket ticket is bound to its token's grant and expiry");
+    expect((await failure(() => r.stub.socketsEnd(under(`${widest}g`)))).message)
+      .toBe("a grant id");
+    expect(await r.stub.socketsEnd(under(widest))).toEqual({ grant: widest, ended: true });
+    expect(await r.sql("SELECT COUNT(*) AS n FROM socket_tickets")).toEqual([{ n: 0 }]);
   });
 
 });

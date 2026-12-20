@@ -38,7 +38,30 @@ export const PUBLISHED_APPS = "apps.json";
 export interface StoreRule {
   readonly kind: "store";
   readonly tables: Readonly<Record<string, Use>> | "archive" | "drop";
+  /**
+   * Whose each row is, on a shared store whose rows are each one owner's (`owned`): each
+   * owner's rows of its archived table archived to them alone. Null on every other store,
+   * whose archive is the owner's whole.
+   */
+  readonly owner: RowOwner | null;
   readonly why: string;
+}
+
+/**
+ * Whose a shared store's row is: the actor its `column` names, read as the old stack charged
+ * it (`storage_accounting.py` `account_for_actor`): a principal is their own, and
+ * `universe:<id>` is the owner the old stack's ownership record named (`universe_owner.py`
+ * `owner_of`) when the row was written (`at`), as the move carried that record into their
+ * image. The platform's own rows are the ones whose `column` is `platform.actor` and whose
+ * `platform.column` is `platform.value`, dropped and counted. A row of a withheld owner (any
+ * erasure fact names them) is withheld as they are; any other is refused (`orphan_row`),
+ * never dropped unread.
+ */
+export interface RowOwner {
+  readonly column: string;
+  readonly at: string;
+  readonly platform: { readonly actor: string; readonly column: string;
+                       readonly value: string } | null;
 }
 
 /** An entry the import carries as the owner's files, every name below it walked. */
@@ -69,7 +92,18 @@ export interface EmptyRule {
   readonly why: string;
 }
 
-export type EntryRule = StoreRule | UserRule | DropRule | DirRule | EmptyRule;
+/**
+ * A folder the owner-box move emptied file by file (`_publish_cutover`): it may hold folders
+ * at any depth, never a file. The move moved or unlinked every file it could place and
+ * refused to run on any other (`unattributed_files`), so a file here was written since or
+ * is no file the move knew: refused (`unknown_entry`) and read on the host, never dropped.
+ */
+export interface HollowRule {
+  readonly kind: "hollow";
+  readonly why: string;
+}
+
+export type EntryRule = StoreRule | UserRule | DropRule | DirRule | EmptyRule | HollowRule;
 export type Level = Readonly<Record<string, EntryRule>>;
 
 /** Each name in each group with that group's use; a name in two groups is refused. */
@@ -104,11 +138,15 @@ function named(names: string, rule: EntryRule): (readonly [string, EntryRule])[]
 }
 
 const store = (tables: StoreRule["tables"], why: string): StoreRule =>
-  Object.freeze({ kind: "store", tables, why });
+  Object.freeze({ kind: "store", tables, owner: null, why });
+/** A shared store's `table` whose rows are each an owner's (`RowOwner`): theirs alone. */
+const owned = (table: string, owner: RowOwner, why: string): StoreRule =>
+  Object.freeze({ kind: "store", tables: uses({ archive: table }), owner, why });
 const user = (why: string): UserRule => Object.freeze({ kind: "user", why });
 const drop = (why: string): DropRule => Object.freeze({ kind: "drop", why });
 const dir = (entries: Level, why: string): DirRule => Object.freeze({ kind: "dir", entries, why });
 const empty = (why: string): EmptyRule => Object.freeze({ kind: "empty", why });
+const hollow = (why: string): HollowRule => Object.freeze({ kind: "hollow", why });
 
 /**
  * `account_deletion.py`'s two folders. Nothing writes them today (account deletion runs
@@ -124,6 +162,53 @@ const UNFINISHED_ERASURE = empty("an account deletion earlier code left unfinish
 const CREDENTIALS = "credentials and sign-ins: every owner connects again (research §2)";
 const RUNTIME = "the platform's own runtime state, locks and receipts";
 const MEMORY = "the owner's memory and history: kept verbatim (research §2)";
+
+/**
+ * The data root's runtime names whose every file the owner-box move regenerated or dropped
+ * (`box_layout_migration.py` `_census_files`: `regenerated`, `dropped_roots`): platform
+ * locks, liveness, staging and pointers, dropped whole at the image root and at the shared
+ * root, the data root before the move, which left their folders there (`SHARED`).
+ */
+const MOVE_REGENERATED = ".runtime .workspace-staging .custody.lock .agent-turn-runners " +
+  ".consumer_liveness .owner_tree .universe-tool-slots .outbound-proxy .run-execution-locks " +
+  ".run-file-operation-locks .delivery-locks .workspace-family-locks .run_recovery.lock " +
+  ".run_recovery.lock.pid .ui-preview.lock .deploy-pending.json .runtime_status.json " +
+  ".worker_supervisor.json .engine_mcp_http_routes.json .scoped-reset.barrier scratch " +
+  ".active_universe activity.log activity.log.1";
+
+/**
+ * The data root's other runtime names (`storage_accounting.py` `ROOT_ENTRIES`), dropped
+ * whole at the image root, the owner box's data root (`owner_runtime.py`). At the shared
+ * root the move placed what they held file by file, and refused what it could not, so
+ * there they are ruled one by one (`SHARED_OWN`) or refused.
+ */
+const DATA_ROOT_RUNTIME = `${MOVE_REGENERATED} .owner-boxd .scoped-reset-journal ` +
+  ".scoped-reset-staging .locks .layout.json .layout.lock .executors .node_registry.json " +
+  "ledger.json .cutover-shared";
+
+/** The outbound connections' ledger (`ConnectionLedger`): connections, grants, the vault. */
+const OUTBOUND = store("drop", CREDENTIALS);
+
+/**
+ * The legacy domain stores (`storage_accounting.py` `ROOT_ENTRIES`: "legacy single-tenant
+ * domain store"), a universe's own: at the image root, where the single-tenant data root was
+ * the universe, and at a center's top, a universe's folder (`api/universe.py` reads
+ * `<udir>/story.db` and `<udir>/knowledge.db`, `api/status.py` `<udir>/checkpoints.db`,
+ * `storage/__init__.py` `_SUBSYSTEM_PATHS`). Run checkpoints drop (LangGraph's own, as
+ * `.langgraph_runs.db`); the rest is what the owner's agent learned and wrote, archived.
+ */
+const LEGACY_DOMAIN: (readonly [string, EntryRule])[] = [
+  ["checkpoints.db", store("drop", "run checkpoints")],
+  ...named("episodic.db promises.db temporal.db versions.db draft_versions.db knowledge.db " +
+           "story.db", store("archive", MEMORY)),
+];
+
+/**
+ * The owner's legacy rules (`storage_accounting.py`: "untouched legacy rule source"), at a
+ * center's top (`command_center_layout.py` `PLATFORM_DB_NAMES`) and in its sessions folder
+ * (`agent_activities.py`: `.agent-sessions/<universe>/`, "beside `rules.db`").
+ */
+const LEGACY_RULES = store("archive", "the owner's legacy rules, kept to read");
 
 /**
  * The main store's tables (`storage/schema.py` `STORES` and every module that opens
@@ -191,9 +276,12 @@ const RUNS = store(uses({
   archive: "branch_versions branch_schedules branch_subscriptions teammate_messages handoff " +
            "handoff_transition outcome_event outcome_evidence outcome_evidence_transition " +
            "outcome_artifact outcome_artifact_source attribution_credit attribution_edge " +
-           "conformance_pack handoff_artifacts",
+           "conformance_pack handoff_artifacts " +
+           // Each upload's name, type, digest and size, beside the upload the image's custody
+           // carries (`IMAGE_CUSTODY`): what says which `<file_id>.body` is which file.
+           "run_file_objects",
   drop: "runs run_events run_cancels run_terminal_outbox run_judgments run_receipts " +
-        "run_file_operations run_file_allocations run_file_objects run_file_bindings " +
+        "run_file_operations run_file_allocations run_file_bindings " +
         "run_file_cleanup run_input_admissions run_lineage run_child_attachments " +
         "node_edit_audit branch_versions_migrations workspace_push_intents " +
         "scheduler_delivered_events contribution_events conversation_run_admissions " +
@@ -239,8 +327,16 @@ export const ACCOUNT: Level = level([
   [".deleted", drop("an erased owner's marker: the census counts it")],
 ]);
 
-/** The shared volume's root: the router's and the broker's stores, never an owner's files. */
-export const SHARED: Level = level([
+/**
+ * The shared volume's root: the router's and the broker's stores, never an owner's files.
+ * Before the owner-box move it was the data root. The move took each owner's entries into
+ * their image and unlinked, file by file, what it dropped or regenerated, but left the
+ * folders that held them, and kept the commons' entries where they were
+ * (`box_layout_migration.py` `_census_files` `classify`, `_publish_cutover`: only each
+ * center's own folders, `runs`, `.boxhost`, the credential vaults and the CLI homes are
+ * removed whole), so the data root's own names sit here too.
+ */
+const SHARED_OWN: Level = level([
   [".broker", dir(level([
     ["state", dir(BROKER_STATE, "the broker's fleet state")],
     ["plans.db", store(uses({ carry: "plans", drop: "checkout_settlements" }),
@@ -250,7 +346,11 @@ export const SHARED: Level = level([
       drop: "llm_credential_deposit_owners llm_credential_custody " +
             "llm_credential_deposit_commits llm_credential_refresh_state box_model_sources",
     }), "erasure tombstones carry where their principal is known; credential custody drops")],
-    ["outbound.db", store("drop", CREDENTIALS)],
+    ["outbound.db", OUTBOUND],
+    // `outbound_connections.py` `broker_dispatch_config`: `.outbound-proxy/<grant digest>/`,
+    // each grant's egress proxy runtime and its `audit.jsonl`, beside the ledger.
+    [".outbound-proxy", drop("each outbound grant's egress proxy state and audit: its grant " +
+                             "drops with the ledger's credentials")],
     ["inbound-installations.db", store("drop", "shared-app installs are made again")],
     ["mcp-events.db", store("drop", "event subscriptions are made again by each client")],
     ["accounts", drop("each owner's own stores, read by `ACCOUNT`")],
@@ -291,7 +391,37 @@ export const SHARED: Level = level([
     [".tinyassets.db", store("drop", "the commons' published definitions: there is no " +
                                      "commons now (their links: `untangle/s6-listings`)")],
     ["published_previews", drop("the commons' cached listing pictures (`public_run.py`)")],
+    // The move's copies of what was published (`_build_databases`, `_database_target`): the
+    // public rows of each table its census placed `published`.
+    [".command-center-packages", drop("the commons' copy of the packages' published blobs and " +
+                                      "versions: published blobs drop with the commons, as " +
+                                      "each image's `packages.db` tables and `blobs` do")],
+    [".runs.db", owned("branch_versions", {
+      // `branch_versions.py` `publish_branch_version`: the version is charged to its publisher.
+      column: "publisher",
+      at: "published_at",
+      // `selector_dispatch.py`: the platform's default selector, which it publishes itself.
+      platform: { actor: "platform", column: "branch_def_id",
+                  value: "platform_default_selector_v1_20260521" },
+    }, "the public versions of each owner's branches, the commons' copy alone: archived to " +
+       "their publisher, as the versions in their image's `.runs.db` are")],
   ]), "the router-readable copies of what owners published (`storage_accounting.py`)")],
+  [".agent-sessions", hollow("what the move left of each center's sessions once it took them " +
+                             "into the owner's image (`_build_cutover`): their folders")],
+  [".universe-sidecars", hollow("what the move left of each center's sockets and consents " +
+                                "once it took them into the owner's image: their folders")],
+  // `.executors/<id>/.codex/config.toml` dropped as CLI state, `.platform`'s agent homes,
+  // credential vaults and refresh locks dropped or removed (`classify`, `_remove_tree`).
+  [".executors", hollow("the retired executors' folders, their CLI settings unlinked")],
+  [".platform", hollow("the old platform folder, its agent homes and vaults removed")],
+  // `classify`: the blob root's lock regenerated, each upload (`<id>.body`) moved to its
+  // owner's image or unlinked; nothing else written there was the move's to place.
+  [".run-file-custody", dir(level([
+    [".blob-root.lock", drop("the blob root's lock (`blob_proof.py`), regenerated")],
+  ]), "the run-file uploads' custody: each upload taken into its owner's image")],
+  [".command-center-packages", drop("the published blobs the move kept in place (`classify`: " +
+                                    "`published`): they drop with the commons, as each " +
+                                    "image's `blobs` do")],
 ], named(".auth.db .hosted-model-auth.db", store("drop", CREDENTIALS)),
    named(".inbound-routing.sqlite3 .remote-ta-receipts.sqlite3 metering.db",
          store("drop", RUNTIME)),
@@ -303,6 +433,10 @@ export const SHARED: Level = level([
          ".platform-recovery.json platform-expected-instance.json release-state.json " +
          ".billing_webhook_verified.json .custody.lock .deploy-pending.json", drop(RUNTIME)),
    named(".deleting .account-deletions", UNFINISHED_ERASURE));
+
+/** The shared root: its own entries, and the move's regenerated names it rules no other way. */
+export const SHARED: Level = level(Object.entries(SHARED_OWN), named(MOVE_REGENERATED,
+  drop(RUNTIME)).filter(([name]) => !Object.hasOwn(SHARED_OWN, name)));
 
 // ---------------------------------------------------------------------------------------
 // The owner's volume image
@@ -337,7 +471,7 @@ const ROOT_STORES: (readonly [string, EntryRule])[] = [
   [".storage_accounting.db", store("drop", "the old quota ledger")],
   [".owner_devices.db", store("drop", "the app registers again")],
   [".outside-client-authority.sqlite3", store("drop", "outside clients are made again")],
-  ["checkpoints.db", store("drop", "run checkpoints")],
+  ...LEGACY_DOMAIN,
   [".command-center-packages", dir(level([
     ["packages.db", store(uses({
       archive: "pins extension_activations extension_bindings extension_revisions",
@@ -351,8 +485,7 @@ const ROOT_STORES: (readonly [string, EntryRule])[] = [
   ...named(".owner_leases.db wiki_trigger_attempts.db .node_eval.db " +
            ".external_write_receipts.db .idempotency.db .universe_seats.db",
            store("drop", RUNTIME)),
-  ...named(".project_memory.db daemon_brain.db episodic.db promises.db temporal.db " +
-           "versions.db draft_versions.db knowledge.db story.db", store("archive", MEMORY)),
+  ...named(".project_memory.db daemon_brain.db", store("archive", MEMORY)),
 ];
 
 /** A center's harness sessions (`.agent-sessions/<center>/`). */
@@ -361,6 +494,7 @@ export const SESSIONS: Level = level([
   ["agent-activities.db", store("drop", "the agent's activity feed")],
   ["steering.db", store("drop", "mid-turn messages, emptied at every turn's end")],
   ["activity.db", store("drop", "the live view's recent tool calls")],
+  ["rules.db", LEGACY_RULES],
   ["owner-control.lock", drop("the lock every owner-control write takes, never removed " +
                               "(`owner_control.py`): empty")],
   ["request-continuation.lock", drop("the bound answers' wake sweep's lock " +
@@ -377,8 +511,24 @@ export const SESSIONS: Level = level([
  */
 const BOX_HOME = ".cache .config .local .npm .npmrc .gitconfig .git-credentials .pki";
 
+/**
+ * The owner box's run-file custody (`run_file_capture.py` `_physical_store`, `blob_proof.py`):
+ * each upload or captured file as `<file_id>.body`, which the move took into its owner's
+ * image (`blob_targets`), carried verbatim (Fact 9; minted, `MINTED_IN`), beside the store's
+ * own lock, index and interrupted writes. Its record is `run_file_objects` (`RUNS`).
+ */
+const IMAGE_CUSTODY: Level = level([
+  [".blob-root.lock", drop("the blob store's lock (`blob_proof.py` `_LOCK_NAME`)")],
+  [".blob-index.json", drop("the blob store's index of paths and digests " +
+                            "(`_INDEX_NAME`), which `run_file_objects` keeps")],
+]);
+
 /** The image root: its own entries and stores; each center is matched by name (`CENTER`). */
 export const ROOT: Level = level(ROOT_STORES, [
+  [".run-file-custody", dir(IMAGE_CUSTODY, "the owner's uploads, each carried as theirs")],
+  // No code of the box writes it, and the move sent none of its files to an owner
+  // (`classify`: agent homes and vault files dropped, any other refused).
+  [".platform", hollow("the old platform folder: no file of the owner's is there")],
   [".agent-home", drop("the engine CLIs' HOME: sign-ins and caches (research §2)")],
   [".agents", drop("the rollback engine's log (`rollback.py` `_append_rollback_log`: " +
                    "`<data root>/.agents/rollback.log`): run internals, as branches drop")],
@@ -399,15 +549,7 @@ export const ROOT: Level = level(ROOT_STORES, [
    named(".deleting .account-deletions", UNFINISHED_ERASURE),
    named(BOX_HOME, drop("the box's tools' HOME (`BOX_HOME`): caches, settings and sign-ins, " +
                         "as the engine CLIs' (`.agent-home`)")),
-   named(".owner-boxd .runtime .workspace-staging .agent-turn-runners .consumer_liveness " +
-         ".owner_tree .universe-tool-slots .outbound-proxy .run-execution-locks " +
-         ".run-file-operation-locks .delivery-locks .workspace-family-locks " +
-         ".run_recovery.lock .run_recovery.lock.pid .ui-preview.lock .deploy-pending.json " +
-         ".runtime_status.json .worker_supervisor.json .engine_mcp_http_routes.json " +
-         ".scoped-reset.barrier .scoped-reset-journal .scoped-reset-staging .locks " +
-         ".layout.json .layout.lock .custody.lock .run-file-custody .executors " +
-         ".node_registry.json .active_universe ledger.json scratch activity.log " +
-         "activity.log.1 .platform .cutover-shared", drop(RUNTIME)));
+   named(DATA_ROOT_RUNTIME, drop(RUNTIME)));
 
 // ---------------------------------------------------------------------------------------
 // A command center (`command_center_layout.classify`)
@@ -452,7 +594,7 @@ export const CENTER: Level = level(
     [".usage_ledger.db", store("drop", "the old usage ledger")],
     [".authoring.db", store("archive", "drafts and their versions: " + MEMORY)],
     [".effector_consents.db", store("drop", "old consents: the new policy decides")],
-    ["rules.db", store("archive", "the owner's legacy rules, kept to read")],
+    ["rules.db", LEGACY_RULES],
     ["steering.db", store("drop", "mid-turn messages, emptied at every turn's end")],
     // A center's own main and runs stores (`conversation_custody.py`, research §1: a
     // center's stores sit at its top), and their checkpoints.
@@ -460,6 +602,11 @@ export const CENTER: Level = level(
     [".runs.db", RUNS],
     [".langgraph_runs.db", store("drop", "run checkpoints (LangGraph's own tables)")],
     [".remote-ta-receipts.sqlite3", store("drop", "a remote box's call receipts for retries")],
+    ...LEGACY_DOMAIN,
+    // The ledger's file name at a center's top. `ConnectionLedger` opens the path its caller
+    // gives, and older callers gave `<base>/outbound.db`; which one gave a center is not
+    // pinned. Its rows are the ledger's grants and vault, so it drops as the broker's does.
+    ["outbound.db", OUTBOUND],
     [".lock", drop("the center's own lock (`UNIVERSE_ENTRIES`)")],
     ...named("Activities.error.txt Activities.md Activities.tools.json",
              user("what the activities' conversion wrote the owner " +
@@ -481,6 +628,15 @@ export const CENTER: Level = level(
         store("drop", RUNTIME)),
 );
 
+/** Python's temporary names' minted part (`tempfile._RandomNameSequence`): eight of these. */
+export const PYTHON_TEMPORARY = "[a-z0-9_]{8}";
+
+/** The names `tempfile.mkstemp(prefix=..., suffix=...)` makes, and no other. */
+function mkstemp(prefix: string, suffix = ""): RegExp {
+  const literal = (text: string) => text.replace(/[.*+?^${}()|[\]\\-]/g, "\\$&");
+  return new RegExp(`^${literal(prefix)}${PYTHON_TEMPORARY}${literal(suffix)}$`);
+}
+
 /**
  * The names a level's own code mints, each family by its exact pattern (the minted part's
  * own grammar), never a looser one.
@@ -494,12 +650,35 @@ const MINTED_IN: ReadonlyMap<Level, readonly (readonly [RegExp, EntryRule])[]> =
     // only readers of these remain: records earlier code left.
     [/^[0-9a-f]{32}\.json$/, drop("which engine session a thread resumed: an engine's " +
                                   "session is never carried (Fact 8)")],
+    // `agent_sessions.save`, until `cea945a5f`: `mkstemp(prefix=".record-", suffix=".tmp")`
+    // beside the records, then renamed over one; a stop between the two leaves it.
+    [mkstemp(".record-", ".tmp"), drop("a session record's write a stop cut short: a " +
+                                       "temporary of what drops")],
+  ]],
+  [SHARED, [
+    // `cutover_control.py` `_write`: `mkstemp(prefix=".cutover-")` beside
+    // `.ordinary-admission.json`; `restore_recovery.py` `write_layout`:
+    // `mkstemp(prefix=".platform-layout-")` beside `.layout.json`. Both records drop.
+    [mkstemp(".cutover-"), drop("the admission record's write a stop cut short: a temporary " +
+                                "of what drops")],
+    [mkstemp(".platform-layout-"), drop("the layout record's write a stop cut short: a " +
+                                        "temporary of what drops")],
+  ]],
+  [BROKER_STATE, [
+    // `broker/fence.py`: `mkstemp(prefix=".fence.")` beside `fence.json`, which drops.
+    [mkstemp(".fence."), drop("the fence's write a stop cut short: a temporary of what drops")],
+  ]],
+  [IMAGE_CUSTODY, [
+    // `run_files.py` `_ID` (`uuid4().hex`) and `run_file_capture.py`: `<file_id>.body`.
+    [/^[0-9a-f]{32}\.body$/, user("an upload or captured file, verbatim (Fact 9)")],
+    // `blob_proof.py`: `_TEMP_PREFIX` and `secrets.token_hex(16)`, a write a stop cut short.
+    [/^\.blob-tmp-[0-9a-f]{32}$/, drop("a blob write a stop cut short: never published")],
   ]],
   [CENTER, [
     // `providers/definition.py` `_write`: `mkstemp(prefix=".provdef-", suffix=".json.tmp")`
-    // beside `provider_definitions.json`, its eight characters Python's temporary names'.
-    [/^\.provdef-[a-z0-9_]{8}\.json\.tmp$/, drop("the provider definitions' write a stop cut " +
-                                                 "short: a temporary of what drops")],
+    // beside `provider_definitions.json`.
+    [mkstemp(".provdef-", ".json.tmp"), drop("the provider definitions' write a stop cut " +
+                                             "short: a temporary of what drops")],
   ]],
 ]);
 
@@ -589,26 +768,36 @@ const stemOf = (name: string): string => {
 };
 
 /**
+ * A name made from one of the platform's (`fromPlatform`): that name, or the stem the `stem`
+ * row built on, and what follows it (empty when the name is the platform's own), any leading
+ * dot read off first.
+ */
+export interface Derived {
+  readonly base: string;
+  readonly suffix: string;
+}
+
+/**
  * Whether `name` is a name `holds` takes, or made from one: read with and without each leading
  * dot (`DERIVED.dot`), it is a stem in `stems`, then `.` and the `stem` row (`DERIVED.stem`),
  * or it begins with a name holding a `.`, then `.` or `-`, where that name is one `holds`
  * takes or one the `stem` row makes (an episodic backup's `-journal`). The one derivation
  * every test of a platform name goes through, and closed under itself: a prefix of a prefix
  * is a prefix of the name, every leading dot is read off before the other rows, and the
- * `stem` row is closed under its own shapes.
+ * `stem` row is closed under its own shapes. What it found, or null.
  */
 function fromPlatform(name: string, holds: (base: string) => boolean,
-                      stems: ReadonlySet<string>): boolean {
+                      stems: ReadonlySet<string>): Derived | null {
   if (holds(name)) {
-    return true;
+    return { base: name, suffix: "" };
   }
-  const stemmed = (form: string): boolean => {
+  const stemIn = (form: string): string | null => {
     for (let end = form.indexOf(".", 1); end > 0; end = form.indexOf(".", end + 1)) {
       if (stems.has(form.slice(0, end)) && DERIVED.stem.test(form.slice(end + 1))) {
-        return true;
+        return form.slice(0, end);
       }
     }
-    return false;
+    return null;
   };
   const forms = [name];
   for (let form = DERIVED.dot.exec(name)?.[1]; form !== undefined;
@@ -618,16 +807,22 @@ function fromPlatform(name: string, holds: (base: string) => boolean,
   for (const form of forms) {
     for (let end = 1; end < form.length; end++) {
       const base = form.slice(0, end);
-      if ((form[end] === "." || form[end] === "-") && base.includes(".")
-          && (holds(base) || stemmed(base))) {
-        return true;
+      if ((form[end] === "." || form[end] === "-") && base.includes(".")) {
+        if (holds(base)) {
+          return { base, suffix: form.slice(end) };
+        }
+        const stem = stemIn(base);
+        if (stem !== null) {
+          return { base: stem, suffix: form.slice(stem.length) };
+        }
       }
     }
-    if (stemmed(form)) {
-      return true;
+    const stem = stemIn(form);
+    if (stem !== null) {
+      return { base: stem, suffix: form.slice(stem.length) };
     }
   }
-  return false;
+  return null;
 }
 
 /** The stems of the names a level's rules give the platform (`fromPlatform`), once each. */
@@ -651,19 +846,39 @@ function stemsAt(at: Level): ReadonlySet<string> {
 export function platformNamed(at: Level, name: string): boolean {
   const rule = ruleOf(at, name);
   return rule !== null ? platforms(rule)
-    : fromPlatform(name, (base) => platforms(ruleOf(at, base)), stemsAt(at));
+    : fromPlatform(name, (base) => platforms(ruleOf(at, base)), stemsAt(at)) !== null;
 }
 
-/** Every name the platform's own rules give, at every level and in every folder one walks. */
-function namesOf(at: Level): string[] {
+const LEVELS: readonly Level[] = [SHARED, ACCOUNT, ROOT, CENTER, SESSIONS];
+
+/** Each rule of every level, by its name, and of every folder one walks. */
+function rulesOf(at: Level): (readonly [string, EntryRule])[] {
   return Object.entries(at).flatMap(([name, rule]) => [
-    ...platforms(rule) ? [name] : [],
-    ...rule.kind === "dir" ? namesOf(rule.entries) : [],
+    [name, rule] as const, ...rule.kind === "dir" ? rulesOf(rule.entries) : [],
   ]);
 }
+const RULES = LEVELS.flatMap(rulesOf);
+/** Every name the platform's own rules give, at every level and in every folder one walks. */
 const PUBLISHED_NAMES: ReadonlySet<string> =
-  new Set([SHARED, ACCOUNT, ROOT, CENTER, SESSIONS].flatMap(namesOf));
+  new Set(RULES.flatMap(([name, rule]) => platforms(rule) ? [name] : []));
 const PUBLISHED_STEMS: ReadonlySet<string> = new Set([...PUBLISHED_NAMES].map(stemOf));
+/** Every name a `user` rule gives somewhere and no platform rule gives anywhere. */
+const OWNER_RULED: ReadonlySet<string> =
+  new Set(RULES.flatMap(([name, rule]) => platforms(rule) || PUBLISHED_NAMES.has(name) ? []
+    : [name]));
+
+/**
+ * Whether `name` is one only a `user` rule gives, at some level: a name an owner or their agent
+ * may have chosen, so what the census prints says that much of it and never the name.
+ */
+export function ownerRuled(name: string): boolean {
+  return OWNER_RULED.has(name);
+}
+
+/** Every store a rule names with a rule for each table, by its name. */
+export const TABLED_STORES: readonly (readonly [string, ReadonlySet<string>])[] = Object.freeze(
+  RULES.flatMap(([name, rule]) => rule.kind === "store" && typeof rule.tables !== "string"
+    ? [[name, new Set(Object.keys(rule.tables))] as const] : []));
 
 /**
  * Whether a rule for the platform's own entries (any but `user`, whose names are the ones an
@@ -696,9 +911,18 @@ const OWNED_AT: ReadonlySet<Level> = new Set([ROOT, CENTER]);
  * erasure's read) is not misled.
  */
 export function ownerNamed(at: Level, name: string): UserRule | null {
-  return OWNED_AT.has(at) && ruleOf(at, name) === null
-    && !fromPlatform(name, (base) => published(base) || platforms(ruleOf(at, base)),
-                     PUBLISHED_STEMS) ? OWNER_NAMED : null;
+  return OWNED_AT.has(at) && ruleOf(at, name) === null && madeFrom(at, name) === null
+    ? OWNER_NAMED : null;
+}
+
+/**
+ * The platform name `name` is made from (`fromPlatform`): one a platform rule gives anywhere
+ * (`published`), or one `at`'s own rules give the platform (null: a folder no level's rules
+ * hold, a `hollow` one's), or null.
+ */
+export function madeFrom(at: Level | null, name: string): Derived | null {
+  return fromPlatform(name, (base) => published(base)
+    || (at !== null && platforms(ruleOf(at, base))), PUBLISHED_STEMS);
 }
 
 /** A table's use under `rule`, or `null` when the rule names no such table. */

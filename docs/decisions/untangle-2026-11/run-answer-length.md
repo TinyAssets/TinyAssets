@@ -5,12 +5,12 @@ stopped, or a stream cut before its end, still settled `succeeded` with the head
 branch fails such a run `unfinished`, from a word each engine's record names as data. Which
 engines' cap stops now fail: pi's (`length`, newly), Codex's (its error matcher, as before),
 Claude Code's once its continuations are spent (its error matcher, as before), and Gemini's
-when it gave no text (its error, as before). A cut stream fails for every engine. Two still
-settle `succeeded` with part of the answer, both owed below: Claude Code's, when a
-continuation after `max_tokens` ends the turn, with its last segment alone, the answer's
-start lost (`untangle/claude-cap-continuation`); and Gemini's cap stop after text, with its
-head, since its CLI prints no sign of it but in its telemetry file
-(`untangle/gemini-cap-signal`).
+when it gave no text (its error, as before). A cut stream fails for every engine. Two settled
+`succeeded` with part of the answer: Claude Code's, when a continuation after
+`max_tokens` ended the turn, with its last segment alone, the answer's start lost (since
+fixed in `untangle/claude-cap-continuation`); and Gemini's cap stop after text, with its
+head, which still does (owed, `untangle/gemini-cap-signal`), since its CLI prints no sign
+of it but in its telemetry file.
 
 ## Found
 
@@ -31,7 +31,8 @@ head, since its CLI prints no sign of it but in its telemetry file
   `error: "max_output_tokens"` and a `result` with `is_error: true`, `api_error:
   "max_output_tokens"`, `terminal_reason: "api_error"`, and exits 1: the record's error
   matcher already fails it. When a continuation ends the turn, `result` holds only the last
-  message's text (`is_error: false`): the answer's head is lost from it (owed below).
+  message's text (`is_error: false`): the answer's head is lost from it (built in
+  `untangle/claude-cap-continuation`, below).
 - **Codex 0.166.0** (tag `rust-v0.166.0`): `response.incomplete` for any reason but
   `interrupted` raises "Incomplete response returned, reason: max_output_tokens"
   (`codex-rs/codex-api/src/sse/responses.rs` 451-482, `codex-rs/protocol/src/error.rs`
@@ -60,10 +61,12 @@ head, since its CLI prints no sign of it but in its telemetry file
   drops what is queued: 65536 of 1048577 bytes arrived on local Node 22, all of them with
   `process.exitCode`. Gemini ends by `runExitCleanup(); process.exit(0)`
   (`packages/cli/src/gemini.tsx` 1000-1002): with a reader 3 s behind, 913830 of 2244288
-  bytes arrived, the last line cut, no `result`, exit 0, which main settles `succeeded` with
-  the head. pi drains (`flushRawStdout`, `process.exitCode`); Claude Code drained all
+  bytes arrived, the last line cut, no `result`, exit 0, which main then settled `succeeded`
+  with the head. pi drains (`flushRawStdout`, `process.exitCode`); Claude Code drained all
   1311638 bytes with a reader 3 s behind; Codex prints each line with `println!`. The runner
-  and the route probe read stdout to its `close` (`sandbox/runner/spawn.ts` 36-56).
+  and the route probe read stdout to its `close` (`sandbox/runner/core/spawn.ts`
+  `spawnBounded`), until `untangle/cli-stdout-file` gave each CLI's stdout a file they
+  follow (`core/follow.ts`).
 
 ## Decided
 
@@ -71,7 +74,7 @@ head, since its CLI prints no sign of it but in its telemetry file
    gains `finished` (Direction 2: the engines' differences are data): Claude Code's and
    Gemini's `result`, Codex's `turn.completed`, pi's assistant `message_end` with `stopReason`
    `stop` or `toolUse`. `sources/src/check.ts` refuses a record with none.
-2. **One rule, `unfinishedAfter`** (`contract/src/run-events.ts`): an answer read leaves a run
+2. **One rule, `answerAfter`** (`contract/src/run-events.ts`): an answer read leaves a run
    unfinished until a finished word at or after it, in the same event or a later batch. The
    run's settle (`owner/src/runs.ts` `batch`, `ending`) and the route probe
    (`sandbox/runner/probes.ts`) read an answer by it alike. Matching the error words instead
@@ -103,12 +106,18 @@ Each was applied alone against the owner runs tests and the sources guards
 
 ## Owed
 
-- [ ] Claude Code's continued answer: when a continuation after `max_tokens` ends the turn,
+- [x] ~~Claude Code's continued answer: when a continuation after `max_tokens` ends the turn,
   its `result` holds only the last segment, so a run keeps the answer's tail alone; read the
-  assistant messages' text instead, researched first (`untangle/claude-cap-continuation`).
-- [ ] Gemini's dropped tail now fails `unfinished` instead of succeeding with its head; keep
+  assistant messages' text instead, researched first (`untangle/claude-cap-continuation`).~~
+  Built in `untangle/claude-cap-continuation` (`claude-cap-continuation.md`): its answer is
+  its main thread's assistant text, continued while unfinished (`answerAfter`), its replies'
+  own stops `finished` words. Its `result` held its last message's last block, so a final
+  message of several text blocks lost all but its last too, now kept.
+- [x] ~~Gemini's dropped tail now fails `unfinished` instead of succeeding with its head; keep
   the whole answer by giving each CLI's stdout a file the runner follows, which Node writes
-  synchronously (the Node note above), researched first (`untangle/cli-stdout-file`).
+  synchronously (the Node note above), researched first (`untangle/cli-stdout-file`).~~
+  Done in `untangle/cli-stdout-file`: every engine's CLI, at every place, writes its stdout to
+  a file the runner follows (`cli-stdout-file.md`).
 - [ ] Gemini's cap stop after text still settles `succeeded` with its head (Fact 8): read
   its finish reason from its telemetry's `api_response` `finish_reasons` (the Found line
   above), the runner following that file as a second event source the record names, with
