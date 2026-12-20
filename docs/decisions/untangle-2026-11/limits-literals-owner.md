@@ -166,8 +166,9 @@ spells (`owner/src/schema.ts`, read at 33580e163); "costed" is a width the owner
   source text and spelling a display name's and a disabling reason's widths (the reason at
   64, below its 200).
 - Fixed: each named, written with no figure, or removed as Research says; one helper for the
-  UTC day (`clock.ts`); the copies gone; the guard reads every width by name and costs a
-  room and a parent at what is kept. The audit's names row, two frozen rows and Not caps
+  UTC day (`clock.ts`); the copies gone but `BATCH_CHUNKS`, which #6169 removes (landing
+  order, below); the guard reads every width by name and costs a room and a parent at what
+  is kept. The audit's names row, two frozen rows and Not caps
   changed with them; the worst case is restated (4,589,940,507 bytes, 45.90%).
 - Left until the PRs before it land (this slice lands last, below): `ledger.ts`' source
   ref reads #6171's `CLIENT_REF_CHARS`; `sandbox-time.ts`' sandbox id reads #6166's
@@ -190,8 +191,10 @@ Each recorder diff is intended, named in the PR body's `Recorders-Differ:` line:
 
 ## Mutations
 
-Each behaviour change applied back alone on the built tree (ef876f9fd, then 72f494f38 for the
-last three), its tests run, the file restored by `git checkout`.
+Each behaviour change applied back alone on the built tree, its tests run, the file restored
+by `git checkout`: M1 to M3 and M5 to M9 at ef876f9fd; M4 (at both lookups), M10 and M11 at
+72f494f38, and M10 again at 615bee171 against its 129-character test; M12 at 6ce15ec5c; M13
+at 615bee171.
 
 | # | Mutation (the old line back) | Test that failed |
 |---|---|---|
