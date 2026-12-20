@@ -35,7 +35,7 @@ What the widths' code and its callers held, each under the fix that removes it:
   unchecked, so where main resumed by the id held before, it now resumes by (or, where its
   resume goes through `core/engine.ts` `resumePaths`, refuses) the wider one. Either way the
   owner refuses the run `session_id_refused`, so it fails loudly (reviews 6150, 6150a).
-- Left, and owed below: an E2B sandbox's id (`sandbox_live.sandbox_id`, 128) and a model's 256
+- Left, and owed below then: an E2B sandbox's id (`sandbox_live.sandbox_id`, 128) and a model's 256
   (`MODEL_NAME`), both in files the rest's line named then (#6163 owes them anew by file on
   `limits-literals.md`'s split lines); the owner-bound guard's terms, which spell widths as
   figures.
@@ -103,7 +103,7 @@ What decided each width, read at that commit:
    one past the column fails loudly (`files-lease.test.ts`, tested first: before, a `Refusal`).
    Its 128 stays in `SHARED`.
 8. **An E2B sandbox's id's 128 and a model's 256: owed** to `untangle/limits-literals-rest`
-   (below). Each code twin sits in files that line names and its builder is reworking
+   (below). Each code twin sat in files that line named then and its builder was reworking
    (`doors/src/e2b-hooks.ts` `ID`, `owner/src/sandbox-time.ts`' copy, `contract/src/gateway.ts`
    `MODEL_NAME`), and the E2B `ID` also bounds an event's and an execution's id, which no
    column keeps: which of those a fact forces is research of its own, not a rename. (#6163
