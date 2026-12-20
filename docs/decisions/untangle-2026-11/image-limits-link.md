@@ -74,12 +74,12 @@ same link holds for every module the install's imports reach, not `limits.ts` al
    Costs: every reader of the two (13 sources, 5 tests and helpers) imports them from
    `lease.ts`; every bundle of the contract (the runner's, the probes', the hooks', the
    Workers' through wrangler) may leave out modules nothing reads, the same behaviour since
-   no `src/` module does anything on import: the module-state rule already refuses every
-   statement that runs at load in every `src/` (`ci/kit/module-state.ts`), and exempts
-   nothing of these two; it lets every import be, so the side-effects guard refuses in a
-   flagged `src/` an import there for its effect alone (review 6167a, 1). The install's own
-   bytes move once (the recipe and the pin with them), and the pair moves as with any runner
-   change.
+   no `src/` module does anything on import: the module-state rule, which this change makes
+   total (`ci/kit/module-state.ts`, review 6167b), refuses every statement that runs code at
+   load in every `src/` and exempts nothing of these two; it lets every import be, so the
+   side-effects guard refuses in a flagged `src/` an import there for its effect alone
+   (review 6167a, 1). The install's own bytes move once (the recipe and the pin with them),
+   and the pair moves as with any runner change.
    Checked against the owed line: a limit added to `limits.ts` that the install never reads
    leaves the recipe and its pin alone; one it reads (the lease's) moves them.
 
@@ -116,11 +116,12 @@ nothing" as "no import clause", so `import {} from`, an import of types alone (w
 `verbatimModuleSyntax` keeps as `import {} from`) and every `export ... from` passed. Two
 shapes were researched.
 
-1. **No flag, each module written so esbuild drops it unaided.** Measured at 36598e4d6 with
-   the flag taken off a scratch copy, building as `sandbox/build/bundle.mjs` does: the hooks
-   kept 20 more modules (32,958 bytes: 74 `Object.freeze` calls, 16 arithmetic, 12
-   `new RegExp`, 1 template), the runner 5 (1,248 bytes), the install 5 (16,198 bytes: 24
-   arithmetic, 10 `Object.freeze`, 6 `new RegExp`, 1 template). A call takes
+1. **No flag, each module written so esbuild drops it unaided.** Without the flag each bundle
+   carries the modules "What moved" lists below (at bc7f892d5): the hooks 32 more (20 scripts
+   and the 12 source records), the runner 5, the probes 4, the install 5. What keeps the
+   scripts, counted at 36598e4d6: in the hooks' 74 `Object.freeze` calls, 16 arithmetic, 12
+   `new RegExp`, 1 template; in the install's 24 arithmetic, 10 `Object.freeze`, 6
+   `new RegExp`, 1 template (a record is kept with the script that reads it). A call takes
    `/* @__PURE__ */`, but arithmetic takes nothing: esbuild keeps `12 * 1024 * 1024` unread,
    and folds it only with `minifySyntax` and only in a module that imports nothing
    (`limits.ts` imports `ids.ts`, so its derived limits stay). Dropping them unaided means
@@ -171,6 +172,20 @@ that throws at load (a BigInt mixed with a number, a regex text that does not pa
 made into text, a `const` read before it is bound), what a class from outside `src/` runs when
 one extends it (a getter on its `prototype`; a class is never made a primitive), and a built-in
 changed before load by code outside every `src/`.
+
+### A module's default taken by name (review 6167c)
+
+`import { default as X } from "pkg"`, `export { default } from "pkg"` and
+`export { default as Q } from "pkg"` take the module's default, as `import X from "pkg"` does,
+yet `forEffect` read them as named imports and let them be. It now reads any run-time element
+whose imported name is `default` (`(propertyName ?? name).text`) as taking the module whole.
+Each twin was checked, each a self-check row: the string-named `{ "default" as Y }` on an
+import and an export (the same `text`), `default` beside other names, `{ type default as T }`
+(a type: it binds nothing, so it is an import for its effect alone), `export * as default`
+and `import defer * as` (namespaces, whole already), and a default from a flagged `src/` or a
+JSON module (let be, as `import X from` is). The other ways a module is loaded are
+module-state's: `import x = require()` is a statement that runs at load, and `import()` at top
+level a call; inside a body either runs when called, not on import.
 
 ## Problems found (untangle step 2), with the fix above each
 
@@ -224,14 +239,51 @@ changed before load by code outside every `src/`.
   whole (the case beside it holds that a change to the install moves the tag); `RECIPE`
   moves.
 
-### What moved, at 4fc1107c6 and at 3c6b93cec
+### What moved, at 4fc1107c6, at bc7f892d5, and at bc7f892d5 without the flag
 
-| bundle | bytes before | bytes after |
-|---|---|---|
-| the install (`install-engines.mjs`, in the image) | 45,148 (`80901b2d…`) | 28,879 (`a6c49693…`) |
-| the runner (the pair) | 1,694,315 (`cb672457…`) | 1,270,838 (`5634fae9…`) |
-| the probes (the pair) | 6,744,067 (`8d22950b…`) | 6,378,250 (`e10b21e3…`) |
-| the hooks (in the runner) | 134,619 (`e116f35b…`) | 28,501 (`826b15b8…`) |
+Each bundle built by `sandbox/build/bundle.mjs`'s own `build` and `engines` (esbuild 0.28.2,
+the workspace's `node_modules` as `npm ci` installed it in review 6167), in the worktree at
+each commit; "without the flag" is bc7f892d5 with `sideEffects` taken out of both
+`package.json`s. A module is carried when the output holds its section (esbuild opens each with
+a `// <path>` comment); a bundle reads more modules than it carries.
+
+| bundle | 4fc1107c6 | bc7f892d5 | bc7f892d5 without the flag |
+|---|---|---|---|
+| the install (`install-engines.mjs`, in the image) | 45,148 (`80901b2d…`), 14 modules | 28,879 (`a6c49693…`), 10 | 45,207 (`9d1cbe96…`), 15 |
+| the runner (the pair) | 1,382,181 (`84790c46…`), 177 | 1,270,662 (`26cdb302…`), 173 | 1,381,882 (`7328341c…`), 178 |
+| the probes (the pair) | 6,379,447 (`584d2f81…`), 868 | 6,378,074 (`af44a74f…`), 865 | 6,379,297 (`71204fa8…`), 869 |
+| the hooks (in the runner) | 134,619 (`e116f35b…`), 51 | 28,501 (`826b15b8…`), 20 | 134,469 (`4e532146…`), 52 |
+
+What each leaves out at bc7f892d5 that it carries without the flag (each module's bytes in that
+output); 4fc1107c6 carries the same set, and lacks only `contract/src/lease.ts`, which the
+head carries in all four:
+
+- the install, 5 (16,203 bytes): `contract/src/refusal.ts` (14,363), `limits.ts` (870),
+  `ids.ts` (669), `text.ts` (222), `sources/src/schema.ts` (79);
+- the runner, 5 (1,253): `contract/src/routing-mac.ts` (408), `capabilities.ts` (334),
+  `placement.ts` (218), `envelope.ts` (188), `can.ts` (105); the rest of its 111,220 bytes is
+  the hook program it carries as a string (`TA_HOOK_PROGRAM`), 105,968 bytes shorter;
+- the probes, 4 (1,065): `routing-mac.ts`, `capabilities.ts`, `placement.ts`, `can.ts`;
+- the hooks, 32 (104,887): 20 scripts (32,802: `contract/src/refusal.ts`, `api-rules.ts`,
+  `device.ts`, `egress-scope.ts`, `control.ts`, `run-events.ts`, `sandbox.ts`,
+  `model-record.ts`, `capabilities.ts`, `acts.ts`, `socket-shape.ts`, `placement.ts`,
+  `routing-mac.ts`, `envelope.ts`, `can.ts`; `sources/src/check.ts`, `run-env.ts`,
+  `records.ts`, `catalog.ts`, `schema.ts`) and the 12 source records `sources/src/records.ts`
+  reads (72,085: `claude-code.json`, `codex.json`, `gemini.json`, `pi.json` and 8 more).
+
+Each difference in bytes is the modules' sections plus their `// <path>` lines. Reconciled with
+the research's flag-off count (36598e4d6: the hooks 20 modules, 32,958 bytes; the runner 5,
+1,248; the install 5, 16,198): that count took scripts alone, so it left out the hooks' 12
+records; its scripts are these, to a few bytes.
+
+Withdrawn: this table's earlier runner and probes figures at 4fc1107c6 (1,694,315 and
+6,744,067). They do not rebuild: `bundle.mjs` at 4fc1107c6 gives 1,382,181 and 6,379,447. Its
+other earlier figures do, to the byte and the digest: the install and the hooks at 4fc1107c6,
+and all four at 3c6b93cec (28,879, 1,270,838, 6,378,250, 28,501). The two that do not are the
+two that carry npm packages (the runner 96, the probes 789; the install and the hooks none),
+so that earlier build of the base resolved its packages differently; the script that took it
+is gone, so which setting differed is not known. The head's own changes since 3c6b93cec move
+the runner by 176 bytes and the probes by 176.
 
 `RECIPE` moves from `1f104491…` to
 `2076ea02a335e9ebd051f573c7193cf4bfe752d0e5565280454b8156b5c32fe7`, and the tree's tag from
