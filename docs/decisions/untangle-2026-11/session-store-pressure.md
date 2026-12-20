@@ -60,7 +60,7 @@ so the record's (Direction 2), as `resume_argv` already is.
 **The runner protocol.** `scratch_retention_days` is protocol 4's start-document field; no
 runner reads it (`fact15-defaults-2.md`). Nothing else in this change crosses the Worker and the
 runner: the sync agent's jobs and the events are the runner's own. So protocol 5 is protocol 4
-less that field. The two-deploy rule (`protocol.ts`) keeps a run that lives across a deploy, or
+less that field. The two-deploy rule (`state-format.ts`) keeps a run that lives across a deploy, or
 its rollback, on a Worker that speaks its runner's protocol. No run can today: the routes are
 not switched and no owner has a sandbox (`runner-protocol-contract.md`, the same day); the
 deploy's pair check runs throwaway sandboxes. Either way a Worker meeting a runner it does not
@@ -94,8 +94,8 @@ before cannot follow; a rollback here meets only that loud refusal, so it takes 
    fetch. If the disk is still low, the run's events say so, loudly (`ta.disk_low`: the store's
    bytes, the disk's free and total), and the app in words; a full disk is the same on every
    tier, so never an upgrade.
-5. **Protocol 5** is protocol 4 less `scratch_retention_days`, pinned. The runner speaks 5 and
-   the Worker 5 alone, in one deploy, which `protocol.ts`'s rule now says when it may (no run
+5. **Protocol 5** is protocol 4 less `scratch_retention_days`, pinned. The runner speaks 5 and the
+   Worker 5 alone, in one deploy, which the rule (`state-format.ts`) now says when it may (no run
    can live across it). The start document no longer carries the field.
 
 ## Review (2026-11-22)

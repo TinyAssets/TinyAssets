@@ -249,6 +249,8 @@ export const NOT_EXPORTED: Readonly<Record<string, string>> = Object.freeze({
     "reports again at its next run there",
   file_space: "the bucket namespace, the wrapped data key, and counters the triggers keep",
   file_intents: "uploads in flight, not yet a file",
+  file_staged: "a copy in flight, not yet files: its install lands it or lets it go, and the " +
+    "object's start lets go any an earlier instance left (`Files.stage`)",
   file_shares: "counters the schema's triggers derive",
   file_scope_contents: "counters the schema's triggers derive",
   file_scope_chunks: "counters the schema's triggers derive",

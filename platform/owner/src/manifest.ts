@@ -12,8 +12,8 @@
  * So a 4,096-byte path, which a stored path may be, is charged its three copies' overflow
  * pages (about 14 KiB a new file), and a short one what its rows take; a test measures the
  * object's own database against the charge. The rows charged, by triggers only: each file
- * entry, history row, content (its inline bytes and its chunk list, whose length the
- * content's size gives), chunk, share row and scope reference (`MANIFEST_TABLES`).
+ * entry, staged entry, history row, content (its inline bytes and its chunk list, whose length
+ * the content's size gives), chunk, share row and scope reference (`MANIFEST_TABLES`).
  *
  * The owner-wide total counts each stored row once: the real storage. Each scope (an
  * outside client, all clients together, the owner's own writers) is charged its own
@@ -95,6 +95,15 @@ export const ENTRY_BYTES = (row: string): string =>
          `${bytes(`${row}.kind`)} + ${HASH}`, INDEX_KEPT);
 
 /**
+ * A staged entry (`files.ts` `stage`): one record, keyed by its stage and path, its small file's
+ * bytes or its chunk list in it.
+ */
+export const STAGED_BYTES = (row: string): string =>
+  record(`${bytes(`${row}.stage`)} + ${bytes(`${row}.path`)} + ${bytes(`${row}.writer`)} + ` +
+         `${bytes(`${row}.kind`)} + coalesce(length(${row}.inline), 0) + ` +
+         `${bytes(`${row}.chunks`)}`, INDEX_KEPT);
+
+/**
  * A history row: its own record (its op and kind at their longest, its content id always
  * counted, so a redaction leaves its charge), its path's index entry, and its entries in
  * the prune-time and released indexes, both always counted.
@@ -173,6 +182,7 @@ export const WORST_FILL = PAGE_ROOM / (PAGE_USABLE / 3);
 export const MANIFEST_TABLES: Readonly<Record<string, readonly [string, string]>> =
   Object.freeze({
     file_entries: Object.freeze(["file_entries_added", "file_entries_removed"] as const),
+    file_staged: Object.freeze(["file_staged_added", "file_staged_removed"] as const),
     file_history: Object.freeze(["file_history_added", "file_history_removed"] as const),
     file_contents: Object.freeze(["file_contents_added", "file_contents_removed"] as const),
     file_content_chunks: Object.freeze(["file_contents_added", "file_contents_removed"] as const),
