@@ -201,10 +201,7 @@ export function resolved(path: string, specifier: string,
   if (!isWorkspaceNamed(specifier)) {
     return posix.normalize(posix.join(posix.dirname(path), specifier)).replace(EXTENSION, "");
   }
-  const landed = pathOf(posix.join("platform", path), specifier,
-                        (each) => has(posix.relative("platform", each)));
-  return typeof landed === "string" ? posix.relative("platform", landed).replace(EXTENSION, "")
-    : undefined;
+  return pathOf(path, specifier, has, "platform")?.replace(EXTENSION, "");
 }
 
 /**
@@ -723,8 +720,8 @@ function resolving(): ts.CompilerOptions {
 
 /**
  * Each Worker's build output its config imports as data (`rules`' `Data` globs, from its
- * folder): the sandbox's runner, which its build writes before wrangler bundles it. A load of
- * one lands where it names, built or not.
+ * folder): the sandbox's runner, which its build writes before wrangler bundles it, so it is
+ * on no disk a check runs on but a built one. A load of one lands where it names, built or not.
  */
 let OUTPUTS: readonly RegExp[] | undefined;
 function isBuilt(path: string): boolean {
@@ -740,26 +737,39 @@ function isBuilt(path: string): boolean {
  * Where `specifier`, from `from`, lands where it names a path: a relative one, or one that
  * names a workspace by its package, resolved by TypeScript's own resolver (the tree's
  * `moduleResolution`: extensions, a `.js` written for `.ts`, a folder's `package.json` `main`
- * or `types`, then its index) over the files `has` holds and the Workers' build outputs,
- * from the repository root. Null for any other specifier (a package, a runtime's module);
- * undefined for a path that lands on no file, which each reader refuses.
+ * or `types`, then its index) over the files `has` holds and the Workers' build outputs, or
+ * else on the very file it names where `has` holds it: one TypeScript compiles no module of
+ * (`.wasm`, `.txt`), which a bundler loads as it is. `root` is the folder, from the
+ * repository root, its caller keys files from (`""`, the root itself, or `"platform"`):
+ * `from`, each path `has` is asked and the answer. Null for any other specifier (a package, a
+ * runtime's module); undefined for a path that lands on no file, which each reader refuses.
  */
-function pathOf(from: string, specifier: string,
-                has: (path: string) => boolean): string | null | undefined {
+export function pathOf(from: string, specifier: string, has: (path: string) => boolean,
+                       root: string): string | null | undefined {
   if (!isRelative(specifier) && !isWorkspaceNamed(specifier)) {
     return null;
   }
-  const keyed = (path: string) => relative(REPO, path).split(sep).join("/");
+  const keyed = (path: string) => posix.relative(`/${root}`, `/${path}`);
+  const fromRepo = (path: string) => relative(REPO, path).split(sep).join("/");
   const ours = (path: string) => !path.split(sep).includes("node_modules");
-  const landed = ts.resolveModuleName(specifier, join(REPO, from), resolving(), {
+  const at = posix.join(root, from);
+  const landed = ts.resolveModuleName(specifier, join(REPO, at), resolving(), {
     // A folder's `package.json` is read from disk, as the bundler reads it, whatever `has` is.
-    fileExists: (path) => ours(path) && (has(keyed(path)) || isBuilt(keyed(path))
-                                         || (basename(path) === "package.json" && isFile(path))),
+    fileExists: (path) => ours(path)
+      && (has(keyed(fromRepo(path))) || isBuilt(fromRepo(path))
+          || (basename(path) === "package.json" && isFile(path))),
     readFile: (path) => ours(path) ? ts.sys.readFile(path) : undefined,
     directoryExists: ours,
     getCurrentDirectory: () => REPO,
   }).resolvedModule;
-  return landed === undefined ? undefined : keyed(landed.resolvedFileName);
+  if (landed !== undefined) {
+    return keyed(fromRepo(landed.resolvedFileName));
+  }
+  const named = [...workspacePackages()].find(([name]) =>
+    specifier === name || specifier.startsWith(`${name}/`));
+  const written = named === undefined ? posix.join(posix.dirname(at), specifier)
+    : `${named[1]}${specifier.slice(named[0].length)}`;
+  return has(keyed(written)) ? keyed(written) : undefined;
 }
 
 /**
@@ -771,15 +781,13 @@ function pathOf(from: string, specifier: string,
  */
 export function loadsOf(from: string, source: string, has: (path: string) => boolean,
                         root: string): { paths: string[]; packages: string[] } {
-  const keyed = (path: string) => posix.relative(`/${root}`, `/${path}`);
   const named = specifiers(from, source);
-  const { packages, paths, unlanded } = parted(posix.join(root, from), named,
-                                               (path) => has(keyed(path)));
+  const { packages, paths, unlanded } = parted(from, named, has, root);
   if (unlanded.length > 0) {
     throw new Error(unlanded.map((specifier) =>
       `${from} loads ${specifier}, which lands on no file`).join("; "));
   }
-  return { paths: paths.map(keyed),
+  return { paths,
            packages: [...packages, ...named.includes(null) ? [`<computed in ${from}>`] : []] };
 }
 
@@ -796,7 +804,7 @@ function edgeViolations(layer: Layer, layers: readonly Layer[], from: string, ws
   const goes = isGone(cutover.gone, at);
   const out: string[] = [];
   for (const specifier of named) {
-    const to = specifier === null ? null : pathOf(from, specifier, has);
+    const to = specifier === null ? null : pathOf(from, specifier, has, "");
     if (specifier === null) {
       if (layer.computed !== true) {
         out.push(`${from} imports a computed module`);
@@ -849,7 +857,7 @@ function nameViolations(layer: Layer, from: string, source: string,
   const visit = (node: ts.Node): void => {
     const named = moduleNamed(node);
     const to = named !== undefined && ts.isStringLiteralLike(named)
-      ? pathOf(from, named.text, has) : null;
+      ? pathOf(from, named.text, has, "") : null;
     const allowed = typeof to === "string" && Object.hasOwn(limits, to) ? limits[to]! : null;
     if (typeof to === "string" && allowed !== null) {
       if (ts.isImportDeclaration(node)) {
@@ -937,15 +945,15 @@ function use(uses: Uses, layer: Layer, ws: string | null, packages: readonly str
 
 /**
  * What `named`, imported from `from`, names: its packages, the paths it lands on, and each
- * specifier of a path that lands on no file.
+ * specifier of a path that lands on no file, keyed from `root` (`pathOf`).
  */
-function parted(from: string, named: readonly (string | null)[], has: (path: string) => boolean):
-    { packages: string[]; paths: string[]; unlanded: string[] } {
+function parted(from: string, named: readonly (string | null)[], has: (path: string) => boolean,
+                root: string): { packages: string[]; paths: string[]; unlanded: string[] } {
   const packages: string[] = [];
   const paths: string[] = [];
   const unlanded: string[] = [];
   for (const specifier of named) {
-    const to = specifier === null ? null : pathOf(from, specifier, has);
+    const to = specifier === null ? null : pathOf(from, specifier, has, root);
     if (to === undefined) {
       unlanded.push(specifier!);
     } else if (to !== null) {
@@ -1090,7 +1098,7 @@ export function layerProblems(inputs: LayerInputs): LayerReport {
     }
     const ws = workspaceOf(path);
     const named = specifiers(path, source);
-    const { packages, paths } = parted(path, named, has);
+    const { packages, paths } = parted(path, named, has, "");
     use(uses, placed[0]!, ws, packages, paths);
     for (const what of edgeViolations(placed[0]!, layers, path, ws, named, has, workers,
                                       cutover, path)) {
@@ -1118,7 +1126,7 @@ export function layerProblems(inputs: LayerInputs): LayerReport {
         [posix.join(dir, "[inline]"), named.filter((_each, at) => rooted[at] == null)],
         ["[inline]", rooted.filter((each) => each != null).map((each) => `./${each}`)],
       ] as const) {
-        const { packages, paths } = parted(from, held, has);
+        const { packages, paths } = parted(from, held, has, "");
         use(uses, inline, null, packages, paths);
         for (const what of edgeViolations(inline, layers, from, null, held, has, workers,
                                           cutover, path)) {

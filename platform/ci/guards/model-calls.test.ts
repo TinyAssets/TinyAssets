@@ -144,7 +144,8 @@ import {
   closure, loadsOf, unwrapped, walk, wrapper,
 } from "../kit/imports";
 import { type Hit, type Site, siteProblems, where } from "../kit/sites";
-import { KINDS, parse, platformConfigs, treeFiles, workerSources } from "../kit/sources";
+import { KINDS, parse, platformConfigs, treeFiles, treePaths, workerSources }
+  from "../kit/sources";
 import { workerFolders } from "../wrangler";
 
 const PI_AI = "@earendil-works/pi-ai";
@@ -372,12 +373,11 @@ function sources(): ReadonlyMap<string, string> {
 
 /**
  * Every file under `platform/`, by path from there: what a load may land on, a data file
- * (`.json`) too, which `sources()` never reads as code.
+ * (`.json`, `.wasm`) too, which `sources()` never reads as code.
  */
 let FILES: ReadonlySet<string> | null = null;
 function platformFiles(): ReadonlySet<string> {
-  return FILES ??= new Set([...treeFiles(["platform"]).keys()]
-    .map((path) => path.slice("platform/".length)));
+  return FILES ??= new Set(treePaths(["platform"]).map((path) => path.slice("platform/".length)));
 }
 
 /**
@@ -1699,8 +1699,8 @@ describe("the no-model-call guard", () => {
       "gateway/src/probe-relative.ts:2: complete unresolved"]);
   });
 
-  it("follows a module's loads past a data file of the tree (`.json`), which it reads as no code",
-     () => {
+  it("follows a module's loads past a data file of the tree (`.json`, a binary `.png`), which " +
+     "it reads as no code", () => {
     const overlay = {
       "gateway/src/probe-data.ts": [
         'import kinds from "../../contract/wake-kinds.json" with { type: "json" };',
@@ -1712,12 +1712,18 @@ describe("the no-model-call guard", () => {
         'import "../../gateway/src/catalog";',
         "const loose: any = speaks; void loose.complete(1);",
       ].join("\n"),
+      "desktop/app/probe-binary.ts": [
+        'import "./tray/trayTemplate.png";',
+        'import "../../gateway/src/catalog";',
+        "const loose: any = {}; void loose.complete(1);",
+      ].join("\n"),
     };
     const files = new Map(Object.entries(overlay));
     expect(modelCalls(files, compiled(files, overlay))
       .map((call) => `${call.file}:${call.line}: ${call.what} ${call.pkg}`)).toEqual([
       "gateway/src/probe-data.ts:3: complete unresolved",
-      "sandbox/runner/probe-beside.ts:3: complete unresolved"]);
+      "sandbox/runner/probe-beside.ts:3: complete unresolved",
+      "desktop/app/probe-binary.ts:3: complete unresolved"]);
   });
 
   it("finds each reach of the network by its type: a fetch whose body it does not read, called " +

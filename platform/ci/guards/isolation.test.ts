@@ -663,6 +663,19 @@ describe("the loads the exits, model-calls and release guards and the dry run re
       .toEqual(main);
   });
 
+  it("land a file TypeScript compiles no module of (`.wasm`, `.txt`) on itself, as a bundler " +
+     "loads it, by a path and by its workspace's package, in each root's keys", () => {
+    const text = 'import "./x.wasm";\nimport "@tinyassets/sandbox/runner/n.txt";';
+    expect(loadsOf("platform/sandbox/runner/a.ts", text,
+                   has(["platform/sandbox/runner/x.wasm", "platform/sandbox/runner/n.txt"]), "")
+      .paths).toEqual(["platform/sandbox/runner/x.wasm", "platform/sandbox/runner/n.txt"]);
+    expect(loadsOf("sandbox/runner/a.ts", text,
+                   has(["sandbox/runner/x.wasm", "sandbox/runner/n.txt"]), "platform").paths)
+      .toEqual(["sandbox/runner/x.wasm", "sandbox/runner/n.txt"]);
+    expect(() => loadsOf("sandbox/runner/a.ts", text, has([]), "platform"))
+      .toThrow("sandbox/runner/a.ts loads ./x.wasm, which lands on no file");
+  });
+
   it("refuse a load that lands on no file the caller holds", () => {
     expect(() => loadsOf("platform/ci/a.ts", 'import "./nope";\nimport "@tinyassets/ci/b";',
                          has([]), ""))
