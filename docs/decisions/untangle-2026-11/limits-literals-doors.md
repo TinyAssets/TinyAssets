@@ -15,14 +15,13 @@ this line at #6163's a86d5a104.
   holds to `sandbox_live`'s CHECK (the owner's copy is that slice's, by the same name); the
   doors' session cookie no longer copies a width the object owns.
 - Hidden links held, each named and owed where its other half is another slice's (review
-  6166): an authorization code's width, `connect.ts` `CODE_CHARS`, the twin of the gateway's
-  own `CODE` (its slice's file, on the rest's line), so the doors never spend a flow on a code
-  the gateway refuses; an E2B event's and execution's id, held to the owner's `billedEvent`
-  width (`SANDBOX_ID_CHARS`, that slice's name for its copy), so the doors never hand on an
-  event the object refuses with a 5xx; the owner-bound guard's `sandbox_live` term, which
-  still costs the id at a literal 128 (owed below, to `untangle/owner-bound-widths`).
+  6166): an E2B event's and execution's id, held to the owner's `billedEvent` width
+  (`SANDBOX_ID_CHARS`, that slice's name for its copy), so the doors never hand on an event
+  the object refuses with a 5xx; the owner-bound guard's `sandbox_live` term, which still
+  costs the id at a literal 128 (owed below, to `untangle/owner-bound-widths`).
 - Surplus removed: eight widths no fact forces (decision 2), three with a test that failed
-  first.
+  first. The authorization code's is dropped here and at the gateway (#6171) alike, so neither
+  holds a copy of the other's (review 6166); its end-to-end test needs #6171 on `main`.
 - Special cases: none added; `count`, a wrapper with a bound only one caller passed, is gone.
 - Left, each with its reason: the app id's class, also spelled in `ids.ts` `APP_ROUTE`
   (decision 1: folding it moves the sandbox image for no change of behaviour); `connect.ts`
@@ -40,7 +39,7 @@ Each finding, what bounds it, and the decision (numbers below):
 | `api.ts:25` | a tool's name in `/api/tools/<name>`, `{1,64}` | the key's profile: a name no tool holds is `404 no such tool`, and every name `TOOL_PATH` admits is looked up | removed (2) |
 | `binder.ts:213` | a loopback IPv4 host's octets, `\d{1,3}` three times | the URL parser: a `URL`'s IPv4 host is serialized as four decimal numbers 0 to 255 (WHATWG URL, IPv4 serializer), and a part past 255 fails the parse | shape, no figure (4) |
 | `binder.ts:259` | a foreign issuer's mark in its owners' names, `slice(0, 32)` | its owners' names: an owner's name is kept once minted, so the mark's width is frozen layout | named, layout (3) |
-| `connect.ts:109` | a provider's authorization code, `{1,2048}` | no standard: RFC 6749 §4.1.2 leaves a code's size to its issuer ("The authorization server SHOULD document the size of any value it issues"). But the gateway holds the code to the same 2,048 (`gateway/src/oauth.ts` `CODE`, in `authorizationGrant`), and refuses a wider one `invalid_request` only after the doors' `flowFinish` has spent the flow (review 6166) | named, the gateway's twin, owed (1) |
+| `connect.ts:109` | a provider's authorization code, `{1,2048}` | no standard: RFC 6749 §4.1.2 leaves a code's size to its issuer ("The authorization server SHOULD document the size of any value it issues"). On main the gateway holds the code to the same 2,048 (`gateway/src/oauth.ts` `CODE`, in `authorizationGrant`), and refuses a wider one `invalid_request` only after the doors' `flowFinish` has spent the flow (review 6166); #6171, which lands before this PR, removes it | removed (2), with the gateway's |
 | `e2b-hooks.ts:56` | an event's, an execution's and a sandbox's id, `{1,128}` | a sandbox's: `sandbox_live.sandbox_id`'s frozen CHECK, 128; an execution's is kept as 8 bytes of its SHA-256 (`sandbox_billed`, `sandbox_live.digest`), an event's not at all, each inside `HOOK_BODY_MAX` | a sandbox's a frozen bound (1); the others held to the owner's width until it drops it (2) |
 | `e2b-hooks.ts:95` | an execution's billed time, 31 days | the owner's meter, one row written a UTC day an execution ran (`owner/src/sandbox-time.ts` `billed`); E2B's longest session is 24 hours (Pro: "up to 24 hours per sandbox session", e2b.dev/pricing) | named, a technical ceiling (1) |
 | `e2b-hooks.ts:96`, `:97` | an execution's vCPUs, 1,024, and memory, 16 TiB in MB | E2B's plans bound what runs (8 vCPUs and 8 GiB, 32 of each on request or on Enterprise, e2b.dev/pricing), but not what an event says. The owner's meter multiplies each by an execution's ms in a day, at most 86,400,000 (`owner/src/sandbox-time.ts` `billed`, `vcpu_ms`, `mb_ms`): past 104,249,991 the product leaves the safe integers, and is written inexact with no error (Fact 8; review 6166) | named, a technical ceiling (1) |
@@ -96,22 +95,21 @@ What else the reading found:
   for one execution's day are exact. E2B's largest sandbox (32 vCPUs, 32 GiB) is far inside.
   A day's sum over many executions is the owner meter's own (its slice's line). Test: "holds
   an event's ids, vCPUs and memory to what the owner's meter keeps exact".
-- **An authorization code** (`connect.ts` `CODE_CHARS`, 2,048): the gateway's own bound
-  (`gateway/src/oauth.ts` `CODE`), which it checks only after the doors spend the flow, so the
-  doors hold the code to it first, as a twin: its row's class `none (owed to
-  untangle/limits-literals-rest)`. No fact forces either (RFC 6749 §4.1.2), and #6171
-  (`untangle/limits-literals-rest`, open) drops the gateway's. Chosen so the doors hold
-  whichever of the two merges first: until the gateway's width is gone, a code wider than it
-  takes never spends a flow; once both are on `main`, the second to land drops this twin,
-  its row and its test's wider half (owed below). Removing it here instead would spend flows
-  until #6171 lands; one name both read would name a bound #6171 shows no fact forces.
-  Test: "takes a code as wide as the gateway's bound to its exchange, and refuses a wider one
-  before the flow is spent".
 
 ### 2. Removed: no fact forces them (Fact 15)
 
 - **A tool's name** (`api.ts` `TOOL_PATH`): `[a-z_]+`. Behaviour unchanged: a name past 64 was
   `404 no such tool` before the lookup, and is now after it.
+- **An authorization code** (`connect.ts` `CODE`): `[\x21-\x7e]+`, at the callback and the
+  finish. No fact forces a width (RFC 6749 §4.1.2), and the gateway's own 2,048, which it
+  checks only after `flowFinish` has spent the flow, goes in #6171 (`untangle/limits-literals-
+  rest`). This relies on #6171 landing first, as the six limits PRs' order fixes it (#6163,
+  #6169, #6171, #6166, #6168, #6173): on a `main` without it, a code past 2,048 would spend its
+  flow at the gateway. Review 6166 weighed holding the doors to the gateway's width as its twin
+  until then; with #6171 first, no copy is needed. A provider's code past 2,048 characters
+  was handed on as `access_denied`. Test: "takes a code as wide as the provider issues it
+  through to its exchange", end to end: the finish reaches the provider's token endpoint with
+  the whole code (it passes once `main` holds #6171, merged here before ticking).
 - **A call's declared length** (`egress.ts`): any decimal `Content-Length` is read, and one past
   `EGRESS_BODY_MAX` is refused `egress_too_large` at the door, however many digits; a length
   of 16 digits or more was taken as no hint and the call opened. Test: "refuses a declared
@@ -157,25 +155,20 @@ What else the reading found:
 
 ## Owed
 
-- [ ] `untangle/limits-literals-rest`: #6171 drops the gateway's authorization code width (its
-  oauth module's `CODE`), no fact forcing it (RFC 6749 §4.1.2); whichever of #6171 and #6166
-  lands second drops the doors' twin too (the connect module's `CODE_CHARS`, its audit row and
-  its test's wider half), so a provider's wider code reaches its exchange.
 - [ ] `untangle/limits-literals-owner`: when the owner's `billedEvent` drops its width on an
   E2B event's and execution's id, the doors' lifecycle hook drops it too (its `ID`, held to
   `SANDBOX_ID_CHARS` for now), in the same change.
 - [ ] `untangle/owner-bound-widths`: `owner/guards/owner-bound.test.ts`' `sandbox_live` term reads
   `SANDBOX_ID_CHARS` (#6168's `F.SANDBOX_ID_CHARS`) in its row (`ROW + 128 + 8 + NUMBER`) and its
-  age index (`key(128)`). #6168 is open: whichever of #6166 and #6168 lands second makes the
-  term read the bound.
+  age index (`key(128)`). #6168, and #6173 after it, land after this PR and read
+  `SANDBOX_ID_CHARS` there.
 
 The E2B sandbox id's 128, which #6171 owes anew on a line of its own for this branch (closing
 `limits-literals-frozen.md`'s line in part, its model half done there), is this log's
-`SANDBOX_ID_CHARS` (decision 1). Whichever of #6166 and #6171 lands second ticks that new line,
-or, if #6166 lands first, `limits-literals-frozen.md`'s line itself, citing this log. Both also
-edit `owner/guards/frozen-bounds.test.ts`: this adds `SANDBOX_ID_CHARS` to `SPELLED`
-(`SHARED`'s 128 to 2, places 906 to 907), #6171 `MODEL_NAME_CHARS` (`SHARED`'s 256, places
-906 to 913); the second to land recomputes them.
+`SANDBOX_ID_CHARS` (decision 1). #6171 lands first, so this PR, merging `main` after it, ticks
+that new line, citing this log. Both edit `owner/guards/frozen-bounds.test.ts`: this adds
+`SANDBOX_ID_CHARS` to `SPELLED` (`SHARED`'s 128 to 2, places 906 to 907), #6171
+`MODEL_NAME_CHARS` (`SHARED`'s 256, places 906 to 913); the merge recomputes both.
 
 ## Mutations
 
@@ -187,7 +180,7 @@ its test run, the file restored from git; the code's and the E2B event's rows ar
 
 | Mutation | Result |
 |---|---|
-| the doors' code width dropped, as 9b6dfeaa9 had it | fails: "takes a code as wide as the gateway's bound to its exchange, and refuses a wider one before the flow is spent" (the flow spent) |
+| a code's `{1,2048}` put back | fails: "takes a code as wide as the provider issues it through to its exchange" (handed on as `access_denied`) |
 | a length's `{1,15}` put back | fails: "reserves the model the gateway's parse read …, or a body too large" |
 | a chunk index's `{0,5}` put back | fails: "refuses bytes that are not the declared chunk, …, and no such index" |
 | the cookie's 32 to 512 put back | fails: "with a 31-character cookie", "with a 513-character cookie" |
@@ -202,7 +195,6 @@ its test run, the file restored from git; the code's and the E2B event's rows ar
 | `SANDBOX_ID_CHARS`' figure moved by one | fails: limits "ties every number in Worker and runner source" |
 | `EXECUTION_MAX_MS`' figure moved by one | fails: the same |
 | `BILLED_UNITS_MAX`' figure moved by one | fails: the same |
-| `CODE_CHARS`' figure moved by one | fails: the same |
 | `DAY_MS` off its Not caps line | fails: the same |
 | each of `ISSUER_HEX`, `FLOW_NAME_HEX`, `SHOWN_CHARS`, `SECRET_LEAST`, `PREFIX_SHOWN` off its Not caps line, one by one | fails, each: the same |
 | `PREFIX_SHOWN` out of the cutover's audit edit | fails: limits "ties them on the tree the cutover leaves" |
@@ -215,7 +207,6 @@ secret name) have no test of their own: a name no tool or route holds answers as
 - E2B's pricing, each plan's session, vCPUs and memory: https://e2b.dev/pricing (read
   2026-12-20); its sandbox page: "Sandboxes can run continuously for up to 24 hours (Pro) or 1
   hour (Hobby)", https://docs.e2b.dev/sandbox.
-
 - RFC 6749 §4.1.2, the authorization response:
   https://www.rfc-editor.org/rfc/rfc6749#section-4.1.2.
 - RFC 9110 §8.6, Content-Length: https://www.rfc-editor.org/rfc/rfc9110#section-8.6.

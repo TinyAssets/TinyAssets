@@ -106,13 +106,7 @@ interface ConnectContext {
 }
 
 const STATE = /^[A-Za-z0-9_-]{43}$/;
-/**
- * An authorization code's width at most: the twin of the gateway's own (its oauth module's
- * `CODE`), which it checks only after `flowFinish` has spent the flow, so the doors check it
- * first. #6171 drops the gateway's; whichever of it and #6166 lands second drops this.
- */
-export const CODE_CHARS = 2048;
-const CODE = new RegExp(`^[\\x21-\\x7e]{1,${CODE_CHARS}}$`);
+const CODE = /^[\x21-\x7e]+$/;
 /** The authorization response's parameters the callback reads, each at most once. */
 const RESPONSE_PARAMS: readonly string[] = Object.freeze(["state", "code", "iss", "error"]);
 const MIXED_UP = "the authorization came back on another source's callback";
