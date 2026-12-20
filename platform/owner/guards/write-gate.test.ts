@@ -284,6 +284,9 @@ const OWN_UNITS: ReadonlySet<string> = new Set([
   // Each reads in units of its own, or R2 alone.
   "files.fetch", "files.range", "files.check", "files.names", "archive.archived", "archive.chain",
   "launcher.readAgent", "launcher.settledWithin", "launcher.chosen",
+  // A message to another owner: its post and its row's delete each a unit of its own, around
+  // the ring and the wait on its answer.
+  "outbox.post",
   // A restore sweep's delete, R2 alone, and the wait for this instance's R2 writes in flight.
   "files.sweep", "files.settled",
   // A placed body sent to R2 before its unit, and released after it; the placement, each

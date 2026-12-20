@@ -45,7 +45,8 @@ import {
   blobMax, type Domain, openBlob, parseRing, type Ring, sealBlob,
 } from "./envelope.ts";
 import { AUTHORITY, SHA256_HEX } from "./ids.ts";
-import { principal, PRINCIPAL_CHARS, utf8Text } from "./text.ts";
+import { PRINCIPAL_CHARS } from "./limits.ts";
+import { principal, utf8Text } from "./text.ts";
 
 /**
  * The expiry of a token with none of its own: a lease's egress or sync token, live while its

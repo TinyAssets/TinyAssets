@@ -11,13 +11,24 @@ import { auxiliary, workerConfig } from "../ci/workers";
 const POSTMASTER = dirname(fileURLToPath(import.meta.url));
 const OWNER = join(PLATFORM, "owner");
 
-// The postmaster Worker's own door, in workerd: the Worker bundled from its own config as a
-// deploy bundles it, reached as a sender's object will reach it, by its default entrypoint
-// (`POSTMASTER`), its own `OWNER` binding naming the real owner Worker beside it by
-// `script_name`. OWNER, the owner's objects bound to the test alone, admits each test's owners
-// and reads what a call left. Every other binding is the owner's config's own (`auxiliary`),
-// so its files, gateway, codemode and sandbox Workers run beside it, each with the secret its
-// config requires; these tests call none of them. And its static guards.
+/** The owner directory's namespace as the Worker at `dir` binds it, by its config's id. */
+function directoryOf(dir: string): string {
+  const kv = workerConfig(dir).kv_namespaces?.find((each) => each.binding === "DIRECTORY");
+  if (kv === undefined) {
+    throw new Error(`${dir} binds no DIRECTORY`);
+  }
+  return kv.id;
+}
+
+// The postmaster Worker, in workerd: the Worker bundled from its own config as a deploy bundles
+// it, consuming its queue as deployed, beside the real owner Worker, whose own config produces
+// to that queue and which the postmaster's `OWNER` binding names by `script_name`. OWNER, the
+// owner's objects bound to the test alone, admits each test's owners, starts their acts and
+// reads what a call left. DIRECTORY, the owner directory the postmaster reads, is its own
+// config's namespace, bound to the test too, which records the owners the doors would have
+// (`contract/src/owner-record.ts`). Every other binding is the owner's config's own
+// (`auxiliary`), so its files, gateway, codemode and sandbox Workers run beside it, each with
+// the secret its config requires; these tests call none of them. And its static guards.
 export default defineConfig({
   test: {
     projects: [
@@ -30,7 +41,7 @@ export default defineConfig({
               OWNER: { className: "OwnerDO", scriptName: workerConfig(OWNER).name,
                        useSQLite: true },
             },
-            serviceBindings: { POSTMASTER: workerConfig(POSTMASTER).name },
+            kvNamespaces: { DIRECTORY: directoryOf(POSTMASTER) },
             workers: [
               await auxiliary(POSTMASTER, {}),
               await auxiliary(OWNER, { bindings: { ROUTING_KEYRING: keyring() } }),

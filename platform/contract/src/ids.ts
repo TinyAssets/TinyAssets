@@ -41,8 +41,8 @@ const APP_ROUTE = `i:(?=[a-z0-9_]{1,${INBOUND_APP_CHARS}}:)[a-z][a-z0-9_]*:` +
 /** An inbound binding's directory route: a capability URL's (`h:`) or a shared app's (`i:`). */
 export const INBOUND_ROUTE = new RegExp(`^(?:${CAPABILITY_ROUTE}|${APP_ROUTE})$`);
 /**
- * The directory's record of an owner: `o:` and the owner's name (`doors/src/directory.ts`),
- * which the deploy kit's key rotation lists to reach every owner (`deploy/operator.ts`).
+ * The directory's record of an owner: `o:` and the owner's name (`owner-record.ts`), which the
+ * deploy kit's key rotation lists to reach every owner (`deploy/operator.ts`).
  */
 export const OWNER_ENTRY = "o:";
 /**

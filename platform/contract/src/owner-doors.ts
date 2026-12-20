@@ -214,6 +214,14 @@ export interface OwnerDoors extends Rpc.DurableObjectBranded {
    */
   packageCopy(binding: Binding, request: DoorRequest<"packageCopy">):
     Promise<DoorAnswer<"packageCopy">>;
+  /**
+   * List the packages another TinyAssets owner publishes: each by its folder's name and its
+   * manifest's description, and each folder they name that is no package, with why. An owner
+   * publishes a package by naming its folder of /workspace/agents in /workspace/published.json, as
+   * {"packages": ["<folder>"]}.
+   */
+  packageList(binding: Binding, request: DoorRequest<"packageList">):
+    Promise<DoorAnswer<"packageList">>;
   publishedPackages(binding: Binding): Promise<DoorAnswer<"publishedPackages">>;
   publishedFiles(binding: Binding, request: DoorRequest<"publishedFiles">):
     Promise<DoorAnswer<"publishedFiles">>;
@@ -311,6 +319,9 @@ export interface OwnerDoors extends Rpc.DurableObjectBranded {
     Promise<DoorAnswer<"erasureBegin">>;
   erasureOutside(binding: Binding): Promise<DoorAnswer<"erasureOutside">>;
   erasureOutsideDone(binding: Binding): Promise<DoorAnswer<"erasureOutsideDone">>;
+  outboxRead(binding: Binding): Promise<DoorAnswer<"outboxRead">>;
+  outboxAnswer(binding: Binding, ...request: DoorLoose<"outboxAnswer">):
+    Promise<DoorAnswer<"outboxAnswer">>;
   inboundList(binding: Binding): Promise<DoorAnswer<"inboundList">>;
   inboundCreate(binding: Binding, ...request: DoorLoose<"inboundCreate">):
     Promise<DoorAnswer<"inboundCreate">>;
@@ -453,9 +464,9 @@ export interface OwnerDoors extends Rpc.DurableObjectBranded {
 /** The doors whose rows leave their parameters to their modules. */
 type Loose =
     "sandboxBilled" | "sandboxDays" | "exportEnd" | "devicePairClaim" | "devicePairCancel"
-      | "inboundCreate" | "inboundSet" | "inboundRevoke" | "connectionPrepare" | "connectionCommit"
-      | "connectionRevoke" | "flowFinish" | "admissionSet" | "wakeEvents" | "signinEvents"
-      | "tierSet" | "egressOpen" | "egressReserve" | "egressBeat" | "egressSettle";
+      | "outboxAnswer" | "inboundCreate" | "inboundSet" | "inboundRevoke" | "connectionPrepare"
+      | "connectionCommit" | "connectionRevoke" | "flowFinish" | "admissionSet" | "wakeEvents"
+      | "signinEvents" | "tierSet" | "egressOpen" | "egressReserve" | "egressBeat" | "egressSettle";
 /** The doors the doors call no more, which the object still takes, its types with it. */
 type Dropped = never;
 /** What `DoorTypes` may say of a door, by its row. */

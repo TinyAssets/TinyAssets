@@ -62,15 +62,16 @@ new open `untangle/limits-literals-rest` line in `limits-literals.md`.
 
 ### 1. Caps, each tied by its row (`limits-audit.md`)
 
-- **The names and ids a caller gives.** `text.ts` now names each width it spelled:
-  `NAME_CHARS` (256, a collection's, row's or writer's name) and `PRINCIPAL_CHARS` (512),
-  beside `SOURCE_ID_CHARS` (64), and `model-record.ts` exports `NAME_UNITS` (200). The row
+- **The names and ids a caller gives.** `text.ts` now names the width it spelled for a
+  name: `NAME_CHARS` (256, a collection's, row's or writer's name), beside
+  `SOURCE_ID_CHARS` (64), and `model-record.ts` exports `NAME_UNITS` (200). The row
   "names and ids a caller gives" ties each with its marker, for the reason it already gave:
   each is a column the owner's frozen SQL or its object's rows hold, and a caller's own
-  records stay under the tier's storage. An agent's id's 128 is #6150's `limits.ts`
-  `AGENT_ID_CHARS`, a frozen bound with its own row: this branch named it in `text.ts`
-  first, and on the merge with #6150 its one name is `limits.ts`', which `text.ts`'s
-  `AGENT_ID` and `agentId`'s refusal read, its marker in #6150's row alone.
+  records stay under the tier's storage. Two widths this branch first named in `text.ts`
+  are frozen bounds with their own rows, named once in `limits.ts`: an agent's id's 128,
+  #6150's `AGENT_ID_CHARS`, and a principal's 512, #6143's `PRINCIPAL_CHARS`. Since each
+  merge, what read the `text.ts` name reads the `limits.ts` one (`text.ts`,
+  `routing-mac.ts` and the wire guard), its marker in that row alone.
 - **A DNS label.** `limits.ts` `DNS_LABEL_MAX` (63), on `HOST_MAX`'s row: a label is at most
   63 octets (RFC 1035 §2.3.4), as a host is 253 characters. Outside `limits.ts`' frozen
   section, which the owner's frozen-bounds guard holds.
@@ -185,7 +186,7 @@ The ties, in one run of the limits guard, each mutation caught by a finding of i
 | Mutation | Result |
 |---|---|
 | each of the 30 new Not caps names before review 6153b taken out of its line, one by one in the same run (`TABLE_NAME_CHARS` … `BODY_LEAST_BYTES`, `ROUTING_BYTES` and `ROUTING_CHARS` among them) | fails, 30 findings: `platform/contract/src/<file>:<line>: <NAME> is <figure>, in no row of the limits audit and not listed as no cap` |
-| each of this PR's 10 new markers' figures moved by one (`NAME_CHARS`, `PRINCIPAL_CHARS`, `DNS_LABEL_MAX`, and the egress scope's `ID_CHARS`, `HEADER_CHARS`, `SCHEME_CHARS`, `API_PATH_MAX`, `CLIENT_ID_MAX`, `KEY_MAX`, `FIELD_KEYS_MAX`) | fails, a finding each, naming its marker (run on the base with an eleventh, `AGENT_ID_CHARS`, whose marker is #6150's row's since the merge) |
+| each of this PR's 9 new markers' figures moved by one (`NAME_CHARS`, `DNS_LABEL_MAX`, and the egress scope's `ID_CHARS`, `HEADER_CHARS`, `SCHEME_CHARS`, `API_PATH_MAX`, `CLIENT_ID_MAX`, `KEY_MAX`, `FIELD_KEYS_MAX`) | fails, a finding each, naming its marker (run on the base with two more, `AGENT_ID_CHARS` and `PRINCIPAL_CHARS`, whose markers are #6150's and #6143's rows' since the merges) |
 | the DNS label's twin written back in `policy-document.ts` | fails: `61 bounds a quantifier {0,61}` |
 | the DNS label's twin written back in `wake-records.ts` | fails: `61 bounds a quantifier {0,61}` |
 | `doors/src/connect.ts`' refusal spelling 64 again | fails: `a text spells 64, SOURCE_ID_CHARS's figure` |

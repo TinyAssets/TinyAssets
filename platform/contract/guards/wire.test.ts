@@ -16,7 +16,7 @@ import { ownerMessage } from "../src/queues";
 import { refusalOf } from "../src/refusal";
 import { ringText } from "../src/envelope";
 import { openRoute, routeShaped, sealRoute } from "../src/routing-mac";
-import { PRINCIPAL_CHARS } from "../src/text";
+import { PRINCIPAL_CHARS } from "../src/limits";
 
 const RUN = `run_${"1".repeat(32)}`;
 const SECRET = "2".repeat(64);

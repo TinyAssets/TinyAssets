@@ -1,5 +1,5 @@
 /** Text and byte rules every Worker reads. */
-import { AGENT_ID_CHARS } from "./limits.ts";
+import { AGENT_ID_CHARS, PRINCIPAL_CHARS } from "./limits.ts";
 import { Refusal } from "./refusal.ts";
 
 /** Characters Python's `str.isprintable()` refuses: other, and separators but the space. */
@@ -143,9 +143,6 @@ export const NAME_CHARS = 256;
 export function name(value: unknown, what: string): string {
   return printable(value, NAME_CHARS, what);
 }
-
-/** An owner's or a caller's principal, in code points. */
-export const PRINCIPAL_CHARS = 512;
 
 /** An owner or caller: trimmed, 1 to `PRINCIPAL_CHARS` printable characters. */
 export function principal(value: unknown): string {

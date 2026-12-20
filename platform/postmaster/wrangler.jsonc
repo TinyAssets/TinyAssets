@@ -3,8 +3,14 @@
 // beside the doors' binder that names an owner's object. It binds OWNER, the owner Worker's
 // `OwnerDO` namespace by that Worker's own name as `script_name`, and nothing else: no
 // service, no bucket, no store, no secret, so it holds no owner's data and reaches nothing
-// but the object it delivers a visitor's call to. It serves no URL (no route, no workers.dev
-// or preview URL): only a service binding reaches it (guards/config.test.ts).
+// but the objects it reads an outbox of and delivers a visitor's call to. It serves no URL (no
+// route, no workers.dev or preview URL) and no Worker binds it: only its queue reaches it, the
+// owner objects' ring (`tinyassets-postmaster`, each message `{owner}`, the sender's own name),
+// delivered at once (max_batch_timeout 0), since an act waits on its answer; a ring it fails is
+// retried by the queue, and one it gives up on fails its waiting act at that act's own bound.
+// A retry, the consumer's own or one the queue makes when an invocation dies, waits out a
+// read's lease (retry_delay, seconds: `contract/src/postmaster.ts` `CARRY_LEASE_MS`), so it
+// finds the messages that read handed out free again (guards/config.test.ts).
 // - compatibility_date: every Worker's one date (`ci/kit/config.ts` `dateProblems`).
 // - disable_ctx_exports: no way to the Worker's own namespaces but its bindings.
 {
@@ -19,6 +25,14 @@
   "durable_objects": {
     "bindings": [
       { "name": "OWNER", "class_name": "OwnerDO", "script_name": "tinyassets-owner" }
+    ]
+  },
+  "kv_namespaces": [
+    { "binding": "DIRECTORY", "id": "not-provisioned-directory" }
+  ],
+  "queues": {
+    "consumers": [
+      { "queue": "tinyassets-postmaster", "max_batch_timeout": 0, "retry_delay": 10 }
     ]
   }
 }

@@ -200,6 +200,13 @@ export type ReservedBinding = Pick<Binding, "owner"> & {
  * outside client and nothing else.
  */
 export type VisitorBinding = Pick<Binding, "owner" | "caller"> & { readonly origin: null };
+/**
+ * The postmaster reading its sender's outbox and answering it (`postmaster/src/index.ts`,
+ * `owner/src/outbox.ts`; ADR-032 d2): the platform's reserved caller, marked as the carrier,
+ * which only the postmaster builds and only the outbox's doors take, so it reaches neither the
+ * platform's admission doors nor any owner's other door.
+ */
+export type PostmasterBinding = ReservedBinding & { readonly postmaster: true };
 /** The cutover's import: the reserved caller with the verified bundle and the control record. */
 export type ImportBinding = ReservedBinding & Pick<Binding, "control"> & {
   readonly import: NonNullable<Binding["import"]> };
@@ -422,6 +429,16 @@ export function visitorBinding(value: unknown): VisitorBinding {
     ? Object.freeze({ owner, caller, origin: null }) : invalid(kind);
 }
 
+/** A postmaster binding (`PostmasterBinding`), or `invalid`. */
+export function postmasterBinding(value: unknown): PostmasterBinding {
+  const kind = "postmaster";
+  const given = fields(value, kind, "postmaster");
+  const owner = platform(given, kind);
+  return given["postmaster"] === true
+    ? Object.freeze({ owner, caller: PLATFORM_CALLER, origin: null, postmaster: true })
+    : invalid(kind);
+}
+
 /** An import binding (`ImportBinding`), or `invalid`. */
 export function importBinding(value: unknown): ImportBinding {
   const kind = "import";
@@ -449,6 +466,7 @@ export const BINDING_PARSERS = Object.freeze({
   inbound: inboundBinding,
   reserved: reservedBinding,
   visitor: visitorBinding,
+  postmaster: postmasterBinding,
   import: importBinding,
 });
 export type BindingKind = keyof typeof BINDING_PARSERS;
@@ -497,6 +515,7 @@ export function handBinding<K extends BindingKind>(kind: K, binding: BindingOf<K
     case "inbound": return hand("inbound", binding);
     case "reserved": return hand("reserved", binding);
     case "visitor": return hand("visitor", binding);
+    case "postmaster": return hand("postmaster", binding);
     case "import": return hand("import", binding);
     case "none": return binding;
   }
@@ -504,11 +523,11 @@ export function handBinding<K extends BindingKind>(kind: K, binding: BindingOf<K
 
 /**
  * The kind `value` presents, by the field that kind alone carries: the one parser it must
- * pass. Nothing (or no object) is `none`; an import's bundle is `import`; the platform's
- * reserved caller otherwise `reserved`; then an inbound route, a run, a device's key, a
- * sandbox's token by its own kind, a session; then a caller other than its owner is a
- * `visitor`; anything else is an account. Whether its fields are that kind's is its parser's
- * to say.
+ * pass. Nothing (or no object) is `none`; an import's bundle is `import`; the carrier's mark
+ * is `postmaster`; the platform's reserved caller otherwise `reserved`; then an inbound route,
+ * a run, a device's key, a sandbox's token by its own kind, a session; then a caller other
+ * than its owner is a `visitor`; anything else is an account. Whether its fields are that
+ * kind's is its parser's to say.
  */
 export function bindingKind(value: unknown): BindingKind {
   if (!object(value)) {
@@ -516,14 +535,15 @@ export function bindingKind(value: unknown): BindingKind {
   }
   const sandbox = value["sandbox"];
   return "import" in value ? "import"
-    : value["caller"] === PLATFORM_CALLER ? "reserved"
-      : "inbound" in value ? "inbound"
-        : "run" in value ? "run"
-          : "device" in value ? "device"
-          : "sandbox" in value ? object(sandbox) && (sandbox["kind"] === "sync"
-            || sandbox["kind"] === "device_sync") ? "sync" : "egress"
-            : "session" in value ? "session"
-              : value["caller"] !== value["owner"] ? "visitor" : "account";
+    : "postmaster" in value ? "postmaster"
+      : value["caller"] === PLATFORM_CALLER ? "reserved"
+        : "inbound" in value ? "inbound"
+          : "run" in value ? "run"
+            : "device" in value ? "device"
+            : "sandbox" in value ? object(sandbox) && (sandbox["kind"] === "sync"
+              || sandbox["kind"] === "device_sync") ? "sync" : "egress"
+              : "session" in value ? "session"
+                : value["caller"] !== value["owner"] ? "visitor" : "account";
 }
 
 /**
