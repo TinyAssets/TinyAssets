@@ -109,7 +109,8 @@ What else the reading found:
   until then; with #6171 first, no copy is needed. A provider's code past 2,048 characters
   was handed on as `access_denied`. Test: "takes a code as wide as the provider issues it
   through to its exchange", end to end: the finish reaches the provider's token endpoint with
-  the whole code (it passes once `main` holds #6171, merged here before ticking).
+  the whole code. On this branch alone it fails (the gateway's `400 invalid_request`); with
+  #6171's head (73fbfacc2) merged in it passes (on 423a7c0cb, the merge not kept).
 - **A call's declared length** (`egress.ts`): any decimal `Content-Length` is read, and one past
   `EGRESS_BODY_MAX` is refused `egress_too_large` at the door, however many digits; a length
   of 16 digits or more was taken as no hint and the call opened. Test: "refuses a declared
@@ -180,7 +181,7 @@ its test run, the file restored from git; the code's and the E2B event's rows ar
 
 | Mutation | Result |
 |---|---|
-| a code's `{1,2048}` put back | fails: "takes a code as wide as the provider issues it through to its exchange" (handed on as `access_denied`) |
+| a code's `{1,2048}` put back (on 423a7c0cb, #6171's 73fbfacc2 merged in uncommitted) | fails: "takes a code as wide as the provider issues it through to its exchange", which passes there unmutated |
 | a length's `{1,15}` put back | fails: "reserves the model the gateway's parse read …, or a body too large" |
 | a chunk index's `{0,5}` put back | fails: "refuses bytes that are not the declared chunk, …, and no such index" |
 | the cookie's 32 to 512 put back | fails: "with a 31-character cookie", "with a 513-character cookie" |
