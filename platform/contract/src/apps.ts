@@ -87,10 +87,13 @@ export interface Vendor {
   readonly verified: boolean;
 }
 
-const ID = /^[a-z][a-z0-9-]{0,31}$/;
+/** An app's id, and a name a client's own matches it by: the platform's own file's. */
+const APP_ID_CHARS = 32;
+const MATCH_NAME_CHARS = 32;
+const ID = new RegExp(`^(?=.{1,${APP_ID_CHARS}}$)[a-z][a-z0-9-]*$`);
 const HOST = /^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
-const NAME = /^[A-Za-z0-9][A-Za-z0-9 .-]{0,31}$/;
+const NAME = new RegExp(`^(?=.{1,${MATCH_NAME_CHARS}}$)[A-Za-z0-9][A-Za-z0-9 .-]*$`);
 
 /** The text of a connect step, in UTF-16 units: the platform's own file's (`operator`). */
 const APP_TEXT_MAX = 1024;
