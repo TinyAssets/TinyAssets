@@ -90,9 +90,10 @@ the parts after it no more room. So the one matcher is the model's, in `contract
 (`contract/src/glob.ts` `globMatcher`), with the any-one character a pattern's syntax states
 (`?` for a tool pattern, none for a model pattern or a kept path, whose `?` is itself). A part
 with no any-one character is still found by `indexOf`, so the model test's 1,000,000-character
-id stays linear; one with it is compared at each place in turn, at most the room times the
-part, and a pattern needing more characters than the name holds is refused before any search.
-At the door that is at most 256 by 256 a pattern.
+id stays linear; one with it is compared at each place in turn, at most the room left times
+the part and nothing for a part wider than the room. Each part found takes its length of the
+name, so a pattern costs at most the name squared plus its own length: at the door, a name of
+at most 256 (`TOOL`).
 
 The tool pattern stops being regular-expression text: `toolPatterns` writes a glob of the
 CLI's name, `?` for each any-one character. No owner or agent writes a `?` (`TOOL_MATCHER`), and
@@ -126,10 +127,10 @@ read the old.
   once at load, Codex once at discovery, Claude Code is not said.
 
 Timed on the built matcher (`ta-work/tool-matcher-linear/time-new.ts`, 1,000 runs each): the
-8-star pattern against the 60-character name, 36 µs (warmup included), against a 256-character
-name 21 µs; 100 stars, 7 µs and 24 µs; the CLI's expression for 100 stars against 256
-characters, 14 µs. A 62-character part with an any-one character nearly met at each place of
-a 256-character name, 204 µs.
+8-star pattern against the 60-character name, 10 µs a match (warmup included), against a
+256-character name 6 µs; 100 stars, 5 µs and 20 µs; the CLI's expression for 8 and for 100
+stars against 256 characters, 0.2 µs. A 62-character part with an any-one character nearly
+met at each place of a 256-character name, 124 µs.
 
 ## Decided
 

@@ -16,13 +16,11 @@
  * the one before is enough: a later place leaves the parts after it no more room, so if any
  * placement fits, the first does. A part with no `one` is found by `String.prototype.indexOf`,
  * which reads the text once; one with a `one` is compared at each place in turn, so its search
- * costs at most the room times the part, and a pattern needing more characters than the text
- * holds is refused before any search.
+ * costs at most the room left times the part, and nothing for a part wider than the room.
  */
 export function globMatcher(pattern: string, one: string | null): (text: string) => boolean {
   const [head, ...parts] = pattern.split("*") as [string, ...string[]];
   const tail = parts.pop();
-  const least = [head, ...parts, tail ?? ""].reduce((sum, part) => sum + part.length, 0);
   const at = (text: string, part: string, from: number): boolean => {
     for (let i = 0; i < part.length; i += 1) {
       if (part[i] !== one && part[i] !== text[from + i]) {
@@ -48,7 +46,7 @@ export function globMatcher(pattern: string, one: string | null): (text: string)
       return text.length === head.length && at(text, head, 0);
     }
     const end = text.length - tail.length;
-    if (text.length < least || !at(text, head, 0) || !at(text, tail, end)) {
+    if (end < head.length || !at(text, head, 0) || !at(text, tail, end)) {
       return false;
     }
     let from = head.length;
