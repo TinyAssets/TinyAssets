@@ -115,8 +115,9 @@ The caps found are each named or removed, below.
 
 1. **A figure in a unit: read.** A text's `4 KiB` is a copy of `CHUNK_BYTES`'s 4,096 just as
    `4096` would be. The units are the guard's own `UNITS`, so a unit the guard reads in a name
-   it reads in a text. A time is in seconds or milliseconds by the constant's name. A share is
-   a percentage of a fraction (`NEAR_SHARE = 0.8` against `80%`).
+   it reads in a text. A time is in seconds, milliseconds or days by the constant's name
+   (`unitOf`), compared in ms. A share is in percent, as a `_SHARE` name's value is
+   (`NEAR_SHARE = 80` against `80%`).
 2. **An answer's refusal in any field: read.** Naming fields (`refused`, `why`, `error`) left
    `note` and `message` out. Any field reads them, and on main it adds no coincidence. A call
    with a refusing status (`plain(400, ...)`) is a refusal's answer too. A function the
