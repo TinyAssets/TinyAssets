@@ -135,6 +135,7 @@ What else the reading found:
 ### 3. Named, each in the audit's Not caps
 
 - **operator**: `e2b-hooks.ts` `SECRET_LEAST` (16), the platform's own signature secret.
+- **timing**: `e2b-hooks.ts` `DAY_MS`, a day in ms, as the owner meter's own `DAY_MS` is.
 - **layout**: `binder.ts` `ISSUER_HEX` (32), a foreign issuer's mark in its owners' names;
   `session.ts` `FLOW_NAME_HEX` (16), a connect flow's cookie name's part of its digest.
 - **shown**: `oidc.ts` `SHOWN_CHARS` (256), beside `REFUSAL_MAX`; `import/index.ts`
@@ -165,28 +166,31 @@ What else the reading found:
 
 ## Mutations
 
-The five behaviour tests failed first, on 33580e163 with only the tests and the two new names
-(`SANDBOX_ID_CHARS`, `EXECUTION_MAX_MS`) added: the long code (handed on as `access_denied`),
-the 21-digit length (`411`, the call opened), the seven-digit index (the path's `404`), the
-31- and 513-character cookies (not attached), the wide E2B event (`null`). Then each mutation
-alone on the built tree (9b6dfeaa9), its test run, the file restored from git:
+The three behaviour tests failed first, on 33580e163 with only the tests added: the 21-digit
+length (`411`, the call opened), the seven-digit index (the path's `404`), the 31- and
+513-character cookies (not attached). Then each mutation alone on the built tree (9b6dfeaa9),
+its test run, the file restored from git; the code's and the E2B event's rows are review
+6166's, on f183e8916, each mutation the first push's code put back:
 
 | Mutation | Result |
 |---|---|
-| a code's `{1,2048}` put back | fails: "hands on a code as wide as the provider issues it" |
+| the doors' code width dropped, as 9b6dfeaa9 had it | fails: "takes a code as wide as the gateway's bound to its exchange, and refuses a wider one before the flow is spent" (the flow spent) |
 | a length's `{1,15}` put back | fails: "reserves the model the gateway's parse read …, or a body too large" |
 | a chunk index's `{0,5}` put back | fails: "refuses bytes that are not the declared chunk, …, and no such index" |
 | the cookie's 32 to 512 put back | fails: "with a 31-character cookie", "with a 513-character cookie" |
 | the empty cookie taken as a session | fails: "with an empty cookie" |
-| the E2B ids' `{1,128}` put back | fails: "takes an event's and an execution's id, vCPUs and memory as E2B bills them" |
-| the sandbox id's `SANDBOX_ID_CHARS` check dropped | fails: the same test |
-| the vCPUs' 1,024 put back | fails: the same test |
-| the memory's 16 TiB put back | fails: the same test |
+| the E2B ids' width dropped, as 9b6dfeaa9 had it | fails: "holds an event's ids, vCPUs and memory to what the owner's meter keeps exact" |
+| the vCPUs' bound dropped, as 9b6dfeaa9 had it | fails: the same test |
+| the memory's bound dropped, as 9b6dfeaa9 had it | fails: the same test |
 | `EXECUTION_MAX_MS` dropped | fails: the same test |
+| `BILLED_UNITS_MAX` one past the safe products | fails: the same test |
 | `SANDBOX_ID_CHARS` moved to 129 | fails: frozen-bounds "are each what every place the frozen SQL spells it says" |
 | `SANDBOX_ID_CHARS` out of `SPELLED` | fails: frozen-bounds "list every frozen bound, and only those" |
 | `SANDBOX_ID_CHARS`' figure moved by one | fails: limits "ties every number in Worker and runner source" |
 | `EXECUTION_MAX_MS`' figure moved by one | fails: the same |
+| `BILLED_UNITS_MAX`' figure moved by one | fails: the same |
+| `CODE_CHARS`' figure moved by one | fails: the same |
+| `DAY_MS` off its Not caps line | fails: the same |
 | each of `ISSUER_HEX`, `FLOW_NAME_HEX`, `SHOWN_CHARS`, `SECRET_LEAST`, `PREFIX_SHOWN` off its Not caps line, one by one | fails, each: the same |
 | `PREFIX_SHOWN` out of the cutover's audit edit | fails: limits "ties them on the tree the cutover leaves" |
 
