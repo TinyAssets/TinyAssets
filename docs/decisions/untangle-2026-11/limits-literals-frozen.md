@@ -36,8 +36,9 @@ What the widths' code and its callers held, each under the fix that removes it:
   resume goes through `core/engine.ts` `resumePaths`, refuses) the wider one. Either way the
   owner refuses the run `session_id_refused`, so it fails loudly (reviews 6150, 6150a).
 - Left, and owed below: an E2B sandbox's id (`sandbox_live.sandbox_id`, 128) and a model's 256
-  (`MODEL_NAME`), both in files the rest's line names; the owner-bound guard's terms, which
-  spell widths as figures.
+  (`MODEL_NAME`), both in files the rest's line named then (#6163 owes them anew by file on
+  `limits-literals.md`'s split lines); the owner-bound guard's terms, which spell widths as
+  figures.
 
 The diff adds no shim, alias, copy, one-caller parameter, test-only hook or special case: it
 removes four copies, two surplus caps and one special case.

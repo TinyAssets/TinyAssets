@@ -199,35 +199,34 @@ every call). Every way a function can be named at a call:
   path a line names for another reason, as `-frozen` named the contract's limits module, the
   place its widths go, excused the next cap written there; and a file cleaned stays on the
   line no longer.
-- **Today's tree**: 287 findings in 77 files, every one in a file those lines name: the
-  frozen widths' seven files on `-frozen` (closed re-scoped and owed anew, its destination
-  named in words), `sources/src/ranking.ts`' 256 on `model-pattern-match`, the rest on
-  `-rest`, which now lists its files. Review 6140's two shapes added four: `owner/src/pages.ts`'
-  `room - meta + 2 < 2` twice, `owner/src/files.ts`' `room < 8` (a constant holding a
-  difference of measures) and `sandbox/runner/core/pid-lock.ts`' `{1,2}`, the last file now
-  on `-rest`. Review 6140b's climb added six, all in files `-rest` names: `doors/src/e2b-hooks.ts`'
-  `31 * 86_400_000` and `16 * 1024 * 1024` (each figure binds `count`'s bound) and
-  `sandbox/runner/core/install.ts`' `kind === "folder" ? 1 : 2`: 287 in 77 files. Review
-  6140c's local names added one, a real cap in a file `-rest` names: `owner/src/sandbox-time.ts`'
-  `const days = request?.days ?? 31`, a day count's default checked against `DAYS_KEPT`:
-  288 in 77. Review 6140d took it out again: compared only with `1` and `DAYS_KEPT`, no
-  measure, it is no cap in place (`days > 31` is not one), so not held either: 287 in 77. The
-  kinds 6140d added to the net (a class's instance field, an object literal's field in a
-  function, a module's destructured default) find nothing on today's tree, nor do 6140e's
-  scopes (a parameter property, a local enum or class's static, an instance field's record):
-  287 in 77. Review 6140f's backward read finds the same 287 in 77, finding for finding (both
-  nets' findings dumped and compared): no field or parameter property on today's tree is read
-  outside its class holding a cap, nor a destructured local, an element, a shorthand field or
-  a default export. Its tree test takes 3.4 to 3.8 s here against the old net's 1.3 to 1.6 s
-  (the ci project's budget is about 14 s a test, `ci/budgets.json`); a
-  parameter's callers are found by the names its function may be called by, the checker
-  confirming each, since resolving every call's signature up front took about 2 s more.
-  Review 6140g's closure (its research above) finds the same 287 in 77 again, compared the
-  same way. Its reads and names cost no measurable time: the heritage clauses and the
-  destructured renames join the one syntax pass that indexes calls, and the checker runs
-  only for what a read reaches (a key's type, a base's or an interface's heirs, an
-  overload's declarations). `literalCaps` took 3.5 to 4.0 s on the tree against 3.5 to
-  3.6 s before it, within one run's noise.
+- **Today's tree**: 287 findings in 77 files, every one in a file those lines name: the frozen
+  widths' seven files on `-frozen` (closed re-scoped and owed anew, its destination named in words),
+  `sources/src/ranking.ts`' 256 on `model-pattern-match`, the rest on `-rest`, which then listed its
+  files (#6163 has since split it by workspace). Review 6140's two shapes added four:
+  `owner/src/pages.ts`' `room - meta + 2 < 2` twice, `owner/src/files.ts`' `room < 8` (a constant
+  holding a difference of measures) and `sandbox/runner/core/pid-lock.ts`' `{1,2}`, the last file
+  now on `-rest`. Review 6140b's climb added six, all in files `-rest` named then:
+  `doors/src/e2b-hooks.ts`' `31 * 86_400_000` and `16 * 1024 * 1024` (each figure binds `count`'s
+  bound) and `sandbox/runner/core/install.ts`' `kind === "folder" ? 1 : 2`: 287 in 77 files. Review
+  6140c's local names added one, a real cap in a file `-rest` named then:
+  `owner/src/sandbox-time.ts`' `const days = request?.days ?? 31`, a day count's default checked
+  against `DAYS_KEPT`: 288 in 77. Review 6140d took it out again: compared only with `1` and
+  `DAYS_KEPT`, no measure, it is no cap in place (`days > 31` is not one), so not held either: 287
+  in 77. The kinds 6140d added to the net (a class's instance field, an object literal's field in a
+  function, a module's destructured default) find nothing on today's tree, nor do 6140e's scopes (a
+  parameter property, a local enum or class's static, an instance field's record): 287 in 77. Review
+  6140f's backward read finds the same 287 in 77, finding for finding (both nets' findings dumped
+  and compared): no field or parameter property on today's tree is read outside its class holding a
+  cap, nor a destructured local, an element, a shorthand field or a default export. Its tree test
+  takes 3.4 to 3.8 s here against the old net's 1.3 to 1.6 s (the ci project's budget is about 14 s
+  a test, `ci/budgets.json`); a parameter's callers are found by the names its function may be
+  called by, the checker confirming each, since resolving every call's signature up front took about
+  2 s more. Review 6140g's closure (its research above) finds the same 287 in 77 again, compared the
+  same way. Its reads and names cost no measurable time: the heritage clauses and the destructured
+  renames join the one syntax pass that indexes calls, and the checker runs only for what a read
+  reaches (a key's type, a base's or an interface's heirs, an overload's declarations).
+  `literalCaps` took 3.5 to 4.0 s on the tree against 3.5 to 3.6 s before it, within one run's
+  noise.
 - The audit's intro, the commitments row and the guard's header say the same.
 
 ## Decisions
