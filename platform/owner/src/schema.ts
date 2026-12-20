@@ -4309,6 +4309,19 @@ export const MIGRATIONS: readonly Migration[] = Object.freeze([
       "capturing = 0, overflow = 1 WHERE capturing = 1 AND (bytes >= 71303168 OR (SELECT line " +
       "FROM change_log WHERE seq = log_capture.last) = '{\"t\":\"wide\"}'); END",
   ]),
+  // 59 (`outbox.ts`; `untangle-2026-11/package-directory-2.md`): the outbox, the messages
+  // this owner's acts send another owner, each waiting for the postmaster (ADR-032 d2): its id,
+  // the owner it goes to and the door of theirs it calls. Its rowid is the order they were
+  // posted in, which the postmaster reads them by, and `leased_until` the owner's clock in ms
+  // before which no read hands it out again, a read's lease on it (`Outbox.read`). A row lives
+  // while its act waits on its answer, at most `MAX_LIST` of them (`Outbox.post`). The table is
+  // never exported: a message in flight is no part of the owner's data.
+  Object.freeze([
+    "CREATE TABLE outbox (id TEXT NOT NULL UNIQUE CHECK (length(id) = 32 AND id NOT GLOB " +
+      "'*[^0-9a-f]*'), recipient TEXT NOT NULL CHECK (length(recipient) BETWEEN 1 AND 512), " +
+      "door TEXT NOT NULL CHECK (length(door) BETWEEN 1 AND 64), leased_until INTEGER NOT " +
+      "NULL DEFAULT 0 CHECK (leased_until >= 0))",
+  ]),
 ]);
 
 /**
@@ -4561,6 +4574,7 @@ export const FORWARD: readonly (string | null)[] = Object.freeze([
   null,  // 56
   RUN_FACTS,  // 57
   RUN_UNFINISHED,  // 58
+  null,  // 59
 ]);
 
 /**

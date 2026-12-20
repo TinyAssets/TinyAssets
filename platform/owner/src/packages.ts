@@ -8,7 +8,9 @@
  *
  * Any owner publishes a package by naming its folder in `/workspace/published.json`
  * (`PUBLISHED`, `publishedPackages`), and withdraws it by taking the name out. Another owner
- * reaches only those, as a visitor the postmaster carries (ADR-032 d2; `package-directory.md`):
+ * lists them by `package_list` (`packageList`), a message its outbox sends through the
+ * postmaster (`outbox.ts`), and reaches only those, as a visitor the postmaster carries
+ * (ADR-032 d2; `package-directory.md`, `package-directory-2.md`):
  * `publishedPackages`, the directory, and `publishedFiles`, the package's files a page at a time,
  * their bytes as stored, which the installer writes as its own copy, every page of one read
  * of the folder as the first found it (its `state`). Nothing else of the publisher's
@@ -27,8 +29,10 @@ import { Refusal, refusalOf } from "../../contract/src/refusal";
 import { slotted } from "../../contract/src/slots";
 import { HEX64 } from "../../contract/src/ids";
 import { agentId } from "../../contract/src/text";
+import { principal } from "../../contract/src/text";
 import type { Door } from "./door";
 import { type Entry, fileWriter, type FilesDoorNeeds, ownersTree } from "./files";
+import type { OutboxDoorNeeds } from "./outbox";
 import { wholeFile } from "./whole";
 
 /**
@@ -71,6 +75,17 @@ const NOT_A_PACKAGE: readonly string[] = Object.freeze(["not_found", "invalid",
 export interface PackageCopyRequest {
   readonly package: string;
   readonly agent: string;
+}
+
+/** What a listing of another owner's packages is asked: that owner, the publisher. */
+export interface PackageListRequest {
+  readonly owner: string;
+}
+
+/** The directory of an owner's published packages, as `publishedPackages` answers it. */
+export interface PackageDirectory {
+  readonly packages: { package: string; description: string }[];
+  readonly refused: { package: string; why: string }[];
 }
 
 /**
@@ -158,13 +173,23 @@ export const packagesDoors = Object.freeze({
   },
 
   /**
+   * The directory of another owner's published packages, `owner`'s: its `publishedPackages`,
+   * asked as this owner visiting, through the outbox and the postmaster; its answer, or its
+   * refusal, unchanged. An owner naming itself, or no owner, is refused by the postmaster's
+   * visitor binding (`invalid`).
+   */
+  async packageList(o: OutboxDoorNeeds & Pick<FilesDoorNeeds, "door">,
+                    door: Door<PackageListRequest>): Promise<PackageDirectory> {
+    const publisher = await o.door(() => principal(door.check().r["owner"]));
+    return await o.outbox.post(publisher, "publishedPackages") as PackageDirectory;
+  },
+
+  /**
    * The directory of the owner's published packages: each folder `published.json` names, by its
    * name and its manifest's description, a package by `folderPackage` as the install reads it;
    * one the rule refuses is `refused` in its words. None where the owner publishes none.
    */
-  async publishedPackages(o: FilesDoorNeeds, door: Door):
-      Promise<{ packages: { package: string; description: string }[];
-                refused: { package: string; why: string }[] }> {
+  async publishedPackages(o: FilesDoorNeeds, door: Door): Promise<PackageDirectory> {
     await o.door(() => door.check());
     const packages: { package: string; description: string }[] = [];
     const refused: { package: string; why: string }[] = [];

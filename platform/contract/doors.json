@@ -585,6 +585,28 @@
       }
     },
     {
+      "door": "packageList", "class": "read", "capability": "read_files",
+      "args": {
+        "owner": {
+          "refused": "invalid package request",
+          "required": { "owner": { "type": "string" } },
+          "optional": {}
+        },
+        "outside": {
+          "refused": "invalid package request",
+          "required": {
+            "owner": { "type": "string", "description": "The publisher: another TinyAssets owner's id, as they gave it to you" }
+          },
+          "optional": {}
+        }
+      },
+      "tool": {
+        "name": "package_list", "title": "List owner's packages", "readOnlyHint": true,
+        "destructiveHint": false, "idempotentHint": true, "openWorldHint": false,
+        "description": "List the packages another TinyAssets owner publishes: each by its folder's name and its manifest's description, and each folder they name that is no package, with why. An owner publishes a package by naming its folder of /workspace/agents in /workspace/published.json, as {\"packages\": [\"<folder>\"]}."
+      }
+    },
+    {
       "door": "publishedPackages", "class": "read", "capability": "read_files", "args": "none"
     },
     {
@@ -1045,6 +1067,12 @@
     },
     {
       "door": "erasureOutsideDone", "class": "admission", "capability": null, "args": "none"
+    },
+    {
+      "door": "outboxRead", "class": "admission", "capability": null, "args": "none"
+    },
+    {
+      "door": "outboxAnswer", "class": "admission", "capability": null, "args": "loose"
     },
     {
       "door": "inboundList", "class": "read", "capability": null, "args": "none"

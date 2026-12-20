@@ -6,5 +6,6 @@
 import type { OwnerDoors } from "../../contract/src/owner-doors";
 
 export interface PostmasterEnv {
+  readonly DIRECTORY: KVNamespace;
   readonly OWNER: DurableObjectNamespace<OwnerDoors>;
 }
