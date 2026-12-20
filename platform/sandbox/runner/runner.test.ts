@@ -11,7 +11,7 @@
  * `events_busy`, the renewal's held posts and resume, the projection and big files are here
  * too.
  */
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { createServer, type Server } from "node:net";
 import { chmodSync, chownSync, existsSync, lchownSync, lstatSync, mkdirSync, mkdtempSync,
          readdirSync, readFileSync, renameSync, rmSync, statfsSync, statSync, symlinkSync,
@@ -4448,5 +4448,28 @@ describe("a template move's carry", () => {
     expect(existsSync(box.path(CARRY_FILE))).toBe(true);
     expect(box.runner(COMMAND.carryDrop).code).toBe(0);
     expect(existsSync(box.path(CARRY_FILE))).toBe(false);
+  });
+});
+
+describe("the runner's own warnings", () => {
+  it("prints each of Node's warnings as Node does, but an ExperimentalWarning", () => {
+    // The runner's bundle loaded as the loader loads it, `node:sqlite`'s warning queued by the
+    // load, then one warning of each kind, after `quietExperimental` as the runner's entry.
+    const dir = mkdtempSync(join(tmpdir(), "ta-warnings-"));
+    try {
+      const script = join(dir, "warns.mjs");
+      writeFileSync(script, [
+        `import { quietExperimental } from ${JSON.stringify(runnerBundle())};`,
+        "quietExperimental();",
+        'process.emitWarning("held", "ExperimentalWarning");',
+        'process.emitWarning("kept", { type: "DeprecationWarning", code: "DEP0999" });', ""]
+        .join("\n"));
+      const { status, stderr } = spawnSync(process.execPath, [script], { encoding: "utf8" });
+      expect(status).toBe(0);
+      expect(stderr).toMatch(/^\(node:\d+\) \[DEP0999\] DeprecationWarning: kept$/m);
+      expect(stderr).not.toContain("ExperimentalWarning");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

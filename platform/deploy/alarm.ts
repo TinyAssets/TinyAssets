@@ -32,6 +32,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 import { DISPATCH, PAGER, pageForm } from "../contract/src/canary.ts";
+import { exitDrained } from "../sandbox/runner/core/exit.ts";
 import { github, GitHubRefused, pages, type Reach, runLink, runOf } from "./actions.ts";
 import { CLOCK_MS, type Result } from "./canary.ts";
 
@@ -249,6 +250,6 @@ async function main(argv: readonly string[]): Promise<void> {
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   main(process.argv.slice(2)).catch((error: Error) => {
     console.error(`the platform canary's alarm stopped: ${error.message}`);
-    process.exit(1);
+    exitDrained(1);
   });
 }
