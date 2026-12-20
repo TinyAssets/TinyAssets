@@ -133,11 +133,9 @@ export interface AgentRead {
 
 /** The agent's file changed between its read and the admission: the caller tries again. */
 export const AGENT_CHANGED = "agent_changed: agent.json changed as the run was admitted";
-/**
- * The bytes a mail's run's input takes in the waiting inputs' queue: none, since its row
- * keeps only the mail's reference (ADR-035); the queue's rows bound it.
- */
-const MAIL_INPUT_BYTES = 0;
+/** A waiting run holds mail by reference (ADR-035). Only the queue's row limit applies. */
+const MAIL_INPUT = "";
+const MAIL_INPUT_BYTES = utf8Bytes(MAIL_INPUT);
 
 /**
  * One engine run's environment's inputs: the run itself (its base URLs carry it), the CLI
@@ -163,6 +161,12 @@ export interface SandboxRun {
  * `launch` frame carries it.
  */
 type RunStart = Omit<SandboxStart, "tokens" | "network" | "hosts" | "route">;
+
+/** Only the start goes to the sandbox. A wait keeps mail by reference (ADR-035). */
+interface PendingStart {
+  readonly start: SandboxStart;
+  readonly waitingInput: string;
+}
 
 /** A run as the owner's rules decide its calls (`actions.ts`): its id, agent and conversation. */
 interface DecidedRun {
@@ -668,15 +672,15 @@ export class Launcher implements RunHost {
 
   /** `launch`, or a waiting run's turn (`turn`) taken at the owner's word (`move`). */
   async #launched(read: AgentRead, ask: () => Asked, turn: Turn | null): Promise<string> {
-    const start = await this.#admit(read, ask, turn, () => {});
-    if (typeof start === "string") {
+    const pending = await this.#admit(read, ask, turn, () => {});
+    if (typeof pending === "string") {
       // A run written waiting for a sandbox is the lane's from now: its next look is a lease's
       // lapse, which no other door may ring.
       await this.#o.sync();
-      return start;
+      return pending;
     }
-    await this.#start(start);
-    return start.run;
+    await this.#start(pending);
+    return pending.start.run;
   }
 
   /**
@@ -691,11 +695,11 @@ export class Launcher implements RunHost {
    */
   async #laneLaunch(read: AgentRead, ask: () => Asked,
                     turn: Turn | null, taken: (run: string) => void): Promise<void> {
-    const start = await this.#admit(read, ask, turn, taken);
-    if (typeof start === "string") {
+    const pending = await this.#admit(read, ask, turn, taken);
+    if (typeof pending === "string") {
       return;
     }
-    const started = this.#start(start);
+    const started = this.#start(pending);
     if (await inTime(started, LANE_CALL_MS) === "late") {
       started.catch((error: unknown) =>
         console.error("a run's start failed after the lane's pass went on", error));
@@ -709,7 +713,7 @@ export class Launcher implements RunHost {
    */
   async #admit(read: AgentRead, ask: () => Asked,
                turn: Turn | null, taken: (run: string) => void):
-      Promise<string | SandboxStart> {
+      Promise<string | PendingStart> {
     const admission = await this.#o.door(() => {
       const made = ask();
       if (this.#o.files.stat(agentPath(made.agent, AGENT_FILES.agent))?.etag !== read.etag) {
@@ -766,16 +770,17 @@ export class Launcher implements RunHost {
         }
         return admitted.run;
       }
-      return { start, tokens: admitted.tokens, network: admitted.network };
+      return { start, tokens: admitted.tokens, network: admitted.network,
+               waitingInput: made.mail === null ? admitted.prompt : MAIL_INPUT };
     });
     if (typeof admission === "string") {
       return admission;
     }
-    const { start, tokens, network } = admission;
-    return {
-      ...start, tokens, network, hosts: vendorHosts(start.engine, start.credential),
-      route: await sealRoute(this.#o.env.ROUTING_KEYRING, { owner: this.#o.owner(),
-                                                            authority: start.authority }) };
+    const { start, tokens, network, waitingInput } = admission;
+    const route = await sealRoute(this.#o.env.ROUTING_KEYRING,
+                                  { owner: this.#o.owner(), authority: start.authority });
+    return { waitingInput, start: { ...start, tokens, network, route,
+                                    hosts: vendorHosts(start.engine, start.credential) } };
   }
 
   /**
@@ -793,7 +798,7 @@ export class Launcher implements RunHost {
    * (cancelled while its start was out, or settled lost while it was late), which then
    * settles from its runner's end, or is refused at its first post.
    */
-  async #start(start: SandboxStart): Promise<void> {
+  async #start({ start, waitingInput }: PendingStart): Promise<void> {
     const { run } = start;
     const stands = () => this.runs.grant(run) !== null;
     const answer = await startOutcome("a run", () => this.#o.sandbox.start(start),
@@ -809,7 +814,7 @@ export class Launcher implements RunHost {
         // the lane starts it again when the platform's line rings the owner (`sandboxRung`).
         // The founder's alert reads E2B's own count (owed: `sandbox-probe.md`); this line is
         // the Worker log's record of it.
-        if (this.runs.waitForSandbox(run, start.prompt)) {
+        if (this.runs.waitForSandbox(run, waitingInput)) {
           console.warn(`${SANDBOX_WAITING}: a run waits for a sandbox to free`);
         }
       } else {
