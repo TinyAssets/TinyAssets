@@ -110,7 +110,8 @@ built tree, alone, restored from git after.
 | `USTAR.mode`, `.size`, `.prefix` one byte earlier | fails: 29, 29 and 7 of 33 |
 | `USTAR.mode`, `.size`, `.prefix` one byte later | passes, as it should: a ustar octal field is zero-padded, so a shifted read of a well-formed archive drops a leading zero, and the prefix's first byte is the top folder's, which an install drops |
 | on #6163's tree with this line ticked: each of the 7 new Not caps lines taken out (`BATCH_CHUNKS` one of them, removed since), in one run of the limits guard | fails, a finding each (`USTAR` one per field): `… is <figure>, in no row of the limits audit and not listed as no cap` |
-| the sync's clamp spelling 2 again, on that tree | fails: `platform/sandbox/runner/core/sync.ts:733: 2 clamps (Math.min)` |
+| the sync's clamp spelling 2 again, on that tree | fails: `platform/sandbox/runner/core/sync.ts:733: 2 clamps (Math.min)` (again at 929203000, reading `GET_READS`: line 734) |
+| the owner's door taking `GET_READS + 1` (929203000) | fails: "reads at most GET_READS chunks a door call, of a file with more" |
 | the sync's step spelling `+= 2` again, alone | passes: the net reads no loop step (owed below) |
 
 The rewrites with no figure were compared with the code they replaced (as #6153's were):
@@ -119,10 +120,11 @@ The rewrites with no figure were compared with the code they replaced (as #6153'
 
 ## Gates
 
-At 89e9ccb5a and this log's head: `tsc --noEmit` clean; `npm run test -w ci` 563 passed, 1
-failed, the guard's "finds no literal cap" (below); contract 816 passed; owner workerd 2035
-passed, its guards 456, `test:memory` ok; sandbox workerd 126, guards 68, root 574 (its 25
-large ones filtered, as `test:root` does).
+At 89e9ccb5a, and again at 929203000 (review 6173's `GET_READS`): `tsc --noEmit` clean;
+`npm run test -w ci` 563 passed, 1 failed, the guard's "finds no literal cap" (below;
+at 929203000 the cutover guard timed out at load 16, and passed, 19 of 19, rerun alone);
+contract 816 passed; owner workerd 2035 passed, its guards 456, `test:memory` ok; sandbox
+workerd 126, guards 68, root 574 (its 25 large ones filtered, as `test:root` does).
 The failing guard test names this branch's nine files as held on main's
 `untangle/limits-literals-rest` line though they hold no cap: #6163 moves them to this
 branch's line, and this branch ticks it when #6163 has merged.
