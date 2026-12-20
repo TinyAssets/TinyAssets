@@ -1,16 +1,16 @@
 /**
  * The runner's on-disk format, its protocol, and their rollback rule (`state-format.ts`,
- * `protocol.ts`): each recorded format and protocol is frozen (its digest pinned here, so a
- * past entry is never edited, only a new one added); what this runner writes is exactly
- * its format's record (the mirror here, the run's and sign-in's `state.json` and the kept
- * snapshot in `runner.test.ts`, written by the real runner), and it reads every format it
- * says it reads, as recorded. The rule is `state-format.ts`'s (the one copy, with its
- * contract deploy that ships alone); what this file holds of it: a runner reads at most one
- * format ahead of the one it writes, format 1 is kept (`READS`), the marker is never
- * lowered, and a rollback across a format change starts. The protocol: the commands the runner
- * takes and the Worker sends, the exit codes, the paths and the answers the Worker reads
- * are the recorded ones (the documents the Worker writes and the answers the real runner
- * gives are held to the same record by the Worker's tests and `runner.test.ts`).
+ * `protocol.ts`): each recorded format and protocol is frozen (its digest pinned here, so a past
+ * entry is never edited, only a new one added); what this runner writes is exactly its format's
+ * record (the mirror here, the run's and sign-in's `state.json` and the kept snapshot in
+ * `runner.test.ts`, written by the real runner), and it reads every format it says it reads, as
+ * recorded. The rule is `state-format.ts`'s (the one copy, with its contract deploy that ships
+ * alone); what this file holds of it: a runner reads at most one format ahead of the one it writes,
+ * format 1 is kept (`READS`), the marker is never lowered, and a rollback across an expand and its
+ * contract starts. The protocol: the commands the runner takes and the Worker sends, the exit
+ * codes, the paths and the answers the Worker reads are the recorded ones (the documents the Worker
+ * writes and the answers the real runner gives are held to the same record by the Worker's tests
+ * and `runner.test.ts`).
  */
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync }
