@@ -300,7 +300,7 @@ until it is a constant, tied here or listed as no cap, or its file is on such an
 | `owner/src/launch.ts` `NARROWED_WITHIN_S` | <!--NARROWED_WITHIN_S LEASE_TTL_S-->60 s (`LEASE_TTL_S`) | how long a live sandbox may owe a narrowed egress policy, its older network still letting out a host the owner dropped | its lease is given back: its runs settled `failed` (`network_unconfirmed`), its sign-ins ended, its CLIs stopped, the owner told by a notice | technical ceiling | One lease's TTL, the time the platform already lets a sandbox run unconfirmed (a runner unheard that long is settled lost). It holds the write's own re-apply and one retry, each answered within `LANE_CALL_MS` (30 s + 15 s, held by a test), so a re-apply that lands is never cut short. A widening owes nothing (`untangle-2026-11/network-narrow-bound.md`). |
 | `owner/src/bodies.ts` `PAGE_BYTES`, a `code` script's fitted answer | one answer, <!--PAGE_BYTES-->49,936 bytes of JSON | a `code` script's answer (value and output) | its output past it cut at a character, said so (`output_cut`); a value past it alone answered `answer_too_large`, its calls and what landed kept | technical ceiling | One tool answer, `RESULT_CHARS` less the page's slack: the script's answer is one tool result, sent once as text (review M6). |
 | none in source (behaviour, an off default): `owner/src/policy.ts` `CODEMODE_DEFAULTS.on` | off | whether code mode scripts run for the owner | `code` withheld from every profile, its call refused `code_mode_off`, saying why, until the owner turns it on | owner setting | Off by default until code mode's isolation probe passes (H2, `tasks.md` §5; founder call 10, `untangle-2026-11/codemode-off.md`): in workerd one owner's looping script starved other owners' objects. Only H2's pass turns the default on. |
-| `contract/src/deadline.ts` `TIMER_MOST_MS` | <!--TIMER_MOST_MS-->2,147,483,647 ms (2^31 - 1 ms, about 24.8 days) | pi-codemode's own deadline for one code mode script (`owner/src/codemode.ts`); in whole seconds, a hook's timers' most (`CUT_MOST_S`) | nothing: a script ends when its caller stops waiting, at its interrupt budget or at its VM memory | technical ceiling | The most a timer takes: Node's and workerd's `setTimeout` fire a longer one at once (https://nodejs.org/api/timers.html, read 2026-12-19). pi-codemode's sandbox takes a deadline, and its default (`DEFAULT_TIMEOUT_MS`, 300 s, 1.4.0) would end a script whose caller still waits. A script's wall time is its caller's own wait (`untangle-2026-11/code-caller-leaves.md`): the doors close the caller's stop once it stops waiting (its disconnect, a 2026-07-28 client's cancel, its run's engine stopping, the doors' own call ending), and the script is stopped, answered `stopped` and logged with its calls and what landed. It replaces `CODEMODE_TIMEOUT_MS` (300 s), whose only job was to end a script whose caller had left. A waiting script computes only between its calls (its VM has no timers), within its interrupt budget, and leaves the owner object free meanwhile; what a caller waiting long keeps is that object and its VM awake, the cost of its own open call, which it ends by leaving. |
+| `contract/src/deadline.ts` `TIMER_MOST_MS` | <!--TIMER_MOST_MS-->2,147,483,647 ms (2^31 - 1 ms, about 24.8 days) | pi-codemode's own deadline for one code mode script (`owner/src/codemode.ts`); in whole seconds, a hook's timers' most (`CUT_MOST_S`); a carry command's budget (`sandbox/runner/runner.ts` `withinOf`), which a timer stops | nothing: a script ends when its caller stops waiting, at its interrupt budget or at its VM memory; a carry budget past it refused, its timer firing at once otherwise | technical ceiling | The most a timer takes: Node's and workerd's `setTimeout` fire a longer one at once (https://nodejs.org/api/timers.html, read 2026-12-19). pi-codemode's sandbox takes a deadline, and its default (`DEFAULT_TIMEOUT_MS`, 300 s, 1.4.0) would end a script whose caller still waits. A script's wall time is its caller's own wait (`untangle-2026-11/code-caller-leaves.md`): the doors close the caller's stop once it stops waiting (its disconnect, a 2026-07-28 client's cancel, its run's engine stopping, the doors' own call ending), and the script is stopped, answered `stopped` and logged with its calls and what landed. It replaces `CODEMODE_TIMEOUT_MS` (300 s), whose only job was to end a script whose caller had left. A waiting script computes only between its calls (its VM has no timers), within its interrupt budget, and leaves the owner object free meanwhile; what a caller waiting long keeps is that object and its VM awake, the cost of its own open call, which it ends by leaving. |
 | `doors/src/mcp.ts` `LEGACY_WAIT_MS` | <!--LEGACY_WAIT_MS-->600 s | how long a 2025-11-25 MCP caller is taken to wait for one tool call | its `code` script stopped, answered `stopped` and logged | technical ceiling | That revision's leaving cannot reach a stateless server: its cancel is a `notifications/cancelled` in a request of its own, which no instance can match to the call (no session; request ids repeat across a grant's clients), and its client's timeout sends only that, keeping the call's stream open (MCP SDK 2.4.0's client, probed 2026-11-22). 10 minutes, the longest a client that may speak it is known to wait (Gemini CLI 0.66.0's `MCP_DEFAULT_TIMEOUT_MSEC`; the MCP SDK's and pi's 60 s, the connectors' about 5 minutes as reported), so no such caller is cut while it waits. A 2026-07-28 caller's leaving is its stream closing (its "Cancellation": a client's timeout closes it), and Claude Code 2.1.330 speaks it (its v2 MCP client) and waits 1e8 ms by default (`MCP_TOOL_TIMEOUT`), so its wait is its own. |
 | `codemode/wrangler.jsonc` `limits.cpu_ms` | <!--limits.cpu_ms-->300,000 ms | the codemode Worker's CPU an invocation | a script past it resets its sandbox | vendor limit | Workers Paid's most, 5 minutes (Workers limits). |
 | `owner/wrangler.jsonc` `limits.subrequests` | <!--limits.subrequests-->10,000,000 | the owner object's calls an invocation | the platform's error past it | technical ceiling | Workers Paid's most (Workers limits: "10,000 (up to 10M)"). P1 probed 1,000,000; a live check at the most is owed. |
@@ -774,7 +774,7 @@ added later too, so a record is listed by name only where every field it may hol
 | `owner/src/file-search.ts` | `READ_DEFAULT_BYTES` | page |
 | `owner/src/file-search.ts` | `FIELD_WEIGHTS` | tuning |
 | `owner/src/files.ts` | `NO_SHARE` | layout |
-| `owner/src/files.ts` | `HOUSEKEEPING_BATCH`, `BATCH_CHUNKS` | page |
+| `owner/src/files.ts` | `HOUSEKEEPING_BATCH` | page |
 | `owner/src/files.ts` | `CURRENT` | protocol |
 | `owner/src/files.ts` | `PLACE_TTL_S`, `GC_RETRY_S`, `HOUSEKEEPING_SLACK_S` | timing |
 | `owner/src/files.ts` | `DELETE_FLOOR_MS` | timing |
@@ -829,6 +829,8 @@ added later too, so a record is listed by name only where every field it may hol
 | `sandbox/runner/core/install.ts` | `FETCH_MAX_BYTES`, `UNPACKED_MAX_BYTES` | operator |
 | `sandbox/runner/core/install.ts` | `PAX_MAX_BYTES` | operator |
 | `sandbox/runner/core/install.ts` | `FETCH_MS`, `VERIFY_MS` | timing |
+| `sandbox/runner/core/install.ts` | `TAR_BLOCK`, `USTAR` | layout |
+| `sandbox/runner/core/install.ts` | `VERIFY_SHOWN` | shown |
 | `sandbox/runner/core/pid-lock.ts` | `FIRST_MS`, `MOST_MS`, `CLAIM_MS` | timing |
 | `sandbox/runner/core/scratch.ts` | `LOW_WATER_SHARE` | disk |
 | `sandbox/runner/core/session.ts` | `LOCK_WAIT_MS` | timing |
@@ -843,6 +845,7 @@ added later too, so a record is listed by name only where every field it may hol
 | `sandbox/runner/door-probe.ts` | `PROBE_RUN`, `PROBE_URLS` | layout |
 | `sandbox/runner/door-probe.ts` | `DOOR_NETWORK` | protocol |
 | `sandbox/runner/egress-probe.ts` | `RTF_REJECT` | protocol |
+| `sandbox/runner/egress-probe.ts` | `DNS_ID_BYTES` | layout |
 | `sandbox/runner/egress-probe.ts` | `ANSWER_MS`, `DNS_MS`, `HOLDER_MS`, `HOLDER_LIFE_MS` | timing |
 | `sandbox/runner/egress-probe.ts` | `OPEN_NETWORK`, `NARROWED_NETWORK` | protocol |
 | `sandbox/runner/probes.ts` | `OK`, `NO` | protocol |
@@ -853,6 +856,7 @@ added later too, so a record is listed by name only where every field it may hol
 | `sandbox/runner/route.ts` | `NOT_FOUND` | protocol |
 | `sandbox/runner/runner-speaks.json` | `.` | protocol |
 | `sandbox/runner/runner.ts` | `OK`, `NO`, `FENCED` | protocol |
+| `sandbox/runner/runner.ts` | `LARGEST_SHOWN` | shown |
 | `sandbox/runner/sandbox.ts` | `SANDBOX` | layout |
 | `sandbox/runner/sizing.ts` | `SANDBOX_HEAP`, `AGENT_PEAK`, `HEAP_PER_LIST_BYTE` | derived |
 | `sandbox/runner/speaks.json` | `.` | protocol |
@@ -863,6 +867,7 @@ added later too, so a record is listed by name only where every field it may hol
 | `sandbox/src/control.ts` | `RETRY_MAX_MS`, `MOVE_RETRY_MAX_MS`, `CREATE_MS` | timing |
 | `sandbox/src/control.ts` | `CARRY_OUT_MS`, `MOVE_STEPS_MS`, `MOVE_FINISH_MS`, `MOVE_MS` | timing |
 | `sandbox/src/control.ts` | `MOVE_QUIET_MS`, `MOVE_STUCK_TRIES`, `ALARM_WALL_MS` | timing |
+| `sandbox/src/control.ts` | `OWNER_TAG_HEX` | layout |
 | `sandbox/src/slots.ts` | `RETELL_MS` | timing |
 | `sources/records/openrouter.json` | `credit.none_when`, `credit.refused` | protocol |
 | `sources/src/check.ts` | `TEMPLATE_MAX`, `CITATION_MAX`, `PATTERN_MAX`, `CLI_FILES_MAX`, `INERT_SCRIPTS_MAX`, `MATCHERS_MAX`, `MATCH_PATHS_MAX`, `REASON_MAX`, `STATUSES_MAX`, `ROUTERS_MAX`, `LIMIT_VALUE_MAX`, `LIMIT_VALUES_MAX` | operator |
