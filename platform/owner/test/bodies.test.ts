@@ -266,9 +266,11 @@ describe("the placement rule", () => {
     for (let n = 0; bytesOf([...exact, scope(n)]) <= GRANT_LIMITS.maxScopesBytes; n++) {
       exact.push(scope(n));
       const last = exact.at(-1)!;
-      // Each held under an agent id's width, so the last one takes what is left.
-      last.agent += "p".repeat(Math.min(AGENT_ID_CHARS - 64 - last.agent.length,
-                                        GRANT_LIMITS.maxScopesBytes - bytesOf(exact)));
+      // Each held short of an agent id's width by the next scope's own JSON, more than is
+      // left once no further scope fits, so the last one takes that within its width.
+      last.agent += "p".repeat(Math.min(
+        AGENT_ID_CHARS - bytesOf([scope(n + 1)]) - last.agent.length,
+        GRANT_LIMITS.maxScopesBytes - bytesOf(exact)));
     }
     const last = exact.at(-1)!;
     last.agent += "a".repeat(GRANT_LIMITS.maxScopesBytes - bytesOf(exact));

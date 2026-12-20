@@ -12,10 +12,14 @@ spells (`owner/src/schema.ts`, read at 33580e163); "costed" is a width the owner
 (`owner/guards/owner-bound.test.ts`) costs a table at, its 10 GB share.
 
 - **`actions.ts` `TOOL`, 256**: the tool name a run's CLI hands its hook, kept as a held
-  call's card's `door`. A CLI names an MCP tool from its server's and its tool's names, the
-  two widths the contract's tool matcher spells (in the acts module, owed to the rest's
-  line with the MCP specification's tool names and each engine's bound on a server's). One
-  research decides both: owed there (below), not settled here with a guess of its own.
+  call's card's `door`, so a share of the card's frozen 64 KiB (`ACTION_CARD_BYTES`, the
+  schema's `length(CAST(card AS BLOB)) <= 65536`), which the owner-bound guard costs whole.
+  The rest's research (#6171, `limits-literals-rest-2.md`): an MCP tool's name SHOULD be 1
+  to 128 characters; no engine bounds a server's name alone, each joining it and a prefix
+  into the name its hook hands (`mcp__<server>__<tool>`); the model API's 64 bounds that
+  joined name for Claude's engines only. Kept, so not removed: a width with its row, a
+  technical ceiling, `TOOL_NAME_CHARS` (256), room for a 128-character tool and its server's
+  name joined, and a card at it beside its shown request (8,000 code points) fits its 64 KiB.
 - **`archive.ts`, 200**: the archive's last error, cut to `ledger_usage.archive_error`'s
   frozen `length(archive_error) <= 200`. A frozen bound: `ARCHIVE_ERROR_CHARS`.
 - **`backup.ts` 10, 4, 6, 8; `money.ts` 10, 7; `sandbox-time.ts` 10**: a date's parts, cut
@@ -44,13 +48,19 @@ spells (`owner/src/schema.ts`, read at 33580e163); "costed" is a width the owner
 - **`export.ts`, 2**: an export's chunks a call, `BATCH_BYTES` in whole chunks, the files
   plane's one call: `GET_READS` (`contract/src/files.ts`), which `owner/src/files.ts`
   `BATCH_CHUNKS` copies; the copy goes. The door's shape refusal in `contract/doors.json`
-  said the same count in words ("one or two"): it now names the fields alone.
+  said the same count in words ("one or two"): it now names the fields alone. The sandbox's
+  slice (#6169) reads `GET_READS` in its sync module too, rather than adding a
+  `BATCH_CHUNKS` to the contract, and corrects the frozen log's account in
+  `limits-literals.md` (its lines on the files plane's count): after it, no `BATCH_CHUNKS`
+  exists, and that account says the count is the files plane's `GET_READS`, with
+  `BATCH_CHUNKS` removed as its copy (checked when this slice merges main, below).
 - **`file-search.ts`, 2; `pages.ts`, 4, 2, 2; `files.ts`, 8 (`room < 8`)**: JSON's own sizes:
   an empty string's quotes, `null`'s four letters, the widest one character a JSON string
   holds (`"\u0000"`, eight bytes); `room - meta + 2 < 2` is `room < meta`. Written with no
   figure.
 - **`files.ts`, 5462**: a list cursor, a path as base64url: `MAX_PATH_BYTES` (4096) in base64's
-  four characters for each three bytes begun. Derived: `PATH_CURSOR_CHARS`.
+  four characters for each three bytes, with no padding (ceil(4n/3)). Derived:
+  `PATH_CURSOR_CHARS`.
 - **`files.ts`, 3 (twice) and the 4 beside them; 12; the frontmatter's 1024, 4096, 256, 256
   and 16**: how much a receipt or a cut answer shows (three agents, a client id's head, a
   frontmatter's fields when they do not fit one answer). Shown: `AGENTS_SHOWN`,
@@ -76,11 +86,15 @@ spells (`owner/src/schema.ts`, read at 33580e163); "costed" is a width the owner
   (`outside_agents`, which the guard spelled as its own 80): `DISPLAY_NAME_CHARS`. The
   `slice(0, 80)` after the check is dead (dropping characters only shortens): removed.
 - **`ledger.ts`, 512 (`source_ref`)**: a twin of the contract's binding's MCP client ref
-  (512), which the rest's line names with what bounds an OAuth provider's client ids. It
-  takes that name: owed below, as the E2B id is.
+  (512), which the rest's slice names `CLIENT_REF_CHARS` in the contract's limits module
+  (#6171, a technical ceiling: room for a client id metadata document's URL). This slice's
+  to settle: it reads that name once #6171 is on main (below), with no constant of its own.
 - **`ledger.ts`, 100 and 599**: an HTTP status's range (RFC 9110 §15: three digits, 1xx to
   5xx), a twin of `owner/src/egress.ts`' and the frozen SQL's `BETWEEN 100 AND 599`:
-  `HTTP_STATUS_LEAST`, `HTTP_STATUS_MOST` in `contract/src/refusal.ts`, protocol.
+  `HTTP_STATUS_LEAST`, `HTTP_STATUS_MOST` in `contract/src/refusal.ts`, protocol. The rest's
+  slice (#6171) names an HTTP error's range in the sources' check module from the same
+  section (400 to 599): once it is on main, that module reads `HTTP_STATUS_MOST` and names
+  only its 400, so 599 has one name (below).
 - **`ledger.ts`, 200**: the reason the owner gives an agent's disabling, kept in
   `outside_agents.disabled_reason` (no CHECK): costed, so a width: `DISABLE_REASON_CHARS`.
   The guard costed it at 64 bytes, below the 800 a 200-point reason takes: now at its width.
@@ -108,11 +122,11 @@ spells (`owner/src/schema.ts`, read at 33580e163); "costed" is a width the owner
   are kept by no column (the execution only as its digest), so no fact forces their width:
   removed. Its sandbox id is kept (`sandbox_live.sandbox_id`, frozen 128): it takes the frozen
   bound the doors' slice makes for its E2B `ID`, `SANDBOX_ID_CHARS` in the contract's limits
-  module (draft #6166 at 21f3a51a3, not on main), owed below until that lands. The authority
+  module (#6166 at 21f3a51a3), read once #6166 is on main (below). The authority
   was its own pattern (`[A-Za-z0-9._:-]{1,64}`), wider than what the sandbox Worker holds a
   lease's authority to (`sandbox/src/control.ts`, the contract's): now that one.
 - **`sandbox.ts`, 31**: a value shown in a log only in a contract code's shape: shown,
-  `CODE_SHOWN` (32).
+  `CODE_SHOWN_CHARS` (32), which the pattern `CODE_SHOWN` reads.
 - **`sessions.ts`, 32 and 512**: a session cookie's width. The object mints it (32 random
   bytes, base64url) and reads it only by its hash's row: any other value finds no row and is
   refused alike. No fact; removed. The doors' slice removed the same width on the cookie it
@@ -137,11 +151,14 @@ spells (`owner/src/schema.ts`, read at 33580e163); "costed" is a width the owner
   UTC day (`clock.ts`); the copies gone; the guard reads every width by name and costs a
   room and a parent at what is kept. The audit's names row, two frozen rows and Not caps
   changed with them; the worst case is restated (4,589,940,507 bytes, 45.90%).
-- Left, owed below: `actions.ts`' tool name (the rest's TOOL_MATCHER research), `ledger.ts`'
-  source ref (the rest's name for its binding twin), `sandbox-time.ts`' sandbox id (the doors'
-  `SANDBOX_ID_CHARS`, #6166).
+- Left until the PRs before it land (this slice lands last, below): `ledger.ts`' source
+  ref reads #6171's `CLIENT_REF_CHARS`; `sandbox-time.ts`' sandbox id reads #6166's
+  `SANDBOX_ID_CHARS`; the overlaps with #6168 and #6171 on the guards, and with #6171 on an
+  HTTP status's 599, are reconciled as each lands.
 - The diff adds no hidden link, needless link, surplus or special case: each width it adds is
-  a constant its guard ties or the audit lists, each in one place, and no export for a test.
+  a constant its guard ties or the audit lists, each in one place. `DISPLAY_NAME_CHARS` and
+  `DISABLE_REASON_CHARS` are exported for the owner-bound guard's own read of them, as
+  `LEDGER_LIMITS` is.
 
 ## Mutations
 
@@ -169,19 +186,28 @@ no answer: names for the same figures, shapes written with no figure, the dead c
 that is not one the object minted finds no row and is refused alike) and `everyRunEnded`
 (the erasure tests cover it unchanged).
 
-## Owed
+## Landing order: this slice lands last
 
-- [ ] `untangle/limits-literals-rest`: `owner/src/actions.ts` (`TOOL`'s 256, the tool name a
-  run's CLI hands its hook, kept as a held call's card's door: decided with the contract's
-  tool matcher's two widths, from the MCP specification's tool names and each engine's bound
-  on a server's name, the research the rest's line owes) and `owner/src/ledger.ts` (a
-  binding's source ref's 512, a twin of the contract's binding ref: it takes the name the
-  rest gives that). Done when neither file holds a literal cap the guard finds.
-- [ ] `untangle/limits-literals-doors`: `owner/src/sandbox-time.ts` (`billedEvent`'s E2B
-  sandbox id's 128, `sandbox_live.sandbox_id`'s frozen width: it takes the frozen bound
-  #6166 makes, `SANDBOX_ID_CHARS` in the contract's limits module, held by the frozen-bounds
-  guard's `SPELLED`; no constant of this slice's own). Done when the file holds no literal
-  cap the guard finds.
+The six limits PRs land in one order, each merging main and reconciling with those before it
+(the coordinator, review 6173): #6163 (the split), #6169 (sandbox), #6171 (rest), #6166
+(doors), #6168 (owner-bound widths), then this. This slice owes nothing to another: what it
+waits on, it does as each lands, merging main (never rebasing):
+
+- **#6163**: tick this slice's line in `limits-literals.md` (or close it in part, naming what
+  stays), and take this branch out of the guard's `LITERALS`.
+- **#6169**: no `BATCH_CHUNKS` anywhere; the frozen log's account of the files plane's count
+  (`limits-literals.md`) says it is `GET_READS`, `BATCH_CHUNKS` removed as its copy.
+- **#6171**: `ledger.ts`' `source_ref` reads `CLIENT_REF_CHARS`; the sources' check module
+  reads `HTTP_STATUS_MOST`, naming only its 400; the frozen-bounds guard's `SHARED` and its
+  places recounted with #6171's (its 256s from 10 to 3, its places plus 7) and this slice's
+  (64 from 314 to 313, 200 twice, places plus 2).
+- **#6166**: `sandbox-time.ts`' `billedEvent` reads `SANDBOX_ID_CHARS` for its sandbox id;
+  the frozen-bounds counts again with its `SPELLED` place.
+- **#6168**: it rewrites the owner-bound guard's `ledger_messages` and `message_bodies` as
+  `record({...})` and reads a room's width from `ledger.ts`' text (`inline`), which this
+  slice removes. On its record: a room costed at `ROOM_ID` and a parent at `MESSAGE_ID`
+  (what is kept), a disabling reason at `4 * DISABLE_REASON_CHARS` and a display name at
+  `4 * DISPLAY_NAME_CHARS`, each by name; the worst case restated.
 
 ## Sources
 

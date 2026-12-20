@@ -602,9 +602,14 @@ export interface ActionAnswerRequest {
 // doors reach (`ActionsDoorNeeds`) once the row's steps held: the bind, the account, the
 // scope and the fields.
 
-/** What a run's hook helper asks: the tools its hook matches, or one call it saw. */
-/** A tool's name, as a CLI hands its hook one. */
-const TOOL = /^[A-Za-z0-9_.:-]{1,256}$/;
+/**
+ * A tool's name, as a CLI hands its hook one, in characters: a held call's card keeps it as
+ * its `door` (`decideTool`), so it is a share of the card's `ACTION_CARD_BYTES`. An MCP tool's
+ * name SHOULD be 1 to 128 characters, and an engine joins its server's name, which none bounds
+ * alone, and a prefix to it (`mcp__<server>__<tool>`): room for both.
+ */
+const TOOL_NAME_CHARS = 256;
+const TOOL = new RegExp(`^(?=.{1,${TOOL_NAME_CHARS}}$)[A-Za-z0-9_.:-]+$`);
 
 /** What the `actions` doors reach: the held calls, and the runs a yes resumes. */
 export interface ActionsDoorNeeds {

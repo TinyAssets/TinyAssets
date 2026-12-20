@@ -3065,7 +3065,10 @@ function pathCursor(path: string): string {
   return Buffer.from(path, "utf8").toString("base64url");
 }
 
-/** A path's widest cursor: `MAX_PATH_BYTES` as base64url, four characters a 3 bytes begun. */
+/**
+ * A path's widest cursor: `MAX_PATH_BYTES` as base64url, four characters for each three
+ * bytes with no padding (ceil(4n/3)).
+ */
 const PATH_CURSOR_CHARS = (4 * MAX_PATH_BYTES + 2 - (4 * MAX_PATH_BYTES + 2) % 3) / 3;
 const PATH_CURSOR = new RegExp(`^[A-Za-z0-9_-]{1,${PATH_CURSOR_CHARS}}$`);
 

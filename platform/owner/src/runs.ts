@@ -3761,12 +3761,14 @@ export function scheduleAuthority(row: ScheduleRow): {
 
 export type { ScheduleRow };
 
+/** A mail thread's conversation id's prefix, before its digest's hex. */
+const MAIL_CONVERSATION = "cv_";
+
 /**
  * The conversation id of a mail thread to `agent` under `client`'s authority (none: the
  * owner's own): one a thread, agent and authority, its key the triple's digest, so no index
  * finds it.
  */
-const MAIL_CONVERSATION = "cv_";
 export function mailConversation(agent: string, thread: string, client: string | null):
     string {
   return MAIL_CONVERSATION + sha256Hex(
