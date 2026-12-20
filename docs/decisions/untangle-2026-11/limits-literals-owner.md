@@ -202,7 +202,7 @@ Each recorder diff is intended, named in the PR body's `Recorders-Differ:` line:
 Each behaviour change applied back alone on the built tree, its tests run, the file restored
 by `git checkout`: M1 to M3 and M5 to M9 at ef876f9fd; M4 (at both lookups), M10 and M11 at
 72f494f38, and M10 again at 615bee171 against its 129-character test; M12 at 6ce15ec5c; M13
-at 615bee171.
+at 615bee171; M14 at 8b05c4ca6.
 
 | # | Mutation (the old line back) | Test that failed |
 |---|---|---|
@@ -219,6 +219,7 @@ at 615bee171.
 | M11 | `sandbox-time.ts` its own `AUTHORITY`, `[A-Za-z0-9._:-]{1,64}` | `sandbox-time.test.ts` "refuses a log out of shape, loudly" (`client:1`) |
 | M13 | `sandbox-time.ts` `billedEvent`'s sandbox id with no width | `sandbox-time.test.ts` "… and a sandbox's id to its column's width" (129 characters refused) |
 | M12 | `doors.json` `exportChunks`' refusal with no count ("its sha256s") | `export.test.ts` "lives under the garbage grace" (the count in both refusals) |
+| M14 | `contract/src/doors.ts` as at 39d310314, spelling from `files.ts` too (`import * as FILES`) | postmaster `guards/isolation.test.ts` "finds nothing over the whole import closure" (`doors.ts:71` and `:496` name `FILES`) |
 
 M4 at the post's lookup alone failed nothing: the door finds the recipient first
 (`recipient`, the same room looked up), so both lookups are the one change. The rest change
@@ -226,6 +227,26 @@ no answer: names for the same figures, shapes written with no figure, the dead c
 (`displayName` cuts nothing a checked name holds), the cookie's width (a cookie of any width
 that is not one the object minted finds no row and is refused alike) and `everyRunEnded`
 (the erasure tests cover it unchanged).
+
+## The image moves
+
+`GET_READS` in `contract/src/limits.ts` moves the engines' install bundle, which the image
+bakes in and which carries `limits.ts` whole: staged at 39d310314 and at 8b05c4ca6, the one
+file that differs is `install-engines.mjs`, by one line (`var GET_READS = BATCH_BYTES /
+CHUNK_BYTES;`). So `sandbox/guards/template.test.ts` `RECIPE` moves from `1f104491…` to
+`ee919074…`, and the image's tag from `s5a015cb6e45fe005` to `s6b09a71ddef1fd1a`; the
+runner's bundle does not move. Keeping `GET_READS` in `files.ts` would keep the image, but
+the doors' table, which the postmaster reads, could then spell it only by reaching the
+files plane. #6169 moves `RECIPE` too; the test holds it alone at each merge, and the
+merge that takes #6169 prints the figure again.
+
+- [ ] `sandbox-template.yml mode=build` on `main`, after this PR's merge, builds the tree's
+  image tag and passes its standing checks; then its `passed-json` artifact, byte for byte,
+  as `template/passed.json`'s new entry, the pin in `sandbox/wrangler.jsonc`, and the next
+  `deploy/platform.json` `forward.changes` entry naming the sandbox, in `template-pin.md`'s
+  section for it (`land/template-pin-limits-literals-owner`). The build runs on `main` alone
+  with the `production` environment's E2B key, and spends: a founder-approved dispatch,
+  which one build can share with every recipe change of the limits PRs before it.
 
 ## Landing order: this slice lands last
 
@@ -237,7 +258,8 @@ waits on, it does as each lands, merging main (never rebasing):
 - **#6163**: tick this slice's line in `limits-literals.md` (or close it in part, naming what
   stays), and take this branch out of the guard's `LITERALS`.
 - **#6169**: no `BATCH_CHUNKS` anywhere; the frozen log's account of the files plane's count
-  (`limits-literals.md`) says it is `GET_READS`, `BATCH_CHUNKS` removed as its copy.
+  (`limits-literals.md`) says it is `GET_READS`, `BATCH_CHUNKS` removed as its copy; its
+  sync module reads `GET_READS` from `contract/src/limits.ts`, where it now lives.
 - **#6171**: `ledger.ts`' `source_ref` reads `CLIENT_REF_CHARS`; the sources' check module
   reads `HTTP_STATUS_MOST`, naming only its 400; the frozen-bounds guard's `SHARED` and its
   places recounted with #6171's (its 256s from 10 to 3, its places plus 7) and this slice's
