@@ -124,7 +124,8 @@ the compiler probed on TypeScript 6.0.3, the ci workspace's:
 - **The tree read in parts** (review 6185): `literalCaps` gives a read, each call reading the
   places in the files it is handed that no call read yet, in path order, and giving every cap
   the places read so far bound; each file's number literals and patterns are walked once
-  (`marks`), so a read keeps those the caps hold. The tree test reads a workspace a test, in
+  (`marks`), with each text, so a read keeps those the caps hold and the figures a query
+  read in a text (`queried`, #6183's). The tree test reads a workspace a test, in
   path order, its stale excuses left to the last test, which reads the net whole: the same
   read as one call, in the same order, its program, index and caches built once by the first
   test that reads it.
@@ -143,21 +144,25 @@ the compiler probed on TypeScript 6.0.3, the ci workspace's:
 
 ## Caps found
 
-On the tree the net finds 233 literal caps in 49 files, against main's net's 210: 23 more,
-the same at f1716a86a after review 6185's reads, each in a file an open owed line already
-owes, so the tree test passes them by that line and the PR naming them lands its names:
+On the tree at main 2118e6d84's merge (#6183, `untangle/limits-guard-text`, merged), the net
+finds 233 literal caps in 49 files against main's net's 209: 24 more (at d7f5de1df, before
+#6183's `LIMIT ?` read, 233 against 210, agentsAt's 4 unreached), each in a file an open owed
+line already owes, so the tree test passes them by that line and the PR naming them lands
+its names:
 
 | Where | Found | Named by |
 |---|---|---|
-| `owner/src/files.ts` 3821 | `index < 16`, the fetch's tags | `untangle/limits-literals-owner` (#6173, `FRONT_SHOWN.tags`) |
-| `owner/src/files.ts` 3813, 3824 | `room < 8`, a `let` given a measure | `untangle/limits-literals-owner` (#6173) |
+| `owner/src/files.ts` 3823 | `index < 16`, the fetch's tags | `untangle/limits-literals-owner` (#6173, `FRONT_SHOWN.tags`) |
+| `owner/src/files.ts` 3815, 3826 | `room < 8`, a `let` given a measure | `untangle/limits-literals-owner` (#6173) |
+| `owner/src/files.ts` 3710 | `o.agentsAt(Number(epoch), 4)`, binding `agentsAt`'s `most` | `untangle/limits-literals-owner` (#6173, `AGENTS_SHOWN + 1`) |
 | `sources/src/check.ts`, 19 lines | `argv(..., 16)` and its 8s, 4s and 2 through `type Argv` | `untangle/limits-literals-rest` (#6171) |
 | `sandbox/runner/core/sync.ts` 732 | `first += 2` | `untangle/limits-literals-sandbox` (#6169, `GET_READS`) |
 
 `owner/src/files.ts`' `o.agentsAt(Number(epoch), 4)`: the net follows the call through
 `SyncIgnoreTold`'s field to `owner/src/owner-do.ts`' arrow and on to `runs.ts`' `agentsAt`,
 whose `most` binds SQL's `LIMIT ?`: the text a bound fills, `untangle/limits-guard-text`'s
-read. With both reads the 4 is found; #6173 names it (`AGENTS_SHOWN + 1`) either way.
+read. With both reads, on main since #6183 merged, the 4 is found (`binds agentsAt's bound
+most`); #6173 names it (`AGENTS_SHOWN + 1`).
 
 ## Decisions
 
@@ -265,6 +270,7 @@ that it does not expect. Each mutation was run once on the built tree, and resto
 | a read reads every file, not those handed it | fails: the read in parts, `a.ts`' cap given by a read of `b.ts` |
 | a read keeps every number literal, not the caps | fails: the fixture |
 | a read reads a file again | passes: the same caps, read again; the cost alone tells it |
+| a text not marked (after #6183's merge) | fails: #6183's text fixture, `q.ts`' `LIMIT 64` and its query's 300, 400 and 500 unfound |
 | `UTF8_BYTES` not in the audit's "Not caps" | fails: the audit's tie test, `platform/contract/src/text.ts:21: UTF8_BYTES.below800 is 2, in no row of the limits audit and not listed as no cap` and its `bmp` and `pair` |
 | the four files as on main (the widths, the units and `bodies.ts`' 2 spelled again) | fails: the tree test, `platform/contract/src/encoded.ts:143: 4 steps bytes, a bound` and eight more in files no line owes |
 
