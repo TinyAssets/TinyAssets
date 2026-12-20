@@ -6,11 +6,11 @@ brief's slice was the contract's, the gateway's and the sources' source (but
 `contract/src/run-events.ts`, the frozen widths' and `sources/src/ranking.ts`); its findings
 are past a reviewable PR, so the contract's, one coherent part, lands here: 71 findings on main
 1b148735d, four left, in three files, each owed by name; all left is 210 findings in 49 files
-at this PR's 6a630f8e7, the contract's four in three among them. Each figure is the count at the commit it names; the guard, not this
-log, holds the files at each later merge. The gateway's (5, on
-1b148735d) and the
-sources' (`sources/src/check.ts`, `sources/src/signin.ts`) are owed anew with the rest, on the
-new open `untangle/limits-literals-rest` line in `limits-literals.md`.
+at this PR's 6a630f8e7, the contract's four in three among them. Each figure is the count
+at the commit it names; the guard, not this log, holds the files at each later merge.
+The gateway's (5, on 1b148735d) and the sources' (`sources/src/check.ts`,
+`sources/src/signin.ts`) are owed anew with the rest, on the new open
+`untangle/limits-literals-rest` line in `limits-literals.md`.
 
 ## Untangle check
 
