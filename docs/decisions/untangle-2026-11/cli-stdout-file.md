@@ -125,10 +125,10 @@ answer is kept for every engine, one mechanism at every place a CLI runs.
   prompt on a terminal) are not an engine's answer: a sign-in reads a terminal, and the rest
   are the runner's own Node, which is the next point.
 - **The runner's own commands** exit the same way: `main(...).then((code) =>
-  process.exit(code))` after `process.stdout.write` of their answer (`runner.ts` 2157, whose
-  sync agent's report a run's runner reads over a pipe, "whole, however many paths";
-  `probes.ts` 705; both `hook-entry.ts`; `template/checks.ts`; `pause-probe.ts`;
-  `deploy/canary.ts`), so an answer past what its reader's pipe or socket holds loses its tail
+  process.exit(code))` after `process.stdout.write` of their answer (`runner.ts`, its
+  closing `main(...)` call, whose sync agent's report a run's runner reads over a pipe,
+  "whole, however many paths"; `probes.ts`, its closing `main(...)` call; both
+  `hook-entry.ts`; `template/checks.ts`; `pause-probe.ts`; `deploy/canary.ts`), so an answer past what its reader's pipe or socket holds loses its tail
   as Gemini's does. Not an engine's stdout: owed on its own branch below.
 
 ### The design

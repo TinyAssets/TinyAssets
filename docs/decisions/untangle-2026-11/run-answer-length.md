@@ -110,9 +110,9 @@ Each was applied alone against the owner runs tests and the sources guards
   its main thread's assistant text, continued while unfinished (`answerAfter`), its replies'
   own stops `finished` words. Its `result` held its last message's last block, so a final
   message of several text blocks lost all but its last too, now kept.
-- [x] Gemini's dropped tail now fails `unfinished` instead of succeeding with its head; keep
+- [x] ~~Gemini's dropped tail now fails `unfinished` instead of succeeding with its head; keep
   the whole answer by giving each CLI's stdout a file the runner follows, which Node writes
-  synchronously (the Node note above), researched first (`untangle/cli-stdout-file`).
+  synchronously (the Node note above), researched first (`untangle/cli-stdout-file`).~~
   Done in `untangle/cli-stdout-file`: every engine's CLI, at every place, writes its stdout to
   a file the runner follows (`cli-stdout-file.md`).
 - [ ] Gemini's cap stop after text still settles `succeeded` with its head (Fact 8): read
