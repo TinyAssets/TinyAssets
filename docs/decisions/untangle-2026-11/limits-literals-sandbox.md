@@ -125,9 +125,13 @@ At 89e9ccb5a, and again at 929203000 (review 6173's `GET_READS`): `tsc --noEmit`
 at 929203000 the cutover guard timed out at load 16, and passed, 19 of 19, rerun alone);
 contract 816 passed; owner workerd 2035 passed, its guards 456, `test:memory` ok; sandbox
 workerd 126, guards 68, root 574 (its 25 large ones filtered, as `test:root` does).
-The failing guard test names this branch's nine files as held on main's
-`untangle/limits-literals-rest` line though they hold no cap: #6163 moves them to this
-branch's line, and this branch ticks it when #6163 has merged.
+Until #6163, that failing test named this branch's nine files as held on main's
+`untangle/limits-literals-rest` line though they held no cap. Merged with main d7f5de1df
+(#6163), this branch ticks its `untangle/limits-literals-sandbox` line and takes the branch out
+of `LITERALS`; on the merge the limits guard passes 15 of 15 (no file owed on two lines),
+`npm run test -w ci` 565 passed, `tsc --noEmit` clean, contract 816, sandbox workerd 126,
+guards 68, root 591, owner workerd 2049, its guards 456; the recipe check passes at
+`4daeeb97…`.
 
 ## Owed
 
