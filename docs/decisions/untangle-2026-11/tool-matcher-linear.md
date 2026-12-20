@@ -144,12 +144,23 @@ Each fix above the problems it removes (the untangle skill's step 2 and 3):
      cost.
 2. **`toolPatterns`** writes globs of the CLI's names; **`matchesTool`** is the one match of
    them, read by `decideTool` and the dispatcher; the run's hooks file carries the patterns
-   (`RunHook.tools`), not an expression.
+   (`RunHook.tools`), not an expression. Its key's every writer and reader moves with it:
+   `engine.ts` `runHooks` writes it, `hooks.ts` `dispatch` reads it, and
+   `sandbox/runner/runner.test.ts` both expects each engine's hooks files with it and writes
+   one by hand (review 6176; `git grep` finds no other, in code, tests, fixtures, templates or
+   docs). A run's hooks file is written and read by one runner digest (its start writes it,
+   its dispatcher is that digest's hook program), so no file of the old key meets the new
+   reader.
    - `decideTool` and `dispatch` each compiled the pattern text into a `RegExp` themselves,
      relying on how `toolPatterns` spelled it (a hidden link), and backtracked on its stars.
 3. **`hookAlternative`** writes a pattern as a CLI's matcher's alternative, its stars one
    `.*`, and `hookTools` answers those; **`hookMatcher`** (`decide.ts` `matcherOf`, moved
-   beside it) anchors them, and its test moves to the contract's with it.
+   beside it) anchors them. `decide.test.ts`'s case for it, "matches exactly the tools it is
+   given", is consolidated into `tool-patterns.test.ts` "hands a CLI the matcher it read
+   before ...": for each record, the matcher takes a kind and three MCP names (two by a `*`,
+   one by its any-one characters) and refuses a kind with a character before or after it, an MCP
+   name no alternative names and a name past its alternative's end, as the removed case did
+   for `Bash` and `mcp__gmail__send_.*` (`Bashful`, `xBash`, `mcp__gmail__read`).
    - The CLI's matcher was the owner's patterns verbatim, so three engines backtracked on them.
    - Its alternatives were written in the contract and anchored in the runner: one matcher in
      two modules.
@@ -182,9 +193,9 @@ model pattern's `?` is itself, which the shared reading's `one` could break), an
 
 ## Mutations
 
-Each run once on the built tree (`2212552f2`; `hookMatcher`'s row at `0db23062e`), restored
-from git after (`ta-work/tool-matcher-linear/mutate.py`). The tests fail first by the first
-row: it is main's reading.
+Each run once on the built tree (`2212552f2`; `hookMatcher`'s row at `0db23062e`, the hooks
+file's at review 6176's fix), restored from git after (`ta-work/tool-matcher-linear/mutate.py`).
+The tests fail first by the first row: it is main's reading.
 
 | Mutation | Result |
 |---|---|
@@ -194,6 +205,7 @@ row: it is main's reading.
 | a head and tail that overlap taken (`end < head.length` dropped) | fails: the reading test |
 | a part with no any-one character searched at each place (`indexOf` not used) | fails: the ranking's "reads the id once" (`Test timed out in 6000ms`) |
 | a tool pattern's any-one character read as itself (`matchesTool`'s `one` null) | fails: the reading test |
+| a run's hooks file keeping the old `matcher` key beside `tools` (review 6176) | fails: `sandbox/runner/runner.test.ts` "writes each run the dispatcher's own file of the agent's hooks ..." |
 | `hookMatcher` unanchored | fails: "hands a CLI the matcher it read before ..." |
 | `decideTool` back to `new RegExp(^(?:p)$)` of each pattern | fails: `owner/test/actions.test.ts` "decides the call as each act it is ..." and "tells the owner once an asker and act ..." |
 | `hookTools` answering the patterns, not the CLI's alternatives | fails: `owner/test/actions.test.ts` "names the tools the hook matches ..." |

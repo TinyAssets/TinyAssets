@@ -106,10 +106,14 @@ describe("a tool matcher", () => {
       const before = read(names, ["shell", "file_write"], tools)
         .map((pattern) => pattern.source.slice(4, -2));
       expect(matcher).toBe(`^(?:${before.join("|")})$`);
-      // Whole names alone.
+      // Exactly the names its alternatives take, each whole.
       const kind = names.kinds.shell![0]!;
-      expect([kind, `x${kind}`, `${kind}x`].map((name) => new RegExp(matcher).test(name)))
-        .toEqual([true, false, false]);
+      const mcp = (server: string, tool: string) =>
+        `${names.mcp.prefix}${server}${names.mcp.join}${tool}`;
+      const taken = [kind, mcp("gmail", "send_mail"), mcp("x", "read"), mcp("my_mail", "post_v2")];
+      const refused = [`x${kind}`, `${kind}ful`, mcp("gmail", "list"), `${mcp("a", "b")}c`];
+      expect([...taken, ...refused].map((name) => new RegExp(matcher).test(name)))
+        .toEqual([...taken.map(() => true), ...refused.map(() => false)]);
     }
   });
 
