@@ -60,7 +60,8 @@ import { bindPlatformFor } from "./binder";
 import { now } from "./config";
 import { controlRead } from "./control";
 import type { DoorsEnv } from "./env";
-import { deleteKey, putKey, readOwner } from "./directory";
+import { readOwner } from "../../contract/src/owner-record";
+import { deleteKey, putKey } from "./directory";
 import { revokeAll } from "./revoke";
 
 /**
