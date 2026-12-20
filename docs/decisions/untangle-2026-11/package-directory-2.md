@@ -268,7 +268,11 @@ Research first (Fact 14), each read 2026-12-20:
    lost answer back would always wait out the act's bound). A ring the queue has retried
    `max_retries` times leaves its messages to the act's bound, which fails them loudly. The
    lease lives in the contract because the owner leases by it and the postmaster delays by it;
-   `limits-audit.md` names it, timing.
+   `limits-audit.md` names it, timing. The outbox's take-back case plays the postmaster against
+   the real outbox, as its file's other cases do (a test imports its own Worker, the contract,
+   sources and ci alone: the layer table, `ci/kit/layers.ts`); the postmaster's queue cases
+   hold the rest of a read answered past a lost answer back, and the retry's delay. The cutover
+   manifest takes `deleteOwner` with the import (`cutover.json`).
 2. **A discard takes its record with it.** The import's admit writes a rehearsal's `o:` record
    `admitted`, and its discard ended the object with no tombstone and left the record, so the
    postmaster's check read `admitted` and a visit started a fresh object under a name no owner
@@ -288,8 +292,8 @@ Research first (Fact 14), each read 2026-12-20:
 Mutations, one a fix, each run once and restored from git:
 1. A read's lease never runs out: the outbox's "hands each message to one read while its lease
    holds, then to the next, ..." and "takes back a message whose answer did not land, ...".
-2. A failed answer back ends the ring's carries: "takes back a message whose answer did not
-   land, ...".
+2. A failed answer back ends the ring's carries: the postmaster's "carries the rest of an
+   outbox past a message whose carry or answer back failed, ...".
 3. A ring retried at once, before the lease runs out: the postmaster's "carries the rest of an
    outbox past a message whose carry or answer back failed, ..." and "drops a ring out of
    shape, ...".
