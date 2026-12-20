@@ -221,6 +221,14 @@ attaching a listener does not start it again, so the helper resumes the socket o
 passes and its listener is on (`helper.ts`); without it a checked client is never answered
 (mutation H2 below).
 
+On both hosted Macs, ad hoc (the package check at `a25b69b46`): the tool compiled and signed;
+`peer` took Node's own release under its Team ID (`HX7739G8FX`) and by its identifier
+(`satisfied`), and refused it under another team and an ad-hoc copy of it under Node's
+(`-67050`, "code failed to satisfy specified code requirement(s)"); `register` answered
+`requires-approval` (exit 2) and `unregister` 0; the unsigned package expanded to the
+release's installer and an executable `postinstall`. The first run had asserted `status`
+`not-registered` before any register; macOS said `not-found`, so the check now registers.
+
 Not run here: Electron (`test:app`), the service tool's compile, and every `codesign`,
 `pkgbuild` and `SMAppService` call, which need a Mac; the package check (steps 10, 11) runs them
 on this branch's pull request on both hosted Macs, ad hoc. The Developer ID half runs first in
