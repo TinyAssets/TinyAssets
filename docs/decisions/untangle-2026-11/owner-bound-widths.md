@@ -312,9 +312,10 @@ The review blocked on four findings, each fixed in 5a76a5a08; a fifth came from 
    whole page at worst fill, which the reason alone does; the source reference moves no cost by
    itself, nor in `agent_cards` (its row past a page already). `limits-audit.md` states it,
    and its `maxAgentRows` row (`outside_agents` 5.1 MB, `native_agents` 1.3 MB, stale at 1.5
-   since 061520ec6). Whichever of #6168 and #6171 lands second makes both terms read `F.CLIENT_REF_CHARS` in place of `SOURCE_REF_CHARS`, as
-   it makes `sandbox_live` read `F.SANDBOX_ID_CHARS` for #6166; once the bound is in
-   `SPELLED` (no migration spells it yet), `unmoved` names any term that does not.
+   since 061520ec6). Whichever of #6168 and #6171 lands second makes both terms read
+   `F.CLIENT_REF_CHARS` in place of `SOURCE_REF_CHARS`, as it makes `sandbox_live` read
+   `F.SANDBOX_ID_CHARS` for #6166; once the bound is in `SPELLED` (no migration spells it yet),
+   `unmoved` names any term that does not.
 
 Not done: 46 uncharged terms of tables no frozen bound is spelled in (`rooms`,
 `ledger_wakes`, `archive_segments` and the rest) still spell their rows as
