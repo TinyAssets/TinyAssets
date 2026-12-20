@@ -8,5 +8,6 @@ export const QUEUES = Object.freeze({
   IMPORTS: "tinyassets-import",
   OPERATOR: "tinyassets-operator",
   PAGES: "tinyassets-pager",
+  POSTMASTER: "tinyassets-postmaster",
   RING: "tinyassets-sandbox-ring",
 });

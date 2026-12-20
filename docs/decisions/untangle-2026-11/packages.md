@@ -155,8 +155,14 @@ one, and installing it copies it. The format and install by copy come before the
   `untangle/package-directory` (`package-directory.md`): researched; the publisher's half
   landed, `published.json` and its two doors at a `visitor` step, a package's bytes crossing
   as their paged answers; the sender's half and the install are owed below.
-- [ ] One owner's published package installed by another: the sender's half
+- [x] ~~One owner's published package installed by another: the sender's half
   (`postmaster-worker.md`'s Owed line, a queue ring, never a service binding), and the
   installer's listing of another owner's packages and `package_copy` of one through it, the
   copy landing whole, verbatim and the installer's own; on branch
-  `untangle/package-directory-2`.
+  `untangle/package-directory-2`.~~ Split by `untangle/package-directory-2`
+  (`package-directory-2.md`): the sender's half and the listing (`package_list`) landed; the
+  copy is owed below.
+- [ ] One owner's published package installed by another: `package_copy` from another owner
+  through the outbox, the copy landing whole, verbatim and the installer's own, its staging of
+  a page's bytes researched first (`package-directory-2.md`, Found 4); on branch
+  `untangle/package-directory-3`.

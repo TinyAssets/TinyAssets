@@ -149,7 +149,6 @@ export const LAYERS: readonly Layer[] = Object.freeze([
       doors: { packages: ["@cloudflare/workers-oauth-provider", "@modelcontextprotocol/server",
                           "node:crypto"] },
       files: { packages: ["cloudflare:workers"] },
-      postmaster: { packages: ["cloudflare:workers"] },
       gateway: { packages: ["@earendil-works/pi-ai", "cloudflare:workers"] },
       owner: { may: ["platform/starter/starter.json"],
                packages: ["@earendil-works/pi-ai", "@earendil-works/pi-codemode", "agents",

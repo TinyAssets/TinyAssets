@@ -66,8 +66,9 @@ export interface ConfigRules {
   /** Its KV namespaces, by binding, each a binding and a distinct placeholder id alone. */
   readonly kv?: readonly string[];
   /**
-   * Its queues: its producers, by binding, in order, each a binding and a queue name alone,
-   * and whether it consumes (which queues is its own guard's to hold, against the producers').
+   * Its queues: its producers, by binding, in order, each a binding and a queue name alone
+   * (none: no `producers` key), and whether it consumes (which queues is its own guard's to
+   * hold, against the producers').
    */
   readonly queues?: { readonly producers: readonly string[]; readonly consumes: boolean };
   /** Each other key whose value is a security statement, exactly. */
@@ -173,15 +174,21 @@ function objectProblems(objects: unknown, bindings: readonly string[],
                       "its own"];
 }
 
-/** How `queues` holds other than `rule`'s producers, and consumers only where it consumes. */
+/**
+ * How `queues` holds other than `rule`'s producers (no `producers` key where it has none),
+ * and consumers only where it consumes.
+ */
 function queueProblems(queues: unknown, rule: NonNullable<ConfigRules["queues"]>): string[] {
-  const parts = rule.consumes ? ["consumers", "producers"] : ["producers"];
+  const produces = rule.producers.length > 0;
+  const parts = [...rule.consumes ? ["consumers"] : [], ...produces ? ["producers"] : []];
   const fits = keyed(queues, parts)
-    && named(queues["producers"], rule.producers, ["binding", "queue"], "binding")
-    && queues["producers"].every((producer) => typeof producer["queue"] === "string")
+    && (!produces
+      || (named(queues["producers"], rule.producers, ["binding", "queue"], "binding")
+        && queues["producers"].every((producer) => typeof producer["queue"] === "string")))
     && (!rule.consumes || (Array.isArray(queues["consumers"]) && queues["consumers"]
       .every((consumer: unknown) => object(consumer) && typeof consumer["queue"] === "string")));
-  return fits ? [] : [`queues produce exactly by ${rule.producers.join(", ")}` +
+  return fits ? [] : [(produces ? `queues produce exactly by ${rule.producers.join(", ")}`
+                                : "queues produce onto none") +
                       (rule.consumes ? ", and consume" : ", and consume none")];
 }
 
