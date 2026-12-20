@@ -13,19 +13,7 @@
  * which the deploy kit holds every owner to while a sandbox Worker speaks it,
  * `deploy/handed.ts`), frozen by digest (`state-format.test.ts`); this file, what the Worker
  * writes, what the runner answers and what it reads of the owner's (`guards/answer-reads.test.ts`)
- * are held to its record. The runner reports its own protocol in
- * `state`, which every protocol answers alike (`state-format.test.ts`), so the Worker reads any
- * runner's protocol and whether anything lives on it. The Worker speaks `SPEAKS`: it launches
- * nothing on a runner speaking another, refusing loudly, and adopts its own over one that
- * nothing lives on, whatever that one speaks. Each document it writes holds every field a
- * protocol it speaks reads (one a newer protocol added, one it dropped), so any of their
- * runners reads it. A change ships in two deploys: the first Worker speaks both while its
- * runner speaks the old one, the second runner speaks the new one. A later Worker speaks the
- * new one alone, dropping what only the old one read. The two deploys keep a run that lives
- * across one, or across its rollback, on a Worker that speaks its runner's protocol; where no
- * run can (no owner has a sandbox before the cutover's routes), one deploy carries all three,
- * and a sandbox whose runner outlived it would be refused by name at its next start while
- * anything lives on it, or for good once rebooted (`control.ts` `#speaking`).
+ * are held to its record. The runner reports its own protocol in `state`.
  */
 import { LEASE_TTL_S } from "../../contract/src/limits";
 

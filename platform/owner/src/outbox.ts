@@ -36,10 +36,11 @@
  * them is refused `busy`, after a ring, so the postmaster empties it.
  */
 import { randomHex } from "../../contract/src/ids";
-import { CLIENT_WAIT_MS, MAX_LIST } from "../../contract/src/limits";
+import { CLIENT_WAIT_MS, MAX_LIST, POST_REQUEST_BYTES } from "../../contract/src/limits";
 import { CARRY_LEASE_MS, type Posted, postAnswer } from "../../contract/src/postmaster";
 import type { OwnerMessage } from "../../contract/src/queues";
 import { Refusal } from "../../contract/src/refusal";
+import { utf8Bytes } from "../../contract/src/text";
 import { clockMs, inTime } from "./clock";
 import { type Call, type DoorUnits, namedOwner, type ObjectReads } from "./door";
 
@@ -81,19 +82,25 @@ export class Outbox {
   }
 
   /**
-   * `door` of `recipient`'s object, called by this owner visiting, through the postmaster:
-   * its answer, or its refusal, unchanged. Outside a unit: the post is one, the ring and the
-   * wait none, the row's delete another.
+   * `door` of `recipient`'s object, called by this owner visiting, through the postmaster, with
+   * `request` (none, or JSON within `POST_REQUEST_BYTES`, else `invalid`): its answer, or its
+   * refusal, unchanged. Outside a unit: the post is one, the ring and the wait none, the row's
+   * delete another.
    */
-  async post(recipient: string, door: string): Promise<unknown> {
+  async post(recipient: string, door: string, request?: object): Promise<unknown> {
     const id = randomHex(16);
+    const text = request === undefined ? null : JSON.stringify(request);
+    if (text !== null && utf8Bytes(text) > POST_REQUEST_BYTES) {
+      throw new Refusal("invalid", `a message's request is at most ${POST_REQUEST_BYTES} ` +
+                        "bytes of JSON");
+    }
     // The wait is registered in the row's own unit, wrapped, so the unit hands it back unawaited.
     const { answered } = await this.#door(() => {
       if (this.#sql.exec<{ n: number }>("SELECT COUNT(*) AS n FROM outbox").one().n >= MAX_LIST) {
         return { answered: null };
       }
-      this.#sql.exec("INSERT INTO outbox (id, recipient, door) VALUES (?, ?, ?)", id, recipient,
-                     door);
+      this.#sql.exec("INSERT INTO outbox (id, recipient, door, request) VALUES (?, ?, ?, ?)", id,
+                     recipient, door, text);
       return { answered: new Promise<Answered>((resolve) => this.#waiting.set(id, resolve)) };
     });
     const posted = answered !== null;
@@ -131,9 +138,11 @@ export class Outbox {
       }
     }
     const now = clockMs();
-    const messages = this.#sql.exec<{ id: string; recipient: string; door: string }>(
-      "SELECT id, recipient, door FROM outbox WHERE leased_until <= ? ORDER BY rowid", now)
-      .toArray().map(({ id, recipient, door }) => ({ id, recipient, door }));
+    const messages = this.#sql.exec<{ id: string; recipient: string; door: string;
+                                      request: string | null }>(
+      "SELECT id, recipient, door, request FROM outbox WHERE leased_until <= ? ORDER BY rowid",
+      now).toArray().map(({ id, recipient, door, request }) => (
+        { id, recipient, door, request: request === null ? null : JSON.parse(request) }));
     this.#sql.exec("UPDATE outbox SET leased_until = ? WHERE leased_until <= ?",
                    now + CARRY_LEASE_MS, now);
     return messages;
