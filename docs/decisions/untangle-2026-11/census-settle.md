@@ -137,6 +137,27 @@ writer, researched first. Read at `7e0d0fdfc`:
   the move, which the census does not read (its one input is the newest manifest), and there
   only for pages last written from 2026-10-01.
 
+### At the coordinator's call on the commons wiki (option a)
+
+Read at `bd70ae52d`, before the rule:
+
+- **The shape to follow.** `.published/.tinyassets.db`, the commons' definitions, is a `drop`
+  rule in `SHARED_OWN`: kept in the final backup alone, unread. `wiki` and `.wiki` at the shared
+  root take the same: `named("wiki .wiki", drop(...))` in `SHARED_OWN`.
+- **What a platform rule for `wiki` would change elsewhere.** `published(name)` is every name
+  a rule of any kind but `user` gives, at any level; `ownerRuled` is a `user` rule's name
+  that is not one. No name today is given by both (a probe of every level's rules found
+  none), so `wiki` and `.wiki` would be the first, and a `drop` for them at the shared root
+  would make both `published`. That would print `wiki` wherever it is refused, make the
+  dotted `.wiki` a prefix base and both stems a `stem` row base (`fromPlatform` through
+  `madeFrom`'s `published`, `PUBLISHED_STEMS`), so an owner's `.wiki-old`, `.wiki.bak`,
+  `wiki.tmp` or `wiki.new` at the image root or a center's top, carried today as theirs
+  (`OWNER_NAMED`), would be refused, though `wiki` and `.wiki` there are the owner's own
+  folders (`ROOT`'s and `CENTER`'s `user` rules). The sound rule is the one `ownerRuled`
+  already states (`census-host-read.md` decision 1: an owner's rule's names "are names an owner
+  may choose"): a name any `user` rule gives is an owner's word, never `published`, whatever
+  another level's rule does with it. With no overlap today, that changes nothing but these two.
+
 ## Decisions
 
 1. **The consents store set aside is the store's own rule** (`rules.ts` `CENTER`,
