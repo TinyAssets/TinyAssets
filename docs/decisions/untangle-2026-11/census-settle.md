@@ -69,10 +69,8 @@ read only) and its full history (`git log -S`, the repository unshallowed for it
   give". So it is the commons wiki, 1489 files. `storage_accounting.py` `ROOT_ENTRIES` calls it
   `commons_pages`: pages record no author; each write records its last writer in
   `.storage_accounting.db` `commons_writers` ("founder 2026-09-30, Q3"), and a page with no
-  record is the platform's. The move placed `commons_writers` rows `owner`
-  (`box_layout_migration.py`, `add(".storage_accounting.db", "pending commons_writers",
-  "owner")`), so each image's `.storage_accounting.db` holds its owner's rows; `ROOT` drops that
-  store whole.
+  record is the platform's. (This bullet first said the move put each writer's
+  `commons_writers` rows in their image; it did not: see "The commons wiki's writers", below.)
 - **The three shared folders holding no file.** The move's `classify` reads a folder at the
   data root that is no center, no account, no `ROOT_ENTRIES` name, `runs` or `.published` as
   `unknown_dir`, and every file below it as `dropped`; `_publish_cutover` unlinks each dropped
@@ -99,6 +97,46 @@ read only) and its full history (`git log -S`, the repository unshallowed for it
   not `ready` while one stands (`checklist.md`: "Until then the census refuses its owner").
   No file is named the window's decision log; this file is where these are recorded.
 
+### At the coordinator's two calls (the shared root's four)
+
+The coordinator, owning both as engineering calls (nothing is lost: the final backup keeps
+everything), asked for the three folders by shape and the commons wiki page by page to its last
+writer, researched first. Read at `7e0d0fdfc`:
+
+- **The three folders: where a shape rule can stand.** `survey.ts` `visitLevel` walks the
+  shared root against `SHARED` (`fleetStores`, which the census and the bundle builder both
+  call) and refuses a name no rule gives, as `shared/<name or #>`; it has no `other` there.
+  The test the call needs is the one `hollowFiles` makes of a named `hollow` folder, inverted:
+  every entry below, at any depth, is a folder (by `lstat`, a link unfollowed and not a
+  folder). `ownerNamed(at, name)` is the precedent for a rule that holds at one level for a
+  name no rule gives, decided in `rules.ts` and read by the walk. A name not UTF-8 is refused
+  before any rule is asked, at every level, and stays so.
+- **The commons wiki's writers.** `storage_accounting.py` `record_commons_writer` writes one
+  `commons_writers` row per page (`rel_path`, its primary key, relative to the wiki root), the
+  last writer's principal, the line-ending-insensitive SHA-256 of what they wrote
+  (`_content_digest`) and `recorded_at`; `_commons_pages` charges a page to that writer only
+  while the page's bytes still hash to it. So "last" is the row whose digest matches the page.
+  Rows exist only since 2ffb29aef (2026-10-01): a page last written before has none. The log
+  (`log.md`) has none by design (`record_commons_log` counts bytes per writer in
+  `commons_log_bytes`), nor does `index.md`, which the wiki code rewrites.
+- **Where those rows went.** The move ruled `commons_writers` `owner` with no key column
+  (`box_layout_migration.py`: `add(".storage_accounting.db", "pending commons_writers",
+  "owner")`, no `principals`, `centers` or `references`, and it is in no list the later
+  "historical joins" widen). Its `evidence` then finds no candidate and gives the reason
+  `no_owner_key`, so `row_owners` answers `{None}` and each row's target is `dropped`
+  (`_census`, its table loop); the data root's `.storage_accounting.db` is not in the
+  shared stage, so `_publish_cutover` unlinks it. No image received a row. A row an image's
+  `.storage_accounting.db` holds now was written in the box since, by the same code with the
+  image root as its data root, so its `rel_path` is a page of that image's own `wiki` (which
+  `ROOT` carries as the owner's), not of the shared one.
+- **So per-page archiving cannot be done soundly in this PR.** The copy the census reads holds
+  no record of who last wrote any shared page. A row of an image's own wiki can match a shared
+  page only where the same text sits at the same path, which says the image's owner wrote that
+  text in their wiki, not who wrote the commons page. Each of the 1489 files would be refused,
+  `index.md` and `log.md` always. The record survives, if anywhere, in a backup taken before
+  the move, which the census does not read (its one input is the newest manifest), and there
+  only for pages last written from 2026-10-01.
+
 ## Decisions
 
 1. **The consents store set aside is the store's own rule** (`rules.ts` `CENTER`,
@@ -115,32 +153,39 @@ read only) and its full history (`git log -S`, the repository unshallowed for it
 3. **A session record's resume lock drops in a sessions folder** (`SESSIONS` `MINTED_IN`,
    `<32 hex>.lock`), from `agent_sessions.py` before cea945a5f, beside the records
    (`<32 hex>.json`) the same family already drops. Settles the 2 `sessions/#`.
-4. **The shared root's 4 are not settled here.** None is a platform file a rule can name from
-   its writer, and no recorded decision settles them (Research: decision 8 refuses a name no
-   rule gives at the shared root; `census-ready-2.md` leaves the commons wiki to a read of
-   whose each page is; `rules.ts` holds no default for an unnamed entry). Each is recorded
-   below by count and kind, with the question it leaves, owed in `census-ready.md`.
+4. **At the shared root, a folder no rule names whose whole tree holds folders alone is the
+   move's leftover, dropped** (the coordinator's call, engineering: nothing is lost, the final
+   backup keeps it). `rules.ts` `MOVE_LEFT`, a `hollow` rule, where `moveLeft(at)` holds (the
+   shared root alone), taken by `visitLevel` only for a folder every entry below which, at
+   any depth, is a folder. It is `rules.ts`'s second exception to "no default", beside
+   `OWNER_NAMED`, and narrows decision 8 at the shared root to that shape. A folder holding any
+   file, link or other entry, a file, a link and a name not UTF-8 are refused there as before,
+   whatever the name. Settles the 3 `shared/#` folders holding no file.
+5. **The commons wiki is not settled here.** Per-page archiving to the last writer cannot be
+   done soundly (Research, "The commons wiki's writers"): the move dropped every
+   `commons_writers` row, so no record of any shared page's writer is in the copy. Recorded
+   below by count and kind, with the smallest sound shapes, and owed in `census-ready.md`.
 
 ## The shared root's four, by count and kind
 
 - **1, the commons wiki** (a name an owner's rule gives; a folder of 1489 files in 32 folders,
   1 MiB to 1 GiB, `index.md` and `log.md` at its top). The old stack's global wiki, which the
-  move kept in place for the commons. Its pages name no author; the last writer of each is in
-  the `commons_writers` rows the move put in each writer's image (`.storage_accounting.db`,
-  which `ROOT` drops whole), and a page with none was charged to the platform. Open: what the
-  import does with it. The choices the code allows: archive each page to its last writer read
-  from every image's `commons_writers` (the shape `census-ready-2.md` decision 5 gave the
-  commons' branch versions, by `rowid` there and by `rel_path` here), with a page no record
-  names refused or dropped; archive it whole to one owner; or drop it (kept in the final
-  backup, as `.published/.tinyassets.db`, the commons' definitions, is). Fact 9 bears on all
-  three: the pages are what owners' agents wrote.
+  move kept in place for the commons. Its pages name no author, and the move dropped the record
+  of each page's last writer (Research). Still refused; open. The smallest sound shapes:
+  - drop it whole as the commons' (kept in the final backup), as `.published/.tinyassets.db`,
+    the commons' definitions, drops: a `SHARED` rule for `wiki` and `.wiki`, no guess at whose
+    any page is;
+  - archive it whole, verbatim, to one owner the call names (the platform's pages were charged
+    to no one: "a page with no record is the platform's");
+  - per page, from the last backup taken before the move: its data root's
+    `.storage_accounting.db` `commons_writers`, each row held only where its digest matches the
+    page (`_commons_pages`' own test), the rest refused. A second backup as a census input, and
+    by the records' start (2026-10-01) most pages likely refused; not this PR.
 - **3, folders holding no file** (two dotted names no rule gives, one empty and one holding 3
   empty folders; one of a center id's characters holding 1 empty folder; 0 bytes each). What
   the move left of a folder it could not place (`unknown_dir`, every file unlinked), or a
   folder made since and emptied: the repo cannot tell which, and their names may be owners'.
-  Nothing in them is a file. Open: whether the shared root takes a folder that holds no file,
-  whatever its name, as the move's leftover (a rule by shape, `hollow`'s for an unnamed folder,
-  so a file there later is still refused), which decision 8 and `rules.ts` refuse as written.
+  Nothing in them is a file. Settled by decision 4.
 
 ## Proof
 
