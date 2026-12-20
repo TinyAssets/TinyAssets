@@ -336,6 +336,9 @@ Each applied alone, its test run, then restored from git (the index, or the name
 | at 1a6b9e903: an export-from never read | fails: side-effects, the same case (lines 11 to 14) |
 | at 1a6b9e903: `export *` read as binding names | fails: side-effects, the same case (lines 13, 14) |
 | at 1a6b9e903: an import of types alone read as binding | fails: side-effects, the same case (line 10) |
+| at bec9fac09: a default taken by name read as named (`whole ||= false`) | fails: side-effects "finds an import or export-from…" (rows 21 to 26) |
+| at bec9fac09: a default taken by name read by its local name (`each.name`) | fails: side-effects, the same case (`{ default as X2 }`, `{ "default" as Y2 }`, …) |
+| at bec9fac09: the earlier forEffect mutations again on the new code (an empty import let be, an export-from never read, `export *` read as binding names, the type filter dropped) | fails: side-effects, the same case, each |
 
 ## Left, with reasons
 
