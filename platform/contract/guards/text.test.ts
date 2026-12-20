@@ -5,6 +5,7 @@
  */
 import { describe, expect, it } from "vitest";
 
+import { AGENT_ID_CHARS } from "../src/limits";
 import { AGENT_ID, agentId, utf8Bytes } from "../src/text";
 
 /** Mixed text of `units` UTF-16 units: ASCII, two- and three-byte characters, and pairs. */
@@ -34,8 +35,10 @@ describe("an agent's id", () => {
   it("is its directory's name", () => {
     expect(agentId("main")).toBe("main");
     expect(AGENT_ID.test("a.b-c_d")).toBe(true);
-    for (const bad of ["", ".hidden", "a/b", "x".repeat(129), 7]) {
-      expect(() => agentId(bad)).toThrow(/an agent id/);
+    const widest = `a${"-".repeat(AGENT_ID_CHARS - 1)}`;
+    expect(agentId(widest)).toBe(widest);
+    for (const bad of ["", ".hidden", "-a", "a/b", `${widest}-`, 7]) {
+      expect(() => agentId(bad)).toThrow(`an agent id is 1 to ${AGENT_ID_CHARS} letters`);
     }
   });
 });

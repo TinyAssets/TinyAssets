@@ -12,7 +12,7 @@ import type { ModelRecord } from "../../contract/src/model-record";
 
 import { bundledRecords } from "../src/catalog";
 import { sourceRecord } from "../src/check";
-import { pickable, rankingOf, shippedRanking } from "../src/ranking";
+import { matcher, pickable, rankingOf, shippedRanking } from "../src/ranking";
 import { pricedBy } from "../src/routers";
 import { planProvider, served, signsIn } from "../src/served";
 import shipped from "../src/model-ranking.json" with { type: "json" };
@@ -134,7 +134,6 @@ describe("a ranking", () => {
                        { version: 2, tiers: [[{ provider: "*" }]] },
                        { version: 2, tiers: [[{ ...entry, provider: "A B" }]] },
                        { version: 2, tiers: [[{ ...entry, model: "" }]] },
-                       { version: 2, tiers: [[{ ...entry, model: "m".repeat(257) }]] },
                        { version: 2, tiers: [[{ ...entry, model: "a\u0000b" }]] }]) {
       expect(() => rankingOf(bad, FILE), JSON.stringify(bad))
         .toThrow(expect.objectContaining({ code: "invalid",
@@ -142,5 +141,67 @@ describe("a ranking", () => {
     }
     expect(rankingOf({ version: 2, about: "mine", tiers: [[entry]] }, FILE).rank("x", "m"))
       .toEqual({ tier: 0, entry: 0 });
+    // A pattern's width is its file's: no width of its own.
+    const wide = `${"m".repeat(100_000)}*`;
+    expect(rankingOf({ version: 2, tiers: [[{ provider: "*", model: wide }]] }, FILE)
+      .rank("x", `v/${"m".repeat(100_000)}-1`)).toEqual({ tier: 0, entry: 0 });
+  });
+});
+
+describe("a model pattern", () => {
+  /** The pattern read as a regular expression: `*` any run of characters, the rest itself. */
+  const read = (pattern: string) => {
+    const whole = new RegExp(`^${pattern.split("*").map((part) =>
+      part.replace(/[.+?^${}()|[\]\\]/g, "\\$&")).join("[^]*")}$`);
+    return (id: string) => whole.test(id) || whole.test(id.slice(id.lastIndexOf("/") + 1));
+  };
+
+  it("matches as its regular-expression reading for every pattern the platform ships", () => {
+    const records = bundledRecords().map(sourceRecord);
+    const shippedPatterns = [
+      ...shipped.tiers.flat().map((entry) => entry.model),
+      ...records.flatMap((record) => [...record.not_interactive ?? [],
+                                      ...record.credit?.free ?? [],
+                                      ...(record.routers ?? []).flatMap((router) =>
+                                        [...router.models, ...router.to])]),
+    ];
+    // And the shapes a part found in order must get right: parts that overlap, a head and
+    // tail that overlap, stars side by side, a part that recurs.
+    const shapes = ["*aba*aba*", "ab*ba", "a**b", "**", "*", "a*a*a", "*-*-*", "x/*"];
+    const patterns = [...new Set([...shippedPatterns, ...shapes])];
+    expect(shippedPatterns.length).toBeGreaterThan(shipped.tiers.flat().length);
+    const filled = patterns.flatMap((pattern) =>
+      ["", "x", "v/x", "aba", "-"].map((fill) => pattern.replaceAll("*", fill)));
+    const listed = builtinProviders().flatMap((entry) => entry.getModels())
+      .map((model) => model.id);
+    const shapeIds = ["ababa", "abaaba", "aba", "abba", "ab", "a", "aa", "aaa", "-", "--", ""];
+    const ids = [...new Set([...listed, ...filled, ...shapeIds].flatMap((id) =>
+      [id, `v/${id}`, `${id}/`]))];
+    expect(listed.length).toBeGreaterThan(500);
+    const differ = patterns.flatMap((pattern) => {
+      const ours = matcher(pattern);
+      const theirs = read(pattern);
+      return ids.filter((id) => ours(id) !== theirs(id)).map((id) => `${pattern} ${id}`);
+    });
+    expect(differ).toEqual([]);
+    // And each shipped pattern is met: the ids reach what it matches.
+    for (const pattern of shippedPatterns) {
+      expect(ids.some(matcher(pattern)), pattern).toBe(true);
+    }
+  });
+
+  it("reads the id once, whatever its stars", () => {
+    // A match that backtracks took 29 s here on this pattern of 18 characters against 50 `a`s
+    // (`model-pattern-match.md`), so it fails this test's timeout and then ends.
+    expect(matcher(`${"*a".repeat(8)}*b`)("a".repeat(50))).toBe(false);
+    expect(matcher(`${"*a".repeat(8)}*`)(`${"a".repeat(50)}b`)).toBe(true);
+    // A middle part that nearly matches at every place of a long id: a search that compares
+    // the part afresh at each place makes 1e10 compares here (about 48 s on the host, where
+    // 1e8 took 0.48 s), past this test's class budget, a linear one a few milliseconds.
+    const as = "a".repeat(1_000_000);
+    const near = "a".repeat(10_000);
+    expect(matcher(`*${near}b*`)(as)).toBe(false);
+    expect(matcher(`*b${near}*`)(as)).toBe(false);
+    expect(matcher(`*b${near}*`)(`${as}b${near}`)).toBe(true);
   });
 });

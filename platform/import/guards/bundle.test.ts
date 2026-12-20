@@ -31,8 +31,9 @@ import { noticeOf } from "../policy";
 import { survey } from "../survey";
 import { TarWriter, TAR_MEMBER_MAX } from "../tar";
 import {
-  ALICE, BAD_DIR, BAD_NAME, bigBytes, BOB, DORA, ERASED, ERASING, type Fixture, fixture, FOUNDER,
-  keyOf, NEWBIE, sha, sparse,
+  ALICE, BAD_DIR, BAD_NAME, bigBytes, bindUniverse, BOB, BRANCH_VERSIONS, branchVersion, DORA,
+  ERASED, ERASING,
+  type Fixture, fixture, FOUNDER, keyOf, makeStore, NEWBIE, sha, sparse,
 } from "./fixture";
 
 const temps: string[] = [];
@@ -251,6 +252,56 @@ describe("the bundle builder", () => {
     expect(all).not.toContain("sk-secret");
     expect(all).not.toContain("secret-user");
     expect(all).not.toMatch(/"token"/);
+  });
+
+  it("archives each owner's rows of the commons' published versions, theirs alone, listed in " +
+     "the README, as many as the census counts, and never a withheld owner's universe to an " +
+     "owner who made a center of its name since", () => {
+    const { f, out, options } = setup();
+    const before = "2026-08-01T00:00:00Z";
+    bindUniverse(f.tree(ALICE), "novel", ALICE, before);
+    bindUniverse(join(f.tree(BOB), "main"), "main", BOB, before);
+    // Dora's universe, her erasure not through; Bob made a center of its name after the move.
+    bindUniverse(f.tree(DORA), "diary", DORA, before);
+    mkdirSync(join(f.tree(BOB), "diary"));
+    const centers = new DatabaseSync(join(f.tree(BOB), ".centers.db"));
+    centers.prepare("INSERT INTO centers (center) VALUES ('diary')").run();
+    centers.close();
+    bindUniverse(f.tree(BOB), "diary", BOB, "2026-10-01T00:00:00Z");
+    makeStore(join(f.work, "data", "_data", ".published", ".runs.db"), BRANCH_VERSIONS, {
+      branch_versions: [branchVersion("v1", ALICE), branchVersion("v2", BOB),
+                        branchVersion("v3", ALICE), branchVersion("v4", "user_gone"),
+                        branchVersion("v5", "universe:novel"),
+                        branchVersion("v6", "universe:main"),
+                        branchVersion("v7", "universe:diary")],
+    });
+    const counted = census(f.copy, TIERS).report["stores"] as Record<string, number>;
+    buildBundles(f.copy, options);
+    const work = mkdtempSync(join(tmpdir(), "ta-archive-"));
+    temps.push(work);
+    const publishers = (principal: string) => {
+      const bundle = join(out, keyOf(principal));
+      const entry = manifest(bundle)
+        .find((e) => e.path === `${I}/.records/shared/.published/.runs.db`)!;
+      const at = join(work, `${keyOf(principal)}.runs.db`);
+      writeFileSync(at, bytesOf(bundle, entry));
+      const db = new DatabaseSync(at, { readOnly: true });
+      const found = db.prepare("SELECT branch_version_id, publisher, snapshot_json FROM " +
+                               "branch_versions ORDER BY branch_version_id").all()
+        .map((row) => `${row["branch_version_id"]} ${row["publisher"]} ${row["snapshot_json"]}`);
+      db.close();
+      const readme = bytesOf(bundle, manifest(bundle).find((e) => e.path === `${I}/README.md`)!);
+      expect(readme.toString()).toContain("| `.records/shared/.published/.runs.db` | " +
+                                          `branch_versions | ${found.length} |`);
+      return found;
+    };
+    const alice = publishers(ALICE);
+    const bob = publishers(BOB);
+    expect(alice).toEqual(['v1 user_alice {"name": "v1"}', 'v3 user_alice {"name": "v3"}',
+                           'v5 universe:novel {"name": "v5"}']);
+    expect(bob).toEqual(['v2 user_bob {"name": "v2"}', 'v6 universe:main {"name": "v6"}']);
+    expect(counted["shared/.published/.runs.db/branch_versions archive"])
+      .toBe(alice.length + bob.length);
   });
 
   it("tells the owner's agent first what to say of the move, promising only what the app " +
