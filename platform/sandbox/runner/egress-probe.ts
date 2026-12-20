@@ -71,6 +71,8 @@ const UNDER_NARROWED = "egress_token_missing" satisfies EgressCode;
 const ANSWER_MS = 5_000;
 /** How long a DNS query waits for its answer. */
 const DNS_MS = 3_000;
+/** A DNS message's ID, its first field, 16 bits (RFC 1035 section 4.1.1). */
+const DNS_ID_BYTES = 2;
 /** How long `hold` and `held` wait for the holder's answer: past its own calls' bounds. */
 const HOLDER_MS = 6 * ANSWER_MS;
 /** How long the holder waits for `held` at most: past the plan's bound of the steps between. */
@@ -722,7 +724,7 @@ function dnsAnswered(server: string, name: string, ms: number): Promise<boolean>
     };
     const timer = setTimeout(() => done(false), ms);
     socket.on("message", (message: Buffer) => {
-      if (message.length >= 2 && message.readUInt16BE(0) === id) {
+      if (message.length >= DNS_ID_BYTES && message.readUInt16BE(0) === id) {
         done(true);
       }
     });
