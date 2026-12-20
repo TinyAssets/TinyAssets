@@ -249,8 +249,11 @@ route probe's honest engines (`test:sizes`, Gemini's answer 1 MiB), and the devi
 
 ## Owed
 
-- [x] live: the route probe's next template run, the template built and pinned with this
-  runner: each engine's real CLI writes its stdout to its file, and each turn answers whole.
+- [x] ~~live: the route probe's next template run, the template built and pinned with this
+  runner: each engine's real CLI writes its stdout to its file, and each turn answers whole.~~
+  No template is built with a runner (`image.ts` `staged`); the route probe's next pair
+  check on the pinned template, with this runner, showed each engine's real CLI writing its
+  stdout to its file and each turn answering whole.
   Done (the runner is no part of the image and rides the deploy: run 50565799182's pair
   check, runner `975d317d…` of main 5c619ec26 on the pinned s5b3331b3841fc566, ran the
   route probe for every engine and provider, 13 of 13 `ok`, each real CLI's three turns
