@@ -200,10 +200,10 @@ it run once, and the file restored; every one failed its groups:
 
 ## Owed
 
-- [ ] `fsafe.ts` `commit` lets its temp file go where its rename is refused, so `core/sync.ts`
+- [x] `fsafe.ts` `commit` lets its temp file go where its rename is refused, so `core/sync.ts`
   `committed` goes and every `safeWrite` caller gains it; it moves the engines' install bundle
   and the template image, so it lands with the next image build
-  (`untangle/fsafe-commit-temp`).
+  (`untangle/fsafe-commit-temp`). Done: `fsafe-commit-temp.md`; the image pin follows.
 
 ## Sources (read 2026-12-19)
 

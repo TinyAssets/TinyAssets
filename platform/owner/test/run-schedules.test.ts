@@ -20,8 +20,8 @@ import { RUN_STARTS_NONE } from "../src/owner-do";
 import { gated, type Gated } from "./gateway-support";
 import { MCP, MUSE, rig, signedIn, dm } from "./ledger-support";
 import {
-  ALL_SCOPES, defineAgent, OPEN_RECORD, ownerRun, recorder, runBinding, runnerBinding, startOf,
-  whileOut,
+  ALL_SCOPES, claudeAnswer, defineAgent, framed, OPEN_RECORD, ownerRun, recorder, runBinding,
+  runnerBinding, startOf, whileOut,
 } from "./runs-support";
 import { drainDue, failure, olderObject, ownerObject } from "./support";
 
@@ -126,7 +126,7 @@ describe("a scheduled run's result", () => {
       await startOf(r.stub, start.run);
       const done = { frames: [{ seq: 1, at: 1, event: { type: "system", subtype: "init",
                                                         session_id: `s-${start.run}` } },
-                              { seq: 2, at: 2, event: { type: "result", result } }],
+                              ...framed(claudeAnswer(result), 2)],
                      end: { exit_code: 0 } };
       await r.stub.runEvents(runnerBinding(r, start), done);
     }
@@ -182,7 +182,7 @@ describe("a scheduled run's result", () => {
     await startOf(r.stub, start.run);
     const done = { frames: [{ seq: 1, at: 1, event: { type: "system", subtype: "init",
                                                       session_id: `s-${start.run}` } },
-                            { seq: 2, at: 2, event: { type: "result", result: "The brief." } }],
+                            ...framed(claudeAnswer("The brief."), 2)],
                    end: { exit_code: 0 } };
     // The hot mail ceiling, as a busy archive leaves it: the reply's post is refused.
     const [{ messages: held }] = await r.sql("SELECT messages FROM ledger_usage") as
@@ -229,7 +229,7 @@ describe("a scheduled run's result", () => {
     expect(await r.stub.runEvents(runnerBinding(r, start), {
       frames: [{ seq: 1, at: 1, event: { type: "system", subtype: "init",
                                          session_id: `s-${start.run}` } },
-               { seq: 2, at: 2, event: { type: "result", result: "The brief." } }],
+               ...framed(claudeAnswer("The brief."), 2)],
       end: { exit_code: 0 } })).toMatchObject({ settled: "succeeded" });
     const told = await notices(r);
     expect(told.map((notice) => notice.type)).toEqual(["mail_reply_refused"]);
@@ -269,7 +269,7 @@ describe("scheduled results", () => {
     await r.stub.runEvents(runnerBinding(r, start), {
       frames: [{ seq: 1, at: 1, event: { type: "system", subtype: "init",
                                          session_id: `s-${start.run}` } },
-               { seq: 2, at: 2, event: { type: "result", result: line } }],
+               ...framed(claudeAnswer(line), 2)],
       end: { exit_code: 0 } });
     expect((await r.stub.mailboxRead(r.bind(), { limit: 50 })).messages).toEqual([]);
     expect(await r.stub.agentStatus(client, { run_id: start.run }))
@@ -462,7 +462,7 @@ describe("the vendor's limit (ADR-034 decision 7)", () => {
     // The owner's own run is the try: served on the plan, the cron's next fire runs there.
     const served = (await ownerRun(r.stub, r.bind())).start;
     await r.stub.runEvents(runnerBinding(r, served), { frames: [
-      { seq: 1, at: 1, event: { type: "result", is_error: false, result: "done" } }],
+      ...framed(claudeAnswer("done"))],
       end: { exit_code: 0 } });
     expect(await fired(r)).toHaveLength(1);
     expect((await held(r, "main"))[0]!.last_error).toBeNull();
@@ -642,7 +642,7 @@ describe("an agent's runs given a model it does not name", () => {
       .map(({ seq, at, detail }) => ({ seq, at, kind: detail.split(":")[0] }));
     const settled = async (start: Parameters<typeof runnerBinding>[1]) =>
       r.stub.runEvents(runnerBinding(r, start), { frames: [
-        { seq: 1, at: 1, event: { type: "result", is_error: false, result: "done" } }],
+        ...framed(claudeAnswer("done"))],
         end: { exit_code: 0 } });
     const seen: Awaited<ReturnType<typeof chosen>>[] = [];
     for (let round = 0; round < 3; round++) {
