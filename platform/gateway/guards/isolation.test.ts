@@ -76,4 +76,14 @@ describe("gateway isolation guards", () => {
         "contract/src/owner-do.ts:1: names getByName",
       ]);
   });
+
+  it("walks a module named by its workspace's package as the path it lands on", () => {
+    const all = new Map([
+      ["gateway/src/probe.ts", "import { y } from '@tinyassets/contract/src/owner-do';"],
+      ["contract/src/owner-do.ts", "export const y = 'getByName';"],
+    ]);
+    expect([...closure("gateway", all)].flatMap(([path, source]) =>
+      isolationProblems(IMPORTS, path, source))).toEqual(
+      ["contract/src/owner-do.ts:1: names getByName"]);
+  });
 });

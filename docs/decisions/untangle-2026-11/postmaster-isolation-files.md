@@ -6,8 +6,11 @@ the names of the owner world's other bindings (`FILES`, `GATEWAY`, `BLOBS`, `COD
 `SANDBOX`) over the postmaster's import closure, but not the files those planes are built
 from. `import { namespace } from "./files.ts"` added to `platform/contract/src/doors.ts`,
 which the postmaster reads, passed the guard 10 of 10. So "the postmaster never reaches the
-files plane" (ADR-032 decision 2, founder call 16, `docs/commitments.md`'s `postmaster` row)
-held only by how the code happened to be written. Read at main d7f5de1df.
+files plane", which the postmaster's own design decides (`postmaster-worker.md` decision 4:
+it binds `OWNER` alone, held by its config, isolation and layers rules; `postmaster/src/
+index.ts`: "It binds only the owner objects' namespace"; `postmaster/guards/rules.ts`
+`CONFIG` and `IMPORTS`), held only by how the code happened to be written. Read at main
+d7f5de1df; review 6181's three findings since, below.
 
 ## Research (Fact 14)
 
@@ -33,6 +36,12 @@ held only by how the code happened to be written. Read at main d7f5de1df.
   (`doors/guards/binder.test.ts` "pins where each Worker's rules let it name objects") reads
   each Worker's `NAMED_OBJECTS` from its own `rules.ts`: the one rule is a Worker's rules as
   data, held by the shared kit.
+- **How the walk reads an edge** (review 6181): `relativeImports` kept only `.`
+  specifiers, so a source naming a module by its workspace's package
+  (`@tinyassets/contract/src/files.ts`) was walked by no closure and seen by no ban, while
+  the layer table holds it as the path it lands on (`pathOf` → `workspaceNamed`) and npm
+  links the workspace, so the bundler resolves it. No source names one today; the ci
+  isolation guard's fixtures do.
 - **The postmaster's real closure** at d7f5de1df, 40 files: its two sources and 38 of the
   contract's. Its generated `env.ts` types `OWNER` by `OwnerDoors`, whose door types
   (`owner.ts`) import the gateway's metering types (`gateway.ts`) and the egress door's
@@ -48,9 +57,10 @@ held only by how the code happened to be written. Read at main d7f5de1df.
    import closure never holds** (`unreached`, each a path from `platform/` and its reason).
    `isolationProblems` refuses each import of one, by the path its specifier resolves to
    (`resolved`, so `./../../contract/src/../src/files.ts` is `files.ts`), over every way the
-   walk itself reads an import (`relativeImports`: imports, re-exports, type imports), so
+   walk itself reads an import (`pathImports`: imports, re-exports, type imports), so
    the walk and the ban never disagree on what an edge is. The closure test refuses a banned
-   path that names no file, so a rename never leaves a ban that sees nothing. The problem
+   path that is no file (`unreachedProblems`, by `isFile`: a folder or a renamed file names
+   nothing an import lands on, review 6181), so no ban is left that sees nothing. The problem
    names the importer: `contract/src/doors.ts: imports contract/src/files.ts, which the
    postmaster never reaches: <reason>`.
 2. **What the postmaster never reaches: each banned name's own module, where the owner's
@@ -74,9 +84,16 @@ held only by how the code happened to be written. Read at main d7f5de1df.
    gateway's own `Metering`, so the gateway sits beneath them). Neither is in its closure.
    The codemode Worker already pins its closure by path, the other workspaces with
    `ImportRules` bind no plane, and no other Worker has `ImportRules`.
-4. **`resolved`'s extension pattern is one constant** (`EXTENSION`), which the ban strips
+4. **The closure walks a workspace named by its package as the path it lands on**
+   (review 6181): `pathImports` takes a relative specifier or one `workspaceNamed` lands,
+   and `resolved` holds the latter where `workspaceNamed` puts it, the layer table's own
+   resolution, not a second copy. So the walk, the banned names over it and `unreached` all
+   read it. `relativeLoads` (the exits, model-calls and dry-run guards' reader) still reads
+   relative specifiers alone: its callers key their files from the repository root or from
+   `platform/`, so where a package-named load lands is the caller's to say (owed below).
+5. **`resolved`'s extension pattern is one constant** (`EXTENSION`), which the ban strips
    from its paths too, so a spelling with or without `.ts` is one module.
-5. **The commitments table is unchanged**: the `postmaster` row's proof cites the binder's,
+6. **The commitments table is unchanged**: the `postmaster` row's proof cites the binder's,
    the postmaster's and the outbox's tests, none of this guard's, and no test is renamed
    (`python3 scripts/commitments.py` exits 0).
 
@@ -88,18 +105,24 @@ Each run once on the built tree with `npx vitest run` on the files named, and re
 | Mutation | Result |
 |---|---|
 | `import { namespace } from "./files.ts"` added to `contract/src/doors.ts` | postmaster: "finds nothing over the whole import closure" fails, naming `contract/src/doors.ts` |
-| the same, under main's rule (no `unreached`) | the closure test passes, as on main; only the six new "sees" cases fail |
-| the kit's check off (`isolationProblems` reads no `unreached`) | postmaster: its six new "sees" cases; gateway: "sees the owner object's doors", "sees the owner object's door types" |
-| `files.ts`'s entry spelled `filez.ts` | the closure test (no such file) and the four `files.ts` "sees" cases |
-| `files.ts`'s entry dropped | "sees the files Worker's contract", "..., spelled another way", "... types", "..., re-exported" |
+| the same, under main's rule (no `unreached`) | the closure test passes, as on main; only the new "sees" cases fail (six, run before review 6181) |
+| the kit's check off (`isolationProblems` reads no `unreached`) | postmaster: its seven new "sees" cases (rerun after review 6181); gateway: "sees the owner object's doors", "sees the owner object's door types" |
+| `files.ts`'s entry spelled `filez.ts` | the closure test (no such file) and the five `files.ts` "sees" cases (rerun after review 6181) |
+| `files.ts`'s entry dropped | "sees the files Worker's contract", "..., spelled another way", "... types", "..., re-exported" (run before review 6181 added "..., by its workspace's package") |
 | `codemode.ts`'s entry dropped | "sees the codemode Worker's contract" |
 | `migrate.ts`'s entry dropped | "sees an object's migrations" |
 | `import type { OwnerDoors } from "./owner-doors.ts"` added to `contract/src/wake-records.ts` | gateway: "finds nothing over the whole import closure"; the postmaster's passes, as its doors are its own |
 | the gateway's `owner.ts` entry dropped | gateway: "sees the owner object's door types" |
+| `import { namespace } from "@tinyassets/contract/src/files.ts"` added to `contract/src/doors.ts` (review 6181) | postmaster: "finds nothing over the whole import closure", naming `contract/src/doors.ts` |
+| the same, the walk reading relative specifiers alone (`pathImports` as `relativeImports`) | the closure test passes; postmaster: "sees the files Worker's contract, by its workspace's package"; gateway: "walks a module named by its workspace's package as the path it lands on" |
+| `unreachedProblems` by `existsSync` (a folder passes) | kit: "refuses a module a workspace never reaches that is no file: a folder, or no path" |
 
 ## Owed
 
-None.
+- [ ] `untangle/loads-workspace-named`: `relativeLoads` (`ci/kit/imports.ts`; the exits
+  guard, the model-calls guard's `reachesCalls` and `ci/dry-run.ts`) reads a load that names
+  a workspace by its package as the path it lands on, as the closure walk now does
+  (decision 4), in each caller's own keys.
 
 ## Sources
 
@@ -109,5 +132,8 @@ None.
   read at d7f5de1df; the postmaster's and the gateway's closures listed by `closure()` there.
 - `untangle-2026-11-wave-2.md` B1 (the deleted `outside` lists) and `965ecd7c2^`'s
   `gateway/guards/rules.ts`; `postmaster-worker.md` decisions 4 and 5.
-- ADR-032 decision 2; `founder-answers.md` call 16; `docs/commitments.md`'s `postmaster` row.
+- `postmaster-worker.md` decision 4; `platform/postmaster/src/index.ts`' header;
+  `docs/commitments.md`'s `postmaster` row, for decision 6.
+- Review 6181 (threads 4992089774, 4992089780, 4992089782) at 3e9dbf100; `pathOf`,
+  `workspaceNamed`, `landing` and `isFile` in `ci/kit/imports.ts`.
 - #6173's head a80774e4e: `contract/src/doors.ts` and `contract/src/limits.ts`' imports.

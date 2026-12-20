@@ -24,6 +24,8 @@ isolationTests(IMPORTS, {
      "import { namespace } from './../../contract/src/../src/files.ts';"],
     ["the files Worker's types", "import type { ChunkStore } from '../../contract/src/files';"],
     ["the files Worker's contract, re-exported", "export * from '../../contract/src/files';"],
+    ["the files Worker's contract, by its workspace's package",
+     "import { namespace } from '@tinyassets/contract/src/files.ts';"],
     ["the codemode Worker's contract", "import type { CodemodeWorker } from " +
      "'../../contract/src/codemode';"],
     ["an object's migrations", "import { migrationDigest } from '../../contract/src/migrate';"],

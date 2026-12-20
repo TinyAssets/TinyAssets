@@ -21,10 +21,12 @@
  * one of Node's own, is held in both its spellings (`https` and `node:https`). Absolute
  * specifiers, dynamic `import()`,
  * `require` and type imports by path are refused. The rules hold over the import closure: each
- * module a source reaches by a relative specifier, however deep, is checked as the
- * workspace's own source is, a module outside every Worker's `src/` on the way read from disk.
+ * module a source reaches by a path (a relative specifier, or one that names a workspace by
+ * its package, `@tinyassets/contract/src/x`, held where the layer table holds it), however
+ * deep, is checked as the workspace's own source is, a module outside every Worker's `src/` on
+ * the way read from disk.
  * A job (`job`, a workspace run in Node rather than deployed) is held the same way from its
- * own folder. A workspace names, too, the modules its closure never holds (`unreached`), each
+ * own folder. A workspace names, too, the files its closure never holds (`unreached`), each
  * with its reason: a source anywhere in the closure that imports one, every way the walk reads
  * an import, is refused by the path the import resolves to, however it is spelled: a plane's
  * contract names none of the bindings it is the contract of (`postmaster-isolation-files.md`).
@@ -186,9 +188,15 @@ export interface UnreachedModule {
 /** A script's extension, which an import may leave off. */
 const EXTENSION = /\.(?:[cm]?[jt]s|tsx|jsx)$/;
 
-/** `specifier` from the source at `path`, as a path from `platform/` without its extension. */
+/**
+ * `specifier` from the source at `path`, as a path from `platform/` without its extension: a
+ * relative one from `path`, and one that names a workspace by its package where it lands
+ * (`workspaceNamed`, as the layer table holds it).
+ */
 export function resolved(path: string, specifier: string): string {
-  return posix.normalize(posix.join(posix.dirname(path), specifier)).replace(EXTENSION, "");
+  const named = workspaceNamed(specifier);
+  return (named === null ? posix.normalize(posix.join(posix.dirname(path), specifier))
+    : posix.relative("platform", named)).replace(EXTENSION, "");
 }
 
 /**
@@ -272,7 +280,7 @@ export function isolationProblems(rules: ImportRules, path: string, source: stri
     ts.forEachChild(node, (child) => visit(child, typed));
   };
   visit(file);
-  for (const specifier of relativeImports(path, source)) {
+  for (const specifier of pathImports(path, source)) {
     for (const module of rules.unreached ?? []) {
       if (resolved(path, specifier) === module.path.replace(EXTENSION, "")) {
         problems.push(`${path}: imports ${module.path}, which ${rules.called} never reaches: ` +
@@ -284,12 +292,18 @@ export function isolationProblems(rules: ImportRules, path: string, source: stri
 }
 
 /**
- * The relative specifiers `source` reaches: imports and re-exports, a type imported by path
+ * The specifiers `source` reaches that name a path, a relative one or one that names a
+ * workspace by its package (`workspaceNamed`): imports and re-exports, a type imported by path
  * (`import("…").T`), `import()` and `require()` of a literal, and `/// <reference path>`.
  */
-function relativeImports(path: string, source: string): string[] {
+function pathImports(path: string, source: string): string[] {
   return specifiers(path, source).filter((specifier): specifier is string =>
-    specifier !== null && specifier.startsWith("."));
+    specifier !== null && (specifier.startsWith(".") || workspaceNamed(specifier) !== null));
+}
+
+/** Of `pathImports`, the relative ones. */
+function relativeImports(path: string, source: string): string[] {
+  return pathImports(path, source).filter((specifier) => specifier.startsWith("."));
 }
 
 /** A module outside every Worker's `src/` (a test's helper, a guard), read from disk. */
@@ -300,7 +314,7 @@ function onDisk(path: string): string | undefined {
 }
 
 /**
- * Every source `worker`'s own reach by relative specifiers (`relativeImports`), however
+ * Every source `worker`'s own reach by paths (`pathImports`), however
  * deep, with its own: what its bundle holds of ours, and any module outside a Worker's `src/`
  * on the way. A data file (`.json`) is checked by its import's path alone, and one in a
  * Worker's `src/` is in the closure, so another Worker's is seen.
@@ -355,7 +369,7 @@ export function walk(all: ReadonlyMap<string, string>, queue: string[]): Map<str
       continue;
     }
     reached.set(path, source);
-    for (const specifier of relativeImports(path, source)) {
+    for (const specifier of pathImports(path, source)) {
       const at = resolved(path, specifier);
       if (/\.[^/.]+$/.test(at) && workerOf(at) !== null
           && (all.has(at) || existsSync(join(PLATFORM, at)))) {
@@ -366,6 +380,12 @@ export function walk(all: ReadonlyMap<string, string>, queue: string[]): Map<str
     }
   }
   return reached;
+}
+
+/** Each module `rules` says the closure never holds that is no file, which no import is. */
+export function unreachedProblems(rules: ImportRules): string[] {
+  return (rules.unreached ?? []).filter((module) => !isFile(join(PLATFORM, module.path)))
+    .map((module) => `${module.path}, which ${rules.called} never reaches, is no file`);
 }
 
 export interface IsolationTests {
@@ -385,8 +405,7 @@ export function isolationTests(rules: ImportRules, tests: IsolationTests): void 
     it("finds nothing over the whole import closure", () => {
       const sources = reach(rules);
       expect(sources.size).toBeGreaterThan(0);
-      expect((rules.unreached ?? []).map((module) => module.path)
-        .filter((path) => !existsSync(join(PLATFORM, path)))).toEqual([]);
+      expect(unreachedProblems(rules)).toEqual([]);
       expect([...sources].flatMap(([path, source]) => isolationProblems(rules, path, source)))
         .toEqual([]);
     });
