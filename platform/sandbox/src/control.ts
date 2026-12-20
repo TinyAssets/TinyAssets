@@ -105,7 +105,7 @@ import { AUTHORITY, HEX32, randomHex, RUN_ID, SIGNIN_ID } from "../../contract/s
 import { DurableObject } from "cloudflare:workers";
 
 import { readControl, type SandboxCeilings, SqlKeeper } from "../../contract/src/control";
-import { LEASE_TTL_S } from "../../contract/src/limits";
+import { LEASE_TTL_S } from "../../contract/src/lease";
 import {
   allowList, doorHeaders, EGRESS_HOST, egressTokenOf, generationOf, SANDBOX_HEADER,
   withEgressToken,

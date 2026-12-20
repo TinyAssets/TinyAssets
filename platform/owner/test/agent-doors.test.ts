@@ -12,7 +12,7 @@ import { profileInstructions } from "../../contract/src/doors";
 import { INSTRUCTIONS_CUT, INSTRUCTIONS_UNSERVED } from "../src/definition";
 import { OwnerDO } from "../src/owner-do";
 import { AGENTS_DIR, GOALS_DIR, within } from "../../contract/src/paths";
-import { AGENTS_OWNER_ONLY } from "../src/paths";
+import { agentsOwnerOnly } from "../src/paths";
 import { MCP, MUSE, rig as ledgerRig, signedIn } from "./ledger-support";
 import { ALL_SCOPES } from "./runs-support";
 import { admittedOwner, failure, gateFor, OPEN_RECORD, spaceOf } from "./support";
@@ -94,7 +94,7 @@ describe("the owner's agent definitions", () => {
       () => r.stub.fileWrite(client, { path: "/workspace/.agents/skills/y/SKILL.md",
                                        expected_etag: "", content: "PLANTED" }),
     ]) {
-      expect(await refused(call)).toBe(AGENTS_OWNER_ONLY);
+      expect(await refused(call)).toBe(agentsOwnerOnly());
     }
     expect((await r.stub.fileStat(r.bind(null), { path: OTHER })).entry!.etag).toBe(now);
     expect(await r.stub.fileWrite(client, { path: "/workspace/mine.md", expected_etag: "",
@@ -183,7 +183,7 @@ describe("the owner's agent definitions", () => {
       () => r.stub.fileRename(client, { from: "/workspace/mine.md", to: `${GOALS_DIR}/x.md`,
                                         expected_etag: etag, replace: false }),
     ]) {
-      expect(await refused(call)).toBe(AGENTS_OWNER_ONLY);
+      expect(await refused(call)).toBe(agentsOwnerOnly());
     }
     expect((await r.stub.fileStat(r.bind(null), { path: GOAL })).entry!.etag).toBe(etag);
     // The owner, in its session, still writes them.
