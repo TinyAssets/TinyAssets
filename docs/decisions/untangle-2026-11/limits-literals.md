@@ -230,8 +230,8 @@ from a constant. Then each mutation, run once on the built tree, restored by `se
   a connection's name's and an agent id's widths named, each a frozen bound with its row; a
   notice's type's and a lease holder's code caps removed (the object's own names, which only
   their columns bound); an E2B sandbox's id, which `SHARED` then showed, and a model's 256,
-  each a width in a file the rest's line names, owed anew in that log to
-  `untangle/limits-literals-rest`.
+  each a width in a file the rest's line named then, owed anew in that log to
+  `untangle/limits-literals-rest` (#6163 owes them anew by file on the split lines below).
 - [x] ~~`untangle/limits-literals-rest`: name, or remove where no fact forces it, the rest of
   the line: `owner/src/export.ts` (128), `contract/src/binding.ts` and `owner/src/ledger.ts`
   (512, one twin of the other), `contract/src/device.ts` (32),

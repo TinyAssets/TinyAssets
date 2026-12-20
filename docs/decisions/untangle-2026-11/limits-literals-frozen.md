@@ -95,7 +95,7 @@ What decided each width, read at that commit:
    four makes, a conversation's, a schedule's, a native agent's, a receipt's, an outside
    client's agent and a vendor's limit's). `AGENT_ID` is built from it, as `(?=[A-Za-z0-9])`
    then 1 to the width, the same language as before with no figure of its own, and its refusal
-   names it. Its file is on the rest's line too; the frozen bound is this line's mechanism.
+   names it. Its file was on the rest's line too; the frozen bound is this line's mechanism.
 6. **A notice's type's 64: removed.** No caller gives a type, so the cut refused nothing a user
    does and could only make one type into another. A type past its column now fails loudly
    (tested first: before, it was cut and kept). The 64 stays in `SHARED`, the column's alone.

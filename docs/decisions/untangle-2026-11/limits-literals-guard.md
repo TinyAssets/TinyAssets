@@ -205,7 +205,7 @@ every call). Every way a function can be named at a call:
   files (#6163 has since split it by workspace). Review 6140's two shapes added four:
   `owner/src/pages.ts`' `room - meta + 2 < 2` twice, `owner/src/files.ts`' `room < 8` (a constant
   holding a difference of measures) and `sandbox/runner/core/pid-lock.ts`' `{1,2}`, the last file
-  now on `-rest`. Review 6140b's climb added six, all in files `-rest` named then:
+  then on `-rest`. Review 6140b's climb added six, all in files `-rest` named then:
   `doors/src/e2b-hooks.ts`' `31 * 86_400_000` and `16 * 1024 * 1024` (each figure binds `count`'s
   bound) and `sandbox/runner/core/install.ts`' `kind === "folder" ? 1 : 2`: 287 in 77 files. Review
   6140c's local names added one, a real cap in a file `-rest` named then:
