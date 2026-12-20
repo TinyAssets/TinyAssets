@@ -218,7 +218,7 @@ its test run, the file restored from git; the code's and the E2B event's rows ar
 | `DAY_MS` off its Not caps line | fails: the same |
 | each of `ISSUER_HEX`, `FLOW_NAME_HEX`, `SHOWN_CHARS`, `SECRET_LEAST`, `PREFIX_SHOWN` off its Not caps line, one by one | fails, each: the same |
 | `PREFIX_SHOWN` out of the cutover's audit edit | fails: limits "ties them on the tree the cutover leaves" |
-| the meter's day-sum check dropped (review 6166a, on the commit after e5311035a) | fails: "keeps a day's sums exact to the safe integers' end, and refuses one past it, loudly and with nothing of it kept" |
+| the meter's day-sum check dropped (review 6166a, on 4177cd44d) | fails: "keeps a day's sums exact to the safe integers' end, and refuses one past it, loudly and with nothing of it kept" |
 | the billed ms's sum unchecked | fails: the same test |
 | the vCPU-ms's sum unchecked | fails: the same test |
 | the MB-ms's sum unchecked | fails: the same test |
