@@ -680,7 +680,7 @@ const done = () => {
     spawn("/bin/sh", ["-c", "sleep 600"], { detached: true, stdio: "ignore" }).unref();
   }
   if (plan.heir) {
-    spawn("/bin/sh", ["-c", "exec sleep 600"], { stdio: ["ignore", "inherit", "ignore"] }).unref();
+    spawn("/bin/sh", ["-c", "exec sleep 600"], { stdio: ["ignore", "inherit", "inherit"] }).unref();
   }
   for (const line of plan.lines) {
     process.stdout.write((typeof line === "string" ? line : JSON.stringify(line)) + "\n");
@@ -688,10 +688,9 @@ const done = () => {
   if (plan.stderr) {
     process.stderr.write(plan.stderr + "\n");
   }
-  // Its lines written whole first, as a CLI's are: a line past the pipe's buffer is still
-  // queued when its write returns, and an exit then would drop its tail.
-  const exit = () => process.stdout.write("", () =>
-    setTimeout(() => process.exit(plan.exit || 0), plan.sleepMs || 0));
+  // At once, its stdout not drained, as Gemini's CLI ends: its file holds every line.
+  const exit = () => plan.sleepMs ? setTimeout(() => process.exit(plan.exit || 0), plan.sleepMs)
+    : process.exit(plan.exit || 0);
   if (plan.holdUntil) {
     const poll = () => fs.existsSync(plan.holdUntil) ? call(plan.after).then(exit, exit)
       : setTimeout(poll, 20);

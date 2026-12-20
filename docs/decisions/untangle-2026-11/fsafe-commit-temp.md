@@ -129,14 +129,15 @@ true.
 
 ## Owed
 
-- [ ] `sandbox-template.yml mode=build` on `main` builds the tree's image (this PR's recipe,
+- [x] `sandbox-template.yml mode=build` on `main` builds the tree's image (this PR's recipe,
   the tag its build prints at this PR's merge, or the tag of whatever later recipe
   change rides the same build) and passes its standing checks; then its `passed-json`
   artifact, byte for byte, as `template/passed.json`'s new entry, the pin in
   `sandbox/wrangler.jsonc`, and a `deploy/platform.json` `forward.changes` entry naming the
   sandbox, in `template-pin.md`'s section for it (`land/template-pin-fsafe-commit-temp`). The
   build runs on `main` alone with the `production` environment's E2B key, and spends: a
-  founder-approved dispatch.
+  founder-approved dispatch. Done: run 50562968932 on main 303d1606f, with #6150's recipe,
+  pinned as `template-pin.md`'s "The pin to s5b3331b3841fc566"; its live wait is owed there.
 
 ## Sources (read 2026-12-19)
 

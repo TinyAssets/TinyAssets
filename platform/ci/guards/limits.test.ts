@@ -1658,7 +1658,7 @@ const LITERAL_HEAD = /^a literal, owed its name: /;
  * last line is ticked.
  */
 const LITERALS: readonly string[] = Object.freeze([
-  "untangle/limits-literals-rest", "untangle/model-pattern-match"]);
+  "untangle/limits-literals-rest"]);
 
 /** A code span that is a path: a file a row's names are in. */
 const PATH = /^[\w.{},-]+(?:\/[\w.{},-]+)*\.(?:[cm]?[jt]sx?|jsonc?|toml|py|md)$/;
