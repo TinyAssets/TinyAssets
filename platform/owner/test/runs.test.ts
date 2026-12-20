@@ -1089,7 +1089,7 @@ describe("a run's settle", () => {
     const widest = "s".repeat(SESSION_ID_CHARS);
     const wide = await ownerRun(r.stub, r.bind());
     await r.stub.runEvents(runnerBinding(r, wide.start), {
-      frames: frames(INIT(widest), RESULT("done")), end: { exit_code: 0 } });
+      frames: framed([INIT(widest), ...claudeAnswer("done")]), end: { exit_code: 0 } });
     expect(await r.sql("SELECT session_id FROM conversations WHERE id = ?",
                        wide.run.conversation_id)).toEqual([{ session_id: widest }]);
     // A space, a `/` that would reach past its own files, a leading `-` (a flag to its CLI), or
