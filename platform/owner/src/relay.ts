@@ -465,14 +465,7 @@ export const relayDoors = Object.freeze({
    */
   async socketsEnd(o: RelayDoorNeeds, door: Door<undefined>):
       Promise<{ grant: string; ended: true }> {
-    const grant = await o.door(() => {
-      const held = door.check().binding.grant;
-      if (typeof held !== "string" || held === "" || held.length > 128) {
-        throw new Refusal("invalid", "a grant id");
-      }
-      o.tickets.endGrant(held);
-      return held;
-    });
+    const grant = await o.door(() => o.tickets.endGrant(door.check().binding.grant));
     o.relay.endGrant(grant);
     return { grant, ended: true as const };
   },
