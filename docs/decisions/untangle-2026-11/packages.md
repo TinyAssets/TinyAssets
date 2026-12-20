@@ -162,7 +162,7 @@ one, and installing it copies it. The format and install by copy come before the
   `untangle/package-directory-2`.~~ Split by `untangle/package-directory-2`
   (`package-directory-2.md`): the sender's half and the listing (`package_list`) landed; the
   copy is owed below.
-- [ ] One owner's published package installed by another: `package_copy` from another owner
+- [x] One owner's published package installed by another: `package_copy` from another owner
   through the outbox, the copy landing whole, verbatim and the installer's own, its staging of
   a page's bytes researched first (`package-directory-2.md`, Found 4); on branch
-  `untangle/package-directory-3`.
+  `untangle/package-directory-3`. Done: `package-directory-3.md`.
