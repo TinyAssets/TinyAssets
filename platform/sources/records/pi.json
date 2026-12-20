@@ -167,6 +167,20 @@
             "path": ""
           }
         ],
+        "request": [
+          {
+            "match": {
+              "type": "turn_start"
+            },
+            "path": ""
+          },
+          {
+            "match": {
+              "type": "compaction_start"
+            },
+            "path": ""
+          }
+        ],
         "error": [
           {
             "match": {
