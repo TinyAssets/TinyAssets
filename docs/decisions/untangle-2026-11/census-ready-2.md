@@ -355,9 +355,19 @@ At the review of `b3e4042e0` (112 tests), 6, each caught:
 
 ## Owed
 
-- [ ] Re-run `census` on `reh2` once this merges (live: the operator's dispatch): the 23 named
+- [x] ~~Re-run `census` on `reh2` once this merges (live: the operator's dispatch): the 23 named
   entries are gone from `unknown_entries`, and its table holds a `place` line for each refused
-  entry. The host read of the `#` entries that follows is `census-ready.md`'s owed line.
+  entry. The host read of the `#` entries that follows is `census-ready.md`'s owed line.~~
+  Re-run as Actions run 50562970643 (main `303d1606f`): `unknown_entries` holds only
+  `center/#: 16`, `sessions/#: 2` and `shared/#: 4`, so no named entry remains;
+  `shared_rows` `.published/.runs.db/branch_versions` reads archive 3, platform 0, withheld 0,
+  orphan 0; `ready: false` on `pending_work: 1` (that backup's live box) and
+  `unknown_entry: 22`. The table's `place` lines are on the host, out of CI's sight.
+- [ ] Each refused entry placed, by `untangle/census-host-read`'s means: in the next `reh2`
+  census, each `#` entry's shape in `described` says enough to settle it (a rule, or the
+  window's decision log, as `census-ready.md`'s line for the 22 says) with no read of its
+  `place` line on the host; one it does not is named here, by its shape, with what the shape
+  lacked (live: the operator's dispatch).
 - [x] At the image root, `.run-file-custody` and `.platform` drop whole as runtime
   (`DATA_ROOT_RUNTIME`): research whether either holds an owner's upload (`<id>.body`, the
   move's `blob_targets`) or what they set (`.platform/cc-<ulid>/`), and archive or refuse

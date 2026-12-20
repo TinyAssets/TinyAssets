@@ -452,6 +452,24 @@ jobs:
               | tail -n 1
           }
 
+          # The drain read (platform/deploy/checklist.md, the import window's backup): each
+          # line a work kind and how many boxes hold it, as the census counts `pending_work`
+          # (platform/import/survey.ts `noImage`). Read right before the backup: a read that
+          # prints no kind says no box held work just before it, not that none woke between
+          # the two, so it refuses nothing; the census's `pending_work` says whether the copy
+          # holds work.
+          echo "drain read: the boxes holding work, by kind (none listed: none held work now)"
+          sudo python3 - <<'DRAIN_READ'
+          import sqlite3
+          db = sqlite3.connect("file:/var/lib/docker/volumes/tinyassets-data/_data/.broker/state/"
+                               "owner-identities.db?mode=ro", uri=True)
+          for kind, boxes in db.execute(
+                  "SELECT json_extract(work, '$.kind'), COUNT(*) FROM owner_volumes "
+                  "WHERE work IS NOT NULL AND NOT (snapshot_id IS NULL "
+                  "AND json_extract(work, '$.kind') IN ('create', 'erase')) GROUP BY 1"):
+              print("drain read:", kind, boxes)
+          DRAIN_READ
+
           before_brain="$(latest_archive "tinyassets-brain-")"
           before_full="$(latest_archive "tinyassets-data-")"
           sudo systemctl reset-failed tinyassets-backup.service || true
