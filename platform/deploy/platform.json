@@ -71,6 +71,10 @@
       {
         "workers": ["sandbox"],
         "why": "the image moves to tinyassets-sandbox:s3f36f8dae01ad1cd (each engine's own commands, the install's check of its CLI among them, told its home's tmp as TMPDIR, the folder made by homeTmp alone, untangle-2026-11/home-tmp-image.md): a sandbox created from it holds engines installed on that rule, and a sandbox Worker from before would resume it with its older runner and engine records"
+      },
+      {
+        "workers": ["sandbox"],
+        "why": "the image moves to tinyassets-sandbox:s5b3331b3841fc566 (fsafe's commit lets its temp file go where its close or rename is refused, the sync's own commit gone, untangle-2026-11/fsafe-commit-temp.md; the contract's frozen widths named as frozen bounds, untangle-2026-11/limits-literals-frozen.md): a sandbox created from it holds engines installed from that bundle, and a sandbox Worker from before would resume it with its older runner and engine records"
       }
     ]
   },
