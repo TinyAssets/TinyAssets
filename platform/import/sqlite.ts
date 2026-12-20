@@ -82,17 +82,16 @@ class Rows<T extends Record<string, SqlStorageValue>> implements Iterator<T>, It
 }
 
 /**
- * A value bound as the runtime binds it: an `ArrayBuffer` as a blob of its bytes. Node's SQLite
- * binds an empty `ArrayBuffer`'s view as NULL (it has no memory, and SQLite reads a blob at no
- * address as NULL), where the runtime binds an empty blob; a new empty view has memory, so it
- * binds as one. Else the empty file the files plane keeps inline is stored as no content, and
- * the next one finds its id naming other content (`Files` `#known`).
+ * A value bound as the runtime binds it: bytes, an `ArrayBuffer` or a view, as a blob of them.
+ * Node's SQLite binds empty bytes that have no memory (an empty `ArrayBuffer`'s view,
+ * `Buffer.alloc(0)`) as NULL, since SQLite reads a blob at no address as NULL, where the runtime
+ * binds an empty blob; a new empty view has memory, so it binds as one. Else the empty file the
+ * files plane keeps inline is stored as no content, and the next one finds its id naming other
+ * content (`Files` `#known`).
  */
 function bound(value: unknown): Value {
-  if (!(value instanceof ArrayBuffer)) {
-    return value as Value;
-  }
-  return value.byteLength === 0 ? new Uint8Array(0) : new Uint8Array(value);
+  const bytes = value instanceof ArrayBuffer ? new Uint8Array(value) : value;
+  return ArrayBuffer.isView(bytes) && bytes.byteLength === 0 ? new Uint8Array(0) : bytes as Value;
 }
 
 /**
