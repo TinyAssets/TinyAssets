@@ -1021,7 +1021,7 @@ Its first passing run (job 143081816955, on `macos-15`) answered §14's unprobed
   - the helper's own network (Node's, not the Mac's system proxy settings: `runner/helped.ts`)
     reaching the doors.
 - [x] ~~The signed path, `untangle/device-install-macos-signed`, once Founder ask 1's
-  certificates are stored. It brings:~~
+  certificates are stored. It brings:~~ Built, each as below (`device-install-macos-signed.md`).
   - ~~a notarized `.pkg`;~~
   - ~~`SMAppService`, its plist in the signed bundle;~~
   - ~~the client checked by Team ID (`LOCAL_PEERTOKEN`);~~
@@ -1029,10 +1029,10 @@ Its first passing run (job 143081816955, on `macos-15`) answered §14's unprobed
   - ~~the manifest's signing kind for each macOS file, `developer-id` or `ad-hoc`, with only a
     dev build accepting `ad-hoc` (§14's plan 3).~~
 
-  Built in `untangle/device-install-macos-signed` (`device-install-macos-signed.md`), ahead of
-  the certificates, so the release is one dispatch once they are stored: the release's
-  `TinyAssets-Install.pkg`, signed by the Developer ID Installer identity, notarized and stapled
-  (`sign-install`); the service bundle `TinyAssets Helper.app`, its `SMAppService` daemon's plist
+  It was built in `untangle/device-install-macos-signed`, ahead of the certificates, so the
+  release is one dispatch once they are stored: the release's `TinyAssets-Install.pkg`, signed
+  by the Developer ID Installer identity, notarized and stapled (`sign-install`); the service
+  bundle `TinyAssets Helper.app`, its `SMAppService` daemon's plist
   inside, registered by the user and approved in Login Items; the helper serving only the app
   its Team ID signs, by the bundle's tool reading `LOCAL_PEERTOKEN`; the runtime the app's own
   Developer ID Node; and each Mac file's `signing` in `release.json`, with its Team ID, a
