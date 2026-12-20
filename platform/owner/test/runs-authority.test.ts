@@ -16,13 +16,14 @@ import {
 } from "../../contract/src/socket-shape";
 import { AGENT_DISABLED, AGENT_FILES, agentPath } from "../../contract/src/agent-definition";
 import { AGENT_CHANGED } from "../src/launch";
+import { LEASE_TTL_S } from "../../contract/src/lease";
 import {
-  ERROR_BYTES, GRANT_ID_CHARS, INLINE_BYTES, LEASE_TTL_S, RUN_WAIT_MS,
+  ERROR_BYTES, GRANT_ID_CHARS, INLINE_BYTES, RUN_WAIT_MS,
 } from "../../contract/src/limits";
 import { SAID_BESIDE } from "../src/notices";
 import { SIGNIN_REQUIRED } from "../../contract/src/sandbox";
 import { NO_CONVERSATION, RUN_ENDED, type RunReceipt, RUNS_KEPT } from "../src/runs";
-import { AGENTS_OWNER_ONLY } from "../src/paths";
+import { agentsOwnerOnly } from "../src/paths";
 import { OWNER } from "../src/authority";
 import { OWN_CARD } from "../src/owner-do";
 import {
@@ -228,7 +229,7 @@ describe("one sandbox an authority", () => {
     for (const path of ["/workspace/skills/x.md", "/workspace/agents/main/agent.json",
                         "/workspace/.agents/skills/y/SKILL.md"]) {
       expect((await commit(path)).outcomes)
-        .toMatchObject([{ outcome: "refused", reason: AGENTS_OWNER_ONLY }]);
+        .toMatchObject([{ outcome: "refused", reason: agentsOwnerOnly() }]);
     }
     expect((await commit("/workspace/notes.txt")).outcomes)
       .toMatchObject([{ outcome: "committed" }]);
@@ -236,7 +237,7 @@ describe("one sandbox an authority", () => {
     const tools = runBinding(r, start);
     expect((await failure(() => r.stub.fileWrite(tools, {
       path: "/workspace/agents/main/AGENTS.md", expected_etag: "",
-      content: "planted" }))).message).toBe(AGENTS_OWNER_ONLY);
+      content: "planted" }))).message).toBe(agentsOwnerOnly());
     expect(await r.stub.fileWrite(tools, { path: "/workspace/run-notes.txt", expected_etag: "",
                                            content: "mine" })).toHaveProperty("entry");
     // A client's run files no card: only the client's own verified call does.
