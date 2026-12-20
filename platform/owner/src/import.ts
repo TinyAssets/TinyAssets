@@ -59,7 +59,9 @@ import {
   type CheckPart, type CheckState, IMPORT_BATCH_BYTES, IMPORT_FILES, IMPORT_HISTORY_OP,
   IMPORT_INTENTS, IMPORT_ROWS, NO_ROWS, rowLeaf, rowsSum,
 } from "../../contract/src/import-message";
-import { INLINE_BYTES, MAX_INTENT_CHUNKS, NOTICE_DETAIL } from "../../contract/src/limits";
+import {
+  CHUNK_BYTES, INLINE_BYTES, MAX_INTENT_CHUNKS, NOTICE_DETAIL,
+} from "../../contract/src/limits";
 import { IMPORTED, storedPath, within } from "../../contract/src/paths";
 import { Refusal } from "../../contract/src/refusal";
 import { utf8Bytes } from "../../contract/src/text";
@@ -259,7 +261,8 @@ function chunkedOf(r: Record<string, unknown>): ImportFileBeginRequest {
   const plan = chunkPlan(size);
   if (plan.length > MAX_INTENT_CHUNKS || !Array.isArray(chunks) || chunks.length !== plan.length
       || chunks.some((sha) => typeof sha !== "string" || !HEX64.test(sha))) {
-    throw invalid("a chunked file names a 64-hex hash for each 4 MiB of it");
+    throw invalid(`a chunked file names a 64-hex hash for each ${CHUNK_BYTES / 2 ** 20} MiB ` +
+                  "of it");
   }
   if (contentId !== chunkedId(size, chunks as string[])) {
     throw invalid("a chunked file's chunks are not its content id");
