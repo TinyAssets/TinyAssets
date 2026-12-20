@@ -258,10 +258,10 @@ the 1000 KiB context; the hook test is `desktop/runner/hook-entry.test.ts`):
 | M5 the device's `hook-entry.ts` as on `main` | the hook test (146176 of 1024083; exit 0) |
 | M6 every warning dropped (the first head's) | "the runner's own warnings" (no deprecation) |
 | M7 no warning dropped | "the runner's own warnings" (SQLite's printed) |
-| M8 `runner.ts` back to `process.exit` | the exits guard (`runner.ts:2179`) |
-| M9 `deploy.ts`'s failure back to `process.exit` | the exits guard (`deploy.ts:4776`) |
+| M8 `runner.ts` back to `process.exit` | the exits guard, naming `runner.ts`' entry |
+| M9 `deploy.ts`'s failure back to `process.exit` | the exits guard, naming `deploy.ts`' failure path |
 | M10 no `'error'` listener in `exitDrained` | `core/exit.test.ts` (exit 1, not 3) |
-| M11 `runner.ts`'s entry as `.then(process.exit, ...)` | the exits guard (`runner.ts:2179`) |
+| M11 `runner.ts`'s entry as `.then(process.exit, ...)` | the exits guard, naming `runner.ts`' entry |
 
 The first head's warnings line removed (the runner printing Node's warning after its refusal)
 failed `runner.test.ts` "runs the hook commands from the hook program..." too.
