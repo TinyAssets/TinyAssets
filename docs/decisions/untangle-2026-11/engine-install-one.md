@@ -52,8 +52,8 @@ template. No place runs npm or an install script, so the build account is gone.
   install's folders 0700, so the registered user could not reach the engines to check them
   (the release 1 trial under a caller's 077 found `EACCES`). `umask 022` in the entry; a
   fourth umask defect beside the research's three. The marker's write was umask-masked too.
-- **`HEARTBEAT_MS` moved to `limits.ts`**, so `spawn.ts` (the kill grace) need not import
-  `frames.ts`. The install's check has its own bound (`VERIFY_MS`, 60 s).
+- **`HEARTBEAT_MS` moved to `limits.ts`** (now `lease.ts`'s: `image-limits-link.md`), so
+  `spawn.ts` (the kill grace) need not import `frames.ts`. The install's check has its own bound (`VERIFY_MS`, 60 s).
 - **The installer needs the user's gid**, so `main.ts` reads the account (`accountOf`); the
   Linux root trials add their users to the namespace's own `/etc/passwd`, which keeps the
   `/etc` overlay in `root.mjs`.

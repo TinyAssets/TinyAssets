@@ -62,8 +62,9 @@ same link holds for every module the install's imports reach, not `limits.ts` al
    and the bundle no longer holds the source's text.
 5. **Derived limits written as literals.** A copy of each value, the hidden link the
    limits-literals work removes.
-6. **Chosen: the contract's and the sources' packages declare their modules free of side
-   effects (`"sideEffects": false`), and the lease's two limits are a module of their own.**
+6. **Chosen: the contract's and the sources' packages declare their `src/` modules free of
+   side effects (`sideEffects`, as amended below), and the lease's two limits are a module of
+   their own.**
    A bundler then leaves out a module whose exports nothing reads (`text.ts`, `refusal.ts`,
    `ids.ts`, `limits.ts` once nothing reads it), and keeps an included module's statements as
    before. The install's one limit, `HEARTBEAT_MS`, comes from `contract/src/lease.ts` with
@@ -73,18 +74,42 @@ same link holds for every module the install's imports reach, not `limits.ts` al
    Costs: every reader of the two (13 sources, 5 tests and helpers) imports them from
    `lease.ts`; every bundle of the contract (the runner's, the probes', the hooks', the
    Workers' through wrangler) may leave out modules nothing reads, the same behaviour since
-   none does anything on import
-   (no top-level statement but imports, exports and declarations in either `src/` at
-   4fc1107c6), held by a guard (`ci/guards/side-effects.test.ts`) so a module that does
-   something on import fails rather than being left out unseen. The install's own bytes move
+   no `src/` module does anything on import: the module-state rule already refuses every
+   statement that runs at load in every `src/` (`ci/kit/module-state.ts`), and exempts
+   nothing of these two. The install's own bytes move
    once (the recipe and the pin with them), and the pair moves as with any runner change.
    Checked against the owed line: a limit added to `limits.ts` that the install never reads
    leaves the recipe and its pin alone; one it reads (the lease's) moves them.
 
+### The flag's reach (review 6167, 2)
+
+`"sideEffects": false` covers every file under the nearest `package.json`, not `src/` alone,
+and outside `src/` the claim was false: `sources/test/claude-fake.mjs` starts an HTTP server
+at load, `sources/test/temporary.mjs` is imported by the desktop's and the runner's tests,
+and both packages hold vitest files, a guard file, a CLI (`contract/requests.ts`,
+`sources/write-records.ts`) and a config. Measured with esbuild 0.28.2 on a scratch package:
+the field also takes an array of paths that *have* effects, `./`-rooted globs where `*` stays
+in one directory and `**` spans them (`./*` matched a root file and nothing below it); a glob
+without `./` matches at any depth (`*.ts` matched every file); a `!` pattern negates nothing
+(`["!./src/**"]` marked every file free). The shapes:
+
+1. **A guard reading every script of a flagged workspace.** Tests, the fake server and the CLIs
+   do run at load, so the claim cannot be made true of them; it can only fail.
+2. **A `package.json` in each `src/`.** Node takes a module's type from its nearest
+   `package.json`, so each would repeat `"type": "module"`, a second package root per
+   workspace for one field.
+3. **Chosen: the array, naming every file outside `src/` as having effects** (the contract:
+   `["./*", "./guards/**"]`; the sources: `["./*", "./guards/**", "./test/**"]`), so the
+   claim is `src/`'s alone, which the module-state rule holds. Its cost: a new top-level
+   folder of scripts would be claimed free until listed, so the guard asks esbuild itself which
+   of each flagged workspace's scripts it marks free (each imported for its effects alone, as a
+   module that has one) and holds that set to `src/` exactly: no copy of the glob rules.
+
 ## Problems found (untangle step 2), with the fix above each
 
-- **The contract's and the sources' packages say their modules do nothing on import**
-  (`"sideEffects": false`), and `ci/guards/side-effects.test.ts` holds each `src/` to it.
+- **The contract's and the sources' packages say their `src/` modules do nothing on import**
+  (`sideEffects`, every other file named as having effects), which the module-state rule
+  holds; `ci/guards/side-effects.test.ts` holds the flag's reach to `src/`.
   - The install carried `refusal.ts`'s whole table, `text.ts`'s and `ids.ts`'s `RegExp`s and
     `schema.ts`'s `VENDOR_KEYS`, none read: a new refusal code moved the image.
   - `engines.ts` said the image's tag follows the install's code and its records alone, and
@@ -97,16 +122,17 @@ same link holds for every module the install's imports reach, not `limits.ts` al
 
 ## As built
 
-- `platform/contract/package.json`, `platform/sources/package.json`: `"sideEffects": false`.
+- `platform/contract/package.json`: `"sideEffects": ["./*", "./guards/**"]`;
+  `platform/sources/package.json`: `"sideEffects": ["./*", "./guards/**", "./test/**"]`.
 - `platform/contract/src/lease.ts`: `LEASE_TTL_S` and `HEARTBEAT_MS`, gone from `limits.ts`;
   every reader imports them from it (`sandbox/src/control.ts`, `slots.ts`; the runner's
   `users.ts`, `protocol.ts`, `runner.ts`, `core/spawn.ts`, `core/frames.ts`; the desktop
   runner's `run.ts`, `device.ts`; the owner's `files.ts`, `runs.ts`, `signins.ts`,
   `launch.ts`; and their tests). The limits audit's rows tie them through those files'
   imports, unchanged.
-- `platform/ci/guards/side-effects.test.ts`: a workspace that says `"sideEffects": false`
-  runs nothing on import in its `src/`, each top-level statement an import, an export or a
-  declaration; the contract and the sources are such workspaces.
+- `platform/ci/guards/side-effects.test.ts`: the contract and the sources carry the flag;
+  the module-state rule exempts nothing of a workspace that does; and esbuild marks free each
+  such workspace's `src/` scripts and no other script of it.
 - `platform/sandbox/guards/template.test.ts`: the install's bundle carries what it reads of
   the contract and nothing else of a module its imports reach (an unread arithmetic limit in
   `limits.ts` and an unread frozen table in `refusal.ts` leave its bytes as they were; a new
@@ -125,8 +151,9 @@ same link holds for every module the install's imports reach, not `limits.ts` al
 
 `RECIPE` moves from `1f104491…` to
 `2076ea02a335e9ebd051f573c7193cf4bfe752d0e5565280454b8156b5c32fe7`, and the tree's tag from
-`s5a015cb6e45fe005` to `s66326cee9b9e04fb`. The pin is `s5b3331b3841fc566`, #6150's image:
-the base's own recipe (#6153's) waits on the build `limits-literals-rest.md` owes. After
+`s5a015cb6e45fe005` to `s66326cee9b9e04fb`. The base's own recipe (#6153's) was built by
+`limits-literals-rest.md`'s build (run 50580121913) and #6165 pins it, so this change's
+recipe needs a build of its own (Owed). After
 this change an unread `CLIENT_WAIT_MS / 3` in `limits.ts` or `Object.freeze({ a: 1 })` in
 `refusal.ts` leaves the tag `s66326cee9b9e04fb`; a 19 s heartbeat makes it `s519c4ec39c28d90e`.
 
