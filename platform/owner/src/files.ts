@@ -161,8 +161,9 @@ export const WHOLE_BYTES = 4 * CHUNK_BYTES;
  * which the owner's app serves (`doors/src/file-bytes.ts`), or a run's sandbox, whose sync
  * uploads every large file it makes.
  */
-export const UPLOAD_LARGER = "a file past 4 MiB is uploaded: through the owner app's " +
-  "files/upload doors, or made in a run's sandbox, whose sync uploads it";
+export const UPLOAD_LARGER = `a file past ${CHUNK_BYTES / 2 ** 20} MiB is uploaded: ` +
+  "through the owner app's files/upload doors, or made in a run's sandbox, whose sync " +
+  "uploads it";
 /** An upload intent's life: past it, its uncommitted chunks become garbage. */
 export const INTENT_TTL_S = 86_400;
 /**
@@ -1822,7 +1823,8 @@ export class Files {
     }
     if (!Array.isArray(chunks) || chunks.length !== plan.length
         || chunks.some((sha) => typeof sha !== "string" || !HEX64.test(sha))) {
-      throw new Refusal("invalid", "an upload names a 64-hex hash for each 4 MiB of the file");
+      throw new Refusal("invalid", "an upload names a 64-hex hash for each " +
+                        `${CHUNK_BYTES / 2 ** 20} MiB of the file`);
     }
     const wanted = new Map<string, number>();
     (chunks as string[]).forEach((sha256, index) => {
@@ -3859,7 +3861,8 @@ export const filesDoors = Object.freeze({
       }
       const added = new TextEncoder().encode(content);
       if (added.byteLength > CHUNK_BYTES) {
-        throw new Refusal("invalid", "appended text is at most 4 MiB at once");
+        throw new Refusal("invalid",
+                          `appended text is at most ${CHUNK_BYTES / 2 ** 20} MiB at once`);
       }
       return { account, path: storedPath(r["path"]), added };
     });
@@ -3947,8 +3950,8 @@ export const filesDoors = Object.freeze({
       const given = r["content"];
       const content = typeof given === "string" ? new TextEncoder().encode(given) : given;
       if (!(content instanceof Uint8Array) || content.byteLength > CHUNK_BYTES) {
-        throw new Refusal("invalid", `a written file is bytes or text, at most 4 MiB; ${
-          UPLOAD_LARGER}`);
+        throw new Refusal("invalid", "a written file is bytes or text, at most " +
+                          `${CHUNK_BYTES / 2 ** 20} MiB; ${UPLOAD_LARGER}`);
       }
       return { account, r, content };
     });

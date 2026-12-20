@@ -1033,6 +1033,12 @@ const IMAGE_GROUP = 512;
 /** The archive chain read's segments a page reads at most. */
 const CHAIN_SEGMENTS = 8;
 
+/** The fences a purge's batch reads at once, the rest in its next. */
+const PURGE_FENCES = 256;
+
+/** The readers a full ledger's notice names, the most unread first. */
+const HOLDERS_SHOWN = 3;
+
 /**
  * A read on from `offset` into its page's first message's body names that message: the
  * `message_id` the earlier part came with; another first message is refused, so a
@@ -2241,8 +2247,8 @@ export class Ledger {
       `SELECT * FROM archive_segments WHERE bytes < ${SEGMENT_LEAST_BYTES} AND ` +
         "stream = 'mail' ORDER BY bytes LIMIT 1").toArray()[0];
     return small !== undefined && this.#sql.exec<{ n: number }>(
-      "SELECT COUNT(*) AS n FROM (SELECT 1 FROM archive_segments WHERE stream = 'mail' " +
-        "LIMIT 2)").one().n > 1 ? small : null;
+      "SELECT EXISTS (SELECT 1 FROM archive_segments WHERE stream = 'mail' AND segment != ?) " +
+        "AS n", small.segment).one().n === 1 ? small : null;
   }
 
   /** Whether a segment under the least waits to take in its neighbours. A read. */
@@ -2359,8 +2365,8 @@ export class Ledger {
       }
       const from = purges[0]!.next_segment;
       const fences = sql.exec<Fence>(
-        "SELECT * FROM archive_segments WHERE segment > ? ORDER BY segment LIMIT 256", from)
-        .toArray();
+        "SELECT * FROM archive_segments WHERE segment > ? ORDER BY segment LIMIT ?", from,
+        PURGE_FENCES).toArray();
       for (const fence of fences) {
         const bloom = fenceBloom(fence);
         if (purges.some((purge) => purge.next_segment < fence.segment
@@ -2587,7 +2593,7 @@ export class Ledger {
       "SELECT r.reader, r.unacked, coalesce(o.display_name, n.agent) AS name FROM " +
         "ledger_readers r LEFT JOIN outside_agents o ON o.agent_id = r.reader LEFT JOIN " +
         "native_agents n ON n.agent_id = r.reader WHERE r.unacked > 0 " +
-        "ORDER BY r.unacked DESC, r.reader LIMIT 3").toArray()
+        "ORDER BY r.unacked DESC, r.reader LIMIT ?", HOLDERS_SHOWN).toArray()
       .map((row) => `${row.reader === OWNER ? "you" : row.name ?? row.reader} (${row.unacked})`)
       .join(", ");
   }

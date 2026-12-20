@@ -357,6 +357,7 @@ until it is a constant, tied here or listed as no cap, or its file is on such an
 | `owner/src/registrations.ts` `CARD_LIMITS` | <!--CARD_LIMITS.maxPending-->200 pending, <!--CARD_LIMITS.perClient-->10 a client, <!--CARD_LIMITS.maxRequest CARD_REQUEST_MAX-->4,096-byte card | registration cards waiting | nothing: a filing at the bound lets the oldest card go, the client's own at its share | technical ceiling | The 10 GB: guard term `agent_cards`, 2.2 MB. Share: what waits at once. A client files one card an identity it registers, so ten a client is past one app's agents at once. A filing at a bound lets the oldest card go, the client's own at its share, which also bounds the grant rows the cards hold (the schema's `held`) to 200. A card has no life of its own (Retentions, above). |
 | `owner/src/actions.ts` `ACTION_LIMITS`; `contract/src/limits.ts` `ACTION_CARD_BYTES` | <!--ACTION_LIMITS.held-->200 held, <!--ACTION_LIMITS.perClient-->50 a client, <!--ACTION_LIMITS.shownChars-->8,000 code points of a request shown, a <!--ACTION_CARD_BYTES-->64 KiB card | agents' calls held for the owner's answer, pending or approved | nothing: a call held at the bound lets the oldest go, the client's own at its share; a yes admits its call once, whenever it is made | technical ceiling | The 10 GB: guard term `action_requests`, 14.5 MB. Share: what waits at once. A quarter is one outside client's, so no client's asks push out the set the owner's own agents ask in; a card shows at most 8,000 code points of its request, one page the owner reads. A call held at a bound lets the oldest go, the client's own at its share. Neither a card nor a yes has a life of its own (Retentions, above). |
 | `owner/src/policy.ts` `POLICY_LIMITS.maxDocument` | <!--POLICY_LIMITS.maxDocument-->65,536 characters | the owner policy document | a larger policy refused | technical ceiling | The 10 GB, one row read on every door. Share: one row, 0.3 MB: hundreds of rules (a rule is under 200 bytes), kept to a size every door reads at once. |
+| `contract/src/acts.ts` `SERVER_NAME_UNITS` | <!--SERVER_NAME_UNITS-->64 characters | an MCP server's name, in a tool a rule or a hook names (`TOOL_MATCHER`) and in an agent's `mcp.json` | a longer name refused | none (owed to `untangle/limits-literals-rest`) | Owed with `TOOL_MATCHER`'s widths: that line reads each engine's bound on a server's name, and removes this or ties it. |
 | `owner/src/policy.ts` `POLICY_LIMITS.maxChange` | <!--POLICY_LIMITS.maxChange-->16,000 characters | one agent's proposal | a larger proposal refused | technical ceiling | The 10 GB: guard term `policy_proposals`, 27.7 MB. Share: a proposal is one change of the policy, a quarter of the document's room. |
 | `owner/src/policy.ts` `POLICY_LIMITS.pendingProposals`, `POLICY_LIMITS.pendingPerClient` | <!--POLICY_LIMITS.pendingProposals-->200, <!--POLICY_LIMITS.pendingPerClient-->50 a client | proposals waiting for the owner | nothing: a new card at the bound lets the oldest pending one go, the proposer's own at its share | technical ceiling | The 10 GB, inside `policy_proposals`. Share: what waits at once, a quarter one outside client's, as the held calls. A new card at a bound lets the oldest pending one go, the proposer's own at its share. A proposal has no life of its own (Retentions, above). |
 | `owner/src/policy.ts` `POLICY_LIMITS.appliedProposals` | <!--POLICY_LIMITS.appliedProposals-->200 | applied proposals kept | the oldest let go | technical ceiling | Inside `policy_proposals`. Share: the newest kept: an applied card keeps its id from being filed again with another change; an older id is past any agent's use. |
@@ -743,6 +744,7 @@ added later too, so a record is listed by name only where every field it may hol
 | `owner/src/backup.ts` | `MANIFEST_BUSY_RETRY_S`, `DAY_S` | timing |
 | `owner/src/bodies.ts` | `READ_PAGE_BYTES`, `WINDOWS_BYTES` | derived |
 | `owner/src/bodies.ts` | `READ_TRIES` | timing |
+| `owner/src/changelog.ts` | `SEGMENT_LINES` | page |
 | `owner/src/codemode.ts` | `CODE_VM_LIMIT` | shown |
 | `owner/src/collections.ts` | `LIMITS.maxPull`, `PRUNE_BATCH` | page |
 | `owner/src/connections.ts` | `CONNECTION_LIMITS.revokesPerPass` | page |
@@ -776,6 +778,7 @@ added later too, so a record is listed by name only where every field it may hol
 | `owner/src/files.ts` | `CURRENT` | protocol |
 | `owner/src/files.ts` | `PLACE_TTL_S`, `GC_RETRY_S`, `HOUSEKEEPING_SLACK_S` | timing |
 | `owner/src/files.ts` | `DELETE_FLOOR_MS` | timing |
+| `owner/src/files.ts` | `UPLOAD_LARGER` | shown |
 | `owner/src/grants.ts` | `GRANT_LIMITS.seenIntervalS`, `GRANT_LIMITS.revokeClockMarginS` | timing |
 | `owner/src/holds.ts` | `EDIT_READ_UNITS`, `EDIT_MAKE_UNITS`, `APPEND_UNITS` | derived |
 | `owner/src/holds.ts` | `SEGMENT_ROW_BYTES`, `SHIP_BYTES`, `BURST_BYTES` | derived |
@@ -789,6 +792,8 @@ added later too, so a record is listed by name only where every field it may hol
 | `owner/src/ledger.ts` | `CHANGE_BIT` | layout |
 | `owner/src/ledger.ts` | `LEDGER_LIMITS.maxRead`, `IMAGE_GROUP` | page |
 | `owner/src/ledger.ts` | `WAKE_LEASE_S`, `HOUR_S` | timing |
+| `owner/src/ledger.ts` | `PURGE_FENCES` | page |
+| `owner/src/ledger.ts` | `HOLDERS_SHOWN` | shown |
 | `owner/src/manifest.ts` | `PAGE_BYTES`, `PAGE_ROOM`, `CELL`, `INDEX_KEPT`, `TABLE_KEPT` | layout |
 | `owner/src/manifest.ts` | `SPILL_KEPT`, `OVERFLOW`, `RECORD_FIXED`, `HASH` | layout |
 | `owner/src/manifest.ts` | `SHARE_BYTES`, `PAGE_USABLE`, `WORST_FILL` | layout |
@@ -806,6 +811,7 @@ added later too, so a record is listed by name only where every field it may hol
 | `owner/src/restore.ts` | `RESTORE_PASS_MS` | timing |
 | `owner/src/runs.ts` | `HANDOFF_S`, `HANDOFF_MISSES` | timing |
 | `owner/src/sandbox-time.ts` | `METER_OPEN_S`, `METER_RETRY_S`, `DAY_MS` | timing |
+| `owner/src/sandbox-time.ts` | `DAYS_READ` | page |
 | `owner/src/schedule.ts` | `LANE_RETRY_S`, `LANE_HUNG_S`, `LANE_PASS_S`, `LANE_CALL_MS` | timing |
 | `owner/src/segments.ts` | `MIN_RECORD_BYTES`, `SEGMENT_LEAST_BYTES` | derived |
 | `owner/src/segments.ts` | `RECORD_TRAILER_BYTES`, `SUFFIX_BYTES`, `HASH_BYTES` | layout |
