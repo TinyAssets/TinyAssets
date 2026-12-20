@@ -829,6 +829,43 @@ still `running`, a `restore` or `evict`, a lifecycle fault) stops the window: go
 founder. A wake between the read and the backup shows as `pending_work` in the census, whose
 words say so: read again, and back up again.
 
+**A census's unknown entries are read on the import host, never in its log.** The report's
+`unknown_entries` counts each by its level: by its name when a platform rule gives that name
+elsewhere (a platform file out of place), else `<level>/#` (a name that is not UTF-8, one made
+from a platform file's name, or at the shared root, a sessions folder or an account any name no
+rule gives). Each `unknown_center` is a folder holding a center's files that no centers list
+names. The per-owner table names each by its digest and, on a `place` line, where it is in the
+run's copy. On the host (`ssh root@<IMPORT_RESERVED_IP>` with the deploy key; trust the host key
+whose SHA-256 is the hex of the Droplet's `ta-hostkey-<hex>` tag, as `host.py pin` does), run
+`grep -P '\tplace ' /var/tmp/ta-import-<run>/census/census.private.tsv`: each line is the
+owner's key (`fleet` at the shared root), `place` and the problem's place, then the entry's
+path from `/var/tmp/ta-import-<run>`, as JSON text (`data/_data/...` is the shared layer,
+`mnt/<uid>/...` an owner's image), or `hex:` and its bytes when it is not UTF-8. An image is
+mounted only while a job runs: to read one, mount it read-only with the census's own options
+(`platform/import/backup.ts` `MOUNT_OPTIONS`, from the run folder:
+`mount -t xfs -o ro,norecovery,nosuid,nodev,loop,nouuid <uid>.img mnt/<uid>`), and `umount` it
+after, as the next job refuses an image a loop device still holds. Settle each one there: a
+platform file the rules do not name is ruled in `platform/import/rules.ts` with its reason,
+from the old code that writes it, and the census runs again; anything else (an owner's own file
+under a name the census reads as the platform's, a folder holding a center's files) is settled
+in the window's decision log by its count and kind, never its name. Until then the census
+refuses its owner.
+
+An `orphan_row` at `shared/<store>/<table>/#<digest>` is the same read: rows of a shared table
+whose rows are each an owner's (`rules.ts` `RowOwner`) that name an actor no imported owner
+answers to (`shared_rows` counts them). Its `place` is the store; the digest is the first 12
+hex of the SHA-256 of the actor column's value (`publisher` in `.published/.runs.db`), so a
+read-only `GROUP BY` of that column on the host finds it. A `universe:<id>` row is refused
+when no image's `universe_owner` record of `<id>` held when it was published, or two
+holders' did: read those records in the images. A record holds for its own image's owner
+when it names them, and for an erased person when it names `deleted:<fingerprint>` (what an
+erasure leaves on a universe that outlived its owner) whose fingerprint is the first 16 hex
+of an erasure fact's digest: that universe's rows are withheld, counted in `shared_rows`
+`withheld`, never refused. A record naming anyone else counts for no one. An actor the old
+stack charged in a way the census does not read yet is ruled in `survey.ts` `attributeOwned`
+and the census runs again; anything else goes in the decision log by its count, and the
+window does not open while one is refused.
+
 | `production` secret | What it is | Scope |
 |---|---|---|
 | `IMPORT_RESERVED_IP` | One reserved IPv4 in `sfo3` (step 1). | Every run's import host is given it in turn. Free while assigned, $0.01 an hour while not. |

@@ -5,10 +5,14 @@
  * (migration 12's trigger; the minting unit forgets the expired ones first).
  */
 import { HEX64 } from "../../contract/src/ids";
+import { GRANT_ID_CHARS } from "../../contract/src/limits";
 import { Refusal } from "../../contract/src/refusal";
 import type { OwnerStorage } from "./gate";
 import { SOCKET_TICKET_S, TICKET_REFUSED } from "../../contract/src/socket-shape";
 
+/** Whether `grant` is a grant's id a ticket can be bound to: 1 to `GRANT_ID_CHARS`. */
+const grantId = (grant: unknown): grant is string =>
+  typeof grant === "string" && grant !== "" && grant.length <= GRANT_ID_CHARS;
 
 export class Tickets {
   readonly #storage: OwnerStorage;
@@ -25,8 +29,7 @@ export class Tickets {
   /** In a unit: a ticket's hash kept for `conversation`; when it expires. */
   mint(hash: string, conversation: string, grant: string, tokenExpires: number, now: number):
       number {
-    if (!HEX64.test(hash) || typeof grant !== "string" || grant === "" || grant.length > 128
-        || !Number.isFinite(tokenExpires)) {
+    if (!HEX64.test(hash) || !grantId(grant) || !Number.isFinite(tokenExpires)) {
       throw new Refusal("invalid", "a socket ticket is bound to its token's grant and expiry");
     }
     if (tokenExpires <= now) {
@@ -63,8 +66,15 @@ export class Tickets {
     return { grant: ticket.grant_id, token_expires_at: ticket.token_expires_at };
   }
 
-  /** In a unit: a signed-out grant's outstanding tickets forgotten. */
-  endGrant(grant: string): void {
+  /**
+   * In a unit: a signed-out grant's outstanding tickets forgotten; the grant, or refused
+   * `invalid` where it is none a ticket could be bound to.
+   */
+  endGrant(grant: unknown): string {
+    if (!grantId(grant)) {
+      throw new Refusal("invalid", "a grant id");
+    }
     this.#storage.sql.exec("DELETE FROM socket_tickets WHERE grant_id = ?", grant);
+    return grant;
   }
 }

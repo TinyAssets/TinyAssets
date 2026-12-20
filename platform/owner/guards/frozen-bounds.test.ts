@@ -116,6 +116,8 @@ const PLACED = (table: string, body: string, times = 1) => MADE(table, times,
   (n) => `${body} = '' AND body_bytes > ${n} AND length(content_id) = 64`);
 /** An id's fixed length. */
 const ID = (column: string) => (n: number) => `length(${column}) = ${n}`;
+/** A column's width, a value of 1 to its bound. */
+const WIDE = (column: string) => (n: number) => `length(${column}) BETWEEN 1 AND ${n}`;
 /** Every capture trigger (`<table>_logged_<event>`, slice P's change log), and the updates'. */
 const CAPTURE = /^CREATE TRIGGER \w+_logged_(?:insert|update|delete) /;
 const CAPTURE_UPDATE = /^CREATE TRIGGER \w+_logged_update /;
@@ -152,6 +154,7 @@ export const SPELLED: Readonly<Record<string, readonly Place[]>> = Object.freeze
   IMAGE_MAX: [[CAPTURE, CAPTURES + UPDATES,
                (n) => `length(CAST(image AS BLOB)) <= ${n} THEN image ELSE `]],
   CRON_MAX_CHARS: TABLE("run_schedules", (n) => `length(cron) BETWEEN 1 AND ${n})`),
+  SCHEDULE_ERROR_CHARS: TABLE("run_schedules", (n) => `${WIDE("last_error")(n)})`),
   RUNS_CEILING: [
     ...TRIGGER("runs_live_full", (n) => `>= ${n} BEGIN`, (n) => `'runs_full: ${n} runs are live'`),
     ...TRIGGER("sandbox_leases_full", (n) => `>= ${n} BEGIN`,
@@ -187,6 +190,19 @@ export const SPELLED: Readonly<Record<string, readonly Place[]>> = Object.freeze
                  (n) => `length(session_place) <= ${n} `],
                 ...TABLE("vendor_limits", (n) => `length(place) <= ${n} `)],
   NATIVE_ID_CHARS: TABLE("native_agents", ID("agent_id")),
+  // Each table that keeps an agent: a run's (made four times), a conversation's, a schedule's,
+  // a native agent's, a receipt's (or none), an outside client's (migration 22's column) and a
+  // vendor's limit's.
+  AGENT_ID_CHARS: [...MADE("runs", 4, (n) => `${WIDE("agent")(n)})`),
+                   ...TABLE("conversations", (n) => `${WIDE("agent")(n)})`),
+                   ...TABLE("run_schedules", (n) => `${WIDE("agent")(n)})`),
+                   ...TABLE("native_agents", (n) => `${WIDE("agent")(n)} AND agent NOT GLOB`),
+                   ...TABLE("action_receipts", (n) => `agent IS NULL OR length(agent) <= ${n})`),
+                   ["ALTER TABLE outside_clients ADD COLUMN agent", 1,
+                    (n) => `${WIDE("agent")(n)} AND agent NOT GLOB`],
+                   ...TABLE("vendor_limits", (n) => `${WIDE("agent")(n)})`)],
+  SESSION_ID_CHARS: TABLE("conversations", (n) => `${WIDE("session_id")(n)} AND session_id NOT`),
+  GRANT_ID_CHARS: TABLE("socket_tickets", (n) => `${WIDE("grant_id")(n)})`),
   AUTHORITY_CHARS: TABLE("ledger_messages", (n) => `length(authority) <= ${n} `),
   RESULT_BYTES: MADE("runs", 4, (n) => `length(CAST(result AS BLOB)) <= ${n})`),
   ERROR_BYTES: MADE("runs", 4, (n) => `length(CAST(error AS BLOB)) <= ${n})`),
@@ -220,6 +236,7 @@ export const SPELLED: Readonly<Record<string, readonly Place[]>> = Object.freeze
                           (n) => `length(CAST(record AS BLOB)) <= ${n}),`),
   EGRESS_JSON_MAX: TABLE("connections", (n) => `length(CAST(egress AS BLOB)) <= ${n})`),
   REDIRECT_URI_MAX: TABLE("connection_flows", (n) => `length(redirect_uri) <= ${n})`),
+  CONNECTION_NAME_CHARS: TABLE("connections", (n) => `${WIDE("display_name")(n)})`),
   EGRESS_PATH_MAX: TABLE("egress_reservations", (n) => `length(path) BETWEEN 1 AND ${n} AND`),
   KEY_NAME_MAX: [...TABLE("owner_keys", (n) => `length(name) BETWEEN 1 AND ${n})`),
                  ...TABLE("devices", (n) => `length(name) BETWEEN 1 AND ${n})`),
@@ -247,9 +264,13 @@ export const SPELLED: Readonly<Record<string, readonly Place[]>> = Object.freeze
  * The numbers the SQL spells for reasons of its own as well as at a bound's places, each with
  * how many times it is left once every place is set aside. A new one, or one more, fails:
  * - 4096 the manifest's page and 64 a hash's or a content id's length, in every charge;
- * - 256 the checks on a model's (two tables), a served model's, a kept model's, an origin's
- *   (three tables), a session id's and a schedule's last error, which code bounds with no
- *   constant (`runs.ts`; a kept model's id, `MODEL_ID`);
+ * - 256 the checks on a model's (a run's, made four times, and an open model call's), a
+ *   served model's, a kept model's (`connection_records`, its id within `MODEL_ID`) and an
+ *   origin's (three tables); a model's and a served model's are `contract/src/gateway.ts`
+ *   `MODEL_NAME`'s, owed a frozen bound (`untangle-2026-11/limits-literals-frozen.md`);
+ * - 128 a lease's holder, the object's own name (`sandbox`), which no code bounds but its
+ *   column; an E2B sandbox's id (`sandbox_live`), owed a frozen bound with `MODEL_NAME`'s; and a
+ *   segment's members, 128 hex exactly: a shape;
  * - 1024 a stamp's (three tables), an inbound binding's profile (its table made twice, by
  *   migrations 1 and 53) and the tier record, the same;
  * A number inside a name (`sha256`) is no number: only one standing alone is counted.
@@ -267,12 +288,13 @@ export const SPELLED: Readonly<Record<string, readonly Place[]>> = Object.freeze
  *   own guard);
  * - 64 also the cap of `engine_signins_full`, dropped by migration 40 (its rows bounded by
  *   structure since): frozen text in migrations 12 and 36; an inbound binding's breaker
- *   list, in both makes of its table (migrations 1 and 53); and the width migration 1's make
- *   gave its agent, which migration 53's drops (an agent id's is `AGENT_ID`'s alone): frozen
- *   text.
+ *   list, in both makes of its table (migrations 1 and 53); the width migration 1's make
+ *   gave its agent, which migration 53's drops (an agent id's is `AGENT_ID_CHARS`): frozen
+ *   text; and a notice's type, the platform's own names, which no code cuts: one wider fails
+ *   loudly at its column (`notices.ts`).
  */
-const SHARED: Values = Object.freeze({ 16: 16, 35: 1, 36: 13, 64: 314, 256: 12, 1000: 8,
-                                       1024: 9, 2048: 1, 4096: 356 });
+const SHARED: Values = Object.freeze({ 16: 16, 35: 1, 36: 13, 64: 314, 128: 3, 256: 10,
+                                       1000: 8, 1024: 9, 2048: 1, 4096: 356 });
 
 /**
  * The owner modules' names and charges the SQL spells: each place's statements, how many
@@ -506,7 +528,7 @@ describe("the owner's frozen bounds", () => {
       }
     }
     // Every place of every bound, the products of two counted with each.
-    expect(places).toBe(891);
+    expect(places).toBe(905);
   });
 
   it("see a bound changed without its SQL, a place more or less, or a number left over", () => {

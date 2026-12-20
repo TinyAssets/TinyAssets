@@ -8,6 +8,7 @@ import { join } from "node:path";
 
 import { PLATFORM } from "../../ci/paths";
 import { RUNS_CEILING } from "../../contract/src/control";
+import { GRANT_ID_CHARS } from "../../contract/src/limits";
 import {
   EVENT_FRAMES_MAX, EVENTS_BODY_MAX, EVENTS_IN_FLIGHT, FRAME_UNITS_MAX,
 } from "../../contract/src/run-events";
@@ -32,8 +33,11 @@ export const RELAY_MEMORY_BUDGET = ISOLATE_BYTES / 8;
 const ATTACHMENT_BYTES = 2 * KIB;
 /** A tail's own objects beside its text: its array, its entry, its counters. */
 const TAIL_OVERHEAD = 256;
-/** One held sign-out: a grant id and its time. */
-const SIGNED_OUT_BYTES = 256;
+/**
+ * One held sign-out, its grant id and its time: two bytes for each of the id's at most
+ * `GRANT_ID_CHARS` units (`tickets.ts` refuses a wider one before the relay holds it).
+ */
+const SIGNED_OUT_BYTES = 2 * GRANT_ID_CHARS;
 /** One posted frame's own objects beside its text: the frame, its relayed copy, numbers. */
 const FRAME_OVERHEAD = 512;
 
