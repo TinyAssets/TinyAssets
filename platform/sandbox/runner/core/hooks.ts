@@ -45,7 +45,7 @@ import { accessSync, chownSync, closeSync, constants, lstatSync, openSync, readF
 import { Socket } from "node:net";
 import { delimiter, dirname, join, resolve } from "node:path";
 
-import type { HookKind } from "../../../contract/src/acts";
+import { type HookKind, matchesTool } from "../../../contract/src/acts";
 import {
   CUT_MARGIN_MS, HOOK_EVENTS, type HookEvent, isHookEvent,
 } from "../../../contract/src/agent-definition";
@@ -326,7 +326,7 @@ export interface Dispatched {
 }
 
 /**
- * `event` dispatched: the run's hooks on it whose matcher the call's tool name matches, run at
+ * `event` dispatched: the run's hooks on it whose tools the call's tool name matches, run at
  * once on the input the engine handed (`native`: `tool_name`, `tool_input`, `prompt`,
  * `session_id` and `hook_event_name`, as every engine here hands them), answered as the header
  * says. It answers before either end that would cut it short: its run's (`ended`, why), and its
@@ -347,8 +347,8 @@ export async function dispatch(file: RunHooks, event: HookEvent, native: unknown
                          name: name ?? "", input: call["tool_input"] ?? null } } : {}),
     ...(event === "prompt" ? { prompt: text(call["prompt"]) ?? "" } : {}),
   };
-  const hooks = file.hooks.filter((hook) => !tool || hook.matcher === null
-    || (name !== null && new RegExp(hook.matcher).test(name)));
+  const hooks = file.hooks.filter((hook) => !tool || hook.tools === null
+    || (name !== null && matchesTool(hook.tools, name)));
   if (hooks.length === 0) {
     return { code: NOTHING, out: "", err: "" };
   }
