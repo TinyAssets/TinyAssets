@@ -82,8 +82,22 @@ class Rows<T extends Record<string, SqlStorageValue>> implements Iterator<T>, It
 }
 
 /**
- * The object's storage over `db`: SQL, a blob bound as bytes, and `transactionSync` nested by
- * savepoints, as the runtime's nests.
+ * A value bound as the runtime binds it: an `ArrayBuffer` as a blob of its bytes. Node's SQLite
+ * binds an empty `ArrayBuffer`'s view as NULL (it has no memory, and SQLite reads a blob at no
+ * address as NULL), where the runtime binds an empty blob; a new empty view has memory, so it
+ * binds as one. Else the empty file the files plane keeps inline is stored as no content, and
+ * the next one finds its id naming other content (`Files` `#known`).
+ */
+function bound(value: unknown): Value {
+  if (!(value instanceof ArrayBuffer)) {
+    return value as Value;
+  }
+  return value.byteLength === 0 ? new Uint8Array(0) : new Uint8Array(value);
+}
+
+/**
+ * The object's storage over `db`: SQL, a blob bound as bytes (`bound`), and `transactionSync`
+ * nested by savepoints, as the runtime's nests.
  */
 function storageOf(db: DatabaseSync): OwnerStorage {
   // Each statement prepared once (a prepare costs more than its run), up to `PREPARED`.
@@ -100,8 +114,7 @@ function storageOf(db: DatabaseSync): OwnerStorage {
           statement = db.prepare(query);
           prepared.set(query, statement);
         }
-        return new Rows<T>(statement, bindings.map((value) =>
-          value instanceof ArrayBuffer ? new Uint8Array(value) : value as Value));
+        return new Rows<T>(statement, bindings.map(bound));
       },
     },
     transactionSync<T>(closure: () => T): T {

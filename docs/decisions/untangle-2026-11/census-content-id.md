@@ -111,3 +111,20 @@ still a fault that stops the census.
   cutover must cut; the census guard holds the one value the census binds apart.
 - The diff adds no shim, alias, copy of a value, one-caller parameter, test-only hook,
   optional binding or swallowed error.
+
+## Mutation
+
+The fix undone alone (`sqlite.ts` from `e59a6f55f`), the new guard run, then the fix restored
+from git (`git apply` of its own diff) and run again:
+
+| Change | Undone | New guard | Restored |
+|---|---|---|---|
+| `sqlite.ts` `bound`: an empty `ArrayBuffer` bound as a new empty view | binds `new Uint8Array(value)` for every `ArrayBuffer` | fails: `a content id names other stored content` | passes, the census guard file's 71 tests |
+
+## Gates
+
+On the branch's head over `e59a6f55f`, from `platform/` after `npm ci`: the import
+workspace's tests (11 files, 285 tests), `npm run test -w ci` (26 files, 564 tests, 2 skipped
+by their own guards), `tsc --noEmit`, `python3 scripts/commitments.py`, and the 100-column
+check on every added line. The diff touches no owner or contract file, so their suites and the
+sandbox recipe were not run.
