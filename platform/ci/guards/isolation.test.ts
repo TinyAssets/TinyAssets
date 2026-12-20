@@ -231,12 +231,12 @@ describe("the import layers", () => {
       `platform/owner/src/launch.ts imports ${OWNER_DO}`]],
     ["the contract reaching a Worker, the source records, a package and Node's file system", {
       "platform/contract/src/probe.ts": [
-        'import { x } from "../../owner/src/text";',
+        'import { x } from "../../owner/src/ledger";',
         'import { c } from "../../sources/src/catalog";',
         'import { DurableObject } from "cloudflare:workers";',
         'import { readFileSync } from "node:fs";',
       ].join("\n") },
-     ["platform/contract/src/probe.ts imports platform/owner/src/text",
+     ["platform/contract/src/probe.ts imports platform/owner/src/ledger.ts",
       "platform/contract/src/probe.ts imports platform/sources/src/catalog.ts",
       "platform/contract/src/probe.ts imports cloudflare:workers",
       "platform/contract/src/probe.ts imports node:fs"]],
@@ -258,10 +258,10 @@ describe("the import layers", () => {
      ["platform/import/probe.ts imports recordBytes from platform/owner/src/manifest.ts",
       "platform/import/probe.ts imports INDEX_FULL from platform/owner/src/files.ts"]],
     ["the ci kit reaching a Worker's source, and its guards one", {
-      "platform/ci/probe.ts": 'import { x } from "../owner/src/text";',
-      "platform/ci/guards/probe.test.ts": 'import { x } from "../../owner/src/text";' },
-     ["platform/ci/probe.ts imports platform/owner/src/text",
-      "platform/ci/guards/probe.test.ts imports platform/owner/src/text"]],
+      "platform/ci/probe.ts": 'import { x } from "../owner/src/ledger";',
+      "platform/ci/guards/probe.test.ts": 'import { x } from "../../owner/src/ledger";' },
+     ["platform/ci/probe.ts imports platform/owner/src/ledger.ts",
+      "platform/ci/guards/probe.test.ts imports platform/owner/src/ledger.ts"]],
     ["the repository's scripts reaching the platform", {
       "scripts/probes/probe/heap.ts": 'import { x } from "../../../platform/contract/src/text";' },
      ["scripts/probes/probe/heap.ts imports platform/contract/src/text.ts"]],
@@ -374,12 +374,13 @@ describe("the import layers", () => {
      [".github/workflows/probe.yml imports platform/ci/paths.ts"]],
     ["an inline import after a cd", workflow(
       "cd platform\nnode -e \"import './deploy/deploy.ts'\""),
-     [".github/workflows/probe.yml imports deploy/deploy.ts"]],
+     [".github/workflows/probe.yml imports ./deploy/deploy.ts, which lands on no file"]],
     ["an inline module by another flag, and a computed one", workflow(
       "node --eval=\"import('./a.ts')\"\nnode -pe \"require('./b.ts')\"\n"
       + "deno eval \"import './c.ts'\"\nnode -e 'import(process.env.X)'"),
-     [".github/workflows/probe.yml imports a.ts", ".github/workflows/probe.yml imports b.ts",
-      ".github/workflows/probe.yml imports c.ts",
+     [".github/workflows/probe.yml imports ./a.ts, which lands on no file",
+      ".github/workflows/probe.yml imports ./b.ts, which lands on no file",
+      ".github/workflows/probe.yml imports ./c.ts, which lands on no file",
       ".github/workflows/probe.yml imports a computed module"].sort()],
     ["a module on a step's standard input, and one written to a file", workflow(
       "node --input-type=module <<'EOF'\nimport { x } from './deploy/deploy.ts';\nEOF\n"
@@ -421,7 +422,7 @@ describe("the import layers", () => {
   });
 
   it("allows a step the repository's scripts, and a shell command of an import's words", () => {
-    expect(found({}, { ".github/workflows/probe.yml": [
+    expect(found({ "scripts/probes/probe/step.js": "" }, { ".github/workflows/probe.yml": [
       "on: push", "jobs:", "  probe:", "    runs-on: ubuntu-latest", "    steps:",
       "      - uses: actions/github-script@v7", "        with:", "          script: |",
       "            const root = process.env.GITHUB_WORKSPACE;",
@@ -634,18 +635,37 @@ describe("the banned names' closure", () => {
   });
 });
 
-describe("the loads the exits guard, the model-calls guard and the dry run read", () => {
+describe("the loads the exits, model-calls and release guards and the dry run read", () => {
+  const has = (keys: readonly string[]) => (path: string) => keys.includes(path);
+
   it("land each path, a workspace's package's too, by the caller's files, in its keys", () => {
     const text = ['import "./probe-x";', 'import ".";', 'import "@tinyassets/ci/probe-x";',
-                  'import "@tinyassets/contract/src/ids.ts";', 'import "vitest";'].join("\n");
-    const has = (keys: readonly string[]) => (path: string) => keys.includes(path);
-    expect(loadsOf("platform/ci/a.ts", text,
-                   has(["platform/ci/probe-x.ts", "platform/ci.ts", "platform/ci/index.ts"]), ""))
+                  'import "@tinyassets/contract/src/ids.ts";', 'import "vitest";',
+                  "await import(name);"].join("\n");
+    expect(loadsOf("platform/ci/a.ts", text, has(["platform/ci/probe-x.ts", "platform/ci.ts",
+                                                  "platform/ci/index.ts",
+                                                  "platform/contract/src/ids.ts"]), ""))
       .toEqual({ paths: ["platform/ci/probe-x.ts", "platform/ci/index.ts",
                          "platform/ci/probe-x.ts", "platform/contract/src/ids.ts"],
-                 packages: ["vitest"] });
-    expect(loadsOf("ci/a.ts", text, has(["ci/probe-x.ts", "ci/index.ts"]), "platform"))
+                 packages: ["vitest", "<computed in platform/ci/a.ts>"] });
+    expect(loadsOf("ci/a.ts", text, has(["ci/probe-x.ts", "ci/index.ts", "contract/src/ids.ts"]),
+                   "platform"))
       .toEqual({ paths: ["ci/probe-x.ts", "ci/index.ts", "ci/probe-x.ts", "contract/src/ids.ts"],
-                 packages: ["vitest"] });
+                 packages: ["vitest", "<computed in ci/a.ts>"] });
+  });
+
+  it("land a folder on its package.json's main: by its workspace's package, and by `..`", () => {
+    const main = ["platform/desktop/app/main.ts"];
+    expect(loadsOf("platform/ci/a.ts", 'import "@tinyassets/desktop";', has(main), "").paths)
+      .toEqual(main);
+    expect(loadsOf("platform/desktop/app/x.ts", 'import "..";', has(main), "").paths)
+      .toEqual(main);
+  });
+
+  it("refuse a load that lands on no file the caller holds", () => {
+    expect(() => loadsOf("platform/ci/a.ts", 'import "./nope";\nimport "@tinyassets/ci/b";',
+                         has([]), ""))
+      .toThrow("platform/ci/a.ts loads ./nope, which lands on no file; platform/ci/a.ts loads " +
+               "@tinyassets/ci/b, which lands on no file");
   });
 });

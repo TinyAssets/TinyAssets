@@ -142,9 +142,10 @@ describe("the exits guard", () => {
       [DRAINED_EXIT, ""],
       owner("relative", "../../sandbox/runner/core/exit"),
       owner("named", "@tinyassets/sandbox/runner/core/exit.ts"),
-      owner("named-bare", "@tinyassets/sandbox/runner/core/exit"),
-      owner("elsewhere", "@tinyassets/sandbox/runner/core/exit-not")]))).toEqual([
+      owner("named-bare", "@tinyassets/sandbox/runner/core/exit")]))).toEqual([
       "owner/src/relative.ts", "owner/src/named.ts", "owner/src/named-bare.ts"]);
+    expect(() => unread(new Map([owner("elsewhere", "@tinyassets/sandbox/runner/core/exit-not")])))
+      .toThrow("lands on no file");
   });
 
   it("finds an exit by each way it is spelled, and nothing else", () => {

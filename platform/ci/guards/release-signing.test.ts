@@ -93,6 +93,9 @@ function loaded(entry: string, files: ReadonlyMap<string, string>):
     if (!reached.has(file)) {
       reached.add(file);
       const loads = loadsOf(file, text, (path) => files.has(path), "platform");
+      if (loads.packages.some((name) => name.startsWith("<computed in "))) {
+        throw new Error(`${file} loads a computed module, which no walk can follow`);
+      }
       loads.packages.forEach((name) => packages.add(name));
       queue.push(...loads.paths);
     }
@@ -191,18 +194,21 @@ describe("the desktop's attested release", () => {
     expect(loaded(VERIFIER, tree()).packages).toContain("@sigstore/verify");
   });
 
-  it("follows the checker's load of the desktop's build by its workspace's package, and a " +
-     "folder's load to its index alone, as by a relative path", () => {
+  it("follows the checker's load of the desktop's build by its workspace's package, a " +
+     "folder's load to its index alone, and refuses a computed one", () => {
     const files = new Map([...tree(),
       [CHECKER, `import "@tinyassets/desktop/build/runner.mjs";\nimport "./probe/";\n` +
                 tree().get(CHECKER)],
-      ["desktop/install/probe.mjs", 'import "esbuild";'],
-      ["desktop/install/probe/index.mjs", 'import "node:fs";']]);
+      ["desktop/install/probe.ts", 'import "esbuild";'],
+      ["desktop/install/probe/index.ts", 'import "node:fs";']]);
     const reached = loaded(CHECKER, files);
     expect(reached.files.filter((file) => file.startsWith("desktop/build/") ||
                                           file.includes("probe"))).toEqual([
-      "desktop/build/node.mjs", "desktop/build/runner.mjs", "desktop/install/probe/index.mjs"]);
+      "desktop/build/node.mjs", "desktop/build/runner.mjs", "desktop/install/probe/index.ts"]);
     expect(reached.packages).toContain("esbuild");
+    expect(() => loaded(CHECKER, new Map([...tree(),
+      [CHECKER, `await import(process.env.X);\n${tree().get(CHECKER)}`]])))
+      .toThrow(`${CHECKER} loads a computed module`);
   });
 
   it("takes no version from whoever dispatches it: one above the last desktop-v release, " +

@@ -5,14 +5,16 @@
  * **The layers** (`layers.ts`). Every script under `platform/` and `scripts/` is in exactly
  * one layer by its path, and each of its imports must land where its layer may import
  * (`layerProblems`); a workflow's inline module is held the same way (`inlineImports`).
- * Imports are read from the syntax tree, every way one module names another, and a relative
- * one is held by the path it resolves to, however it is spelled (`./../../owner/...`
- * included). Over the table lies the cutover layer (`cutover.ts`): the files the cutover's
- * manifest deletes may import one another, and a file that stays imports them only where the
- * manifest names the import. Where a layer limits what it takes of a module (`names`), it
- * takes only the names listed (`nameViolations`), and each package, path and Worker the table
- * names is one its files use (`unusedAllowances`). `ci/guards/isolation.test.ts` holds it over
- * every file, with what each workspace owes (`owed.ts`) the only exceptions.
+ * Imports are read from the syntax tree, every way one module names another, and one that
+ * names a path (a relative one, or a workspace by its package) is held by the file
+ * TypeScript's own resolver lands it on (`pathOf`), however it is spelled
+ * (`./../../owner/...` included); one that lands on no file is refused. Over the table lies
+ * the cutover layer (`cutover.ts`): the files the cutover's manifest deletes may import one
+ * another, and a file that stays imports them only where the manifest names the import. Where
+ * a layer limits what it takes of a module (`names`), it takes only the names listed
+ * (`nameViolations`), and each package, path and Worker the table names is one its files use
+ * (`unusedAllowances`). `ci/guards/isolation.test.ts` holds it over every file, with what each
+ * workspace owes (`owed.ts`) the only exceptions.
  *
  * **Banned names** (`<workspace>/guards/rules.ts`, `ImportRules`). A workspace names what no
  * source of its own may use (an identifier, a private name or any string, template parts
@@ -32,14 +34,14 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, lstatSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { isBuiltin } from "node:module";
-import { join, posix } from "node:path";
+import { basename, join, posix, relative, sep } from "node:path";
 
 import ts from "typescript";
 import { describe, expect, it } from "vitest";
 import { parse as parseYaml } from "yaml";
 
 import { PLATFORM, REPO } from "../paths.ts";
-import { workerFolders } from "../wrangler.ts";
+import { readWrangler, workerFolders } from "../wrangler.ts";
 import { type CutoverLayer, cutoverLayer, isGone } from "./cutover.ts";
 import { INLINE, type Layer, LAYERS, SCRIPT, SHARED, SOLE_IMPORTERS, type WorkerAlso }
   from "./layers.ts";
@@ -598,29 +600,29 @@ function specifiers(path: string, source: string): (string | null)[] {
   return found;
 }
 
-/** Each workspace's package name (`@tinyassets/owner`), with its folder from the repository root. */
+/**
+ * Each workspace's package name (`@tinyassets/owner`), with its folder from the repository
+ * root. A workspace's `exports` would remap what its name reaches where npm's link is read,
+ * and the kit reads its folder (`resolving`), so one fails here.
+ */
 let packages: Map<string, string> | undefined;
 function workspacePackages(): Map<string, string> {
   return packages ??= new Map(readdirSync(PLATFORM).flatMap((folder) => {
     const at = join(PLATFORM, folder, "package.json");
-    const name = isFile(at) ? (JSON.parse(readFileSync(at, "utf8")) as { name?: string }).name
-      : undefined;
-    return name === undefined ? [] : [[name, `platform/${folder}`] as const];
+    const json = isFile(at) ? JSON.parse(readFileSync(at, "utf8")) as
+      { name?: string; exports?: unknown } : {};
+    if (json.exports !== undefined) {
+      throw new Error(`platform/${folder}/package.json has exports, which the kit's ` +
+                      "resolution (`resolving`) does not read");
+    }
+    return json.name === undefined ? [] : [[json.name, `platform/${folder}`] as const];
   }));
 }
 
-/**
- * Where a specifier that names a workspace by its package (`@tinyassets/owner/src/x`, which
- * npm links into `node_modules`) lands, by `has` as a relative one does, or null for any
- * other: held as the path is.
- */
-function workspaceNamed(specifier: string, has: (path: string) => boolean): string | null {
-  for (const [name, folder] of workspacePackages()) {
-    if (specifier === name || specifier.startsWith(`${name}/`)) {
-      return landing(`${folder}/[package]`, `.${specifier.slice(name.length)}`, has);
-    }
-  }
-  return null;
+/** Whether `specifier` names a workspace by its package (`@tinyassets/owner/src/x`). */
+function isWorkspaceNamed(specifier: string): boolean {
+  return [...workspacePackages().keys()].some((name) =>
+    specifier === name || specifier.startsWith(`${name}/`));
 }
 
 /**
@@ -644,27 +646,61 @@ function isRelative(specifier: string): boolean {
 }
 
 /**
- * A specifier that names a folder alone (`.`, `..`, `../..`, `./x/`): Node loads only its
- * index, never a file beside it of the folder's name.
+ * The compiler options a load is resolved by: `platform/tsconfig.json`'s (the bundler's
+ * resolution), scripts in JavaScript too, and each workspace's package name as its folder
+ * (`paths`), as npm's link makes it, so a caller's own files (`has`) answer for it.
  */
-const FOLDER = /(?:^|\/)(?:\.\.?)?$/;
+let RESOLVING: ts.CompilerOptions | undefined;
+function resolving(): ts.CompilerOptions {
+  return RESOLVING ??= {
+    ...ts.parseJsonConfigFileContent(
+      ts.readConfigFile(join(PLATFORM, "tsconfig.json"), ts.sys.readFile).config, ts.sys,
+      PLATFORM).options,
+    allowJs: true,
+    paths: Object.fromEntries([...workspacePackages()].flatMap(([name, folder]) => [
+      [name, [join(REPO, folder)]], [`${name}/*`, [join(REPO, folder, "*")]]])),
+  };
+}
 
-/** Where `specifier`, relative, from `from`, lands: the file it names, by the bundler's tries. */
-function landing(from: string, specifier: string, has: (path: string) => boolean): string {
-  const at = posix.normalize(posix.join(posix.dirname(from), specifier)).replace(/\/$/, "");
-  const index = SCRIPTS.map((extension) => `${at}/index${extension}`);
-  const tries = FOLDER.test(specifier) ? index
-    : [at, ...SCRIPTS.map((extension) => `${at}${extension}`), ...index,
-       at.replace(/\.([cm]?)js$/, ".$1ts")];
-  return tries.find(has) ?? at;
+/**
+ * Each Worker's build output its config imports as data (`rules`' `Data` globs, from its
+ * folder): the sandbox's runner, which its build writes before wrangler bundles it. A load of
+ * one lands where it names, built or not.
+ */
+let OUTPUTS: readonly RegExp[] | undefined;
+function isBuilt(path: string): boolean {
+  OUTPUTS ??= workerFolders().flatMap((folder) =>
+    ((readWrangler(join(PLATFORM, folder)).rules ?? []) as { type: string; globs: string[] }[])
+      .filter((rule) => rule.type === "Data")
+      .flatMap((rule) => rule.globs.map((glob) => globOf(`platform/${folder}/${glob}`, null, null,
+                                                          []))));
+  return OUTPUTS.some((output) => output.test(path));
 }
 
 /**
  * Where `specifier`, from `from`, lands where it names a path: a relative one, or one that
- * names a workspace by its package. Null for any other (a package, a runtime's module).
+ * names a workspace by its package, resolved by TypeScript's own resolver (the tree's
+ * `moduleResolution`: extensions, a `.js` written for `.ts`, a folder's `package.json` `main`
+ * or `types`, then its index) over the files `has` holds and the Workers' build outputs,
+ * from the repository root. Null for any other specifier (a package, a runtime's module);
+ * undefined for a path that lands on no file, which each reader refuses.
  */
-function pathOf(from: string, specifier: string, has: (path: string) => boolean): string | null {
-  return isRelative(specifier) ? landing(from, specifier, has) : workspaceNamed(specifier, has);
+function pathOf(from: string, specifier: string,
+                has: (path: string) => boolean): string | null | undefined {
+  if (!isRelative(specifier) && !isWorkspaceNamed(specifier)) {
+    return null;
+  }
+  const keyed = (path: string) => relative(REPO, path).split(sep).join("/");
+  const ours = (path: string) => !path.split(sep).includes("node_modules");
+  const landed = ts.resolveModuleName(specifier, join(REPO, from), resolving(), {
+    // A folder's `package.json` is read from disk, as the bundler reads it, whatever `has` is.
+    fileExists: (path) => ours(path) && (has(keyed(path)) || isBuilt(keyed(path))
+                                         || (basename(path) === "package.json" && isFile(path))),
+    readFile: (path) => ours(path) ? ts.sys.readFile(path) : undefined,
+    directoryExists: ours,
+    getCurrentDirectory: () => REPO,
+  }).resolvedModule;
+  return landed === undefined ? undefined : keyed(landed.resolvedFileName);
 }
 
 /**
@@ -677,9 +713,15 @@ function pathOf(from: string, specifier: string, has: (path: string) => boolean)
 export function loadsOf(from: string, source: string, has: (path: string) => boolean,
                         root: string): { paths: string[]; packages: string[] } {
   const keyed = (path: string) => posix.relative(`/${root}`, `/${path}`);
-  const { packages, paths } = parted(posix.join(root, from), specifiers(from, source),
-                                     (path) => has(keyed(path)));
-  return { paths: paths.map(keyed), packages };
+  const named = specifiers(from, source);
+  const { packages, paths, unlanded } = parted(posix.join(root, from), named,
+                                               (path) => has(keyed(path)));
+  if (unlanded.length > 0) {
+    throw new Error(unlanded.map((specifier) =>
+      `${from} loads ${specifier}, which lands on no file`).join("; "));
+  }
+  return { paths: paths.map(keyed),
+           packages: [...packages, ...named.includes(null) ? [`<computed in ${from}>`] : []] };
 }
 
 /**
@@ -700,6 +742,8 @@ function edgeViolations(layer: Layer, layers: readonly Layer[], from: string, ws
       if (layer.computed !== true) {
         out.push(`${from} imports a computed module`);
       }
+    } else if (to === undefined) {
+      out.push(`${from} imports ${specifier}, which lands on no file`);
     } else if (to !== null) {
       const gone = isGone(cutover.gone, to);
       if (goes && gone) {
@@ -747,8 +791,8 @@ function nameViolations(layer: Layer, from: string, source: string,
     const named = moduleNamed(node);
     const to = named !== undefined && ts.isStringLiteralLike(named)
       ? pathOf(from, named.text, has) : null;
-    const allowed = to !== null && Object.hasOwn(limits, to) ? limits[to]! : null;
-    if (to !== null && allowed !== null) {
+    const allowed = typeof to === "string" && Object.hasOwn(limits, to) ? limits[to]! : null;
+    if (typeof to === "string" && allowed !== null) {
       if (ts.isImportDeclaration(node)) {
         const clause = node.importClause;
         const bindings = clause?.namedBindings;
@@ -832,20 +876,26 @@ function use(uses: Uses, layer: Layer, ws: string | null, packages: readonly str
   paths.forEach((each) => its.paths.add(each));
 }
 
-/** What `named`, imported from `from`, names: its packages, and the paths it lands on. */
-function parted(from: string, named: readonly (string | null)[],
-                has: (path: string) => boolean): { packages: string[]; paths: string[] } {
+/**
+ * What `named`, imported from `from`, names: its packages, the paths it lands on, and each
+ * specifier of a path that lands on no file.
+ */
+function parted(from: string, named: readonly (string | null)[], has: (path: string) => boolean):
+    { packages: string[]; paths: string[]; unlanded: string[] } {
   const packages: string[] = [];
   const paths: string[] = [];
+  const unlanded: string[] = [];
   for (const specifier of named) {
     const to = specifier === null ? null : pathOf(from, specifier, has);
-    if (to !== null) {
+    if (to === undefined) {
+      unlanded.push(specifier!);
+    } else if (to !== null) {
       paths.push(to);
     } else if (specifier !== null) {
       packages.push(specifier);
     }
   }
-  return { packages, paths };
+  return { packages, paths, unlanded };
 }
 
 /** `pattern` with each `{a,b}` taken apart: one pattern for each of its alternatives. */
