@@ -27,9 +27,9 @@ const MAX_FINDINGS_PER_FILE = (args && args.maxFindingsPerFile) || 10
 
 async function verify(f) {
   const task = `${READ_ONLY}\nYou did not write this finding. Try to refute it; default to refuted=true if unsure.\n${JSON.stringify(f)}`
-  const v = await agent(task, { label: `verify ${f.file}`, phase: 'Verify', model: 'sonnet', schema: VERDICT })
-  if (!v || typeof v.refuted !== 'boolean') throw new Error(`verification missing for ${f.file}`)
-  return v.refuted ? null : f
+  const v = await agent(task, { label: `verify ${f.file}`, phase: 'Verify', model: 'sonnet', schema: VERDICT }).catch(() => null)
+  if (!v || typeof v.refuted !== 'boolean') return null
+  return !v.refuted
 }
 
 async function patch(f, rejected, { escalated = false } = {}) {
@@ -48,8 +48,11 @@ async function patchLoop(f) {
   let best = Infinity, stalled = 0, last
   for (let rounds = 1; ; rounds++) {
     const escalated = rounds > MAX_ROUNDS || stalled >= 2
-    const p = await patch(f, last && last.problems, { escalated })
-    if (!p) return { finding: f, rounds, diff: last?.diff ?? null, problems: ['patch returned no diff'], escalate: true }
+    const p = await patch(f, last && last.problems, { escalated }).catch(() => null)
+    if (!p) return {
+      finding: f, diff: null, problems: [], ...last,
+      error: 'patch returned no diff', escalate: true, rounds,
+    }
     const c = await check(f, p).catch(() => null)
     if (!Array.isArray(c?.problems)) return { finding: f, rounds, ...p, problems: ['check failed'], escalate: true }
     last = { finding: f, rounds, ...p, problems: c.problems }
@@ -61,11 +64,13 @@ async function patchLoop(f) {
 // Keep findings in one file serial and limit worktree creation across files.
 async function scanFile(file) {
   const scan = await agent(`${READ_ONLY}\nObjective: ${objective}\nFile: ${file}\nReport every candidate in this file, quoting the evidence.`,
-    { phase: 'Scan', label: `scan ${file}`, model: 'haiku', effort: 'low', schema: FINDINGS })
-  if (!Array.isArray(scan?.findings)) throw new Error(`scan missing for ${file}`)
+    { phase: 'Scan', label: `scan ${file}`, model: 'haiku', effort: 'low', schema: FINDINGS }).catch(() => null)
+  if (!Array.isArray(scan?.findings)) return { file, results: [], truncated: [], error: 'scan missing', escalate: true }
   const results = []
   for (const finding of scan.findings.slice(0, MAX_FINDINGS_PER_FILE)) {
-    if (await verify(finding)) results.push(await patchLoop(finding))
+    const verified = await verify(finding)
+    if (verified === null) results.push({ finding, error: 'verification missing', escalate: true })
+    else if (verified) results.push(await patchLoop(finding))
   }
   return { file, results, truncated: scan.findings.slice(MAX_FINDINGS_PER_FILE) }
 }

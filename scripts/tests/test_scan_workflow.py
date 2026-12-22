@@ -53,7 +53,42 @@ const answers = await run(args, async (_, {phase}) => {
 assert.deepEqual(sizes, [2,2,1])
 assert.deepEqual(answers.map(a => a.file), args.files)
 assert.ok(answers.every(a => a.truncated.length === 1))
-await assert.rejects(run(args, async () => null, parallel), /scan missing/)
-await assert.rejects(run(args, async (_, {phase}) => phase === 'Scan' ?
-  {findings:[{}]} : null, parallel), /verification missing/)
+for (const mode of ['empty','rejected']) {
+  let attempts = 0
+  const [file] = await run({files:['x'], objective:'read'}, async (_, {phase}) => {
+    if (phase === 'Scan') return {findings:[{file:'x'}]}
+    if (phase === 'Verify') return {refuted:false}
+    if (phase === 'Patch') {
+      if (++attempts < 4) return {diff:'attempt '+attempts}
+      if (mode === 'rejected') throw new Error('no response')
+      return null
+    }
+    return {problems:['unsafe '+attempts]}
+  }, parallel)
+  const [last] = file.results
+  assert.equal(last.diff,'attempt 3')
+  assert.deepEqual(last.problems,['unsafe 3'])
+  assert.ok(last.escalate && last.error)
+}
+for (const failure of ['Scan', 'Verify', 'Patch', 'missing']) {
+  const mixed = await run({...args, maxFindingsPerFile:2}, async (task, {phase,label}) => {
+    if (label.endsWith(' b') && phase === 'Scan') return null
+    if (label.endsWith(' c') && failure === 'missing' && phase === 'Verify' && task.includes('second')) return null
+    if (label.endsWith(' c') && phase === failure && (phase === 'Scan' || task.includes('second'))) {
+      throw new Error('no reply')
+    }
+    if (phase === 'Scan') return {findings:[{file:label.slice(-1)}, {file:label.slice(-1),claim:'second'}]}
+    if (phase === 'Verify') return {refuted:false}
+    if (phase === 'Patch') return {diff:'saved'}
+    if (phase === 'Check') return null
+  }, parallel)
+  assert.deepEqual(mixed.map(a => a.file), args.files)
+  for (const index of [0,3,4]) assert.equal(mixed[index].results[0].diff,'saved')
+  assert.ok(mixed[1].escalate)
+  if (failure === 'Scan') assert.ok(mixed[2].escalate)
+  else {
+    assert.equal(mixed[2].results[0].diff,'saved')
+    assert.ok(mixed[2].results[1].escalate)
+  }
+}
 """, check=True, text=True, timeout=15)
