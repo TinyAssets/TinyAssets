@@ -15,3 +15,10 @@ comparison with the requested owner stay with their callers.
 This changes no stored bytes or version. Historical malformed names fail
 at the header instead of reaching a later lookup. The Files regression
 writes both the part and root through the service before locating them.
+
+Use the contract limit for both sides of the test boundary. Increasing it
+by one made the earlier test reject an input that was now valid.
+
+- [ ] After #6105 clears the restore reader, codex/restore-strict-utf8
+  should reject malformed bytes before parsing and keep an encoded
+  replacement character intact. #6117 covers the Files reader only.

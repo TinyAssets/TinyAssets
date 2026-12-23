@@ -5,6 +5,7 @@ import { expect, it } from "vitest";
 import { keyring } from "../../ci/fixtures";
 import { headerLine } from "../../contract/src/export-header";
 import { randomHex } from "../../contract/src/ids";
+import { PRINCIPAL_CHARS } from "../../contract/src/limits";
 import FilesService, { FilesLocate } from "../src/index";
 
 async function locate(owner: string) {
@@ -24,12 +25,12 @@ it.each([
   ["blank", " "],
   ["padded", "alice "],
   ["control character", "alice\nbob"],
-  ["too long", "a".repeat(513)],
+  ["too long", "a".repeat(PRINCIPAL_CHARS + 1)],
 ])("rejects a sealed export with an invalid owner principal (%s)", async (_what, owner) => {
   await expect(locate(owner)).rejects.toThrow("holds no export header");
 });
 
 it("recovers the exact owner at the principal's code point limit", async () => {
-  const owner = "😀".repeat(512);
+  const owner = "😀".repeat(PRINCIPAL_CHARS);
   expect(await locate(owner)).toMatchObject({ owner });
 });
