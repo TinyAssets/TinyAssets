@@ -38,9 +38,9 @@ whether any external catalog repository is still a contribution target.
    it merges: the required `review` check needs an `APPROVE` PR review that
    carries to its head.
 
-TODO(owner): the public developers page says every change gets a review from
-a second model family (`WebSite/site-react/app/developers/page.tsx`). The rule
-is one review from any family, the other family preferred.
+Use a fresh independent reviewer for each changed head. Claude or Codex
+can supply both sessions. The author cannot review their own work.
+Follow [the review procedure](REVIEW.md) on main.
 
 Leave `.github/workflows/` and `deploy/` alone unless the change is
 specifically about them. This repository's production path is easy to break

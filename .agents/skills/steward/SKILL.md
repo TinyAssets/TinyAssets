@@ -53,19 +53,21 @@ Beyond `docs/reference/executable-gates.md`:
 
 ## Open, ready, watch
 
-Open the PR as a draft with your body file at your first push (`gh api
-repos/<o/r>/pulls -f title=... -f head=<branch> -f base=main -F
-body=@<file> -F draft=true`); mark it ready once the done-check passes (in a
-session, `POST repos/<o/r>/pulls/<n>/ccr/ready_for_review`). CI checks the
-body; the reviewer works from a worktree of `origin/main` as the
-peer-agents skill's reviewer procedure says, never runs your code (a test it
-asks for is yours to add) and posts its own review. Until the watch ends, act on what CI and reviews raise:
+Open a draft via REST at first push. After the done-check and applicable
+draft checks, the coordinator dispatches via peer-agents. On clean
+APPROVE the authorized coordinator marks the approved head ready and
+checks that auto-enroll-merge.yml enrolled it. Leave enrollment to that
+workflow. Investigate refusals and respect manual holds, ruleset checks
+and the retry cap for this head. Watch ready-only checks and queue
+integration, then verify the merge on main.
+Use PR state and CI links as evidence. Report changes, elapsed phases
+(`scripts/pr_times.py`), blockers and next action without duplicate logs.
 
 - **A failing check** in code the PR touches: fix it and push. One outside
   it: report it to the coordinator. A job that failed before any test ran,
   or that passed earlier on the same commit, is rerun once (its failures
   only); any other failure is not rerun: find its cause.
-- **A conflict**: merge the base in. Lockfiles and generated files are
+- **Integration**: merge main only for conflicts, demonstrated integration failures or relevant dependency changes. Lockfiles and generated files are
   regenerated, never edited by hand.
 - **Review findings**: fix every standing `Important:`; take a `Nit:` when it
   is right; a `Pre-existing:` is fixed or owed as the untangle skill says.
