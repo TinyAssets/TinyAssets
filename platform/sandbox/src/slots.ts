@@ -172,8 +172,12 @@ export class SandboxSlots extends DurableObject<SandboxEnv> implements SlotLine 
   }
 
   async took(owner: string): Promise<void> {
+    const wasHead = this.#head()?.owner === owner;
     if (this.#sql.exec("DELETE FROM waiting WHERE owner = ? RETURNING owner", owner)
       .toArray().length > 0) {
+      if (wasHead) {
+        await this.#arm();
+      }
       await this.#ring();
     }
   }
@@ -182,6 +186,7 @@ export class SandboxSlots extends DurableObject<SandboxEnv> implements SlotLine 
     const wasHead = this.#head()?.owner === owner;
     this.#sql.exec("DELETE FROM waiting WHERE owner = ?", owner);
     if (wasHead) {
+      await this.#arm();
       await this.#ring();
     }
   }
@@ -222,8 +227,8 @@ export class SandboxSlots extends DurableObject<SandboxEnv> implements SlotLine 
     }
   }
 
+  /** A notification alone never moves the first owner's pending deadline. */
   async #ring(): Promise<void> {
-    await this.#arm();
     const head = this.#head();
     if (head !== null) {
       await this.env.RING.send({ owner: head.owner });
@@ -247,6 +252,7 @@ export class SandboxSlots extends DurableObject<SandboxEnv> implements SlotLine 
   override async alarm(): Promise<void> {
     this.#sql.exec("UPDATE waiting SET misses = misses + 1 WHERE owner = (SELECT owner FROM " +
                      "waiting ORDER BY seq LIMIT 1)");
+    await this.#arm();
     await this.#ring();
   }
 }
