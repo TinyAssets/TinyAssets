@@ -365,7 +365,12 @@ async function exportStream({ owner: { binding, stub }, body: request }: Served)
   let pages = 0;
   const encoder = new TextEncoder();
   const body = new ReadableStream<Uint8Array>({
+    // A failed pull discards queued bytes. Deliver this page and its resume cursor
+    // before asking the Owner for another, even when the client is slow to read.
     async pull(controller) {
+      if (pages > 0) {
+        page = await stub.ownerExport(binding, { cursor: page.next, export_id: exportId });
+      }
       pages++;
       const lines = [...page.lines];
       const next = page.next;
@@ -375,11 +380,9 @@ async function exportStream({ owner: { binding, stub }, body: request }: Served)
       controller.enqueue(encoder.encode(lines.join("\n") + "\n"));
       if (next === null || pages >= EXPORT_PAGES || page.pending) {
         controller.close();
-        return;
       }
-      page = await stub.ownerExport(binding, { cursor: next, export_id: exportId });
     },
-  });
+  }, { highWaterMark: 0 });
   return new Response(body, { status: 200, headers: {
     "Content-Type": "application/x-ndjson", ...NO_STORE } });
 }

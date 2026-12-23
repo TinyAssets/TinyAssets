@@ -55,8 +55,10 @@ Researched first (Fact 14); the research is summed up here.
    `Postmaster.call(sender, recipient, door, ...request)` (`contract/src/postmaster.ts`). It
    builds the visitor binding through the contract's parser, refuses any name that is not a
    bound door of the contract's table, and calls the recipient's object, handing back its
-   answer or refusal unchanged (Fact 8). It binds `OWNER` alone, by the owner Worker's
-   `script_name`, and serves no URL: its own config, isolation and layers rules hold that.
+   answer or refusal unchanged (Fact 8). It binds `OWNER`, by the owner Worker's
+   `script_name` (and, since `package-directory-2.md` Fixed (review 6143) 1, the owner directory,
+   `DIRECTORY`, which it reads), and serves no URL: its own config, isolation and layers
+   rules hold that.
 5. **The binder guard** reads where each Worker names objects from its own rules
    (`NAMED_OBJECTS`, its `guards/rules.ts`, renamed from `OWN_OBJECTS`): codemode's and the
    sandbox's own classes', and the postmaster's entry the owner's, `this.env.OWNER` (review

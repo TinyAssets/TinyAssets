@@ -15,40 +15,39 @@ Untangle the code a change touches, or a whole area, and finish the job.
   parameter, test-only hook, optional binding or special case. A stale test,
   guard or rule never blocks a fix: change or delete it in the same PR. It is
   the PR's steward (the steward skill).
-- **Process first.** A fix to how we build (CI, gates, guards, skills, briefs,
-  tooling, review), a cost every PR pays (`scripts/pr_times.py` times them) or
-  rework that repeats goes ahead of product work, whose lanes keep running:
-  the next free slot, its own PR or the process PR at hand, with Fact 17's
-  retro-check now. A reviewer blocks deferring one. Next before the cutover:
-  untangling, security and what code or a stored record builds on. The cutover
-  rule never defers a process fix; any other fix waits past the cutover only
-  when nothing builds on it, it works after the window closes, and its failure
-  is rare, loud and recoverable with what exists: Fact 17's one exception,
-  listed with its branch in `tasks.md`'s "After the cutover".
+- **Release scope.** Freeze approved requirements. Use the existing clean-sheet
+  tasks §10 order and commitments table. Fix shared delivery blockers, then
+  material data loss, access, recovery, migration and outage risks first.
+  Keep unrelated maintenance separate. Preserve every required gate and
+  founder hold. At each integrated main candidate verify changed acceptance
+  evidence, then use the authorized stage and canary before release.
 - **The PR body** is the one document. Its **Untangle check** says what was
   found, fixed and left (and why), and that the diff adds none of the four kinds.
-  Decisions go in `docs/decisions/<log>/<pr>.md`, headed
-  `# <PR> as built (<date>)`; a shared log is only corrected. Anything found
-  and left, by builder or reviewer, is fixed in place or owed there: a `- [ ]`
-  line naming its fix (PR, branch or `live:` wait; `review_checks.py --owed`
-  lists them), ticked when done, or as `- [x] ~~<text>~~` and what was done,
-  the rest owed anew. The PR ticks its own `tasks.md` line, adding none
-  but owed lines beside or under it.
+  Record only lasting choices and owed work in `docs/decisions/<log>/<pr>.md`.
+  For each item left use a `- [ ]` naming its fix PR, branch or `live:` wait.
+  Tick it on completion. Update existing task lines when applicable.
   `review_checks.py --untangle-check` allows the body before each push; edit it
   on the open PR, for CI.
 - **Every reviewer**, whatever engine built the PR, follows `REVIEW.md`,
-  which includes this skill: it reviews every head and never fixes.
+  which includes this skill. Review every head. Attack authorization, secrets,
+  erasure, migrations, restore and delivery controls in depth. Target races
+  and failure paths in queues, backups and billing. Check normal behavior
+  against tests, mechanical changes for equivalence and evidence against
+  deterministic checks. Keep the independent verdict and required CI for all.
 - After each batch of merges, a step-5 search across everything merged and
   open looks for drift between PRs.
 - CI is the one full run; a coordinator's prompt adds or drops no check this
   section names. Push a draft once it compiles, having run once only what the
   diff can break (the done-check: `docs/reference/executable-gates.md`), one
   mutation per declared change. Read only what applies.
-- **Parallel by default:** every PR sharing no file with open work starts now,
-  from `main`, never stacked; one blocked on some files starts now without
-  them, naming its part 2. Each coordinating session owns a lane, never pushes
-  to another's branch, and leaves no branch without a PR: opened, folded
-  in, or owed.
+- **Finish first.** Check active claims and open PR files before starting.
+  Claim a PR on GitHub with role, session, head and time. Reread before acting.
+  Earliest live claim wins. Release on completion or verified handoff.
+  Use disjoint branches from main. Never stack or push to another session's
+  branch. Target six unfinished PRs, cap at eight across both builders.
+  Limit building to two per subscription, reviews to three total and fixes to two
+  total. At capacity drain existing work, including fixes and shared blockers.
+  Prioritize approved merges, findings, failed checks and oldest ready work.
 - An agent runs git only in worktrees it made; a reviewer reads the PR as git
   objects from its own worktree of `origin/main` and never runs its code (the
   peer-agents skill). On a shared host, heavy runs (`test:root`,

@@ -19,6 +19,7 @@ import { describe, expect, it } from "vitest";
 
 import { PLATFORM } from "../../ci/paths";
 import { URL_MAX } from "../../contract/src/egress-scope";
+import { NAME_UNITS } from "../../contract/src/model-record";
 import { SOURCE_ID_CHARS } from "../../contract/src/text";
 import { ownerRecord, SOURCE_RECORD_MAX } from "../src/catalog";
 import {
@@ -351,13 +352,13 @@ describe("an owner's record's fields the seal does not carry", () => {
 
   // Every field the seal does not carry that an owner's record may hold, at the most the check
   // takes, its widths and counts the check's own constants, written as wide as compact JSON
-  // writes it. A model pattern (`MODEL_ID`, 200) is printable ASCII, so the widest are of `"`
-  // and a backslash, two characters each, made distinct by writing the index in binary in the
-  // two. The name (`TEXT_MAX`) is of lone surrogates, which it admits and `JSON.stringify`
-  // writes as six (`\ud800`). A canonical URL is ASCII and percent-encodes `"`, so it never
-  // escapes. `engines` is the one engine record that runs a declared key. The tests below hold
-  // each count and length as the check's most: one more is refused.
-  const PATTERN = 200;
+  // writes it. A model pattern (`MODEL_ID`, `NAME_UNITS`) is printable ASCII, so the widest
+  // are of `"` and a backslash, two characters each, made distinct by writing the index in
+  // binary in the two. The name (`TEXT_MAX`) is of lone surrogates, which it admits and
+  // `JSON.stringify` writes as six (`\ud800`). A canonical URL is ASCII and percent-encodes
+  // `"`, so it never escapes. `engines` is the one engine record that runs a declared key. The
+  // tests below hold each count and length as the check's most: one more is refused.
+  const PATTERN = NAME_UNITS;
   const escaped = (count: number, chars: number, from = 0) => Array.from({ length: count },
     (_, at) => (from + at).toString(2).padStart(chars, "0").replaceAll("0", '"')
       .replaceAll("1", "\\"));

@@ -21,17 +21,19 @@
  * `agent.json` is no agent (`AGENT_UNDEFINED`). A file that does not fit is refused whole
  * (`agent_file_invalid`, naming the file), never half-read (Fact 8).
  */
-import { isHookKind, type HookKind, TOOL_MATCHER } from "./acts.ts";
+import { isHookKind, type HookKind, SERVER_NAME_UNITS, TOOL_MATCHER } from "./acts.ts";
 import { RENAMED_CAPABILITIES, RUN_CAPABILITIES, type RunCapability } from "./capabilities.ts";
 import { CAN, type Can, canList } from "./can.ts";
 import { DEFAULT_NEEDS } from "./placement.ts";
 import { keyed, object, whole } from "./checks.ts";
 import { TIMER_MOST_MS } from "./deadline.ts";
-import { MODEL_ID } from "./model-record.ts";
+import { MODEL_ID, NAME_UNITS } from "./model-record.ts";
 import { MAX_LIST } from "./limits.ts";
 import { ABILITIES_DIR, AGENTS_DIR, nameOf, PUBLISHED, SKILLS_DIR } from "./paths.ts";
 import { Refusal } from "./refusal.ts";
-import { AGENT_ID, CREDENTIAL_NAME, isPrintable, utf8Bytes, utf8Text } from "./text.ts";
+import {
+  AGENT_ID, CREDENTIAL_NAME, isPrintable, SOURCE_ID_CHARS, utf8Bytes, utf8Text,
+} from "./text.ts";
 
 /** The definition's files, by part, relative to the agent's directory. */
 export const AGENT_FILES = Object.freeze({
@@ -163,7 +165,8 @@ const AGENT_KEYS: readonly string[] = Object.freeze(["enabled", "engine", "model
  * (`places.sources`, ADR-040 decision 3), which only the owner writes.
  */
 const RETIRED_KEYS: readonly string[] = Object.freeze(["connection", "credential"]);
-const RECORD = /^[a-z0-9][a-z0-9_-]{0,63}$/;
+/** An engine's source record's id, as wide as `SOURCE_ID`'s. */
+const RECORD = new RegExp(`^(?=.{1,${SOURCE_ID_CHARS}}$)[a-z0-9][a-z0-9_-]*$`);
 
 /**
  * `agent.json`:
@@ -211,7 +214,8 @@ export function agentFile(text: string): AgentFile {
   // A model id as every vendor's listing names one (`MODEL_ID`): a run's model is shown in the
   // owner's app inside its own words, and a full grant's runs may write this file.
   if (model !== undefined && (typeof model !== "string" || !MODEL_ID.test(model))) {
-    refuse(name, "its model is a model id: 1 to 200 printable ASCII characters, no space");
+    refuse(name, `its model is a model id: 1 to ${NAME_UNITS} printable ASCII characters, no ` +
+                 "space");
   }
   if (!Array.isArray(scopes) || new Set(scopes).size !== scopes.length
       || !scopes.every((scope) => (RUN_CAPABILITIES as readonly unknown[]).includes(scope))) {
@@ -332,7 +336,8 @@ export function agentMcp(text: string): AgentMcp {
   for (const [server, entry] of Object.entries(file["mcpServers"] as Record<string, unknown>)) {
     const what = `server ${JSON.stringify(server)}`;
     if (!serverName(server) || server === RUN_DOOR_SERVER) {
-      refuse(name, `${what}: a name is letters, digits, _ and -, at most 64, and not ` +
+      refuse(name, `${what}: a name is letters, digits, _ and -, at most ` +
+                   `${SERVER_NAME_UNITS}, and not ` +
                    `${RUN_DOOR_SERVER}, the run's own door`);
     }
     if (keyed(entry, ["url"])) {

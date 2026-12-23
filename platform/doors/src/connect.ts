@@ -68,12 +68,12 @@
 import { keyed } from "../../contract/src/checks";
 import { hand } from "../../contract/src/handed";
 import {
-  OUTSIDE_HOST_WORDS, secret, SECRET_MAX, SERVICE_PROVIDER, serviceSource,
+  outsideHostWords, secret, SECRET_MAX, SERVICE_PROVIDER, serviceSource,
 } from "../../contract/src/egress-scope";
 import { navigation } from "../../contract/src/navigation";
 import { sourceFile } from "../../contract/src/paths";
 import { checkDestination } from "../../contract/src/policy-document";
-import { SOURCE_ID } from "../../contract/src/text";
+import { SOURCE_ID, SOURCE_ID_CHARS } from "../../contract/src/text";
 import type { Verified } from "../../contract/src/gateway";
 import {
   type GatewayCode, isGatewayCode, Refusal, REFUSALS, refusalOf,
@@ -299,14 +299,14 @@ async function connectConnector(context: ConnectContext) {
     checkDestination({ host: url.hostname, port: Number(url.port || 443) });
   } catch {
     throw new Refusal("invalid", "the url is an https URL with no query, at " +
-                                  `${OUTSIDE_HOST_WORDS}, ` +
+                                  `${outsideHostWords()}, ` +
                                   "written as a URL parser writes it; the header a lower-case " +
                                   "header name; the scheme a word, or empty");
   }
   const host = new URL(sealing.upstream.base_url).hostname;
   if (!SOURCE_ID.test(host)) {
-    throw new Refusal("invalid", "the url's host is at most 64 characters, as a connection's " +
-                                  "source is");
+    throw new Refusal("invalid", `the url's host is at most ${SOURCE_ID_CHARS} characters, as a ` +
+                                  "connection's source is");
   }
   const name = body["display_name"] ?? host;
   if (typeof name !== "string") {

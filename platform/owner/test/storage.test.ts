@@ -12,6 +12,7 @@ import { MIGRATIONS } from "../src/schema";
 import { refusalOf } from "../../contract/src/refusal";
 import { GC_GRACE_S, INLINE_BYTES, LOG_BYTES } from "../../contract/src/limits";
 import type { Binding } from "../../contract/src/binding";
+import { generate } from "./generation-support";
 import { MUSE, rig, dm } from "./ledger-support";
 import { drainDue, failure, laneAt, openRecord, starterSeed, TIERS, tiersAt } from "./support";
 
@@ -225,25 +226,39 @@ describe("the one storage number", () => {
   // while the newest's log is past what a restore stages, and one an open export reads. Each
   // is kept by the one list the prune reads, and so is everything it names (r-fallback-chunks).
   it.each([
-    { kept: "the fallback", log: LOG_BYTES + 1, open: false,
-      release: "UPDATE owner_backups SET staged = 0 WHERE gen = 'fedcba9876543210'" },
-    { kept: "an open export's", log: 0, open: true, release: "DELETE FROM owner_exports" },
-  ])("never collects early a chunk only $kept generation names", async ({ log, open, release }) => {
+    { kept: "the fallback", log: LOG_BYTES + 1, open: false },
+    { kept: "an open export's", log: 0, open: true },
+  ])("never collects early a chunk only $kept generation names", async ({ log, open }) => {
     const r = await rig();
     const unit = INLINE_BYTES + 1000;
     const figure = wholeFiles(unit, 1);
-    const small = r.bind(null, { control: openRecord(tiers(figure)) });
-    // The older generation began an hour ago: the files below were live then.
-    await generation(r, "0123456789abcdef", Date.now() / 1000 - 3600, Date.now() / 1000 - 3000);
+    const control = openRecord(tiers(figure));
+    const small = r.bind(null, { control });
+    const path = "/workspace/k.bin";
+    const content = (i: number) => new Uint8Array(unit).fill(i + 11);
+    const put = (i: number) => r.stub.fileWrite(small, { path, expected_etag: null,
+                                                       content: content(i) });
+    // Capture the first file before deleting it. The newer backup will never name its chunk.
+    await put(0);
+    const older = await generate(r.stub);
+    const [sha] = SEED.mine(older.lines.filter((line) => line.t === "chunk")
+      .map((line) => line["sha256"] as string));
+    expect(sha).toBeDefined();
+    const session = { ...r.session(null), control };
+    const read = async () => {
+      const page = await r.stub.ownerExport(session, { cursor: null });
+      expect(JSON.parse(page.lines[0]!)).toMatchObject({ t: "header", gen: older.gen });
+      return page.export_id;
+    };
+    const remaining = open ? await read() : null;
     if (open) {
-      await sqlIn(r.stub, "INSERT INTO owner_exports (export_id, opened_at, ends_at, gen) " +
-                          "VALUES (?, ?, ?, '0123456789abcdef')", "ab".repeat(16),
-                  Date.now() / 1000, Date.now() / 1000 + 3600);
+      const other = await read();
+      expect(await r.stub.exportEnd(small, { export_id: other })).toEqual({ ended: true });
     }
     for (let i = 0; i <= figure / unit; i++) {
-      const path = `/workspace/k${i}.bin`;
-      await r.stub.fileWrite(small, { path, expected_etag: null,
-                                      content: new Uint8Array(unit).fill(i + 11) });
+      if (i > 0) {
+        await put(i);
+      }
       await r.stub.fileRemove(small, { path, expected_etag: null, recursive: false });
       await r.stub.fileHistoryPurge(small, { path });
     }
@@ -252,17 +267,27 @@ describe("the one storage number", () => {
     await generation(r, "fedcba9876543210", now + 1, now + 2, log, 2);
     await r.stub.fileMkdir(small, { path: "/workspace/y", expected_etag: null });
     await drainDue(r.stub);
-    const garbage = (files: number) => Array.from({ length: files }, () => "garbage");
-    expect((await ownChunks(r)).map((row) => row["state"])).toEqual(garbage(figure / unit + 1));
+    const held = await ownChunks(r);
+    expect(held).toHaveLength(figure / unit + 1);
+    expect(held.every((row) => row["state"] === "garbage")).toBe(true);
     expect(await sqlIn(r.stub, "SELECT gen FROM owner_backups ORDER BY seq"))
-      .toEqual([{ gen: "0123456789abcdef" }, { gen: "fedcba9876543210" }]);
+      .toEqual([{ gen: older.gen }, { gen: "fedcba9876543210" }]);
+    if (remaining !== null) {
+      const { chunks } = await r.stub.exportChunks(session, {
+        export_id: remaining, sha256s: [sha!] });
+      expect(Buffer.from(chunks[0]!.data, "base64")).toEqual(Buffer.from(content(0)));
+      expect(await r.stub.exportEnd(small, { export_id: remaining })).toEqual({ ended: true });
+    } else {
+      await sqlIn(r.stub, "UPDATE owner_backups SET staged = 0 WHERE gen = 'fedcba9876543210'");
+    }
     // Once nothing keeps it, the prune deletes it and the oldest garbage goes early.
-    await sqlIn(r.stub, release);
     await r.stub.fileMkdir(small, { path: "/workspace/z", expected_etag: null });
     await drainDue(r.stub);
     expect(await sqlIn(r.stub, "SELECT gen FROM owner_backups"))
       .toEqual([{ gen: "fedcba9876543210" }]);
-    expect((await ownChunks(r)).map((row) => row["state"])).toEqual(garbage(figure / unit));
+    const left = await ownChunks(r);
+    expect(left).toHaveLength(figure / unit);
+    expect(left.every((row) => row["state"] === "garbage")).toBe(true);
   });
 
   it("never collects early a chunk the generation being written names, none finished yet",

@@ -77,14 +77,14 @@ export function isPrintable(value: string): boolean {
   return !NOT_PRINTABLE.test(value);
 }
 
+/** The widest `SOURCE_ID`, an engine's or a source's id. */
+export const SOURCE_ID_CHARS = 64;
 /**
  * A model source record's id, which a connection names its source by (`connections.ts`)
  * and owner policy keys a source's ceilings by (`models.sources`, `policy-document.ts`), so
  * a source's ceilings outlive any one connection of it.
  */
-export const SOURCE_ID = /^[a-z0-9][a-z0-9_.-]{0,63}$/;
-/** The widest `SOURCE_ID`, an engine's or a source's id (the contract's guard holds the two). */
-export const SOURCE_ID_CHARS = 64;
+export const SOURCE_ID = new RegExp(`^(?=.{1,${SOURCE_ID_CHARS}}$)[a-z0-9][a-z0-9_.-]*$`);
 
 /**
  * One of the owner's agents: its directory's name under `/workspace/agents/`, which its runs,
@@ -136,9 +136,12 @@ export function printable(value: unknown, max: number, what: string): string {
   return value;
 }
 
-/** A collection, row or writer name: 1 to 256 printable characters. */
+/** A collection's, a row's or a writer's name, in code points. */
+export const NAME_CHARS = 256;
+
+/** A collection, row or writer name: 1 to `NAME_CHARS` printable characters. */
 export function name(value: unknown, what: string): string {
-  return printable(value, 256, what);
+  return printable(value, NAME_CHARS, what);
 }
 
 /** An owner or caller: trimmed, 1 to `PRINCIPAL_CHARS` printable characters. */
