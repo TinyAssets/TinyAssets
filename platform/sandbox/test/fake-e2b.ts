@@ -69,6 +69,8 @@ interface Script {
   noCount: boolean;
   /** How many info calls answer 500 (E2B unreachable) before they answer again. */
   down: number;
+  /** Refuse a resumed sandbox's network update after connect succeeded. */
+  refuseNetwork: boolean;
   /** A resume of a paused sandbox answered 429, creates still taken. */
   refuseResume: boolean;
   /** A runner command whose process start envd answers 502 (the sandbox went away). */
@@ -135,7 +137,7 @@ function reset(now: number): void {
   fake.pages = [];
   fake.held = [];
   fake.script = { signin: {}, state: { live: 1, quiet: false }, others: 0, busy: 0,
-                  full: false, paced: false, pauseMode: "full", noCount: false, down: 0,
+                  full: false, paced: false, pauseMode: "full", noCount: false, down: 0, refuseNetwork: false,
                   refuseResume: false, broken: null, tampered: null,
                   protocol: (env as unknown as { RUNNER_PROTOCOL: number }).RUNNER_PROTOCOL,
                   room: null, lost: null, killLost: false, createLost: false,
@@ -334,6 +336,9 @@ async function api(request: Request, url: URL): Promise<Response> {
     return connected(box, 201);
   }
   if (action === "network" && request.method === "PUT") {
+    if (fake.script.refuseNetwork) {
+      return Response.json({ code: 500, message: "network down" }, { status: 500 });
+    }
     box.network = body;
     return new Response(null, { status: 204 });
   }

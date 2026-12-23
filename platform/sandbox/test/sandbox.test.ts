@@ -18,7 +18,7 @@
  * there, and looks at each sandbox on its own.
  */
 import {
-  createExecutionContext, env, runDurableObjectAlarm, runInDurableObject,
+  createExecutionContext, env, evictDurableObject, runDurableObjectAlarm, runInDurableObject,
 } from "cloudflare:test";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -702,6 +702,149 @@ describe("the platform's line", () => {
     expect(await stub(holder).release({ lease_id: LEASE.lease_id }))
       .toEqual({ paused: true });
     await rung(waiter);
+  });
+
+  async function rejectRings(line: ReturnType<typeof env.LINE.getByName>): Promise<void> {
+    await runInDurableObject(line, (instance) => {
+      const object = instance as unknown as { env: Record<string, unknown> };
+      object.env = { ...object.env, RING: { send: () => Promise.reject(new Error("ring down")) } };
+    });
+  }
+
+  it("gives the first owner time to act on a successful ring before retrying", async () => {
+    const line = env.LINE.getByName(crypto.randomUUID());
+    const first = owner();
+    const next = owner();
+    await line.wait(first, CEILING);
+    await line.wait(next, CEILING);
+    vi.setSystemTime(Date.now() + LEASE_TTL_S * 1000 - 1000);
+    await line.freed();
+    await rung(first);
+    await evictDurableObject(line);
+    expect(await runInDurableObject(line, (_i, state) => state.storage.getAlarm()))
+      .toBe(Date.now() + LEASE_TTL_S * 1000);
+    await line.leave(next);
+    await line.leave(first);
+  });
+
+  it.each(["freed", "unreserve", "took"] as const)(
+    "keeps the first owner's deadline when %s cannot ring it", async (event) => {
+      const line = env.LINE.getByName(crypto.randomUUID());
+      const first = owner();
+      const other = owner();
+      await line.wait(first, CEILING);
+      await line.wait(other, CEILING);
+      await line.reserve("box");
+      const alarm = () => runInDurableObject(line, (_i, state) => state.storage.getAlarm());
+      const due = await alarm();
+      expect(due).not.toBeNull();
+      vi.setSystemTime(due! - 1000);
+      await rejectRings(line);
+      const send = event === "freed" ? line.freed()
+        : event === "unreserve" ? line.unreserve("box") : line.took(other);
+      expect(await send.catch((error: Error) => error.message)).toContain("ring down");
+      await evictDurableObject(line);
+      expect(await alarm()).toBe(due);
+      await runDurableObjectAlarm(line);
+      await rung(first);
+      await line.leave(other);
+      await line.leave(first);
+    });
+
+  it.each(["stays", "rejoins"] as const)(
+    "keeps the right deadline when the next owner %s during a delayed handover",
+    async (turn) => {
+      const line = env.LINE.getByName(crypto.randomUUID());
+      const first = owner();
+      const next = owner();
+      await line.wait(first, CEILING);
+      await line.wait(next, CEILING);
+      const started = Date.now();
+      await runInDurableObject(line, (instance) => {
+        const object = instance as unknown as { env: Record<string, unknown> };
+        const send = async ({ owner }: { owner: string }) => {
+          expect(owner).toBe(next);
+          if (turn === "rejoins") {
+            await instance.leave(next);
+            await instance.wait(next, CEILING);
+          }
+          vi.setSystemTime(started + LEASE_TTL_S * 1000 - 1000);
+        };
+        object.env = { ...object.env, RING: { send } };
+      });
+      await line.leave(first);
+      await evictDurableObject(line);
+      const from = turn === "stays" ? Date.now() : started;
+      expect(await runInDurableObject(line, (_i, state) => state.storage.getAlarm()))
+        .toBe(from + LEASE_TTL_S * 1000);
+      await line.leave(next);
+    });
+
+  it.each(["leave", "took"] as const)(
+    "gives the next owner its own retry after %s even when the ring fails", async (event) => {
+      const line = env.LINE.getByName(crypto.randomUUID());
+      const first = owner();
+      const next = owner();
+      await line.wait(first, CEILING);
+      await line.wait(next, CEILING);
+      vi.setSystemTime(Date.now() + LEASE_TTL_S * 1000 - 1000);
+      await rejectRings(line);
+      expect(await line[event](first).catch((error: Error) => error.message)).toContain("ring down");
+      await evictDurableObject(line);
+      expect(await runInDurableObject(line, (_i, state) => state.storage.getAlarm()))
+        .toBe(Date.now() + LEASE_TTL_S * 1000);
+      await runDurableObjectAlarm(line);
+      await rung(next);
+      await line.leave(next);
+    });
+
+  it("leaves a fresh wait intact when the prior owner's notification returns", async () => {
+    const line = env.LINE.getByName(crypto.randomUUID());
+    const first = owner();
+    await line.wait(first, CEILING);
+    await runInDurableObject(line, instance => {
+      const object = instance as unknown as { env: Record<string, unknown> };
+      const send = async () => {
+        await instance.leave(first);
+        await instance.wait(first, CEILING);
+      };
+      object.env = { ...object.env, RING: { send } };
+    });
+    await line.took(first);
+    await evictDurableObject(line);
+    expect((await line.turn("nobody")).turn).toBe(false);
+    await line.leave(first);
+  });
+
+  it("keeps a retry for the displaced owner if its own ring fails", async () => {
+    const line = env.LINE.getByName(crypto.randomUUID());
+    const first = owner();
+    const next = owner();
+    await line.wait(first, CEILING);
+    await line.wait(next, CEILING);
+    await rejectRings(line);
+    expect(await line.took(first).catch((error: Error) => error.message)).toContain("ring down");
+    await evictDurableObject(line);
+    expect((await line.turn(next)).turn).toBe(true);
+    await line.leave(next);
+    expect((await line.turn("nobody")).turn).toBe(false);
+    await runDurableObjectAlarm(line);
+    await rung(first);
+    await line.leave(first);
+  });
+
+  it("keeps the next wake when the ring queue rejects an alarm notification", async () => {
+    const line = env.LINE.getByName(crypto.randomUUID());
+    const first = owner();
+    await line.wait(first, CEILING);
+    await rejectRings(line);
+    await expect(runDurableObjectAlarm(line)).rejects.toThrow("ring down");
+    expect(await runInDurableObject(line, (_i, state) => state.storage.getAlarm()))
+      .toBeGreaterThan(Date.now());
+    await evictDurableObject(line);
+    await runDurableObjectAlarm(line);
+    await rung(first);
+    await line.leave(first);
   });
 
   it("rings the first in line again, backing off, while no free is seen", async () => {
@@ -2195,6 +2338,28 @@ describe("a sign-in", () => {
              ...over };
   }
 
+  it("wakes both waiting runs when a separate sign-in takes the first turn then fails",
+     async () => {
+    const first = owner();
+    const next = owner();
+    await e2b("/script", { full: true });
+    const wait = { started: false, code: "sandbox_waiting" };
+    for (const who of [first, next]) {
+      expect(await stub(who).start(start(ON_KEY))).toEqual(wait);
+    }
+    await e2b("/script", { full: false, down: 1 });
+    const { got } = await faulted(() => stub(first).signin(signin() as never));
+    expect(got).toBe("sandbox_start_failed");
+    expect(await turn(next)).toBe(true);
+    // Drive admission from the queue deliveries alone, without retrying the sign-in.
+    const rings = await polled(seen, state => state.rings.length >= 2);
+    expect(rings.rings.map(r => r.owner).sort()).toEqual([first, next].sort());
+    for (const ring of rings.rings) {
+      expect(await stub(ring.owner).start(start(ON_KEY))).toEqual({ started: true });
+    }
+    expect((await seen()).sandboxes).toHaveLength(2);
+  });
+
   it("starts the record's login in the authority's sandbox, the hosts it hands let out",
      async () => {
     const who = owner();
@@ -2490,6 +2655,25 @@ describe("a live lease's network re-applied", () => {
     expect(String(await stub(who).network(reapply()).then(() => null, (error: unknown) => error)))
       .toMatch(/the egress generation it was made under/);
     expect((await networkOf()).generation).toBeNull();
+  });
+
+  it("applies a pending restriction before a resumed start waits on the line", async () => {
+    const who = owner();
+    await stub(who).start(start(ON_KEY));
+    await e2b("/pause", { id: (await seen()).sandboxes[0]!.id });
+    expect(await stub(who).network(reapply())).toEqual({ state: "at_resume" });
+    await env.SLOTS_GATE.arm({ method: "took", hold: "before" });
+    const joined = stub(who).start(start({ ...ON_KEY, run: `run_${hex(32, "2")}`,
+                                           tokens: null, network: null }));
+    try {
+      expect(await polled(() => env.SLOTS_GATE.held(), held => held.length > 0)).toHaveLength(1);
+      const network = await networkOf();
+      expect(network.generation).toBe(2);
+      expect(network.allowOut).not.toContain("github.com");
+    } finally {
+      await env.SLOTS_GATE.release();
+      await joined;
+    }
   });
 
   it("keeps it for a paused sandbox, applied as the sandbox resumes", async () => {

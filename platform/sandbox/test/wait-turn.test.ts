@@ -55,10 +55,10 @@ async function pair() {
 
 const waiting = { started: false, code: "sandbox_waiting" };
 
-it.each(["create", "resume"])("passes the turn on a confirmed %s despite a later fault",
+it.each(["create", "resume", "network failure"])("passes the turn even when setup fails (%s)",
   async (action) => {
     const { head, next } = await pair();
-    if (action === "resume") {
+    if (action !== "create") {
       await fake("script", { state: { live: 0, quiet: true } });
       const prior = login(1);
       expect(await head.signin(prior)).toEqual({ started: true });
@@ -69,10 +69,12 @@ it.each(["create", "resume"])("passes the turn on a confirmed %s despite a later
     await fake("script", { others: 2 });
     expect(await head.signin(ask)).toEqual(waiting);
     expect(await next.signin(other)).toEqual(waiting);
-    await fake("script", { others: 0, ...action === "create" ? { down: 1 } : { broken: "prepare" } });
+    const fault = action === "create" ? { down: 1 }
+      : action === "resume" ? { broken: "prepare" } : { refuseNetwork: true };
+    await fake("script", { others: 0, ...fault });
     expect(await head.signin(ask).catch(error => refusalOf(error)?.code)).toBe("sandbox_start_failed");
     expect(await boxes()).toMatchObject([{ state: "running" }]);
-    await fake("script", { broken: null });
+    await fake("script", { broken: null, refuseNetwork: false });
     expect(await next.signin(other)).toEqual({ started: true });
     expect(await head.signin(ask)).toEqual({ started: true });
     expect(await boxes()).toHaveLength(2);
