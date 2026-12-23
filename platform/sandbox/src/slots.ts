@@ -138,9 +138,9 @@ export class SandboxSlots extends DurableObject<SandboxEnv> implements SlotLine 
     migrate(ctx.storage, SLOTS_MIGRATIONS, LOCK);
   }
 
-  #head(): { owner: string; misses: number } | null {
-    return this.#sql.exec<{ owner: string; misses: number }>(
-      "SELECT owner, misses FROM waiting ORDER BY seq LIMIT 1").toArray()[0] ?? null;
+  #head(): { owner: string; seq: number; misses: number } | null {
+    return this.#sql.exec<{ owner: string; seq: number; misses: number }>(
+      "SELECT owner, seq, misses FROM waiting ORDER BY seq LIMIT 1").toArray()[0] ?? null;
   }
 
   async turn(owner: string): Promise<{ turn: boolean; reserved: number }> {
@@ -156,7 +156,7 @@ export class SandboxSlots extends DurableObject<SandboxEnv> implements SlotLine 
   async unreserve(sandboxId: string): Promise<void> {
     if (this.#sql.exec("DELETE FROM held WHERE sandbox_id = ? RETURNING sandbox_id", sandboxId)
       .toArray().length > 0) {
-      await this.#ring();
+      await this.#ring("pending");
     }
   }
 
@@ -172,9 +172,10 @@ export class SandboxSlots extends DurableObject<SandboxEnv> implements SlotLine 
   }
 
   async took(owner: string): Promise<void> {
+    const wasHead = this.#head()?.owner === owner;
     if (this.#sql.exec("DELETE FROM waiting WHERE owner = ? RETURNING owner", owner)
       .toArray().length > 0) {
-      await this.#ring();
+      await this.#ring(wasHead ? "replace" : "pending");
     }
   }
 
@@ -182,12 +183,12 @@ export class SandboxSlots extends DurableObject<SandboxEnv> implements SlotLine 
     const wasHead = this.#head()?.owner === owner;
     this.#sql.exec("DELETE FROM waiting WHERE owner = ?", owner);
     if (wasHead) {
-      await this.#ring();
+      await this.#ring("replace");
     }
   }
 
   async freed(): Promise<void> {
-    await this.#ring();
+    await this.#ring("pending");
   }
 
   async read(reading: Reading): Promise<void> {
@@ -222,17 +223,28 @@ export class SandboxSlots extends DurableObject<SandboxEnv> implements SlotLine 
     }
   }
 
-  async #ring(): Promise<void> {
+  /**
+   * A consumed alarm or a change of head needs a new alarm even if the send fails.
+   * A pending alarm for this head moves only after success, giving it time to act.
+   */
+  async #ring(alarm: "pending" | "replace"): Promise<void> {
+    if (alarm === "replace") {
+      await this.#arm();
+    }
     const head = this.#head();
     if (head !== null) {
       await this.env.RING.send({ owner: head.owner });
+      await this.#arm(head.seq);
     }
-    await this.#arm();
   }
 
   /** The first in line rung again after its back-off; no one waiting, no alarm. */
-  async #arm(): Promise<void> {
+  async #arm(notifiedSeq?: number): Promise<void> {
     const head = this.#head();
+    // A send can finish after the owner has left and even joined again.
+    if (notifiedSeq !== undefined && head?.seq !== notifiedSeq) {
+      return;
+    }
     if (head === null) {
       await this.ctx.storage.deleteAlarm();
       return;
@@ -247,6 +259,6 @@ export class SandboxSlots extends DurableObject<SandboxEnv> implements SlotLine 
   override async alarm(): Promise<void> {
     this.#sql.exec("UPDATE waiting SET misses = misses + 1 WHERE owner = (SELECT owner FROM " +
                      "waiting ORDER BY seq LIMIT 1)");
-    await this.#ring();
+    await this.#ring("replace");
   }
 }
