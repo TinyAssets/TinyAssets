@@ -138,9 +138,9 @@ export class SandboxSlots extends DurableObject<SandboxEnv> implements SlotLine 
     migrate(ctx.storage, SLOTS_MIGRATIONS, LOCK);
   }
 
-  #head(): { owner: string; misses: number } | null {
-    return this.#sql.exec<{ owner: string; misses: number }>(
-      "SELECT owner, misses FROM waiting ORDER BY seq LIMIT 1").toArray()[0] ?? null;
+  #head(): { owner: string; seq: number; misses: number } | null {
+    return this.#sql.exec<{ owner: string; seq: number; misses: number }>(
+      "SELECT owner, seq, misses FROM waiting ORDER BY seq LIMIT 1").toArray()[0] ?? null;
   }
 
   async turn(owner: string): Promise<{ turn: boolean; reserved: number }> {
@@ -234,15 +234,17 @@ export class SandboxSlots extends DurableObject<SandboxEnv> implements SlotLine 
     const head = this.#head();
     if (head !== null) {
       await this.env.RING.send({ owner: head.owner });
-    }
-    if (alarm === "pending") {
-      await this.#arm();
+      await this.#arm(head.seq);
     }
   }
 
   /** The first in line rung again after its back-off; no one waiting, no alarm. */
-  async #arm(): Promise<void> {
+  async #arm(notifiedSeq?: number): Promise<void> {
     const head = this.#head();
+    // A send can finish after the owner has left and even joined again.
+    if (notifiedSeq !== undefined && head?.seq !== notifiedSeq) {
+      return;
+    }
     if (head === null) {
       await this.ctx.storage.deleteAlarm();
       return;

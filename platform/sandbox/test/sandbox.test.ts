@@ -751,6 +751,35 @@ describe("the platform's line", () => {
       await line.leave(first);
     });
 
+  it.each(["stays", "rejoins"] as const)(
+    "keeps the right deadline when the next owner %s during a delayed handover",
+    async (turn) => {
+      const line = env.LINE.getByName(crypto.randomUUID());
+      const first = owner();
+      const next = owner();
+      await line.wait(first, CEILING);
+      await line.wait(next, CEILING);
+      const started = Date.now();
+      await runInDurableObject(line, (instance) => {
+        const object = instance as unknown as { env: Record<string, unknown> };
+        const send = async ({ owner }: { owner: string }) => {
+          expect(owner).toBe(next);
+          if (turn === "rejoins") {
+            await instance.leave(next);
+            await instance.wait(next, CEILING);
+          }
+          vi.setSystemTime(started + LEASE_TTL_S * 1000 - 1000);
+        };
+        object.env = { ...object.env, RING: { send } };
+      });
+      await line.leave(first);
+      await evictDurableObject(line);
+      const from = turn === "stays" ? Date.now() : started;
+      expect(await runInDurableObject(line, (_i, state) => state.storage.getAlarm()))
+        .toBe(from + LEASE_TTL_S * 1000);
+      await line.leave(next);
+    });
+
   it.each(["leave", "took"] as const)(
     "gives the next owner its own retry after %s even when the ring fails", async (event) => {
       const line = env.LINE.getByName(crypto.randomUUID());

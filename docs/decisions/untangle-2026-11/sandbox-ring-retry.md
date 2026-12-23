@@ -14,6 +14,12 @@ owner needs time to act. Two notifications before readmission can clear
 the wait and then remove that owner from the line. The caller still sees
 a rejected send and the wake survives eviction.
 
+Count the interval from a successful send even on handover. A slow send
+can use most of the alarm set before it. The existing sequence identifies
+the turn across the await. If the owner left and rejoined, a late success
+cannot postpone that new turn. This does not deduplicate queued messages
+or guarantee delivery before an alarm already due.
+
 - [ ] Recheck registration deadlines on codex/wait-queue-wake-deadline
   after #6106. A new wait can separately postpone an existing head.
   Preserve changes to the runtime ceiling and the sandbox clock guard.
