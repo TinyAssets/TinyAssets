@@ -119,6 +119,8 @@ export interface SlotLine {
    * unrung.
    */
   wait(owner: string, ceilingS: number): Promise<void>;
+  /** A start took a slot but still needs a retry behind the other waiters. */
+  retry(owner: string, ceilingS: number): Promise<void>;
   /** `owner`'s start got its sandbox: it leaves the line, and the next is rung. */
   took(owner: string): Promise<void>;
   /** `owner` waits no more (no run of its waits, or it is erased); the next is rung. */
@@ -171,6 +173,25 @@ export class SandboxSlots extends DurableObject<SandboxEnv> implements SlotLine 
     await this.#arm();
   }
 
+  async retry(owner: string, ceilingS: number): Promise<void> {
+    const head = this.#head();
+    if (head?.owner !== owner) {
+      // No prior registration, or another waiter already has the turn.
+      return this.wait(owner, ceilingS);
+    }
+    this.#sql.exec("DELETE FROM waiting WHERE seq = ?", head.seq);
+    // Register and arm before notifying anyone. Do not ring the retry itself.
+    await this.wait(owner, ceilingS);
+    if (this.#head()?.owner !== owner) {
+      try {
+        await this.#ring("pending");
+      } catch (error) {
+        // Both turns are durable. A failed hint to the peer must not refuse this wait.
+        console.error("the next sandbox turn awaits its alarm", error);
+      }
+    }
+  }
+
   async took(owner: string): Promise<void> {
     // The line tracks owners, not jobs. A different start (even a sign-in) may have
     // consumed this turn. Wake the owner's remaining runs before retiring its only retry.
@@ -185,13 +206,9 @@ export class SandboxSlots extends DurableObject<SandboxEnv> implements SlotLine 
       // Pass the turn even on failure. Keep the failed wake behind the other waiters,
       // with the ordinary alarm as its retry. Never move a later registration.
       if (this.#head()?.seq === row.seq) {
-        this.#sql.exec("UPDATE waiting SET seq = (SELECT next_seq FROM line), misses = 0 " +
-                       "WHERE seq = ?", row.seq);
-        this.#sql.exec("UPDATE line SET next_seq = next_seq + 1");
-        await this.#arm();
-        if (this.#head()?.owner !== owner) {
-          await this.#ring("pending");
-        }
+        const { ceiling_s } = this.#sql.exec<{ ceiling_s: number }>(
+          "SELECT ceiling_s FROM line").one();
+        await this.retry(owner, ceiling_s);
       }
       throw error;
     }

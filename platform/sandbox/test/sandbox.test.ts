@@ -674,6 +674,35 @@ describe("the platform's line", () => {
     expect(await turn("nobody")).toBe(true);
   });
 
+  it("keeps the retry behind its peer when a status read returns 503 after creation",
+     async () => {
+    const first = owner();
+    const next = owner();
+    const wait = { started: false, code: "sandbox_waiting" };
+    await e2b("/script", { full: true });
+    for (const who of [first, next]) {
+      expect(await stub(who).start(start(ON_KEY))).toEqual(wait);
+    }
+    // On retry the owner has cleared its hold. A ring to it now would see no
+    // waiting runs. Deliver the resulting cleanup after the new wait was saved.
+    await e2b("/script", { full: false, busyInfo: true });
+    expect(await stub(first).start(start(ON_KEY))).toEqual(wait);
+    await rung(next);
+    const before = (await seen()).rings.filter(r => r.owner === first || r.owner === next);
+    for (const ring of before) {
+      if (ring.owner === first) {
+        await stub(first).unwait();
+      }
+    }
+    expect(await turn(next)).toBe(true);
+    expect(await stub(next).start(start(ON_KEY))).toEqual({ started: true });
+    expect(await turn("nobody")).toBe(false);
+    expect(before.map(r => r.owner)).toEqual([next]);
+    await rung(first);
+    expect(await stub(first).start(start(ON_KEY))).toEqual({ started: true });
+    expect((await seen()).sandboxes).toHaveLength(2);
+  });
+
   it("starts, its sandbox prepared, though the line refuses its leave after the create",
      async () => {
     await e2b("/script", { full: true, signin: { "claude-code": 0 } });
@@ -813,6 +842,23 @@ describe("the platform's line", () => {
     await line.took(first);
     await evictDurableObject(line);
     expect((await line.turn("nobody")).turn).toBe(false);
+    await line.leave(first);
+  });
+
+  it("retains both turns when the retry cannot notify the peer", async () => {
+    const line = env.LINE.getByName(crypto.randomUUID());
+    const first = owner();
+    const next = owner();
+    await line.wait(first, CEILING);
+    await line.wait(next, CEILING);
+    await rejectRings(line);
+    await line.retry(first, CEILING);
+    await evictDurableObject(line);
+    expect((await line.turn(next)).turn).toBe(true);
+    await runDurableObjectAlarm(line);
+    await rung(next);
+    await line.leave(next);
+    await rung(first);
     await line.leave(first);
   });
 
@@ -2352,9 +2398,11 @@ describe("a sign-in", () => {
     expect(got).toBe("sandbox_start_failed");
     expect(await turn(next)).toBe(true);
     // Drive admission from the queue deliveries alone, without retrying the sign-in.
-    const rings = await polled(seen, state => state.rings.length >= 2);
-    expect(rings.rings.map(r => r.owner).sort()).toEqual([first, next].sort());
-    for (const ring of rings.rings) {
+    await rung(next);
+    await rung(first);
+    const rings = (await seen()).rings.filter(r => r.owner === first || r.owner === next);
+    expect(rings.map(r => r.owner).sort()).toEqual([first, next].sort());
+    for (const ring of rings) {
       expect(await stub(ring.owner).start(start(ON_KEY))).toEqual({ started: true });
     }
     expect((await seen()).sandboxes).toHaveLength(2);

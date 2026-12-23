@@ -69,6 +69,8 @@ interface Script {
   noCount: boolean;
   /** How many info calls answer 500 (E2B unreachable) before they answer again. */
   down: number;
+  /** Answer the next status read after allocation with capacity unavailable. */
+  busyInfo: boolean;
   /** Refuse a resumed sandbox's network update after connect succeeded. */
   refuseNetwork: boolean;
   /** A resume of a paused sandbox answered 429, creates still taken. */
@@ -137,7 +139,7 @@ function reset(now: number): void {
   fake.pages = [];
   fake.held = [];
   fake.script = { signin: {}, state: { live: 1, quiet: false }, others: 0, busy: 0,
-                  full: false, paced: false, pauseMode: "full", noCount: false, down: 0, refuseNetwork: false,
+                  full: false, paced: false, pauseMode: "full", noCount: false, down: 0, busyInfo: false, refuseNetwork: false,
                   refuseResume: false, broken: null, tampered: null,
                   protocol: (env as unknown as { RUNNER_PROTOCOL: number }).RUNNER_PROTOCOL,
                   room: null, lost: null, killLost: false, createLost: false,
@@ -293,6 +295,10 @@ async function api(request: Request, url: URL): Promise<Response> {
     return Response.json({ code: 404, message: "no sandbox" }, { status: 404 });
   }
   if (request.method === "GET" && action === undefined) {
+    if (fake.script.busyInfo) {
+      fake.script.busyInfo = false;
+      return Response.json({ code: 503, message: "busy" }, { status: 503 });
+    }
     if (fake.script.down > 0) {
       fake.script.down -= 1;
       return Response.json({ code: 500, message: "down" }, { status: 500 });

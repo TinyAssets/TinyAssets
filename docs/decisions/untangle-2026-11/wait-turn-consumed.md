@@ -16,6 +16,13 @@ then ring the next owner. If the first send fails, move its retry behind
 the other waiters and arm the new head using the alarm rules from #6106.
 A reply for an old sequence cannot retire a fresh registration.
 
+Finish the handoff when setup has a result. If the same start needs another
+turn (for example a 503 reading its new sandbox), rotate the wait behind
+its peers and arm the alarm before notifying the next owner. Do not send
+the retrying owner a notification before it can record its own hold.
+Otherwise a delayed cleanup can discard that registration. A failed
+notification to the peer leaves the alarm responsible for both turns.
+
 This covers waits already recorded at the owner. A ring racing a wait
 reply, delivery lost after enqueue and unconfirmed provider allocations
 remain separate recovery questions.
