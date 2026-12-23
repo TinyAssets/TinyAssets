@@ -711,6 +711,22 @@ describe("the platform's line", () => {
     });
   }
 
+  it("gives the first owner time to act on a successful ring before retrying", async () => {
+    const line = env.LINE.getByName(crypto.randomUUID());
+    const first = owner();
+    const next = owner();
+    await line.wait(first, CEILING);
+    await line.wait(next, CEILING);
+    vi.setSystemTime(Date.now() + LEASE_TTL_S * 1000 - 1000);
+    await line.freed();
+    await rung(first);
+    await evictDurableObject(line);
+    expect(await runInDurableObject(line, (_i, state) => state.storage.getAlarm()))
+      .toBe(Date.now() + LEASE_TTL_S * 1000);
+    await line.leave(next);
+    await line.leave(first);
+  });
+
   it.each(["freed", "unreserve", "took"] as const)(
     "keeps the first owner's deadline when %s cannot ring it", async (event) => {
       const line = env.LINE.getByName(crypto.randomUUID());

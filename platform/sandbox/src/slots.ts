@@ -156,7 +156,7 @@ export class SandboxSlots extends DurableObject<SandboxEnv> implements SlotLine 
   async unreserve(sandboxId: string): Promise<void> {
     if (this.#sql.exec("DELETE FROM held WHERE sandbox_id = ? RETURNING sandbox_id", sandboxId)
       .toArray().length > 0) {
-      await this.#ring();
+      await this.#ring("pending");
     }
   }
 
@@ -175,10 +175,7 @@ export class SandboxSlots extends DurableObject<SandboxEnv> implements SlotLine 
     const wasHead = this.#head()?.owner === owner;
     if (this.#sql.exec("DELETE FROM waiting WHERE owner = ? RETURNING owner", owner)
       .toArray().length > 0) {
-      if (wasHead) {
-        await this.#arm();
-      }
-      await this.#ring();
+      await this.#ring(wasHead ? "replace" : "pending");
     }
   }
 
@@ -186,13 +183,12 @@ export class SandboxSlots extends DurableObject<SandboxEnv> implements SlotLine 
     const wasHead = this.#head()?.owner === owner;
     this.#sql.exec("DELETE FROM waiting WHERE owner = ?", owner);
     if (wasHead) {
-      await this.#arm();
-      await this.#ring();
+      await this.#ring("replace");
     }
   }
 
   async freed(): Promise<void> {
-    await this.#ring();
+    await this.#ring("pending");
   }
 
   async read(reading: Reading): Promise<void> {
@@ -227,11 +223,20 @@ export class SandboxSlots extends DurableObject<SandboxEnv> implements SlotLine 
     }
   }
 
-  /** A notification alone never moves the first owner's pending deadline. */
-  async #ring(): Promise<void> {
+  /**
+   * A consumed alarm or a change of head needs a new alarm even if the send fails.
+   * A pending alarm for this head moves only after success, giving it time to act.
+   */
+  async #ring(alarm: "pending" | "replace"): Promise<void> {
+    if (alarm === "replace") {
+      await this.#arm();
+    }
     const head = this.#head();
     if (head !== null) {
       await this.env.RING.send({ owner: head.owner });
+    }
+    if (alarm === "pending") {
+      await this.#arm();
     }
   }
 
@@ -252,7 +257,6 @@ export class SandboxSlots extends DurableObject<SandboxEnv> implements SlotLine 
   override async alarm(): Promise<void> {
     this.#sql.exec("UPDATE waiting SET misses = misses + 1 WHERE owner = (SELECT owner FROM " +
                      "waiting ORDER BY seq LIMIT 1)");
-    await this.#arm();
-    await this.#ring();
+    await this.#ring("replace");
   }
 }

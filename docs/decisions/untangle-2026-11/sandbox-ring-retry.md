@@ -5,11 +5,14 @@ rejects the notification before the line sets another alarm, the waiting owner
 depends on redelivery of the failed event.
 
 Schedule the next alarm before sending when delivery consumed the alarm
-or the first owner changed. Read the head again after scheduling. A free
-slot, returned reservation or later owner taking a turn leaves the same
-first owner's alarm in place. With a second remaining, resetting that
-alarm gave a failed notification another full minute. The caller still
-sees the failure. The pending wake survives eviction.
+or the first owner changed. Read the head again after scheduling.
+
+When the same owner still has a pending alarm, keep it through a rejected
+send and restart the interval after a successful one, as on main. A failure
+one second before expiry must not cost another minute. After success the
+owner needs time to act. Two notifications before readmission can clear
+the wait and then remove that owner from the line. The caller still sees
+a rejected send and the wake survives eviction.
 
 - [ ] Recheck registration deadlines on codex/wait-queue-wake-deadline
   after #6106. A new wait can separately postpone an existing head.
