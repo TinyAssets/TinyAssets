@@ -14,3 +14,11 @@ The 24 waiting drafts and 153 unchanged diffs across 164 main updates
 motivated finishing existing reviews before starting more work. Keep
 heads stable for queue integration. Track release obligations in the
 existing tasks and commitments, and evidence on each PR.
+
+Only auto-enroll-merge.yml arms a ready PR. Direct enrollment skips the
+live ruleset comparison and the retry cap for that head. Follow-up reviews
+need the full timeline even when the connector supplies the API responses.
+
+- [ ] live: At the approved site release, update the developers page
+  (`WebSite/site-react/app/developers/page.tsx`) to describe independent
+  review without requiring a second model family.

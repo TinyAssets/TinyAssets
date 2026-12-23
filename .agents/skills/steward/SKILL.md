@@ -55,9 +55,11 @@ Beyond `docs/reference/executable-gates.md`:
 
 Open a draft via REST at first push. After the done-check and applicable
 draft checks, the coordinator dispatches via peer-agents. On clean
-APPROVE the authorized coordinator marks ready, verifies auto-enrollment or
-enables auto-merge using the queue's method. Respect manual holds. Watch
-ready-only checks and queue integration, then verify the merge on main.
+APPROVE the authorized coordinator marks the approved head ready and
+checks that auto-enroll-merge.yml enrolled it. Leave enrollment to that
+workflow. Investigate refusals and respect manual holds, ruleset checks
+and the retry cap for this head. Watch ready-only checks and queue
+integration, then verify the merge on main.
 Use PR state and CI links as evidence. Report changes, elapsed phases
 (`scripts/pr_times.py`), blockers and next action without duplicate logs.
 
