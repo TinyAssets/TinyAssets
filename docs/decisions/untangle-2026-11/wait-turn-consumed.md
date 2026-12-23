@@ -16,12 +16,17 @@ then ring the next owner. If the first send fails, move its retry behind
 the other waiters and arm the new head using the alarm rules from #6106.
 A reply for an old sequence cannot retire a fresh registration.
 
-Finish the handoff when setup has a result. If the same start needs another
-turn (for example a 503 reading its new sandbox), rotate the wait behind
-its peers and arm the alarm before notifying the next owner. Do not send
-the retrying owner a notification before it can record its own hold.
-Otherwise a delayed cleanup can discard that registration. A failed
-notification to the peer leaves the alarm responsible for both turns.
+Finish the handoff when setup has a result. If the provider is busy after
+allocation (for example a 503 reading the new sandbox), move the retry
+behind its peers and use the line's normal back-off. Send no immediate
+hint. Even a hint to the peer can come straight back when that peer has
+only a failed sign-in. Both owners could then leave before the run
+records its wait. A free slot can still ring the new head.
+
+That alarm can now be the only wake for both turns. Another registration
+must not move it later. Keep the earlier deadline across new arrivals
+and duplicates, shorten it if the runtime ceiling falls, and start a new
+interval on a change of head, a consumed alarm or a successful ring.
 
 This covers waits already recorded at the owner. A ring racing a wait
 reply, delivery lost after enqueue and unconfirmed provider allocations
