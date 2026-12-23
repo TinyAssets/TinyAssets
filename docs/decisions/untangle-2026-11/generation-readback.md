@@ -1,14 +1,13 @@
 # Generation readback as built (2026-12-19)
 
-The Owner test reader treated a notice and the latest start time as proof of
-a replacement. After a log overflow it could return an older backup's ID,
-lines and cutoff as the failed attempt's result.
+The Owner test reader could return another backup's ID, lines and cutoff
+after log overflow. Picking the latest start could select an older backup.
+Following the active writer during cleanup could select the next nightly one.
 
-Follow the writer after each write unit. A migration can begin a replacement
-and lose it to overflow in one pass. Keep its last observed ID even when the
-writer disappears, and use the backup lane's deadline for subsequent cleanup.
+Keep the ID returned by forExport. It replaces a stale writer in that same
+unit. Allow due cleanup to run without changing which result the test reads.
 
-The overflow test compares the result with the ID held during the write, on
-the first attempt, after a completed backup and after a migration restart.
-The existing migration and lost-part tests cover a successful replacement and
-cleanup. Production behavior is unchanged.
+The overflow test compares the result with the ID held during the write
+on the first attempt, after a completed backup, after a migration restart
+and when the next nightly backup finishes during cleanup. Production code
+and the export format are unchanged.

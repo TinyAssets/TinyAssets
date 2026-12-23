@@ -161,10 +161,9 @@ export function generate(stub: DurableObjectStub<OwnerDO>, harness: Harness = {}
     Promise<Generated> {
   return runInDurableObject(stub, async (_instance: OwnerDO, state) => {
     const { gate, files } = storesOn(state);
-    const told = () => state.storage.sql.exec<{ seq: number }>(
+    const before = state.storage.sql.exec<{ seq: number }>(
       `SELECT coalesce(max(seq), 0) AS seq FROM owner_notices WHERE ${MANIFEST_NOTICES}`)
       .one().seq;
-    const before = told();
     // The owner's digest at each E a pass fixes: right after the unit that read the base's
     // last page (its answer names `last`, E), before anything else writes. Only there, so
     // the harness costs one digest a pass, never one a unit.
@@ -209,9 +208,6 @@ export function generate(stub: DurableObjectStub<OwnerDO>, harness: Harness = {}
     let units = 100_000;
     const quiet = async <T>(unit: () => T): Promise<T> => {
       const value = await gate.quiet(unit);
-      // A migration can start and lose a replacement writer in a single pass.
-      // Observe its ID while it still exists, before the next outside call.
-      gen = stores.backups.writing() ?? gen;
       note(value);
       await harness.afterUnit?.({ files, gate, stores, n: ++units });
       return value;
@@ -229,7 +225,9 @@ export function generate(stub: DurableObjectStub<OwnerDO>, harness: Harness = {}
       await gate.write(() => gate.storage.sql.exec(
         "UPDATE owner_backups SET changed_at = ? WHERE changed_at IS NULL", Date.now() / 1000));
     }
-    let gen = await gate.quiet(() => lane().forExport(Date.now() / 1000));
+    // forExport replaces an obsolete writer in this unit. Cleanup can start a
+    // different nightly backup, which must never supply this attempt's result.
+    const gen = await gate.quiet(() => lane().forExport(Date.now() / 1000));
     for (let pass = 0; pass < 40; pass++) {
       const backups = lane();
       const now = Date.now() / 1000;
