@@ -10,6 +10,8 @@ import sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+from queue_attempts import is_capped
+
 QUIET = timedelta(hours=2)
 
 
@@ -24,8 +26,7 @@ def _draft(pr):
             and pr["head"]["repo"] is not None
             and pr["head"]["repo"]["full_name"] == pr["base"]["repo"]["full_name"]
             and "<!-- steward-disable -->" not in (pr["body"] or "")
-            and not re.search(r"(?im)^#+[ \t]+(?:review[ \t]+)?hold\b", pr["body"] or "")
-            and all(label["name"] != "queue-handoff" for label in pr["labels"]))
+            and not re.search(r"(?im)^#+[ \t]+(?:review[ \t]+)?hold\b", pr["body"] or ""))
 
 
 def offer(pr, session, now):
@@ -46,6 +47,9 @@ def won(before, pr, session, timeline, now):
     if (not _draft(pr) or len(comments) != len({c["id"] for c in comments})
             or len(comments) != pr["comments"] or before["number"] != pr["number"]
             or any(before["head"][k] != pr["head"][k] for k in ("ref", "sha"))):
+        return False
+    if is_capped(pr["head"]["sha"], {label["name"] for label in pr["labels"]},
+                 [c["body"] for c in comments]):
         return False
     # Anchor the contest to the snapshot, not the moving expiry. A runner-up
     # must never become owner when the first claimant times out.

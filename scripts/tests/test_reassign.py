@@ -25,8 +25,7 @@ class Transfer(unittest.TestCase):
                        dict(head=dict(PR["head"], repo={"full_name": "fork/name"})),
                        dict(base=dict(PR["base"], ref="other")),
                        dict(body="## Review hold\nAwait coordinator"),
-                       dict(body="first\n<!-- steward-disable -->"),
-                       dict(labels=[dict(name="queue-handoff")])):
+                       dict(body="first\n<!-- steward-disable -->")):
             with self.subTest(change=change):
                 self.assertIsNone(offer(dict(PR, **change), "s", NOW))
 
@@ -65,3 +64,17 @@ class Transfer(unittest.TestCase):
         second = dict(event="commented", id=11, body=offer(PR, "other", NOW), created_at=later, updated_at=later)
         self.assertFalse(won(PR, dict(PR, comments=2), "other", [first, second],
                              NOW + timedelta(hours=2)))
+
+    def test_only_the_current_head_record_and_label_cap_a_transfer(self):
+        labeled = dict(PR, labels=[dict(name="queue-handoff")])
+        ticket = offer(labeled, "s", NOW)
+        self.assertIsNotNone(ticket)
+        claim = dict(event="commented", id=10, body=ticket, created_at=NOW.isoformat(),
+                     updated_at=NOW.isoformat())
+        for sha, labels, wins in (("f" * 40, labeled["labels"], True),
+                                  (SHA, [], True), (SHA, labeled["labels"], False)):
+            with self.subTest(sha=sha, labels=labels):
+                record = dict(event="commented", id=8, body=f"<!-- queue-handoff:{sha} -->",
+                              created_at=PR["updated_at"], updated_at=PR["updated_at"])
+                self.assertEqual(won(labeled, dict(PR, labels=labels, comments=2),
+                                     "s", [record, claim], NOW), wins)
