@@ -53,7 +53,8 @@ Map, why: `docs/architecture.md`, `docs/decisions/`.
     Every path honours the owner's limits.
 16. At start and before dispatch, read main's untangle, steward and peer-agents
     skills under `.agents/skills/`. Follow their work limits and review rules.
-    Either subscription can supply both builder and fresh independent reviewer.
+    Any AI family can supply builder and fresh independent reviewer.
+    Apply steward transfers on every coordinator pass.
 17. A known fix lands on discovery, in the PR at hand or its own, never as a
     note. A process change counts only once merged (a skill, gate or doc),
     with its retro-check: the built, planned or open work it would have

@@ -10,6 +10,10 @@ a separate reviewer reviews each head by `REVIEW.md` and never fixes, and
 what it marks Important is what you must not add. Run the untangle skill as
 its "How this project uses it" says.
 
+Before editing or pushing, verify your live claim and current head under
+main's `docs/decisions/untangle-2026-11/stale-work.md`. This applies equally
+to returning builders and successors, whatever the AI family.
+
 ## Setup
 
 - Your own git worktree from `origin/<branch>`, or a new branch off
