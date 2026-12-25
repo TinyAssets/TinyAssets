@@ -1,14 +1,14 @@
 """Read the ordered cutover checklist. This inventory grants no release authority."""
 
 import argparse
-from collections import Counter
+from difflib import unified_diff
 from pathlib import Path
 
-from commitments import PLAN, TABLE, rows
+from commitments import PLAN, TABLE, is_owed, rows
 from review_checks import owed_items
 
 
-def sections(plan: str) -> dict[str, list[tuple[int, str]]]:
+def boundaries(plan: str) -> tuple[int, int, int, int]:
     lines = plan.splitlines()
 
     def boundary(prefix: str) -> int:
@@ -24,6 +24,11 @@ def sections(plan: str) -> dict[str, list[tuple[int, str]]]:
     if not window < start < handoff < hold:
         raise ValueError("cutover headings out of order")
 
+    return window, start, handoff, hold
+
+
+def sections(plan: str) -> dict[str, list[tuple[int, str]]]:
+    window, start, handoff, hold = boundaries(plan)
     groups: dict[str, list[tuple[int, str]]] = {
         "§10 through step 9": [], "Window (§9 and steps 10–15)": [], "Earlier references": [],
     }
@@ -41,17 +46,13 @@ def sections(plan: str) -> dict[str, list[tuple[int, str]]]:
 
 
 def changes(before: str, after: str) -> str:
-    """A rewording appears on both sides. Disappearance alone proves no completion."""
-    previous, current = sections(before), sections(after)
-    output = ["Plan changes (+ added, - no longer open here, verify both against the diff)"]
-    for title, items in current.items():
-        old = Counter(body for _, body in previous[title])
-        new = Counter(body for _, body in items)
-        if old != new:
-            output.append(title)
-            output.extend(f"+ {body}" for body in (new - old).elements())
-            output.extend(f"- {body}" for body in (old - new).elements())
-    return "\n".join(output)
+    """Show the whole pre-hold diff, including prerequisites without checkboxes."""
+    def scope(plan: str) -> list[str]:
+        *_, hold = boundaries(plan)
+        return plan.splitlines()[:hold - 1]
+
+    diff = unified_diff(scope(before), scope(after), "approved", "current", n=0, lineterm="")
+    return "\n".join(["Plan changes through step 15 (verify removals and completions)", *diff])
 
 
 def report(plan: str, table: str) -> str:
@@ -66,11 +67,10 @@ def report(plan: str, table: str) -> str:
         raise ValueError("missing commitments")
     output.append("Owed commitments (may overlap the plan)")
     for name, _, _, state in commitments:
-        if state.startswith("owed:"):
+        if is_owed(state):
             output.append(f"{name} — {state}")
-        elif state not in ("proven", "proven-by-test-only"):
-            raise ValueError(f"unknown commitment state for {name}")
-    output.append("Also run python3 scripts/review_checks.py --owed and python3 scripts/commitments.py.")
+    output.append("Before opening the window, also run python3 scripts/review_checks.py --owed "
+                  "and python3 scripts/commitments.py.")
     return "\n".join(output)
 
 

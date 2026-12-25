@@ -48,11 +48,18 @@ class BacklogTest(unittest.TestCase):
             with self.subTest(table=table), self.assertRaises(ValueError):
                 report(PLAN, table)
 
+    def test_nested_window_requirement_under_an_unchanged_checkbox(self):
+        now = PLAN.replace("rehearsal", "rehearsal\n  - Run a second restore rehearsal")
+        diff = changes(PLAN, now.replace("later", "after hold"))
+        self.assertIn("+  - Run a second restore rehearsal", diff)
+        self.assertNotIn("after hold", diff)
+
     def test_no_growth_hidden_by_a_completion(self):
         now = PLAN.replace("- [ ] recovery", "- [x] recovery\n- [ ] new gate")
         diff = changes(PLAN, now)
-        self.assertIn("+ new gate", diff)
-        self.assertIn("- recovery", diff)
+        self.assertIn("+- [ ] new gate", diff)
+        self.assertIn("-- [ ] recovery", diff)
+        self.assertIn("+- [x] recovery", diff)
         self.assertNotIn("later", diff)
         self.assertNotIn("rehearsal", diff)
 
