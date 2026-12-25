@@ -34,8 +34,11 @@ HARD CONSTRAINTS ON HOW YOU WORK:
 - Do NOT run the full suite; CI does. A builder runs at most the one test
   file needed; a reviewer runs none of the head's code.
 - Budget ~10 minutes, reading the diff and the cited files; a reviewer ~25.
-- If this brief shares files with another open PR, or the direction it
-  assumes has changed, say so and stop rather than working around it.
+- Stop on changed direction or head, incomplete evidence or a competing
+  claim for this work. Read-only review may share files with other PRs.
+  Check dependencies and flag conflicts. Serialize overlapping edits in
+  untangle order. The earliest live claim owns the work. Never edit
+  another session's branch.
 ```
 
 Respect untangle limits. Each CLI peer has its own output and worktree.
