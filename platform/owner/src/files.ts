@@ -3051,16 +3051,16 @@ export class Files {
   }
 
   /**
-   * In a unit, once a restore has loaded the rows (`restore.ts`): the version allocator past
-   * every version they name, so none is given again, and the change feed's floor there, so
-   * every reader's cursor is behind it and reads again whole. And each chunk's holds let go:
-   * what held one at E (an open upload, a stage) is never exported, so nothing holds it now,
-   * and one no content names goes to garbage (`file_chunks_released`), as its holder's end
-   * would have let it go.
+   * After restore, reserve every version in the loaded rows and make readers below the
+   * resulting floor rescan. The allocator rejects even an update to its current value.
+   * Open uploads and stages are not exported. Release their chunk holds so
+   * file_chunks_released can collect any chunk no restored content references.
    */
   restored(): void {
-    this.#sql.exec("UPDATE file_space SET seq = max(seq, coalesce((SELECT max(version) FROM " +
-                     "file_entries), 0), coalesce((SELECT max(version) FROM file_history), 0))");
+    this.#sql.exec("UPDATE file_space SET seq = latest FROM (SELECT max(" +
+                   "coalesce((SELECT max(version) FROM file_entries), 0), " +
+                   "coalesce((SELECT max(version) FROM file_history), 0)) AS latest) " +
+                   "WHERE latest > seq");
     this.#sql.exec("UPDATE file_space SET feed_floor = max(feed_floor, seq)");
     this.#sql.exec("UPDATE file_chunks SET holds = 0 WHERE holds > 0");
   }

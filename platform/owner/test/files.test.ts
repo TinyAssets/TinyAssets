@@ -20,8 +20,8 @@ import { FILE_DEFAULTS } from "../../contract/src/file-defaults";
 import { apiKeyOrigin } from "../../contract/src/binding";
 import { MUSE, rig, type Rig } from "./ledger-support";
 import {
-  counted, failure, fileCounters, inFiles, laneAt, ownerObject, passEnd, setFiles, starterSeed,
-  storesOn, text,
+  admitted, counted, failure, fileCounters, inFiles, laneAt, OPEN_RECORD, ownerObject, passEnd,
+  setFiles, starterSeed, storesOn, text,
 } from "./support";
 
 const W = "/workspace";
@@ -101,6 +101,21 @@ describe("a file write", () => {
     expect(history.changes.map((c) => [c.op, c.kind])).toEqual(
       [["write", "file"], ["delete", null], ["write", "file"], ["write", "file"]]);
     expect(new Set(history.changes.map((c) => c.version)).size).toBe(4);
+  });
+
+  it("accepts a write after restore finalizes an empty file history", async () => {
+    const owner = `owner-${crypto.randomUUID()}`;
+    const stub = await admitted(owner);
+    const feed = await inFiles(stub, (files, unit) => unit(() => {
+      files.restored();
+      return files.changes(0, 1);
+    }));
+    expect(feed).toEqual({ changes: [], cursor: 0, reset: false });
+    const binding = { owner, caller: owner, origin: null, control: OPEN_RECORD };
+    const path = `${W}/first.txt`;
+    const made = entryOf(await stub.fileWrite(binding, { path, expected_etag: null, content: "ok" }));
+    expect(made.version).toBeGreaterThan(feed.cursor);
+    expect(new TextDecoder().decode((await stub.fileRead(binding, { path })).inline)).toBe("ok");
   });
 
   it("keeps the seq rising in the store itself", async () => {
