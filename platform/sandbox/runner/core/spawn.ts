@@ -5,7 +5,7 @@
  */
 import { type ChildProcess, spawn, type SpawnOptions } from "node:child_process";
 
-import { HEARTBEAT_MS } from "../../../contract/src/limits";
+import { HEARTBEAT_MS } from "../../../contract/src/lease";
 
 /** The exit of a CLI killed (by `spawnBounded`'s stop or its bound): SIGTERM's. */
 export const KILLED_BY_TERM = 128 + 15;

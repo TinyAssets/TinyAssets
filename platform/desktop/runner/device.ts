@@ -46,7 +46,7 @@ import {
 import { DEVICE_HEADER, RUN_HEADER } from "../../contract/src/egress.ts";
 import { QUIT_FRAME } from "../../contract/src/run-events.ts";
 import { ORIGIN } from "../../contract/src/identity.ts";
-import { HEARTBEAT_MS } from "../../contract/src/limits.ts";
+import { HEARTBEAT_MS } from "../../contract/src/lease.ts";
 import type { StartDoc } from "../../sandbox/runner/protocol.ts";
 import { Forwarder } from "../../sandbox/runner/core/forwarder.ts";
 import { installEngine, type Progress, putBack } from "../../sandbox/runner/core/install.ts";

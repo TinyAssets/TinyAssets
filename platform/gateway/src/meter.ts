@@ -135,7 +135,6 @@ export async function learnMeter(catalog: Catalog, upstream: Upstream, row: Upst
   }
   const url = new URL(sent.url);
   const segments = url.pathname.split(MODEL_MARK);
-  // The model is named once: in the path, or in the body.
   const inPath = segments.length - 1;
   const output = pathsOf(body, TOKENS_MARK);
   const named = pathsOf(body, MODEL_MARK);

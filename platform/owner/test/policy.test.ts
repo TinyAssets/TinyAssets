@@ -255,7 +255,6 @@ describe("an owner write", () => {
         rule("spend", true, ["mcp:stripe:create_payment_link"]),
         rule("money.move", true, ["mcp:bank-1:transfer.send", "mcp:*:*"]),
         rule("people.message", true, ["mcp:gmail:send_*"]),
-        // A matcher of any width (`limits-literals-rest-2.md`): one past any name never matches.
         rule("spend", false, [`mcp:${"s".repeat(65)}:${"t".repeat(129)}`]),
         // One agent's runs alone: an agent's id, its directory's name.
         { act: "workspace.files", do: "never", agent: "main" },

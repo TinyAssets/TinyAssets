@@ -166,6 +166,11 @@ const DAY_S = 86_400;
  */
 export const RESTORABLE_LIFE_S = GC_GRACE_S - DAY_S;
 
+/** Recover the whole milliseconds of a capture clock stored as fractional seconds. */
+function captureMs(seconds: number): number {
+  return Math.round(seconds * 1000);
+}
+
 /** The day `at` (seconds) falls in, UTC, as `YYYYMMDD`. */
 export function manifestDay(at: number): string {
   return new Date(at * 1000).toISOString().slice(0, 10).replaceAll("-", "");
@@ -574,7 +579,7 @@ export class Backups {
       return { kind: "segment", a, b, sha256 };
     }
     return row.state === "done" && at === segments.length
-      ? { kind: "end", line: endLine(row.ended_at! * 1000, row.e!) }
+      ? { kind: "end", line: endLine(captureMs(row.ended_at!), row.e!) }
       : row.state === "done" ? null : { kind: "pending" };
   }
 
@@ -642,7 +647,7 @@ export class Backups {
       // Nothing new begins once the pass has ended: tonight's generation is the next pass's.
       if (writing === undefined && due !== null && now >= due && !currentAt(newest, now)
           && !until.passed()) {
-        const gen = await this.#write(() => this.#open(now));
+        const gen = await this.#write(() => this.#open(clock()));
         writing = this.#rows().find((row) => row.gen === gen);
       }
       if (writing !== undefined && !await this.#carry(writing, until)) {
@@ -955,7 +960,7 @@ export class Backups {
     const page = await this.#write(() => {
       const read = readPage(this.#sql, decodeCursor(cursor),
                             { schema: MIGRATIONS.length, owner: this.#parts.owner(),
-                              at: clockMs(), gen: at.gen, s: at.s },
+                              at: captureMs(at.started_at), gen: at.gen, s: at.s },
                             Number.MAX_SAFE_INTEGER, GENERATION_SIZES.page);
       return { read, last: read.next === null ? log.state().last : null, at: clockMs() };
     });

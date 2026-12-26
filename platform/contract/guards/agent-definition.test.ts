@@ -170,7 +170,6 @@ describe("hooks.json", () => {
     expect(Object.keys(read.hooks)).toEqual(Object.keys(HOOK_EVENTS));
     expect(agentHooks(JSON.stringify({ hooks: {} })).hooks.pre_tool).toEqual([]);
     const most = { run: ["x"], timeout_s: CUT_MOST_S };
-    // A matcher of any width: one wider than any name an engine gives only never matches.
     const wide = { match: { tools: [`mcp:${"s".repeat(200)}:${"t".repeat(300)}*`] }, run: ["x"] };
     expect(agentHooks(JSON.stringify({ hooks: { pre_tool: [wide] } })).hooks.pre_tool)
       .toEqual([wide]);

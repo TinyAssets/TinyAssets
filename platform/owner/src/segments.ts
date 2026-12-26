@@ -675,17 +675,18 @@ export function parseRecord(bytes: Uint8Array): ParsedRow[] {
       throw new Error("a segment's record is not export rows");
     }
     at = end + 1;
-    if (parsed.raw === undefined) {
-      rows.push([parsed.table, parsed.row as Record<string, unknown>]);
+    const row = parsed.row as Record<string, unknown>;
+    const length = parsed.raw_bytes;
+    if (parsed.raw === undefined && length === undefined) {
+      rows.push([parsed.table, row]);
       continue;
     }
-    const length = parsed.raw_bytes;
-    if (parsed.raw !== "body" || typeof length !== "number" || !Number.isSafeInteger(length)
+    if (parsed.raw !== "body" || row["body"] !== null
+        || typeof length !== "number" || !Number.isSafeInteger(length)
         || length < 0 || at + length >= bytes.byteLength || bytes[at + length] !== 0x0a) {
       throw new Error("a segment's raw body is not as its line says");
     }
-    rows.push([parsed.table, parsed.row as Record<string, unknown>,
-               [bytes.subarray(at, at + length)]]);
+    rows.push([parsed.table, row, [bytes.subarray(at, at + length)]]);
     at += length + 1;
   }
   return rows;

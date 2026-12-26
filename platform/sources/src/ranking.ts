@@ -17,6 +17,7 @@
  * holds.
  */
 import { keyed } from "../../contract/src/checks";
+import { globMatcher } from "../../contract/src/glob";
 import { Refusal } from "../../contract/src/refusal";
 import { isPrintable, SOURCE_ID } from "../../contract/src/text";
 
@@ -37,29 +38,10 @@ export interface Ranking {
 /**
  * A model pattern as a test of a model id: `*` is any run of characters, nothing else
  * special, matched whole against the id and against its part after the last `/`, with no
- * backtracking (`model-pattern-match.md`).
+ * backtracking (`globMatcher`, `model-pattern-match.md`).
  */
 export function matcher(pattern: string): (id: string) => boolean {
-  const [head, ...parts] = pattern.split("*") as [string, ...string[]];
-  const tail = parts.pop();
-  const whole = (id: string): boolean => {
-    if (tail === undefined) {
-      return id === head;
-    }
-    const end = id.length - tail.length;
-    if (end < head.length || !id.startsWith(head) || !id.endsWith(tail)) {
-      return false;
-    }
-    let at = head.length;
-    for (const part of parts) {
-      const found = id.indexOf(part, at);
-      if (found === -1 || found + part.length > end) {
-        return false;
-      }
-      at = found + part.length;
-    }
-    return true;
-  };
+  const whole = globMatcher(pattern, null);
   return (id) => whole(id) || whole(id.slice(id.lastIndexOf("/") + 1));
 }
 

@@ -35,9 +35,10 @@ What the widths' code and its callers held, each under the fix that removes it:
   unchecked, so where main resumed by the id held before, it now resumes by (or, where its
   resume goes through `core/engine.ts` `resumePaths`, refuses) the wider one. Either way the
   owner refuses the run `session_id_refused`, so it fails loudly (reviews 6150, 6150a).
-- Left, and owed below: an E2B sandbox's id (`sandbox_live.sandbox_id`, 128) and a model's 256
-  (`MODEL_NAME`), both in files the rest's line names; the owner-bound guard's terms, which
-  spell widths as figures.
+- Left, and owed below then: an E2B sandbox's id (`sandbox_live.sandbox_id`, 128) and a model's 256
+  (`MODEL_NAME`), both in files the rest's line named then (#6163 owes them anew by file on
+  `limits-literals.md`'s split lines); the owner-bound guard's terms, which spell widths as
+  figures.
 
 The diff adds no shim, alias, copy, one-caller parameter, test-only hook or special case: it
 removes four copies, two surplus caps and one special case.
@@ -94,7 +95,7 @@ What decided each width, read at that commit:
    four makes, a conversation's, a schedule's, a native agent's, a receipt's, an outside
    client's agent and a vendor's limit's). `AGENT_ID` is built from it, as `(?=[A-Za-z0-9])`
    then 1 to the width, the same language as before with no figure of its own, and its refusal
-   names it. Its file is on the rest's line too; the frozen bound is this line's mechanism.
+   names it. Its file was on the rest's line too; the frozen bound is this line's mechanism.
 6. **A notice's type's 64: removed.** No caller gives a type, so the cut refused nothing a user
    does and could only make one type into another. A type past its column now fails loudly
    (tested first: before, it was cut and kept). The 64 stays in `SHARED`, the column's alone.
@@ -102,10 +103,12 @@ What decided each width, read at that commit:
    one past the column fails loudly (`files-lease.test.ts`, tested first: before, a `Refusal`).
    Its 128 stays in `SHARED`.
 8. **An E2B sandbox's id's 128 and a model's 256: owed** to `untangle/limits-literals-rest`
-   (below). Each code twin sits in files that line names and its builder is reworking
+   (below). Each code twin sat in files that line named then and its builder was reworking
    (`doors/src/e2b-hooks.ts` `ID`, `owner/src/sandbox-time.ts`' copy, `contract/src/gateway.ts`
    `MODEL_NAME`), and the E2B `ID` also bounds an event's and an execution's id, which no
-   column keeps: which of those a fact forces is research of its own, not a rename.
+   column keeps: which of those a fact forces is research of its own, not a rename. (#6163
+   owes them anew by file: the `ID` on the doors' line, its copy on the owner's, the 256 on
+   the rest's.)
 9. **`LITERALS` drops this branch.** Its one line is ticked, so the limits guard would fail it
    as stale; the guard's exit test's fixture names `untangle/limits-literals-rest` instead.
 
@@ -151,13 +154,8 @@ on the built tree, restored after:
   id, kept by no column); and a model's 256, `runs.model`, `model_reservations.model`,
   `egress_reservations.served` and `connection_records.model` (`contract/src/gateway.ts`
   `MODEL_NAME`).~~ The model's 256 done: `limits.ts` `MODEL_NAME_CHARS`, `SPELLED` at its
-  seven places (`limits-literals-rest-2.md`, #6171). The E2B id's 128 owed anew below.
-- [ ] `untangle/limits-literals-doors` (#6166): an E2B sandbox's id's 128,
-  `sandbox_live.sandbox_id` (`doors/src/e2b-hooks.ts` `ID`, which also bounds an event's and an
-  execution's id, kept by no column), a frozen bound in the contract's limits module,
-  `SANDBOX_ID_CHARS`, held by the frozen-bounds guard (`SPELLED`, out of `SHARED`); the owner's
-  sandbox-time copy takes the same name in untangle/limits-literals-owner (#6173), which lands
-  after #6166.
+  seven places (`limits-literals-rest-2.md`, #6171). The E2B id's 128 stays on the doors' and
+  owner's split lines in `limits-literals.md` (#6166 and #6173).
 - [ ] `untangle/owner-bound-widths`: the owner-bound guard's terms read each width a frozen
   bound names from it (an agent's, a session id's, a grant id's, a connection's name), each
   figure's column named, so a migration that changes a bound moves its cost.

@@ -25,14 +25,13 @@ Each claim about our code read at main 4fc1107c6; each outside fact cited under 
     name (the Anthropic API's 64 characters, reported in Claude Code's issues as
     `tools.N.custom.name: String should have at most 64 characters`), so a 64-character
     server name already fails there with any tool, and a short one passes;
-  - a matcher's part is a pattern, not a name: one wider than any name never matches, a
-    rule of the owner's own document (`POLICY` file, the agent's `hooks.json`), whose files
-    the tier's storage bounds;
-  - nor do the widths bound a match's cost: `toolPatterns` turns each `*` into `.*` and the
-    engine and our dispatcher (`sandbox/runner/core/hooks.ts`) match with a backtracking
-    `RegExp`. Measured (Node 22, this host): `mcp__` and `*a` repeated 6 times, then `b__.*`,
+  - a pattern can match a shorter name because each `*` can match an empty string. The
+    tier's storage bounds the file holding the pattern (`POLICY` or the agent's `hooks.json`);
+  - before #6176, the widths did not bound a match's cost. `toolPatterns` turned each `*`
+    into `.*` and the engine and dispatcher (`sandbox/runner/core/hooks.ts`) matched with a
+    backtracking `RegExp`. In Node 22, `mcp__` and `*a` repeated 6 times, then `b__.*`,
     against a 60-character name took 636 ms, and 8 times (16 characters, far inside the 64)
-    36 s. The cost is a match's, owed below, not the widths'.
+    36 s. #6176 replaced that matcher.
   So no fact forces either width (Fact 15): both go. `agent-definition.test.ts`'s "a name past
   64 characters" refused is that test's copy of the width, and becomes a name of any width
   taken.
@@ -230,12 +229,13 @@ compared only the four split in 94dc56768 (`HOST`, `DOTTED`, `RESUME_SEGMENT`,
 
 ## Owed
 
-- [ ] `untangle/tool-matcher-linear`: an owner's tool matcher (`contract/src/acts.ts`
+- [x] ~~`untangle/tool-matcher-linear`: an owner's tool matcher (`contract/src/acts.ts`
   `toolPatterns`) matched in linear time, as `model-pattern-match.md` made a model pattern's:
   each `*` a backtracking `.*` today, in the engine's hook matcher, the runner's dispatcher
   and the owner's `owner/src/actions.ts` `decideTool`, which compiles each `actTools` pattern
   into a `RegExp` on every hook decide inside the owner's Durable Object: 8 stars against a
-  60-character name took 36 s (research above), CPU the owner's object spends.
+  60-character name took 36 s (research above), CPU the owner's object spends.~~
+  Done in #6176.
 - [ ] `untangle/owner-bound-widths` (#6168): the owner-bound guard
   (`owner/guards/owner-bound.test.ts`) counts an outside agent's row and an agent card's ref
   at its true width, the most the binder hands, not 64 bytes: #6168 lands after this PR and

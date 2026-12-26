@@ -250,6 +250,29 @@ async function source(): Promise<{ o: Owner; gen: Generated; ns: string; rows: s
 }
 
 describe("a restore", () => {
+  it("leaves a lost owner empty when recording the restore fails, so begin can retry", async () => {
+    const o = await owner();
+    const gen = await generate(o.stub);
+    const [space] = await sqlIn(o.stub, "SELECT ns FROM file_space");
+    const asked = { namespace: space!["ns"] as string, gen: gen.gen };
+    const stub = await lose(o);
+    const binding = platform(o.name);
+    await sqlIn(stub, "CREATE TRIGGER fail_restore_begin BEFORE INSERT ON owner_restore " +
+                      "BEGIN SELECT RAISE(ABORT, 'restore record interrupted'); END");
+    const error = await runInDurableObject(stub, (instance: OwnerDO) =>
+      instance.restoreBegin(binding, asked).then(() => null, (err: unknown) => String(err)));
+    expect(error).toContain("restore record interrupted");
+    await sqlIn(stub, "DROP TRIGGER fail_restore_begin");
+    expect(await sqlIn(stub, "SELECT ns IS NULL AS empty, data_key IS NULL AS unkeyed " +
+                             "FROM file_space")).toEqual([{ empty: 1, unkeyed: 1 }]);
+    expect(await sqlIn(stub, "SELECT step FROM owner_restore")).toEqual([]);
+    const begin = () => stub.restoreBegin(binding, asked);
+    expect(await begin()).toEqual({ step: "index", done: false });
+    expect(await begin()).toEqual({ step: "index", done: false });
+    expect(await sqlIn(stub, "SELECT ns, gen, step FROM owner_restore"))
+      .toEqual([{ ns: asked.namespace, gen: gen.gen, step: "index" }]);
+  });
+
   it("reads a production-shaped owner back into its own object, every table and counter as " +
      "at E, every chunk read back, nothing put to R2 and no row in an answer", async () => {
     const { o, gen, ns, rows, counters, usage } = await source();
@@ -328,6 +351,24 @@ describe("a restore", () => {
     expect(await sqlIn(stub, "SELECT detail FROM owner_notices WHERE type = 'sync_unnamed'"))
       .toEqual([{ detail: "Your sandbox: files or folders in it have names that are not " +
                           "UTF-8." }]);
+  });
+
+  it("lets go of a chunk an open upload held at E, which no restored row holds", async () => {
+    const o = await owner();
+    await shaped(o);
+    const bytes = filled(INLINE_BYTES + 10, 5);
+    const sha256 = sha256Hex(bytes);
+    const { intent_id } = await o.stub.fileUploadBegin(o.bind(), {
+      size: bytes.length, chunks: [sha256] }) as unknown as { intent_id: string };
+    await o.stub.fileUploadChunks(o.bind(), { intent_id, chunks: [{ sha256, bytes }] });
+    const held = "SELECT state, holds FROM file_chunks WHERE sha256 = ?";
+    expect(await sqlIn(o.stub, held, sha256)).toEqual([{ state: "uploading", holds: 1 }]);
+    const gen = await generate(o.stub);
+    const [space] = await sqlIn(o.stub, "SELECT ns FROM file_space");
+    const stub = await lose(o);
+    await stub.restoreBegin(platform(o.name), { namespace: space!["ns"] as string, gen: gen.gen });
+    expect((await stepped(stub, o.name)).at(-1)).toMatchObject({ step: "done" });
+    expect(await sqlIn(stub, held, sha256)).toEqual([{ state: "garbage", holds: 0 }]);
   });
 
   it("loads a run live at E with a lease held by no one, which the runs lane settles lost once " +

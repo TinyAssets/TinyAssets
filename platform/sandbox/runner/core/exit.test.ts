@@ -1,6 +1,7 @@
 /**
  * How a command ends (`exit.ts`): with the code it chose, once its writes are done or have
- * failed, never Node's own exit 1 for an `'error'` no one heard.
+ * failed, never Node's own exit 1 for an `'error'` no one heard. The ci kit and the memory
+ * legs end by it too (`ci-exit-drained.md`), and are held to it by the exits guard alone.
  */
 import { spawn } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -36,6 +37,15 @@ afterAll(() => {
 });
 
 describe("a command's end", () => {
+  it("comes once its whole answer and log are through their pipes", async () => {
+    const run = spawn(process.execPath, [entry], { stdio: ["ignore", "pipe", "pipe"] });
+    const read = { stdout: 0, stderr: 0 };
+    run.stdout.on("data", (chunk: Buffer) => { read.stdout += chunk.length; });
+    run.stderr.on("data", (chunk: Buffer) => { read.stderr += chunk.length; });
+    const code = await new Promise((done) => run.on("close", done));
+    expect([code, read.stdout, read.stderr]).toEqual([3, 1 << 20, 1 << 20]);
+  });
+
   it("exits with its own failing code when both its readers are gone mid-answer", async () => {
     const run = spawn(process.execPath, [entry], { stdio: ["ignore", "pipe", "pipe"] });
     // Both writes wait on their readers; both readers go, so both writes fail.

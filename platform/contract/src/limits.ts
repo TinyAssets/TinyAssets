@@ -2,7 +2,7 @@
  * The size and time limits more than one Worker holds a request to: each written once, here,
  * and read by every side (the owner's object, the doors, the gateway, the files Worker, the
  * sandbox Worker and the runner). Each is a technical ceiling with its reason beside it
- * (`limits-audit.md`).
+ * (`limits-audit.md`). The lease's life and heartbeat are `lease.ts`'s.
  *
  * And, in their own section below, the bounds the owner's frozen migrations spell
  * (`owner/src/schema.ts`): frozen with that SQL text.
@@ -44,13 +44,6 @@ export const MAX_SYNC_OPS = 1000;
 export const MAX_LIST = 1000;
 /** An upload intent's id: this many random bytes, as hex. */
 export const INTENT_ID_BYTES = 16;
-/** A sandbox lease's life without a renewal; a run's heartbeat lapses as soon. */
-export const LEASE_TTL_S = 60;
-/**
- * A runner's heartbeat: the lease's renewal cadence, a post at least every 20 s (the runner's
- * `Poster`), well inside the lease's TTL.
- */
-export const HEARTBEAT_MS = 20_000;
 /**
  * A sync door's body: two chunks' base64 (the files plane's most a call,
  * `BATCH_BYTES`), or the object's read of them, with room for the request's own fields.
@@ -283,6 +276,13 @@ export const GRANT_ID_CHARS = 128;
  * (`owner/src/outbox.ts`), a name the owner gives.
  */
 export const PRINCIPAL_CHARS = 512;
+/**
+ * A request an owner's act posts to another owner's door, as JSON, in UTF-8 bytes
+ * (`owner/src/outbox.ts` `post`): a package's next page at its widest (`packages.ts`), its
+ * name (`AGENT_ID_CHARS`), its cursor (a path of `MAX_PATH_BYTES`, each byte at JSON's widest
+ * escape, six), its offset and state, and their names, 24,830 in all.
+ */
+export const POST_REQUEST_BYTES = 25_000;
 /** The longest path an egress request names, as its row keeps it: visible ASCII. */
 export const EGRESS_PATH_MAX = 2048;
 /** An API key's name, in code points (`owner/src/keys.ts`; the doors say the same). */

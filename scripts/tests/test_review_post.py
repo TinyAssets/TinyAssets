@@ -484,3 +484,42 @@ def test_an_abbreviated_flag_is_an_error(writers, flag, capsys):
                get=get, post=get)
     assert stop.value.code == 2
     assert f"unrecognized arguments: {flag}" in capsys.readouterr().err
+
+
+def _connected(**updates):
+    packet = dict(repo=REPO, pr=PR, commit=HEAD, pull={
+        "number": PR, "head_repo_full_name": REPO, "head_sha": HEAD, "base": "main",
+        "state": "open", "changed_files": 1, "user": {"login": WRITER}},
+        reviews=[], threads=[], comments=[{"user": {"login": WRITER}}],
+        permissions={WRITER: "write"}, patches=[{"filename": "a.py", "patch": PATCH}],
+        spec={"verdict": "APPROVE", "summary": "Read the caller."})
+    packet["pull"].update(updates.pop("detail", {}))
+    packet.update(updates)
+    return rp.connected_review(**packet)
+
+
+def test_connected_reviewer_uses_the_same_poster_and_commit():
+    assert _connected() == {"repo_full_name": REPO, "pr_number": PR, "commit_id": HEAD,
+                            "action": "COMMENT", "review": "APPROVE\n\nRead the caller.\n",
+                            "file_comments": []}
+    issue = {"path": "a.py", "line": 2, "severity": "Important", "text": "Lost update."}
+    with pytest.raises(rp.Refused):
+        _connected(spec={"verdict": "APPROVE", "findings": [issue]})
+    block = _connected(spec={"verdict": "BLOCK", "findings": [issue]})
+    assert block["review"].startswith("BLOCK\n")
+    assert block["file_comments"][0]["line"] == 2
+
+
+@pytest.mark.parametrize("change", [
+    {"detail": {"head_sha": OLD}}, {"detail": {"number": PR + 1}},
+    {"detail": {"head_repo_full_name": "fork/r"}}, {"detail": {"base": "other"}},
+    {"detail": {"state": "closed"}}, {"permissions": {WRITER: "read"}},
+    {"permissions": {}}, {"comments": [{"user": {"login": OUTSIDER}}]},
+    {"reviews": [{}]}, {"threads": [{}]}, {"comments": [{"review": "COMMENTED"}]},
+    {"reviews": None}, {"comments": [{"user": {"login": WRITER}, "path": "a.py"}]},
+    {"patches": []}, {"patches": [{"filename": "a.py"}]},
+    {"detail": {"changed_files": 2}, "patches": [{"filename": "a.py", "patch": PATCH}] * 2},
+])
+def test_connected_reviewer_refuses_unverified_or_prior_history(change):
+    with pytest.raises(rp.Refused):
+        _connected(**change)
