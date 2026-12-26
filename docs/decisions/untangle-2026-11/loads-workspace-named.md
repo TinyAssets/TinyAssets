@@ -127,22 +127,22 @@ its own step, and replaced (decision 2).
    the caller's keys and the root: the exits guard and the dry run `""`, the model-calls and
    release-signing guards and the walk `"platform"`, the layer table `""`.
 2. **`pathOf` resolves by TypeScript's own resolver**, the tool that typechecks this tree,
-   with `platform/tsconfig.json`'s options, `allowJs`, and each workspace's package name
-   mapped to its folder (`paths`, `resolving`), over a host whose files are the caller's
-   `has` and each folder's `package.json` on disk (as the bundler reads it). Extensions, a
-   `.js` written for `.ts`, a folder's `main` or `types`, then its index, and `.`/`..` as
-   folders, are all its rules, none of ours: `landing`, `FOLDER`, the extension tries and
-   `workspaceNamed`'s landing are gone. What names a path is one test each: `isRelative`
-   (`/^\.\.?(?:\/|$)/`, which `packagesOf`, the reference filter and the closure walk's
-   `pathImports` read too) or `isWorkspaceNamed`; any other is a package. A workspace with
-   `exports` fails (`packageNames`, the pure part of `workspacePackages`, so a fixture
-   `package.json` checks it), since `paths` would not read it. A path that names a file `has` holds, or a Worker's build output (`isBuilt`,
-   decision 4), lands first on that very file, whatever its extension, before the resolver
-   (reviews 6184f, 6184g, 6184h), as Node and a bundler load it and as main's `landing`
+   with `platform/tsconfig.json`'s options, `allowJs`, and each workspace's package name mapped
+   to its folder (`paths`, `resolving`), over a host whose files are the caller's `has` and each
+   folder's `package.json` on disk (as the bundler reads it). Extensions, a `.js` written for
+   `.ts`, a folder's `main` or `types`, then its index, and `.`/`..` as folders, are all its
+   rules, none of ours: `landing`, `FOLDER`, the extension tries and `workspaceNamed`'s landing
+   are gone. What names a path is one test each: `isRelative` (`/^\.\.?(?:\/|$)/`, which
+   `packagesOf`, the reference filter and the closure walk's `pathImports` read too) or
+   `isWorkspaceNamed`; any other is a package. A workspace with `exports` fails (`packageNames`,
+   the pure part of `workspacePackages`, so a fixture `package.json` checks it), since `paths`
+   would not read it. A path that names a file `has` holds, or a Worker's build output
+   (`isBuilt`, decision 4), lands first on that very file, whatever its extension, before the
+   resolver (reviews 6184f, 6184g, 6184h), as Node and a bundler load it and as main's `landing`
    tried the path itself first, so a declaration beside it (`x.d.mts`, `x.wasm.d.ts`) never
-   wins; one that names no file (`./x.js` for `x.ts`, `./x.config` for `x.config.ts`) goes
-   on to the resolver. No reader of wrangler's module rules: the exact path covers every
-   extension they bundle.
+   wins; one that names no file (`./x.js` for `x.ts`, `./x.config` for `x.config.ts`) goes on to
+   the resolver. No reader of wrangler's module rules: the exact path covers every extension
+   they bundle.
 3. **A path that lands on no file is refused by every reader but the closure walk's
    relative loads (owed) and the ban, which bans files** (review 6184g). `pathOf` returns
    undefined for it: the edge check reports `<from> imports <specifier>, which lands on no
