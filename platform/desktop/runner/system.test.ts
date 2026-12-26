@@ -15,9 +15,9 @@ import { DEVICE_OSES, helperFingerprintFile } from "../../contract/src/device.ts
 import { carried, runnerPath } from "../install/env.ts";
 import {
   accountOf, aclWrite, APP_BUNDLE_ID, clientRequirement, DAEMON_LABEL, DEVICE_OS,
-  entitlementsPlist, helperDaemon, helperUnit, rootEnv, RUNTIME_ENTITLEMENTS, runtimeOpen,
+  helperDaemon, helperUnit, rootEnv, RUNTIME_ENTITLEMENTS, runtimeOpen,
   SERVICE, SERVICE_TOOL, serviceDaemon, serviceTool, signedPieces, sipHeld, SYSTEMS,
-  teamRequirement,
+  teamRequirement, truePlist,
 } from "../install/system.ts";
 
 let dir = "";
@@ -150,7 +150,7 @@ describe("macOS's checks, as they read what the system says", () => {
      "signed with", () => {
     const hardened = "Executable=/x/runtime/node\nIdentifier=node\nFormat=Mach-O thin (arm64)\n" +
       "CodeDirectory v=20500 size=99 flags=0x10002(adhoc,runtime) hashes=1+7 location=embedded\n";
-    const signed = entitlementsPlist(RUNTIME_ENTITLEMENTS);
+    const signed = truePlist(RUNTIME_ENTITLEMENTS);
     expect(runtimeOpen(hardened, signed)).toBeNull();
     // Node's own release as it comes: a debugger may attach, and code may be loaded into it.
     const official = signed.replace("</dict>",

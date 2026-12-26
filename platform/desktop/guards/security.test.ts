@@ -4,10 +4,12 @@
  * so no change weakens it unnoticed. What a running window does is the end-to-end test's
  * (`test/app.e2e.mjs`: no Node, no new window, no permission, no navigation); this holds what
  * that test cannot see: the switches that would turn a protection off, and the page's ways to
- * make markup from text; and that a packaged app takes no command-line argument of a caller's,
- * switch or other, nor Node's inspector or a start as Node (`app/arguments.ts`, the fuses in
- * `build/mac.mjs`), which the package check sees refused on a Mac (`test/packaged.mjs`
- * `launch`, `as-node-off`).
+ * make markup from text; and that a packaged app, started as the app, takes no command-line
+ * argument of a caller's, switch or other, nor Node's inspector or a start as Node
+ * (`app/arguments.ts`, the fuses in `build/mac.mjs`). The package check sees these refused on a
+ * Mac, and a start of the app's binary by anything but launchd, which its launch constraint
+ * refuses (`mac.mjs` `LAUNCH_PARENT`, `guards/sign-app.test.ts`), refused too
+ * (`test/packaged.mjs` `launch`, `as-node-off`).
  */
 import { readdirSync, readFileSync } from "node:fs";
 import { extname, join } from "node:path";

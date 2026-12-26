@@ -6,7 +6,8 @@
 //   node desktop/test/packaged.mjs fuses --packaged <dir>       each fuse as `mac.mjs` sets it
 //   node desktop/test/packaged.mjs archive --packaged <dir>     `app.asar` holds what is staged
 //   node desktop/test/packaged.mjs launch --packaged <dir>      the app opens its window and tray,
-//                                     its page's script runs, and it refuses any argument
+//                                     its page's script runs; it refuses any argument, and
+//                                     any start of its binary but launchd's
 //   node desktop/test/packaged.mjs user-data --packaged <dir>   its lock in the runner's folder
 //   node desktop/test/packaged.mjs runtime --packaged <dir>     it carries the pinned Node
 //   node desktop/test/packaged.mjs as-node-off --packaged <dir> its binary runs no script
@@ -28,11 +29,16 @@
 // the fuses refuse the Node inspector Playwright's Electron launch needs, and the app refuses
 // any argument, remote debugging's among them (`app/arguments.ts`); the app says its page's
 // first view instead (`app/window.ts`).
+//
+// The app is opened as Finder opens it, by Launch Services (`open`), since its binary runs only
+// as launchd starts it (`mac.mjs` `LAUNCH_PARENT`); `launch` sees any other start refused. So
+// its exit status is not read: a refusal is read from what it says as it quits.
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
-  copyFileSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync,
+  copyFileSync, existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync,
+  writeFileSync,
 } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
@@ -122,24 +128,75 @@ function newHome() {
   return mkdtempSync(join(tmpdir(), "ta-home-"));
 }
 
+/** The app's own binary, which only launchd may start (`mac.mjs` `LAUNCH_PARENT`). */
+function binaryOf(app) {
+  return join(realpathSync(app), "Contents", "MacOS", PRODUCT);
+}
+
 /**
- * The app at `app` started with `args`, on `home` (a new one, removed at its quit) or, with
- * none, on the runner's own: the process, its output, its home. It leads a process group of
- * its own, which its helpers (renderer, GPU, network, utility) join.
+ * The processes running code from the app at `app`, its own binary's (`main`) and its helper
+ * apps', each its pid. A zombie, not yet reaped, is listed by its name alone, so not here.
+ */
+function inApp(app) {
+  const contents = join(realpathSync(app), "Contents");
+  const binary = binaryOf(app);
+  const listed = spawnSync("ps", ["-axww", "-o", "pid=,command="], { encoding: "utf8" });
+  assert.equal(listed.status, 0, `ps failed: ${listed.stderr}`);
+  return listed.stdout.split("\n").map((line) => /^\s*(\d+) (.*)$/.exec(line))
+    .filter((at) => at !== null && at[2].startsWith(`${contents}/`))
+    .map(([, pid, command]) => ({ pid: Number(pid),
+                                  main: command === binary || command.startsWith(`${binary} `) }));
+}
+
+/**
+ * The app at `app` opened as Finder opens it, by Launch Services (`open`), so launchd starts its
+ * binary: with `args`, on `home` (a new one, removed at its quit) or, with none, on the
+ * runner's own, with `extra` in its env. What it says goes to two files `said.text` reads;
+ * `exited` settles once it has quit (`open -W`), and `pid()` finds its process.
  */
 function started(app, args, home = null, extra = {}) {
-  const env = { ...process.env, ...home === null ? {} : { HOME: home }, ...extra };
-  const child = spawn(join(app, "Contents", "MacOS", PRODUCT), args,
-                      { env, stdio: ["ignore", "pipe", "pipe"], detached: true });
-  const said = { text: "" };
-  for (const stream of [child.stdout, child.stderr]) {
-    stream.on("data", (chunk) => {
-      said.text += String(chunk);
-    });
-  }
+  assert.deepEqual(inApp(app), [], "the app is running before it is opened");
+  const logs = mkdtempSync(join(tmpdir(), "ta-said-"));
+  const [out, err] = [join(logs, "stdout"), join(logs, "stderr")];
+  writeFileSync(out, "");
+  writeFileSync(err, "");
+  const env = { ...home === null ? {} : { HOME: home }, ...extra };
+  const opener = spawn("open", ["-W", "-n", "-a", app, "--stdout", out, "--stderr", err,
+                                ...Object.entries(env).flatMap(([name, value]) =>
+                                  ["--env", `${name}=${value}`]),
+                                "--args", ...args], { stdio: ["ignore", "ignore", "pipe"] });
+  let opened = "";
+  opener.stderr.on("data", (chunk) => {
+    opened += String(chunk);
+  });
+  // Its last reading is kept once its logs are removed at its end.
+  let last = "";
+  const said = {
+    get text() {
+      if (existsSync(logs)) {
+        last = `${readFileSync(out, "utf8")}${readFileSync(err, "utf8")}${opened}`;
+      }
+      return last;
+    },
+  };
   const exited = new Promise((done) =>
-    child.once("exit", (code, signal) => done({ code, signal })));
-  return { child, said, home, exited };
+    opener.once("exit", (code, signal) => done({ code, signal })));
+  let quitted = false;
+  void exited.then(() => {
+    quitted = true;
+  });
+  /** The app's pid once it is seen running, or null if it quit before it was seen. */
+  const pid = async () => {
+    for (;;) {
+      const over = quitted;
+      const main = inApp(app).find((each) => each.main);
+      if (main !== undefined || over) {
+        return main?.pid ?? null;
+      }
+      await new Promise((done) => setTimeout(done, 100));
+    }
+  };
+  return { app, opener, said, home, logs, exited, pid };
 }
 
 /** `promise`, or a failure saying `what` past `BOUND_MS`. */
@@ -151,46 +208,59 @@ function bounded(promise, what) {
 }
 
 /**
- * The app quit by `by` (SIGTERM, as a log-out quits it), and its home removed. One still
- * running past the bound is killed, so no check leaves it behind, and fails. Its helpers
- * outlive a killed app for a moment, writing in its home, so its group is ended, and seen
- * gone, before the home is removed.
+ * Every process of the app at `app` sent SIGKILL, until none is left. A process launchd
+ * started leads no group of the check's, so each is found by its code's path. On macOS a
+ * zombie not yet reaped refused a signal with EPERM (CI run 48470068681), so it is tried again
+ * until it is gone: a process that never goes fails the caller's bound.
  */
-async function quit(run, by) {
-  run.child.kill(by);
-  try {
-    const { code, signal } = await bounded(run.exited, `the app did not quit at its ${by}`);
-    assert.ok(code === 0 || signal === by, `the app quit with ${code ?? signal}`);
-  } finally {
-    if (run.child.exitCode === null && run.child.signalCode === null) {
-      run.child.kill("SIGKILL");
+async function allGone(app) {
+  for (let left = inApp(app); left.length > 0; left = inApp(app)) {
+    for (const { pid } of left) {
+      try {
+        process.kill(pid, "SIGKILL");
+      } catch (error) {
+        if (error.code !== "ESRCH" && error.code !== "EPERM") {
+          throw error;
+        }
+      }
     }
-    await bounded(groupGone(run.child.pid), "the app's helpers did not end");
-    if (run.home !== null) {
-      rmSync(run.home, { recursive: true, force: true });
-    }
+    await new Promise((done) => setTimeout(done, 50));
   }
 }
 
 /**
- * Every process of the group `pid` leads sent SIGKILL, until none is left. On macOS the group
- * of a killed app answered EPERM, not ESRCH, while its helpers ended (CI run 48470068681: a
- * zombie not yet reaped refuses a signal there), so EPERM is tried again: a process that
- * never goes fails the caller's bound.
+ * The app `run` opened ended, its helpers with it, and its home and logs removed: its own
+ * quit, or, still running, killed. Its helpers outlive a killed app for a moment, writing in
+ * its home, so they are seen gone before the home is removed.
  */
-async function groupGone(pid) {
-  for (;;) {
-    try {
-      process.kill(-pid, "SIGKILL");
-    } catch (error) {
-      if (error.code === "ESRCH") {
-        return;
-      }
-      if (error.code !== "EPERM") {
-        throw error;
-      }
+async function ended(run) {
+  try {
+    await bounded(allGone(run.app), "the app's processes did not end");
+    if (run.opener.exitCode === null && run.opener.signalCode === null) {
+      run.opener.kill("SIGKILL");
     }
-    await new Promise((done) => setTimeout(done, 50));
+  } finally {
+    // Read once more, so what it said last is kept.
+    assert.equal(typeof run.said.text, "string");
+    if (run.home !== null) {
+      rmSync(run.home, { recursive: true, force: true });
+    }
+    rmSync(run.logs, { recursive: true, force: true });
+  }
+}
+
+/**
+ * The app quit by `by` (SIGTERM, as a log-out quits it), then `ended`. One still running past
+ * the bound is killed, so no check leaves it behind, and fails.
+ */
+async function quit(run, by) {
+  try {
+    const pid = await bounded(run.pid(), "the app was not seen running");
+    assert.notEqual(pid, null, `the app quit before its ${by}: ${run.said.text}`);
+    process.kill(pid, by);
+    await bounded(run.exited, `the app did not quit at its ${by}`);
+  } finally {
+    await ended(run);
   }
 }
 
@@ -217,58 +287,89 @@ async function checked(run, check, by = "SIGTERM") {
 }
 
 /**
- * The app started on a new home with `args` (and `extra` in its env) refuses them
- * (`app/arguments.ts`): it says why and exits 1 with no window. What it said.
+ * The app opened on a new home with `args` (and `extra` in its env) refuses them
+ * (`app/arguments.ts`): it says why, which it says only as it exits, and quits with no window.
+ * What it said.
  */
 async function refused(app, args, extra = {}) {
   const run = started(app, args, newHome(), extra);
-  const closed = new Promise((done) => run.child.once("close", done));
   try {
-    const { code, signal } = await bounded(run.exited, `the app given ${args} did not exit`);
-    // Its helpers may hold its output open a moment past it.
-    await bounded(groupGone(run.child.pid), "the app's helpers did not end");
-    await bounded(closed, "the app's output did not end");
-    assert.equal(code, 1, `the app given ${args} exited ${code ?? signal}: ${run.said.text}`);
-    assert.ok(run.said.text.includes(refusedStart(true, args)),
-              `the app did not say why it does not start: ${run.said.text}`);
-    assert.doesNotMatch(run.said.text, /the icon in the menu bar or tray is made/);
-    console.log(`given ${JSON.stringify(args)}, it exits 1: ${run.said.text.trim()}`);
-    return run.said.text;
+    await bounded(run.exited, `the app given ${JSON.stringify(args)} did not quit`);
+    const said = run.said.text;
+    assert.ok(said.includes(refusedStart(true, args)),
+              `the app did not say why it does not start: ${said}`);
+    assert.doesNotMatch(said, /the icon in the menu bar or tray is made/);
+    console.log(`given ${JSON.stringify(args)}, it quits: ${said.trim()}`);
+    return said;
   } finally {
-    if (run.child.exitCode === null && run.child.signalCode === null) {
-      run.child.kill("SIGKILL");
-    }
-    await bounded(groupGone(run.child.pid), "the app's helpers did not end");
-    rmSync(run.home, { recursive: true, force: true });
+    await ended(run);
   }
 }
 
-/** The first match of `pattern` in what the app `run` says, before it exits, as `what`. */
+/** The first match of `pattern` in what the app `run` says before it quits, as `what`. */
 function heard(run, pattern, what) {
-  return bounded(new Promise((found, failed) => {
-    const look = () => {
+  let quitted = false;
+  void run.exited.then(() => {
+    quitted = true;
+  });
+  return bounded((async () => {
+    for (;;) {
+      // Read after `quitted` is taken, so what it said last is read before it is called quit.
+      const ended = quitted;
       const at = run.said.text.match(pattern);
       if (at !== null) {
-        found(at);
+        return at;
       }
-    };
-    look();
-    run.child.stdout.on("data", look);
-    run.child.stderr.on("data", look);
-    run.exited.then(({ code, signal }) =>
-      failed(new Error(`the app exited (${code ?? signal}) before ${what}`)));
-  }), `the app said nothing of ${what}`);
+      if (ended) {
+        throw new Error(`the app quit before ${what}: ${run.said.text}`);
+      }
+      await new Promise((done) => setTimeout(done, 250));
+    }
+  })(), `the app said nothing of ${what}`);
 }
 
 /**
- * The app takes no argument of a caller's (`app/arguments.ts`): given a Chromium switch that
- * would start its renderer through a caller's program, it says why and exits 1 with no window.
- * Given none, it opens its window on its own page (`app://page/index.html`, from `app.asar`),
- * whose script, through the preload, asks for its first view, the signed-out one, which the
- * app says (`window.ts`); it makes its icon in the menu bar from the staged image and says so;
- * then it quits.
+ * The app's binary started by a process of the user's, not launchd, as another program would
+ * start it as its own child: plainly, or as a utility process of another Electron
+ * (`--type=utility`), which would run a script that program hands it and never reach the app's
+ * own code (`device-install-macos-signed.md` §8). The kernel refuses either start for its launch
+ * constraint (`mac.mjs` `LAUNCH_PARENT`): it is killed at its start (SIGKILL), or never
+ * starts, saying nothing. It is started on a new home, so a binary that does run, and fails
+ * this, writes nowhere of the runner's, and its processes are ended after.
+ */
+async function unlaunched(app) {
+  const binary = binaryOf(app);
+  assert.ok(existsSync(binary), `no binary at ${binary}`);
+  const home = newHome();
+  try {
+    for (const args of [[], ["--type=utility", "--utility-sub-type=node.mojom.NodeService"]]) {
+      const done = spawnSync(binary, args, { encoding: "utf8", timeout: BOUND_MS,
+                                             env: { ...process.env, HOME: home } });
+      const said = `${done.stdout ?? ""}${done.stderr ?? ""}`;
+      const what = `${done.signal ?? done.error?.code ?? `exit ${done.status}`} ${said}`.trim();
+      console.log(`the binary started by this check with ${JSON.stringify(args)}: ${what}`);
+      // A run past the bound is ended by spawnSync's SIGTERM, with ETIMEDOUT.
+      const refusedAtStart = done.error === undefined ? done.signal === "SIGKILL"
+        : done.error.code !== "ETIMEDOUT";
+      assert.ok(refusedAtStart, `the binary ran, started by a process not launchd: ${what}`);
+      assert.equal(said, "", "the binary said something, so it ran");
+    }
+  } finally {
+    await bounded(allGone(app), "the app's processes did not end");
+    rmSync(home, { recursive: true, force: true });
+  }
+}
+
+/**
+ * The app's binary runs only as launchd starts it (`unlaunched`), and the app takes no argument
+ * of a caller's (`app/arguments.ts`): given a Chromium switch that would start its renderer
+ * through a caller's program, it says why and quits with no window. Given none, it opens its
+ * window on its own page (`app://page/index.html`, from `app.asar`), whose script, through the
+ * preload, asks for its first view, the signed-out one, which the app says (`window.ts`); it
+ * makes its icon in the menu bar from the staged image and says so; then it quits.
  */
 async function launch(app) {
+  await unlaunched(app);
   await refused(app, ["--renderer-cmd-prefix=/usr/bin/env"]);
 
   const run = started(app, []);
@@ -304,8 +405,8 @@ async function lockMade(run) {
       }
     };
     look();
-    run.exited.then(({ code, signal }) => failed(new Error(
-      `the app exited (${code ?? signal}) before it made its lock: ${run.said.text}`)));
+    run.exited.then(() => failed(new Error(
+      `the app quit before it made its lock: ${run.said.text}`)));
   });
   return await bounded(lookedFor, `the app made no SingletonLock under ${run.home}`)
     .finally(() => {

@@ -4,7 +4,8 @@
 // `device-install-macos-signed.md`): every piece of their code signed from the inside out by
 // Apple's `codesign`, with the hardened runtime and the entitlements of the signature's kind
 // (`mac.mjs` `SIGNING`) in the app, but the code that has its own (`OWN_ENTITLEMENTS`: the
-// pinned Node, `device-node.md`), and none in the service bundle, which runs no JavaScript; each
+// pinned Node, `device-node.md`), and none in the service bundle, which runs no JavaScript; the
+// app's own binary with its launch constraint, launchd alone as its parent (`LAUNCH_PARENT`); each
 // bundle then verified strictly and its kind read back from the signature. A kind with secrets
 // (Developer ID) signs with the certificate they hold, from a keychain made for the run and
 // deleted after it, then has each bundle notarized by Apple (`notarytool`), its ticket stapled
@@ -39,8 +40,8 @@ import { pathToFileURL } from "node:url";
 
 import { APP_NODE } from "../app/runner-bundle.ts";
 import { APP_SYSTEMS, appFile, macFiles, signedRecord } from "../install/release.ts";
-import { entitlementsPlist, SERVICE, SERVICE_TOOL, TEAM_ID } from "../install/system.ts";
-import { OWN_ENTITLEMENTS, PRODUCT, SIGNING } from "./mac.mjs";
+import { SERVICE, SERVICE_TOOL, TEAM_ID, truePlist } from "../install/system.ts";
+import { LAUNCH_PARENT, OWN_ENTITLEMENTS, PRODUCT, SIGNING } from "./mac.mjs";
 
 /** The first four bytes of a Mach-O file, thin or fat, either byte order. */
 const MACH_O = new Set(["feedface", "cefaedfe", "feedfacf", "cffaedfe", "cafebabe", "bebafeca"]);
@@ -237,20 +238,25 @@ export function signApp({ kind, system, packaged, out, env }) {
   const work = mkdtempSync(join(tmpdir(), "ta-sign-"));
   let shown;
   try {
-    /** An entitlements file in `work` granting `keys`, by its name there. */
+    /** A property list in `work` holding each of `keys` true, by its name there. */
     const plist = (name, keys) => {
       const file = join(work, `${name}.plist`);
-      writeFileSync(file, entitlementsPlist(keys));
+      writeFileSync(file, truePlist(keys));
       return file;
     };
     const kinds = plist("kind", signing.entitlements);
     const own = Object.fromEntries(Object.entries(OWN_ENTITLEMENTS).map(([path, keys], at) =>
       [path, plist(`own-${at}`, keys)]));
-    // Each bundle's code in signing order, with each piece's entitlements, or none.
+    const parent = plist("launch-parent", LAUNCH_PARENT);
+    // Each bundle's code in signing order, with each piece's entitlements, or none; the app's
+    // binary, signed as the bundle is (its main executable holds the bundle's signature), with
+    // its launch constraint.
     const bundles = [
       { bundle: app, entitled: (path) => own[relative(app, path)] ?? kinds,
+        constrained: (path) => path === app
+          ? ["--launch-constraint-parent", parent, "--enforce-constraint-validity"] : [],
         needed: Object.keys(own) },
-      { bundle: service, entitled: () => null, needed: [SERVICE_TOOL] },
+      { bundle: service, entitled: () => null, constrained: () => [], needed: [SERVICE_TOOL] },
     ].map((one) => ({ ...one, found: code(one.bundle).sort((a, b) => rank(b) - rank(a)) }));
     const missing = bundles.flatMap(({ bundle, needed, found }) =>
       needed.filter((path) => !found.includes(join(bundle, path)))
@@ -260,13 +266,14 @@ export function signApp({ kind, system, packaged, out, env }) {
     }
     /** Every piece signed, its identity looked for in `keychain` alone if one is given. */
     const sign = (keychain) => {
-      for (const { bundle, entitled, found } of bundles) {
+      for (const { bundle, entitled, constrained, found } of bundles) {
         for (const path of [...found, bundle]) {
           const entitlements = entitled(path);
           ran(["codesign", "--sign", signing.identity,
                ...keychain === null ? [] : ["--keychain", keychain], "--force",
                "--options", "runtime", signing.timestamp ? "--timestamp" : "--timestamp=none",
-               ...entitlements === null ? [] : ["--entitlements", entitlements], path]);
+               ...entitlements === null ? [] : ["--entitlements", entitlements],
+               ...constrained(path), path]);
         }
         ran(["codesign", "--verify", "--deep", "--strict", "--verbose=2", bundle]);
         const said = ran(["codesign", "--display", "--verbose=2", bundle]).stderr;

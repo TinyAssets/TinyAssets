@@ -22,8 +22,12 @@ import {
 
 const here = dirname(fileURLToPath(import.meta.url));
 
-/** The oldest macOS the bundle runs on: `SMAppService`'s first. */
-export const SERVICE_MACOS = "13.0";
+/**
+ * The oldest macOS the bundle runs on: the first that enforces the app's launch constraint
+ * (`mac.mjs` `LAUNCH_PARENT`, macOS 14), since its helper takes a client by the app's signature
+ * alone; `SMAppService`'s first, macOS 13, would serve a binary any process could start.
+ */
+export const SERVICE_MACOS = "14.0";
 
 /** Each Mac's machine, as `clang -arch` names it. */
 const ARCH = Object.freeze({ "darwin-arm64": "arm64", "darwin-x64": "x86_64" });

@@ -47,8 +47,8 @@ import { runnerPath } from "./env.ts";
 import { fileDigest, MANIFEST, type Manifest, PROVEN } from "./proof.ts";
 import { type MacSigning, RELEASE_BUNDLE, RELEASE_JSON } from "./release.ts";
 import {
-  type Account, entitlementsPlist, installSystem, rootEnv, RUNTIME_ENTITLEMENTS, SERVICE,
-  serviceTool, type SignedInstall, signedPieces,
+  type Account, installSystem, rootEnv, RUNTIME_ENTITLEMENTS, SERVICE, serviceTool,
+  type SignedInstall, signedPieces, truePlist,
 } from "./system.ts";
 
 /** What the installer installs, from where, for whom. */
@@ -158,7 +158,7 @@ async function written(o: InstallOptions): Promise<void> {
     rooted(system.signed!.unzip(signing.files.service, next), "the service bundle is not whole");
   } else if (system.signRuntime !== null) {
     const entitlements = join(next, ".entitlements.plist");
-    writeFileSync(entitlements, entitlementsPlist(RUNTIME_ENTITLEMENTS), { mode: 0o600 });
+    writeFileSync(entitlements, truePlist(RUNTIME_ENTITLEMENTS), { mode: 0o600 });
     const argv = system.signRuntime(join(next, PROVEN.runtime), entitlements);
     if (spawnSync(argv[0]!, argv.slice(1), { stdio: "inherit", env: rootEnv() }).status !== 0) {
       throw new Error(`the runtime could not be signed (${argv.join(" ")})`);
