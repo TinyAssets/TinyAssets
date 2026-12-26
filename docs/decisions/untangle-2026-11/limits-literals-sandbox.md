@@ -139,14 +139,17 @@ guards 68, root 591, owner workerd 2049, its guards 456; the recipe check passes
 - [ ] `untangle/limits-guard-step`: the limits guard's net reads a compound assignment's figure
   (a loop's step, `first += 2`), as it reads a clamp's; a step spelling a page's figure
   survived alone here.
-- [ ] `land/template-pin-limits-literals-sandbox`: `sandbox-template.yml mode=build` on `main`
+- [x] ~~`land/template-pin-limits-literals-sandbox`: `sandbox-template.yml mode=build` on `main`
   after this PR merges, at its recipe (`6252a614…`) or a later one, then that run's
   `passed-json` artifact as `template/passed.json`'s new entry, the `sandbox/wrangler.jsonc`
   pin and the next `deploy/platform.json` `forward.changes` entry naming the sandbox, in a
   section of `template-pin.md`. The build `limits-literals-rest.md` owed ran on `1f104491…`
   (run 50580121913, pinned by #6165), before this recipe, so it does not cover this one. One
   build covers #6167's recipe move too (`untangle/image-limits-link`, which also moves
-  `RECIPE`) when both are on `main` before it. The build is the coordinator's to run.
+  `RECIPE`) when both are on `main` before it. The build is the coordinator's to run.~~
+  Done: run 52011888511 on main aee3cf818, both #6167 and this PR on it, built
+  `tinyassets-sandbox:s164a77ef7646403d`, pinned in `template-pin.md`'s "The pin to
+  s164a77ef7646403d".
 
 ## Sources
 

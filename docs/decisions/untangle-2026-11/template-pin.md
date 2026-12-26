@@ -282,3 +282,22 @@ that run's `passed-json` artifact byte for byte; `sandbox/wrangler.jsonc` pins t
   `tinyassets-sandbox:s5a015cb6e45fe005-r84790c460cfde88e-p584d2f81833db988`, its runner
   and probes both moved since the pin's pair, passed its standing checks; the sandbox served
   at 100% at once as `-f8`, and the canary's full run 50591739866 passed).
+
+## The pin to s164a77ef7646403d (2026-12-26)
+
+The sandbox's literal caps are named or removed, and a chunk read's most is the files plane's
+`GET_READS` (#6169, `limits-literals-sandbox.md`); the image's install takes only what it reads
+of the contract (#6167, `image-limits-link`). Both move the image's install bundle, so its tag
+moved; the stage deploy on main aee3cf818 (run 52011939336) stopped before deploying anything,
+its pinned template not this tree's image. `sandbox-template.yml mode=build` on main aee3cf818
+(run 52011888511) built `tinyassets-sandbox:s164a77ef7646403d` and passed every standing check:
+`door-probe` (1071 ms, its forwarded leg 429 ms), three logins, the `egress` sandbox's `edge`,
+`hold` and `held` (`held_ms` 706), and all thirteen route probes, each ok with
+`mcp: "answered"`. The pair is
+`tinyassets-sandbox:s164a77ef7646403d-r45e78ad4164a3f7e-p2586cee243324924`. `passed.json` is
+that run's `passed-json` artifact byte for byte; `sandbox/wrangler.jsonc` pins the tag;
+`platform.json` `forward.changes` gains its thirteenth entry, the ninth naming the sandbox
+(`-f9`).
+
+- [ ] live: the next stage deploy runs its pair check on s164a77ef7646403d and deploys the
+  sandbox at 100% at once, marked `-f9`; the canary's full run then ends `completed`.

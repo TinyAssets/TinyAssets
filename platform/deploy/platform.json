@@ -87,6 +87,10 @@
       {
         "workers": ["postmaster"],
         "why": "an outbox's message carries its request (untangle-2026-11/package-directory-3.md): the owner Worker from this change, forward-only by its migration 60, hands each message with it, and the postmaster's version before reads a message as its id, recipient and door alone (contract/src/postmaster.ts posted), so it would refuse every outbox such an owner holds"
+      },
+      {
+        "workers": ["sandbox"],
+        "why": "the image moves to tinyassets-sandbox:s164a77ef7646403d (the sandbox's literal caps named or removed and a chunk read's most taken from the files plane, untangle-2026-11/limits-literals-sandbox.md): a sandbox created from it holds engines installed from that bundle, and a sandbox Worker from before would resume it with its older runner and engine records"
       }
     ]
   },
