@@ -356,13 +356,15 @@ async function runtime(app) {
 /**
  * The app's binary started as Node (`ELECTRON_RUN_AS_NODE=1`, a script by `-e`) runs no script
  * (the `RunAsNode` fuse off): it starts as the app, whose own code refuses the arguments
- * (`refused`), and the script's mark never shows.
+ * (`refused`), and the script's mark never shows. The script makes its mark only when it runs,
+ * from two halves, so the refusal, which says the arguments it was given, never shows it.
  */
 async function asNodeOff(app) {
-  const mark = "the app's binary ran this as Node";
-  const said = await refused(app, ["-e", `console.log(${JSON.stringify(mark)})`],
-                             { ELECTRON_RUN_AS_NODE: "1" });
-  assert.ok(!said.includes(mark), "the app's binary ran a script as Node");
+  const halves = ["the app's binary", "ran this as Node"];
+  const script = `console.log(${JSON.stringify(halves)}.join(" "))`;
+  assert.ok(!script.includes(halves.join(" ")), "the script holds its own mark");
+  const said = await refused(app, ["-e", script], { ELECTRON_RUN_AS_NODE: "1" });
+  assert.ok(!said.includes(halves.join(" ")), "the app's binary ran a script as Node");
   console.log("started as the app, which refused the script's arguments, no script run");
 }
 
