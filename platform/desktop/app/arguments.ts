@@ -13,8 +13,9 @@
  * So it refuses any argument, not a list of bad ones. Node's inspector and a start as Node are
  * the fuses' (`build/mac.mjs` `FUSES`). A start of its binary as another kind of process
  * (`--type=…`) never reaches this code, so the binary's own launch constraint refuses its start
- * by anything but launchd (`mac.mjs` `LAUNCH_PARENT`); Chromium's own children run the helper
- * apps' binaries. A run from this tree takes arguments, since its tests drive it so.
+ * by anything but launchd (`mac.mjs` `LAUNCH_PARENT`), where macOS enforces it (14 and later,
+ * SIP on); Chromium's own children run the helper apps' binaries. A run from this tree takes
+ * arguments, since its tests drive it so.
  */
 
 /** Why the app does not start, packaged (`packaged`) and given `args`, or null where it does. */

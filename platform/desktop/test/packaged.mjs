@@ -7,7 +7,7 @@
 //   node desktop/test/packaged.mjs archive --packaged <dir>     `app.asar` holds what is staged
 //   node desktop/test/packaged.mjs launch --packaged <dir>      the app opens its window and tray,
 //                                     its page's script runs; it refuses any argument, and
-//                                     any start of its binary but launchd's
+//                                     its binary is signed to start by launchd alone
 //   node desktop/test/packaged.mjs user-data --packaged <dir>   its lock in the runner's folder
 //   node desktop/test/packaged.mjs runtime --packaged <dir>     it carries the pinned Node
 //   node desktop/test/packaged.mjs as-node-off --packaged <dir> its binary runs no script
@@ -31,8 +31,9 @@
 // first view instead (`app/window.ts`).
 //
 // The app is opened as Finder opens it, by Launch Services (`open`), since its binary runs only
-// as launchd starts it (`mac.mjs` `LAUNCH_PARENT`); `launch` sees any other start refused. So
-// its exit status is not read: a refusal is read from what it says as it quits.
+// as launchd starts it (`mac.mjs` `LAUNCH_PARENT`) where SIP is on; `launch` reads that
+// constraint, and sees any other start refused where it is enforced. So its exit status is
+// not read: a refusal is read from what it says as it quits.
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -58,7 +59,7 @@ import { build } from "../build/runner.mjs";
 import { NODE_RELEASE } from "../install/runtime.ts";
 import {
   clientRequirement, DAEMON_LABEL, entitlementKeys, RUNTIME_ENTITLEMENTS, runtimeOpen, SERVICE,
-  SERVICE_TOOL, serviceDaemon, TEAM_ID, teamRequirement,
+  SERVICE_TOOL, serviceDaemon, sipHeld, TEAM_ID, teamRequirement,
 } from "../install/system.ts";
 import { dataFolder } from "../runner/layout.ts";
 
@@ -332,32 +333,84 @@ function heard(run, pattern, what) {
  * The app's binary started by a process of the user's, not launchd, as another program would
  * start it as its own child: plainly, or as a utility process of another Electron
  * (`--type=utility`), which would run a script that program hands it and never reach the app's
- * own code (`device-install-macos-signed.md` §8). The kernel refuses either start for its launch
- * constraint (`mac.mjs` `LAUNCH_PARENT`): it is killed at its start (SIGKILL), or never
- * starts, saying nothing. It is started on a new home, so a binary that does run, and fails
- * this, writes nowhere of the runner's, and its processes are ended after.
+ * own code (`device-install-macos-signed.md` §8). Its signature carries the launch constraint
+ * (`mac.mjs` `LAUNCH_PARENT`), read from the binary itself (`signatureSlots`). With System
+ * Integrity Protection on, the kernel enforces it: either start is killed at its start
+ * (SIGKILL), or never starts, saying nothing. Without it, macOS enforces no launch constraint
+ * (hosted Macs run with SIP off), so the refusal is not seen here and the check says so: that
+ * is the founder's first signed install's to see (the log's Owed). A binary that does run,
+ * and fails this, is started on a new home and its processes are ended after.
  */
 async function unlaunched(app) {
   const binary = binaryOf(app);
-  assert.ok(existsSync(binary), `no binary at ${binary}`);
+  const slots = signatureSlots(readFileSync(binary));
+  const parent = slots.get(LAUNCH_CONSTRAINT_PARENT);
+  assert.ok(parent !== undefined && parent.readUInt32BE(0) === LAUNCH_CONSTRAINT_MAGIC
+              && parent.includes("is-init-proc"),
+            `the binary's signature holds no parent constraint is-init-proc: its slots are ${
+              [...slots.keys()].join(", ")}`);
+  console.log("its signature constrains its parent to launchd (is-init-proc)");
+  const sip = spawnSync("csrutil", ["status"], { encoding: "utf8" });
+  assert.equal(sip.status, 0, `csrutil status failed: ${sip.stderr}`);
+  if (!sipHeld(sip.stdout)) {
+    console.log(`not seen refused: ${sip.stdout.trim()}, and macOS enforces no launch ` +
+                "constraint without System Integrity Protection");
+    return;
+  }
   const home = newHome();
   try {
     for (const args of [[], ["--type=utility", "--utility-sub-type=node.mojom.NodeService"]]) {
-      const done = spawnSync(binary, args, { encoding: "utf8", timeout: BOUND_MS,
-                                             env: { ...process.env, HOME: home } });
-      const said = `${done.stdout ?? ""}${done.stderr ?? ""}`;
-      const what = `${done.signal ?? done.error?.code ?? `exit ${done.status}`} ${said}`.trim();
+      const child = spawn(binary, args, { env: { ...process.env, HOME: home },
+                                          stdio: ["ignore", "pipe", "pipe"] });
+      let said = "";
+      for (const stream of [child.stdout, child.stderr]) {
+        stream.on("data", (chunk) => {
+          said += String(chunk);
+        });
+      }
+      const end = await bounded(new Promise((done) => {
+        child.once("error", (error) => done({ error }));
+        child.once("close", (code, signal) => done({ code, signal }));
+      }), `the binary started by this check with ${JSON.stringify(args)} ran on`);
+      const what = `${end.signal ?? end.error?.code ?? `exit ${end.code}`} ${said}`.trim();
       console.log(`the binary started by this check with ${JSON.stringify(args)}: ${what}`);
-      // A run past the bound is ended by spawnSync's SIGTERM, with ETIMEDOUT.
-      const refusedAtStart = done.error === undefined ? done.signal === "SIGKILL"
-        : done.error.code !== "ETIMEDOUT";
-      assert.ok(refusedAtStart, `the binary ran, started by a process not launchd: ${what}`);
+      assert.ok(end.error !== undefined || end.signal === "SIGKILL",
+                `the binary ran, started by a process not launchd: ${what}`);
       assert.equal(said, "", "the binary said something, so it ran");
     }
   } finally {
     await bounded(allGone(app), "the app's processes did not end");
     rmSync(home, { recursive: true, force: true });
   }
+}
+
+/** The code signature's slot of the launch constraint on a binary's parent (xnu `cs_blobs.h`). */
+const LAUNCH_CONSTRAINT_PARENT = 9;
+/** The magic of a launch constraint's blob (`CSMAGIC_EMBEDDED_LAUNCH_CONSTRAINT`). */
+const LAUNCH_CONSTRAINT_MAGIC = 0xfade8181;
+
+/**
+ * The blobs of a thin 64-bit Mach-O's embedded code signature (`LC_CODE_SIGNATURE`'s super
+ * blob), by their slot: each its bytes, from its magic.
+ */
+function signatureSlots(macho) {
+  assert.equal(macho.readUInt32LE(0), 0xfeedfacf, "the binary is not a thin 64-bit Mach-O");
+  const commands = macho.readUInt32LE(16);
+  let at = 32;
+  for (let left = commands; left > 0; left -= 1) {
+    if (macho.readUInt32LE(at) === 0x1d) {
+      const signature = macho.subarray(macho.readUInt32LE(at + 8),
+                                       macho.readUInt32LE(at + 8) + macho.readUInt32LE(at + 12));
+      assert.equal(signature.readUInt32BE(0), 0xfade0cc0, "its signature is no super blob");
+      return new Map(Array.from({ length: signature.readUInt32BE(8) }, (_, index) => {
+        const slot = signature.readUInt32BE(12 + index * 8);
+        const offset = signature.readUInt32BE(16 + index * 8);
+        return [slot, signature.subarray(offset, offset + signature.readUInt32BE(offset + 4))];
+      }));
+    }
+    at += macho.readUInt32LE(at + 4);
+  }
+  assert.fail("the binary has no code signature");
 }
 
 /**

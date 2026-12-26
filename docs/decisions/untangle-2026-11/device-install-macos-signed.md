@@ -107,7 +107,10 @@ never signing ad hoc. The research came first (Fact 14), read from `main` at `d7
   `execve` and `posix_spawn` of the binary: on itself, its parent and its responsible process.
   "If any of the constraints aren't met, macOS doesn't run the program" [L1]; `open` says
   "Launch failed", and AMFI logs a launch constraint violation [L3]. Third-party code may carry
-  them from macOS 14 [L1][L3]; macOS 13 ignores them.
+  them from macOS 14 [L1][L3]; macOS 13 ignores them, and so does a Mac with System Integrity
+  Protection off [L5], as the hosted Macs run (`device-root-install.md`), where the protected
+  install is `unprotected` anyway. So CI reads the constraint from the signature, and a Mac
+  with SIP on sees it refuse a start.
 - `is-init-proc` holds for a process whose parent is launchd [L1]. Every app start the user
   makes (Finder, the Dock, `open`, a login item) is launchd's, by Launch Services; any start by
   another process of the user's is refused. DTS suggests this parent constraint for
@@ -205,8 +208,11 @@ by its Developer ID signature against the Team ID the attested manifest names.
    (`--type=utility`) whose script never reaches the app's code among them. macOS enforces it
    from 14, so the service bundle is built for 14 and later (`build/service.mjs`
    `SERVICE_MACOS`): the helper never takes a client on a macOS that would not. The package
-   check's `launch` sees a start of the binary by its own process refused, with and without
-   `--type=utility`, and opens the app by `open` for every other check (review of #6182 at
+   check opens the app by `open` for every check, and `launch` reads the constraint from the
+   binary's signature (slot 9, `is-init-proc`). With SIP on it starts the binary from its own
+   process, plain and with `--type=utility`, and needs both killed at their start; the hosted
+   Macs run with SIP off, which enforces no launch constraint, so there it says it did not see
+   the refusal, which the founder's first signed install sees (Owed) (review of #6182 at
    `b49077e41`). And a packaged app, started as the app, takes no command-line argument of a
    caller's: given any, it says why and exits 1 before any window (`app/arguments.ts`,
    `main.ts`). It needs none: its one read of a switch, `lifecycle.ts`'s `--ozone-platform`,
@@ -268,7 +274,8 @@ by its Developer ID signature against the Team ID the attested manifest names.
   `window.ts` says the page's first view; `desktop/guards/security.test.ts` holds the rule and
   the two fuses, and `test/packaged.mjs` `launch` (the package check's step 4, and the
   release's check) and `as-node-off` (step 7) see the refusal on a Mac, the app opened by
-  `open`; `launch` also sees its binary's start by any process but launchd refused.
+  `open`; `launch` also reads the binary's launch constraint, and with SIP on sees its start
+  by any process but launchd refused.
 - `platform/desktop/app/service.ts`, `install.ts`, and the window's words (`page/window.js`):
   the hint names the `.pkg` and Login Items, and two stale claims that the install came from
   the app's own files until it installs from signed releases are gone (Fact 17).
@@ -314,7 +321,9 @@ bound test drops a line that could not fail.
 Review of #6182 at `b49077e41` (blocked): a start of the binary as a utility process never
 reaches the app's refusal of arguments, so the binary is signed to start with launchd alone as
 its parent, and the service is built for the macOS that enforces it (§8, research §6; F11);
-the package check opens the app by `open` and sees any other start refused. `arguments.ts`
+the package check opens the app by `open`, reads the constraint from the signature, and sees
+any other start refused where SIP is on (not on the hosted Macs: a first run there hung,
+the binary started by the check's own process, since SIP off enforces no constraint). `arguments.ts`
 says the packaged app needs no argument and names its one read, `--ozone-platform`.
 `as-node-off`'s mark is now made by its script at run time, so the refusal, which says the
 arguments, no longer reads as the script run (CI's first run on `b49077e41`).
@@ -406,7 +415,8 @@ against `system.test.ts`; M is `sign-app.mjs` or `sign-install.mjs` against
   password, "Background Items Added" and the approval in Login Items (or the app's Install
   button doing it), `sudo launchctl print system/io.tinyassets.helper` showing the bundle's
   program, the window's install `proven` with SIP on, and the app served while a copy of the
-  app re-signed ad hoc is refused by the helper.
+  app re-signed ad hoc is refused by the helper; and, SIP on, `packaged.mjs launch` on the
+  installed app, seeing its binary's start from a Terminal process refused (research §6).
 - [ ] A launchd start of the app's binary as a utility process (`open --args --type=utility`,
   or a launch agent of the user's) passes its launch constraint (research §6). Its script
   arrives only from a process that registered the Mojo rendezvous name for launchd's pid in
@@ -454,6 +464,9 @@ against `system.test.ts`; M is `sign-app.mjs` or `sign-install.mjs` against
 - [L4] Chromium, `base/apple/mach_port_rendezvous_mac.h` (the server's requirement, and
   `MachPortRendezvousValidatePeerRequirements` off by default):
   https://chromium.googlesource.com/chromium/src.git/+/main/base/apple/mach_port_rendezvous_mac.cc
+- [L5] Apple Developer Forums 782026, "Launch Constraint, SIP and legacy launchd plist" (a
+  developer reports constraints unenforced with SIP off, as the hosted Macs showed):
+  https://developer.apple.com/forums/thread/782026
 - [C1] Community reports of `register` from a package's `postinstall` (not Apple's): Apple
   Developer Forums 729536 and 748124, and reportmate-client-mac issue 156:
   https://github.com/reportmate/reportmate-client-mac/issues/156

@@ -51,7 +51,7 @@ export const FUSES = Object.freeze({
  * The launch constraint the app's own binary is signed with, on the process that starts it
  * (`codesign --launch-constraint-parent`), as facts that each hold: launchd alone
  * (`is-init-proc`), which starts it whenever Finder, the Dock or `open` open the app. The kernel
- * refuses its start by any other process (macOS 14 and later), so no program of the user's
+ * refuses its start by any other process (macOS 14 and later, SIP on), so no program of the user's
  * starts it as its own child: not as a utility process of another Electron that hands it a
  * script (`--type=utility`), which never reaches the app's own code (`app/arguments.ts`), and
  * which the protected install's helper would take as the app by its signature

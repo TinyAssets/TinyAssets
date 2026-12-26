@@ -7,9 +7,9 @@
  * make markup from text; and that a packaged app, started as the app, takes no command-line
  * argument of a caller's, switch or other, nor Node's inspector or a start as Node
  * (`app/arguments.ts`, the fuses in `build/mac.mjs`). The package check sees these refused on a
- * Mac, and a start of the app's binary by anything but launchd, which its launch constraint
- * refuses (`mac.mjs` `LAUNCH_PARENT`, `guards/sign-app.test.ts`), refused too
- * (`test/packaged.mjs` `launch`, `as-node-off`).
+ * Mac (`test/packaged.mjs` `launch`, `as-node-off`), and reads the launch constraint that
+ * refuses a start of the app's binary by anything but launchd (`mac.mjs` `LAUNCH_PARENT`,
+ * `guards/sign-app.test.ts`), whose refusal it sees where SIP is on.
  */
 import { readdirSync, readFileSync } from "node:fs";
 import { extname, join } from "node:path";
