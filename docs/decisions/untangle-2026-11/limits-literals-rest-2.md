@@ -124,7 +124,11 @@ Each claim about our code read at main 4fc1107c6; each outside fact cited under 
 Each with a test that failed first and passes after (Mutations):
 
 - `TOOL_MATCHER`'s server and tool widths (`acts.ts`): a server's name of any width, and a
-  rule's tool matcher of any width, are taken.
+  rule's tool matcher of any width, are taken. The owner stores these rules in
+  `owner_policy.document`. On every read, `Policy.read` validates the saved JSON again.
+  The previous validator rejects a server over 64 characters or a tool over 128, making
+  the entire policy unreadable after rollback. The Owner entry in `platform.json`'s
+  `forward.changes` keeps that version from serving newly written policies.
 - a metered call's `content-length` digits (`forward.ts`): the declared length alone bounds it.
 - an authorization code's width (`oauth.ts`): the gateway exchanges a code of any width. End
   to end, from the provider to the gateway, that holds once the doors' twin (connect.ts's
