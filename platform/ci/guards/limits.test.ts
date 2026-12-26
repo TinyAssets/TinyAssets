@@ -1060,8 +1060,58 @@ function literalCaps(files: ReadonlyMap<string, string>):
     const at = field?.valueDeclaration ?? field?.declarations?.[0];
     return at !== undefined && ours(at.getSourceFile()) ? at : undefined;
   };
+  /** How much a search's answer holds: a measure 1, none 0, each list its length, summed. */
+  const size = (answer: unknown): number =>
+    typeof answer === "boolean" ? Number(answer)
+    : Array.isArray(answer) ? answer.length
+    : Object.values(answer as object).reduce((sum: number, each) => sum + size(each), 0);
+  /** The searches `settled` has open, outermost first: each its memo, key and answer so far. */
+  const searching: { readonly memo: Map<ts.Node, unknown>; readonly key: ts.Node;
+                     answer: unknown; met: boolean }[] = [];
+  /** The outermost open search the search in progress met again (`searching`'s index). */
+  let reopened = Infinity;
+  /**
+   * The answer of a recursive search, `search` for `key`, kept in `memo` (each of the net's
+   * searches that may meet itself: `fieldsAt`, `heirs`, `changes`, `callers`, `measured`). A
+   * search met again within its own read answers what it has found so far there (`none` at
+   * first), and is read again with that answer while it grows: a least fixpoint, each answer
+   * only ever growing (more calls, fields, members, heirs or measures, never fewer). An answer
+   * is kept only where the search met no search still open below it; a partial answer, reached
+   * through one, is never kept, so no answer depends on the order of the reads (Fact 8).
+   */
+  const settled = <T>(memo: Map<ts.Node, T>, key: ts.Node, none: T, search: () => T): T => {
+    if (memo.has(key)) {
+      return memo.get(key)!;
+    }
+    const at = searching.findIndex((each) => each.memo === memo && each.key === key);
+    if (at >= 0) {
+      reopened = Math.min(reopened, at);
+      searching[at]!.met = true;
+      return searching[at]!.answer as T;
+    }
+    const outer = reopened;
+    const entry = { memo: memo as Map<ts.Node, unknown>, key, answer: none as unknown,
+                    met: false };
+    searching.push(entry);
+    let answer: T;
+    for (;;) {
+      reopened = Infinity;
+      entry.met = false;
+      answer = search();
+      if (!entry.met || size(answer) <= size(entry.answer)) {
+        break;
+      }
+      entry.answer = answer;
+    }
+    searching.pop();
+    if (reopened >= searching.length) {
+      memo.set(key, answer);
+    }
+    reopened = Math.min(outer, reopened >= searching.length ? Infinity : reopened);
+    return answer;
+  };
   /** Each index's fields and elements, as `fieldsAt` finds them once. */
-  const indexed = new Map<ts.ElementAccessExpression, readonly ts.Node[]>();
+  const indexed = new Map<ts.Node, readonly ts.Node[]>();
   /**
    * What an index reads, by the keys its type admits as the checker reads it: for a literal's
    * (`"most"`, `0`, a `const` holding one) or each member of a union of literals
@@ -1072,8 +1122,8 @@ function literalCaps(files: ReadonlyMap<string, string>):
    * its callers, and the members a change gives them (`changes`: `caps.push(128)`). A field is
    * its declaration, an element its expression.
    */
-  const fieldsAt = (access: ts.ElementAccessExpression): readonly ts.Node[] => {
-    if (!indexed.has(access)) {
+  const fieldsAt = (access: ts.ElementAccessExpression): readonly ts.Node[] =>
+    settled(indexed, access, [], () => {
       const key = checker.getTypeAtLocation(access.argumentExpression);
       const literals = (key.isUnion() ? key.types : [key]).map((each) =>
         each.isStringLiteral() || each.isNumberLiteral() ? String(each.value) : undefined);
@@ -1090,11 +1140,9 @@ function literalCaps(files: ReadonlyMap<string, string>):
         ? literals.flatMap((each) => [fieldOf(access.expression, each!), ...keyed(each!)])
         : [...records.flatMap((record): readonly ts.Node[] =>
           ts.isArrayLiteralExpression(record) ? record.elements : record.properties), ...added];
-      indexed.set(access, [...new Set(found.filter((each) => each !== undefined
-        && !ts.isSpreadElement(each) && !ts.isSpreadAssignment(each)) as ts.Node[])]);
-    }
-    return indexed.get(access)!;
-  };
+      return [...new Set(found.filter((each) => each !== undefined
+        && !ts.isSpreadElement(each) && !ts.isSpreadAssignment(each)) as ts.Node[])];
+    });
   /**
    * The name a read, a target or a callee ends in, by its text (`max`, `#most` of
    * `this.#most`, `strings` of `check.strings`, `caps` of `caps[0]`): what the indexes below
@@ -1154,7 +1202,7 @@ function literalCaps(files: ReadonlyMap<string, string>):
    * Each declaration that may copy another by a new name (`const g = printable`,
    * `import { printable as g }`, `import g from`, `{ strings: s }`,
    * `const { strings: texts } = check`), by the name it may copy: the names a function may be
-   * called by, each confirmed by the checker (`passed`).
+   * called by, each confirmed by the checker (`callers`).
    */
   const copies = new Map<string, ts.Node[]>();
   const copy = (from: string | undefined, to: ts.Node) => {
@@ -1354,21 +1402,19 @@ function literalCaps(files: ReadonlyMap<string, string>):
     return later.get(at)!;
   };
   /** Each class's or interface's heirs, as `heirs` finds them once. */
-  const descended = new Map<ts.Node, (ts.ClassLikeDeclaration | ts.InterfaceDeclaration)[]>();
+  const descended = new Map<ts.Node, readonly (ts.ClassLikeDeclaration
+    | ts.InterfaceDeclaration)[]>();
   /**
    * Every class or interface in `files` that extends or implements `at`, at any depth: each
    * heritage clause its name ends (`heritage`), resolved by the checker to `at`.
    */
-  const heirs = (at: ts.Node): (ts.ClassLikeDeclaration | ts.InterfaceDeclaration)[] => {
-    if (!descended.has(at)) {
-      descended.set(at, []);
+  const heirs = (at: ts.Node): readonly (ts.ClassLikeDeclaration | ts.InterfaceDeclaration)[] =>
+    settled(descended, at, [], () => {
       const direct = (heritage.get(label(at) ?? "") ?? []).filter((each) =>
         (each.heritageClauses ?? []).some((clause) =>
           clause.types.some((type) => named(type.expression) === at)));
-      descended.set(at, [...new Set(direct.flatMap((each) => [each, ...heirs(each)]))]);
-    }
-    return descended.get(at)!;
-  };
+      return [...new Set(direct.flatMap((each) => [each, ...heirs(each)]))];
+    });
   /**
    * The members of `at`'s heirs that `at` names too, when `at` is a class's or an
    * interface's field or parameter property: a read through the base (`b.most`, `l.name`)
@@ -1524,7 +1570,7 @@ function literalCaps(files: ReadonlyMap<string, string>):
         }
       }
     }
-    if (!changed.has(at)) {
+    return settled(changed, at, [], () => {
       const members: ts.Node[] = audits(at) ? [] : [...given(at).members];
       for (const [into, call] of audits(at) ? [] : changing.get(label(at) ?? "") ?? []) {
         const method = (call.expression as ts.PropertyAccessExpression).name.text;
@@ -1540,9 +1586,8 @@ function literalCaps(files: ReadonlyMap<string, string>):
               .flatMap((one) => ts.isObjectLiteralExpression(one) ? [...one.properties] : []);
           }));
       }
-      changed.set(at, members);
-    }
-    return changed.get(at)!;
+      return members;
+    });
   };
   /**
    * Each value `at` holds that the net reads, as alternatives: its initializer (`holds`) and
@@ -1630,12 +1675,14 @@ function literalCaps(files: ReadonlyMap<string, string>):
   };
   /** A call of a function: the call, and the arguments it binds the parameters to, in order. */
   type Call = readonly [ts.Node, readonly (ts.Expression | undefined)[]];
-  /** Each function's calls, as `callers` finds them once. */
-  const calling = new Map<ts.Node, readonly Call[]>();
   /** A library's call a function is handed to: the call, the argument, the arguments bound. */
   type Back = readonly [ts.CallExpression | ts.NewExpression, number, number];
-  /** Each function's library calls it is handed to, as `callers` finds them. */
-  const calledBack = new Map<ts.Node, readonly Back[]>();
+  /** A function's calls, and the library's calls it is handed to (`calledBack`). */
+  type Callers = { readonly calls: readonly Call[]; readonly calledBack: readonly Back[] };
+  /** Each function's callers, as `callers` finds them once. */
+  const calling = new Map<ts.Node, Callers>();
+  /** A function's callers before any is found. */
+  const UNCALLED: Callers = { calls: [], calledBack: [] };
   /**
    * Each call in `files` of the function `at`, with the arguments it binds `at`'s parameters to
    * (none for a tagged template's text): each call by a name it may be called by (its own, its
@@ -1646,14 +1693,10 @@ function literalCaps(files: ReadonlyMap<string, string>):
    * (`run(fn)` calling `fn(128)`), a member it is given as (`givenAs`: `o.agentsAt(epoch, 4)`),
    * a name or a field `=` gives it, each call of a function returning it, `.call`, `.apply` and
    * `.bind`, and a tagged template; and each call of a library's function it is handed to
-   * (`calledBack`). A function met again within its own read reads none there, as `heirs`
-   * reads a class.
+   * (`calledBack`). A function met again within its own read answers the calls found so far
+   * (`settled`).
    */
-  const callers = (at: ts.SignatureDeclaration): readonly Call[] => {
-    if (calling.has(at)) {
-      return calling.get(at)!;
-    }
-    calling.set(at, []);
+  const callers = (at: ts.SignatureDeclaration): Callers => settled(calling, at, UNCALLED, () => {
     const own = ts.isConstructorDeclaration(at) ? at.parent : at;
     /** Each holder `at` may be called through, with the arguments `.bind` gave it. */
     const known = new Map<ts.Node, readonly ts.Expression[]>();
@@ -1733,7 +1776,7 @@ function literalCaps(files: ReadonlyMap<string, string>):
         while (!ts.isFunctionLike(returner)) {
           returner = returner.parent;
         }
-        callers(returner as ts.SignatureDeclaration)
+        callers(returner as ts.SignatureDeclaration).calls
           .forEach(([call]) => places.push([call, before]));
       }
     };
@@ -1789,10 +1832,8 @@ function literalCaps(files: ReadonlyMap<string, string>):
         found.set(call, [...known.get(holding(field))!, ...argumentsOf(call)]);
       }
     }
-    calling.set(at, [...found]);
-    calledBack.set(at, backs);
-    return calling.get(at)!;
-  };
+    return { calls: [...found], calledBack: backs };
+  });
   /**
    * Each argument the calls in `files` pass `parameter` (`callers`), no spread before it, each
    * bound to the parameter it binds first (`binds`).
@@ -1800,7 +1841,7 @@ function literalCaps(files: ReadonlyMap<string, string>):
   const passed = (parameter: ts.ParameterDeclaration): ts.Expression[] => {
     const index = parameter.parent.parameters.indexOf(parameter);
     return parameter.dotDotDotToken !== undefined ? []
-      : callers(parameter.parent).flatMap(([, given]) => {
+      : callers(parameter.parent).calls.flatMap(([, given]) => {
         const each = given[index];
         if (each === undefined || given.slice(0, index + 1).some((one) =>
           one !== undefined && ts.isSpreadElement(one))) {
@@ -1917,10 +1958,6 @@ function literalCaps(files: ReadonlyMap<string, string>):
   };
   /** Whether each declaration holds a measure, as `measured` finds it once. */
   const measuring = new Map<ts.Node, boolean>();
-  /** The declarations `measured` is reading, outermost first. */
-  const open: ts.Node[] = [];
-  /** The outermost open declaration the read in progress met again (`open`'s index). */
-  let reopened = Infinity;
   /**
    * Whether the declaration `held` holds a measure: a name's value is one (its initializer, or
    * a value an assignment gives it, a running name's change too: `bytes += chunk.length`); a
@@ -1928,29 +1965,17 @@ function literalCaps(files: ReadonlyMap<string, string>):
    * calls it back with an index of the list it is called on (`INDEXES`: `index < 16` cuts the
    * list as `slice(0, 16)` does), told by the library's own name for the parameter of the
    * function it is handed (`calledBack`), written in place or not. A counter (`i++`,
-   * `at += 1`) is given no measure. A declaration met again within its own read holds none
-   * there, a least fixpoint: a measure found is kept, and none is kept only where the read met
-   * no declaration still open below it, so no answer depends on the order of the reads.
+   * `at += 1`) is given no measure. A declaration met again within its own read holds what was
+   * found so far there, none at first (`settled`).
    */
-  const measured = (held: ts.Node): boolean => {
-    const known = measuring.get(held);
-    if (known !== undefined) {
-      return known;
-    }
-    if (open.includes(held)) {
-      reopened = Math.min(reopened, open.indexOf(held));
-      return false;
-    }
-    const outer = reopened;
-    reopened = Infinity;
-    open.push(held);
+  const measured = (held: ts.Node): boolean => settled(measuring, held, false, () => {
     const fn = held.parent;
-    const found = ts.isVariableDeclaration(held)
+    return ts.isVariableDeclaration(held)
       ? [held.initializer, ...given(held).values].some((each) => each !== undefined
         && ts.isExpression(each) && measure(each))
       : ts.isParameter(held) && ([held.initializer, ...passed(held)].some((each) =>
         each !== undefined && measure(each))
-        || (calledBack.get(fn) ?? []).some(([call, index, bound]) => {
+        || callers(fn as ts.SignatureDeclaration).calledBack.some(([call, index, bound]) => {
           const slot = checker.getResolvedSignature(call)?.parameters[index];
           const library = slot?.valueDeclaration;
           const name = slot === undefined || library === undefined
@@ -1959,13 +1984,7 @@ function literalCaps(files: ReadonlyMap<string, string>):
               ?.parameters[(fn as ts.SignatureDeclaration).parameters.indexOf(held) - bound]?.name;
           return INDEXES.has(name ?? "");
         }));
-    open.pop();
-    if (found || reopened >= open.length) {
-      measuring.set(held, found);
-    }
-    reopened = Math.min(outer, reopened >= open.length ? Infinity : reopened);
-    return found;
-  };
+  });
   /**
    * The text a name or a call holds, where it holds one: a `const`'s initializer, or the one
    * value its function returns (`changedSql(where)`), each a text (`pieces` finds a string).
@@ -3280,6 +3299,16 @@ describe("the limits guard", () => {
         "const f2 = (n: number): boolean => n > 0 && g2(n - 1);",
         "const g2 = (m: number): boolean => m < 368 || f2(m); f2('x'.length);",
       ].join("\n")],
+      ["w/src/g.ts", [
+        "export const check = (kinds: Record<string, (v: string, max: number) => boolean>,",
+        "  kind: string, v: string, most: number) => v.length > most || kinds[kind]!(v, 370);",
+        "check({ wide: (v, max) => v.length > max }, 'wide', '', 372);",
+      ].join("\n")],
+      ["w/src/h.ts", [
+        "export const check = (kinds: Record<string, (v: string, max: number) => boolean>,",
+        "  kind: string, v: string) => kinds[kind]!(v, 370);",
+        "check({ wide: (v, max) => v.length > max }, 'wide', '');",
+      ].join("\n")],
     ]);
     expect(literalCaps(files)(new Set(files.keys())).map((each) =>
       `${each.file}:${each.line} ${each.figure} ${each.how}`)).toEqual([
@@ -3432,7 +3461,59 @@ describe("the limits guard", () => {
       "w/src/f.ts:57 364 is compared with index",
       "w/src/f.ts:59 366 is compared with index",
       "w/src/f.ts:62 368 is compared with m",
+      "w/src/g.ts:2 370 binds wide's bound max",
+      "w/src/g.ts:3 372 binds check's bound most",
+      "w/src/h.ts:2 370 binds wide's bound max",
     ]);
+  });
+
+  it("finds the same literal caps whichever place it reads first: a search met again within " +
+     "its own read keeps no partial answer, a record's field read by a key (`fieldsAt`), a " +
+     "returned function's calls (`callers`) or a field `Object.assign` copies (`changes`)", () => {
+    /** Each case: a function in one file, its call in another, and what both orders find. */
+    const cases: readonly (readonly [readonly string[], readonly string[], readonly string[]])[] = [
+      [[
+        "export const check = (kinds: Record<string, (v: string, max: number) => boolean>,",
+        "  kind: string, v: string, most: number) => v.length > most || kinds[kind]!(v, 370);",
+      ], [
+        "check({ wide: (v, max) => v.length > max }, 'wide', '', 372);",
+      ], ["w/src/k.ts:2 370 binds wide's bound max", "w/src/l.ts:2 372 binds check's bound most"]],
+      [[
+        "export const check = (most: number) => (fns: Record<string, (n: number) => boolean>,",
+        "  k: string, v: string, max: number) => v.length > most || v.length > max || fns[k]!(1);",
+      ], [
+        "check(374)({ a: (n) => n > 0 }, 'a', '', 376);",
+      ], ["w/src/l.ts:2 374 binds check's bound most",
+          "w/src/l.ts:2 376 binds a function's bound max"]],
+      [[
+        "type Fits = Record<string, (v: string, max: number) => boolean>;",
+        "export const check = (fns: Fits, extra: Fits, k: string, v: string, most: number) => {",
+        "  Object.assign(fns, extra); return v.length > most || fns[k]!(v, 378); };",
+      ], [
+        "check({}, { a: (v, max) => v.length > max }, 'a', '', 380);",
+      ], ["w/src/k.ts:3 378 binds a's bound max", "w/src/l.ts:2 380 binds check's bound most"]],
+      [[
+        "type Walk = (fns: Record<string, Walk>, k: string, v: string, most: number) => boolean;",
+        "export const check: Walk = (fns, k, v, most) =>",
+        "  v.length > most || fns[k]!(fns, k, v, 382);",
+      ], [
+        "check({ a: check }, 'a', '', 384);",
+      ], ["w/src/k.ts:3 382 binds check's bound most",
+          "w/src/l.ts:2 384 binds check's bound most"]],
+    ];
+    for (const [defined, called, all] of cases) {
+      const files = new Map([
+        ["w/src/k.ts", defined.join("\n")],
+        ["w/src/l.ts", ["import { check } from './k';", ...called].join("\n")]]);
+      /** Every cap the places read so far bound, after a read of each file in `order`. */
+      const found = (order: readonly string[]): string[] => {
+        const net = literalCaps(files);
+        return order.map((file) => net(new Set([file]))).at(-1)!.map((each) =>
+          `${each.file}:${each.line} ${each.figure} ${each.how}`).sort();
+      };
+      expect(found(["w/src/k.ts", "w/src/l.ts"])).toEqual(all);
+      expect(found(["w/src/l.ts", "w/src/k.ts"])).toEqual(all);
+    }
   });
 
   it("finds a literal cap a text spells: a query's LIMIT, a figure it compares with a " +

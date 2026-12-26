@@ -315,11 +315,12 @@ every call). Every way a function can be named at a call:
    `PAIR.0`), or module-state's to refuse (a `let`, a mutable static, a plain enum, a static
    block, a namespace), so the net stops there (`audits`; it leaves `Box.KEPT` and
    `Top.R.most`'s 77). The audit reads a plain name only, so a top destructured default
-   (`deep = 4096`) and a default export are the net's. Any declaration assigned again holds
+   (`deep = 4096`) and a default export are the net's. Any declaration assigned again held
    nothing: `=`, `+=`, `++`, a place in a destructuring assignment, a `for` target, or an
-   element's assignment (its array's), each target resolved as a read is (`assigned`). Every
-   other declaration, with its fixture line in `limits.test.ts`' net fixture (`w/src/c.ts`,
-   `w/src/a.ts`):
+   element's assignment (its array's), each target resolved as a read is (`assigned`); since
+   `limits-guard-values.md`, each later `=`'s value is read, a running value's start none and
+   its step where it bounds (`given`), as the table's row says. Every other declaration, with
+   its fixture line in `limits.test.ts`' net fixture (`w/src/c.ts`, `w/src/a.ts`):
 
    | Kind (`SyntaxKind`) | What the net reads | Fixture |
    |---|---|---|
@@ -340,7 +341,7 @@ every call). Every way a function can be named at a call:
    | `ImportSpecifier`, `ImportClause`, `NamespaceImport`, `ExportSpecifier`, `ImportEqualsDeclaration` | an alias, followed to its declaration (`getAliasedSymbol`); a function so renamed is found at its calls (`copies`) | `own`; `print` and `say` calling `printable` |
    | a function's, method's, getter's or arrow's result | since `limits-guard-bounds.md`: the call's resolved declaration's returns (`returns`) | `Got`'s 180, `limit`'s 202 and 206 |
    | `SpreadElement`, `SpreadAssignment` | no name: the spread value's own row | |
-   | `ClassStaticBlockDeclaration` | its assignments: a field assigned again, nothing | |
+   | `ClassStaticBlockDeclaration` | its assignments; since `limits-guard-values.md`, each value its `=` gives a field, read as any later `=`'s (`given`) | |
    | `JsxAttribute` | none: no TSX in Worker or runner source | |
    | `TypeParameter`, a type literal's `PropertySignature`, `MethodSignature`, `IndexSignature`, `CallSignature`, `ConstructSignature`, `TypeAliasDeclaration`, `InterfaceDeclaration`, `NamedTupleMember`, `ImportType` | none: types, no runtime value | |
    | `FunctionDeclaration`, `MethodDeclaration`, `ClassDeclaration`, `ModuleDeclaration` | a function, a class or a namespace, no number (its result above) | |

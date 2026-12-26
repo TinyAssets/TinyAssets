@@ -76,6 +76,7 @@ the compiler probed on TypeScript 6.0.3, the ci workspace's:
 | an element's `=` (`slots[0] = 344`) | read | `given`'s members: the list its name holds |
 | a value a method changes (`caps.push`, `Object.assign`) | read | `changes`: `ADDS`' methods and `Object.assign`'s fields |
 | a record or list a parameter takes from its callers, read at a key | read | `recordsOf`: its default and each caller's argument, names followed |
+| a search that meets itself (`check`'s callers resting on its record's key, `kinds[kind]`) | read | `settled`: a partial answer is never kept, and a search met again is read again while its answer grows (review 6185b) |
 | a running value's step (`first += 2`, `left = left - 8`) | read | `given`'s steps: read where the running value is read as a bound, whatever declares it: a `let`, a running parameter (`at = 0`), a binding element (`let { at } = o`) |
 | a running value's start | decided: no cap | `limits-guard-bounds.md` decision 4, unchanged |
 
@@ -94,9 +95,15 @@ the compiler probed on TypeScript 6.0.3, the ci workspace's:
   parameter whose default or caller's argument is one; a list method's callback index, by the
   library's name for the parameter at the callback's place in each library call `callers`
   finds the function handed to (`calledBack`), so a callback handed by name is read as one
-  written in place. A declaration met again within its own read holds none there, and only an
-  answer reached with no open declaration below it is kept: a least fixpoint, so a cycle
-  (`f` calling `g` calling `f`) reads the same in any order (review 6185).
+  written in place. A declaration met again within its own read holds what was found so far
+  there (`settled`).
+- **`settled`** (review 6185b): the one memo of every search that may meet itself
+  (`fieldsAt`, `heirs`, `changes`, `callers` and `measured`). A search met again within its
+  own read answers what it has found so far, none at first; an answer is kept only where its
+  search met no search still open below it, so a partial answer is never kept; and a search
+  met again is read again with its answer while that answer grows: a least fixpoint. The
+  library calls a function is handed to (`calledBack`) are part of `callers`' answer, no
+  table beside it, and `measured` keeps no open list of its own.
 - **`given`**, in place of `assigned`: what code gives a declaration after it, found once: each
   later `=`'s value (a constructor's too, an assignment pattern's at its place), each element
   an element's `=` gives the list, each step, and whether it is running. `heldBy` reads the
@@ -140,7 +147,11 @@ the compiler probed on TypeScript 6.0.3, the ci workspace's:
   contract's 3.2 s, the owner's 2.0 s, the rest under 1 s, the whole 0.4 s, each under a third
   of the 17 s the medium class gives on this host. `ours` is cached per file, `changes` indexes
   the changing calls by their target's name once, and `measured` reads each declaration once
-  where no cycle is open.
+  where no cycle is open. With `settled` (review 6185b), at 864acfce9's merge on this host
+  (calibration 26.9 ms, load 1.5 to 3.5): the first workspace's test 2.8 to 3.2 s, the
+  contract's 2.4 to 2.5 s, the owner's 1.8 to 1.9 s, the rest under 0.3 s, the whole 0.05 s,
+  each under a third of the 17.2 s the medium class gives here; the first is about 2.5 s on
+  the budget's runner, 19% of its 13.6 s.
 
 ## Caps found
 
@@ -164,13 +175,19 @@ whose `most` binds SQL's `LIMIT ?`: the text a bound fills, `untangle/limits-gua
 read. With both reads, on main since #6183 merged, the 4 is found (`binds agentsAt's bound
 most`); #6173 names it (`AGENTS_SHOWN + 1`).
 
+At main 864acfce9's merge (#6169 and #6171 merged), the net finds 94 caps in 32 files against
+main's net's 90 in the same files: the four in `owner/src/files.ts` above, which
+`untangle/limits-literals-owner` (#6173) still owes. `sources/src/check.ts`' are named
+(#6171), and the sync's step is `first += GET_READS` (#6169): neither is owed now.
+
 ## Decisions
 
 1. **A function value is found from the function** (`callers`). The checker resolves a call
    through a value to a type's signature, so the call cannot name its function; the function's
    value can be followed to every call through it. One search serves every holder: a parameter,
    a member, a name, a return, `.bind`, a list's or a record's slot read by a key. A function
-   met again within its own search reads no calls there, as `heirs` reads a class.
+   met again within its own search reads the calls found so far there, a partial answer that
+   is never kept (decision 6).
 2. **What a measure is, not what a figure is** (`measured`). A counter is a position and no
    measure (decision 1 of `limits-literals-guard.md`), so `i < 306` stays none; a `let` or a
    parameter is a measure by the values it is given, as a `const` was by its initializer. A
@@ -190,11 +207,15 @@ most`); #6173 names it (`AGENTS_SHOWN + 1`).
    page, `BATCH_BYTES` worth of chunks, and is that division now.
 5. **The methods are the library's adds and `Object.assign`**. A `Map`'s `set` is no record
    read by a key: its `get` is a call, a measure, so no figure beside it is read.
-6. **A measure through a cycle is a least fixpoint** (review 6185). A declaration met again
-   within its own read holds none there; that none is a guess, so an answer reached below it
-   is kept only once nothing it rests on is still open. A cached guess made findings depend on
-   the order of the reads (`f2`'s and `g2`'s 368 unfound when `f2` was read first): a guard
-   must never miss silently (Fact 8).
+6. **A search through a cycle is a least fixpoint** (reviews 6185 and 6185b). A search met
+   again within its own read answers what it has found so far; that answer is partial, so an
+   answer reached below it is kept only once nothing it rests on is still open, and the search
+   is read again with its answer while that answer grows. A kept guess made findings depend on
+   the order of the reads (`f2`'s and `g2`'s 368 unfound when `f2` was read first; `check`'s
+   370 unfound when `v.length > most` was read before the record's function): a guard must
+   never miss silently (Fact 8). One memo, `settled`, holds the rule for every search that may
+   meet itself, so no cache can forget it; `heirs` goes through it too, though a class is
+   never its own heir.
 7. **The tree read in parts, not a lighter net** (review 6185, the skill's time rule). The
    profile has no read to index once as `handed` is: the cost is the checker's type work,
    spread over the places. A workspace a test splits it with the read unchanged; a net per
@@ -262,11 +283,17 @@ that it does not expect. Each mutation was run once on the built tree, and resto
 | no step read | fails: the fixture, 352, 354, 358 and `x = 2 + x`'s 2 unfound |
 | a `=` reading the name itself no step | fails: the fixture, `left - 354` and `2 + x` unfound |
 | a running value not told apart (its start read) | fails: the fixture, `grown`'s 8 and 4 found |
-| no step read, on the tree | passes: the sync's `first += 2` is owed by `untangle/limits-literals-sandbox`; the fixture holds the read |
+| no step read, on the tree | passes: the sync's step is `GET_READS` since #6169 (at 2118e6d84, `first += 2`, owed by `untangle/limits-literals-sandbox`); the fixture holds the read |
 | a running parameter's step not read (steps in the last branch only, as reviewed) | fails: the fixture, 360 unfound |
 | a binding element's step not read | fails: the fixture, 362 unfound |
 | a library's callback by name not read (`calledBack`) | fails: the fixture, 300, 364 and 366 unfound |
 | an open cycle's none cached (as 8557a11fa) | fails: the fixture, 368 unfound |
+| `settled` keeps a partial `fieldsAt` answer (as 950e41333) | fails: the order test, `check`'s 370 unfound when `k.ts` is read first |
+| `settled` keeps a partial `callers` answer | fails: the order test, the returned function's 376 unfound when `k.ts` is read first |
+| `settled` keeps a partial `changes` answer | fails: the order test, `Object.assign`'s 378 unfound when `k.ts` is read first |
+| `settled` keeps a partial `measured` answer | fails: the fixture, 368 unfound |
+| `settled` keeps a partial `heirs` answer | passes: equivalent, a class is never its own heir and `heirs` meets no other search |
+| `settled` reads a search met again once, not while its answer grows | fails: the order test, the recursive `fns[k]!(fns, k, v, 382)`'s 382 unfound |
 | a read reads every file, not those handed it | fails: the read in parts, `a.ts`' cap given by a read of `b.ts` |
 | a read keeps every number literal, not the caps | fails: the fixture |
 | a read reads a file again | passes: the same caps, read again; the cost alone tells it |

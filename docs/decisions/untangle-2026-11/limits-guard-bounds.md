@@ -284,7 +284,8 @@ the built tree, and restored after:
   once the net reads its shape: the owner's files module's fetch cut tags' 16 (`index < 16`)
   and a sync writer's named agents' 4 (`o.agentsAt(..., 4)`, which `untangle/limits-guard-text`'s
   `LIMIT ?` read reaches too).~~ Done (`limits-guard-values.md`): each shape read (`callers`,
-  `measured`, `given`, `changes`, `recordsOf`), a counter decided no measure; `files.ts`' 16
+  `measured`, `given`, `changes`, `recordsOf`), each search's partial answer never kept
+  (`settled`), a counter decided no measure; `files.ts`' 16
   and its `room < 8`s found in the file `untangle/limits-literals-owner` owes and names
   (#6173), `agentsAt`'s 4 followed to `LIMIT ?`, which the text line's read finds.
 
