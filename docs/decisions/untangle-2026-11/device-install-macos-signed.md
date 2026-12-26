@@ -168,14 +168,19 @@ by its Developer ID signature against the Team ID the attested manifest names.
    closed unchecked. A check still running at `PEER_CHECK_MS` (3 s; a token read and a
    signature check take milliseconds) is killed and its connection closed (review of #6182).
    On `ad-hoc`, the socket alone, as before (§14).
-   The check proves the client's code, not who drives it, so the genuine app is driven by
-   nothing of the user's: a packaged app refuses to start with `--remote-debugging-port` or
-   `--remote-debugging-pipe`, saying why and exiting 1 before any window (`app/switches.ts`,
-   `main.ts`; no fuse covers them), while Node's inspector switches and signal and its start
-   as Node are the fuses' (`EnableNodeCliInspectArguments` and `RunAsNode` off,
-   `build/mac.mjs`). The package check's `launch` sees the refusal; so it no longer reads the
-   packaged window's page over that switch (`desktop-release.md`, corrected) (review of #6182
-   at `4b1686684`).
+   The check proves the client's code, not who drives it, so a packaged app takes no
+   command-line argument of a caller's: given any, it says why and exits 1 before any window
+   (`app/arguments.ts`, `main.ts`). Its own code reads none, and Chromium and Electron read
+   many switches that hand it to a caller's program (`--remote-debugging-port`,
+   `--renderer-cmd-prefix`, `--js-flags` …), none of which a fuse covers, so it refuses them
+   all rather than a list. Node's inspector switches and signal and its start as Node are the
+   fuses' (`EnableNodeCliInspectArguments` and `RunAsNode` off, `build/mac.mjs`). The package
+   check's `launch` and `as-node-off` see the refusal, so `launch` no longer reads the
+   packaged window's page over CDP; it reads the page's first view, which the app says
+   (`window.ts`) (`desktop-release.md`, corrected) (reviews of #6182 at `4b1686684` and
+   `1dc6f0047`). What else a process of the user's could use, its environment (`NODE_OPTIONS`
+   is a fuse's) or the system's own automation, which macOS asks the user to allow, is not a
+   command-line switch and is not refused here.
 9. **The `.pkg`**, `TinyAssets-Install.pkg`, made by `build/sign-install.mjs` in a Mac job of
    its own (`sign-install`, `app-store`) after `build`: no payload; its `postinstall` runs the
    release's own `tinyassets-install` for the console user (`--uid`, `/dev/console`'s owner),
@@ -216,9 +221,10 @@ by its Developer ID signature against the Team ID the attested manifest names.
   app), `sign-app.mjs` (both bundles, the runtime copied out, `signing-<system>.json`),
   `sign-install.mjs`, `mac.mjs` (`installer`, `installAssessed`), `runner.mjs`.
 - `platform/desktop/helper/peer.ts`, `helper.ts` (`client`), `main.ts`.
-- `platform/desktop/app/switches.ts` and `main.ts`: a packaged app refuses remote debugging;
-  `desktop/guards/security.test.ts` holds that rule and the two fuses, and `test/packaged.mjs`
-  `launch` (the package check's step 4, and the release's check) sees the refusal on a Mac.
+- `platform/desktop/app/arguments.ts` and `main.ts`: a packaged app takes no argument;
+  `window.ts` says the page's first view; `desktop/guards/security.test.ts` holds the rule and
+  the two fuses, and `test/packaged.mjs` `launch` (the package check's step 4, and the
+  release's check) and `as-node-off` (step 7) see the refusal on a Mac.
 - `platform/desktop/app/service.ts`, `install.ts`, and the window's words (`page/window.js`):
   the hint names the `.pkg` and Login Items, and two stale claims that the install came from
   the app's own files until it installs from signed releases are gone (Fact 17).
@@ -253,6 +259,12 @@ called, is gone (§4); the `mac.mjs` comment says the keychain holds both identi
 bound test reads how each connection closed from the helper's own record (its
 `closed a client unchecked` and `did not answer within … (SIGKILL)` lines), not from elapsed
 time; and a packaged app refuses remote debugging (§8), its test and mutations F6 to F9 below.
+
+Review of #6182 at `1dc6f0047` (blocked): refusing two switches left the others that hand the
+app to a caller's program (`--renderer-cmd-prefix` …), so a packaged app now takes no argument
+at all (§8; F8, F9); the helper says a check's deadline only when it killed the check, else the
+signal the tool ended by (F10); `launch` sees the page's script run by its first view; the
+bound test drops a line that could not fail.
 
 Found in building: Node stops reading a socket it hands a child as a `stdio` stream, and
 attaching a listener does not start it again, so the helper resumes the socket once the check
@@ -324,8 +336,9 @@ against `system.test.ts`; M is `sign-app.mjs` or `sign-install.mjs` against
 | F5b the check job opening the old zip name | `release-signing.test.ts` "packages, signs Developer ID and checks the app" |
 | F6 no bound on a user's checks, read by record | `helper.test.ts` "runs a few checks of a user's at once" (18 unchecked closes expected, 0 seen) |
 | F7 no deadline on a check, read by record | the same (the class's timeout) |
-| F8 `--remote-debugging-pipe` taken | `security.test.ts` "is refused with --remote-debugging-pipe" |
-| F9 a run from this tree refused too | `security.test.ts` "is refused with --remote-debugging-port", "… -pipe" |
+| F8 only `--remote-debugging…` refused, as at `1dc6f0047` | `security.test.ts` "is refused with … any argument …", for `--renderer-cmd-prefix`, `-e`, `--` and a plain argument |
+| F9 a run from this tree refused too | `security.test.ts` "is refused with …", each case |
+| F10 any signal said as the deadline | `helper.test.ts` "refuses a client whose check crashes, saying the signal it ended by" |
 
 ## Owed
 

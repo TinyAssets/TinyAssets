@@ -17,6 +17,7 @@ import { app, dialog } from "electron";
 
 import { cacheFolder, dataFolder, deviceLayout, deviceSystem } from "../runner/layout.ts";
 import { Owner } from "./account.ts";
+import { refusedStart } from "./arguments.ts";
 import { KeepAwake } from "./awake.ts";
 import { RunsAtOnce } from "./capacity.ts";
 import { appOwnPaths, Folders } from "./folders.ts";
@@ -25,7 +26,6 @@ import { Pairing, type Replacing } from "./pairing.ts";
 import { runnerAt } from "./runner-bundle.ts";
 import { RunnerHost } from "./runner-host.ts";
 import { type DeviceStore, HelperStore, KeychainStore } from "./store.ts";
-import { refusedStart } from "./switches.ts";
 import { openWindow, registerPageScheme } from "./window.ts";
 
 /**
@@ -77,9 +77,9 @@ function stopped(title: string, error: unknown): void {
   app.exit(1);
 }
 
-// A packaged app given a switch that opens its window to another process (`switches.ts`) says
+// A packaged app given any argument (`arguments.ts`; `process.argv[0]` is its own binary) says
 // so where it was started, not in a dialog, which would wait on whoever started it so.
-const refused = refusedStart(app.isPackaged, (name) => app.commandLine.hasSwitch(name));
+const refused = refusedStart(app.isPackaged, process.argv.slice(1));
 if (refused !== null) {
   console.error(refused);
   app.exit(1);

@@ -6,7 +6,7 @@
 //   node desktop/test/packaged.mjs fuses --packaged <dir>       each fuse as `mac.mjs` sets it
 //   node desktop/test/packaged.mjs archive --packaged <dir>     `app.asar` holds what is staged
 //   node desktop/test/packaged.mjs launch --packaged <dir>      the app opens its window and tray,
-//                                     and refuses to start with remote debugging
+//                                     its page's script runs, and it refuses any argument
 //   node desktop/test/packaged.mjs user-data --packaged <dir>   its lock in the runner's folder
 //   node desktop/test/packaged.mjs runtime --packaged <dir>     it carries the pinned Node
 //   node desktop/test/packaged.mjs as-node-off --packaged <dir> its binary runs no script
@@ -23,10 +23,11 @@
 // The app's lock is read on a home of its own, new, as is its start as Node. Its window opens
 // on the runner's own home, where a hosted runner, new each job, has never run it: a new home
 // has no login keychain, so the app's first keychain read (`app/keychain.ts`, before its
-// window) would wait on a dialog nobody can answer. Its refusal of remote debugging is read on
-// a new home, since it ends before any keychain read. No check reads the packaged window's
-// page itself: the fuses refuse the Node inspector Playwright's Electron launch needs, and the
-// app refuses the remote debugging that would read it (`app/switches.ts`).
+// window) would wait on a dialog nobody can answer. Its refusal of arguments is read on a new
+// home, since it ends before any keychain read. No check drives the packaged window's page:
+// the fuses refuse the Node inspector Playwright's Electron launch needs, and the app refuses
+// any argument, remote debugging's among them (`app/arguments.ts`); the app says its page's
+// first view instead (`app/window.ts`).
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -44,7 +45,7 @@ import {
 import { FuseState, FuseV1Options, getCurrentFuseWire } from "@electron/fuses";
 
 import { checkRunner, digestOf, RUNNER_BUNDLE, runnerAt } from "../app/runner-bundle.ts";
-import { refusedStart } from "../app/switches.ts";
+import { refusedStart } from "../app/arguments.ts";
 import { stageApp } from "../build/app.mjs";
 import { FUSES, PRODUCT, SIGNING } from "../build/mac.mjs";
 import { build } from "../build/runner.mjs";
@@ -216,56 +217,72 @@ async function checked(run, check, by = "SIGTERM") {
 }
 
 /**
- * The app does not start with a switch that would open its window to another process
- * (`app/switches.ts`): given `--remote-debugging-port`, it says why and exits 1 with no window,
- * which no process of the user's could then drive. Given none, it opens its window on its own
- * page (`app://page/index.html`, from `app.asar`: `openWindow` returns once that page has
- * loaded), then makes its icon in the menu bar from the staged image and says so, then quits.
+ * The app started on a new home with `args` (and `extra` in its env) refuses them
+ * (`app/arguments.ts`): it says why and exits 1 with no window. What it said.
+ */
+async function refused(app, args, extra = {}) {
+  const run = started(app, args, newHome(), extra);
+  const closed = new Promise((done) => run.child.once("close", done));
+  try {
+    const { code, signal } = await bounded(run.exited, `the app given ${args} did not exit`);
+    // Its helpers may hold its output open a moment past it.
+    await bounded(groupGone(run.child.pid), "the app's helpers did not end");
+    await bounded(closed, "the app's output did not end");
+    assert.equal(code, 1, `the app given ${args} exited ${code ?? signal}: ${run.said.text}`);
+    assert.ok(run.said.text.includes(refusedStart(true, args)),
+              `the app did not say why it does not start: ${run.said.text}`);
+    assert.doesNotMatch(run.said.text, /the icon in the menu bar or tray is made/);
+    console.log(`given ${JSON.stringify(args)}, it exits 1: ${run.said.text.trim()}`);
+    return run.said.text;
+  } finally {
+    if (run.child.exitCode === null && run.child.signalCode === null) {
+      run.child.kill("SIGKILL");
+    }
+    await bounded(groupGone(run.child.pid), "the app's helpers did not end");
+    rmSync(run.home, { recursive: true, force: true });
+  }
+}
+
+/** The first match of `pattern` in what the app `run` says, before it exits, as `what`. */
+function heard(run, pattern, what) {
+  return bounded(new Promise((found, failed) => {
+    const look = () => {
+      const at = run.said.text.match(pattern);
+      if (at !== null) {
+        found(at);
+      }
+    };
+    look();
+    run.child.stdout.on("data", look);
+    run.child.stderr.on("data", look);
+    run.exited.then(({ code, signal }) =>
+      failed(new Error(`the app exited (${code ?? signal}) before ${what}`)));
+  }), `the app said nothing of ${what}`);
+}
+
+/**
+ * The app takes no argument of a caller's (`app/arguments.ts`): given a Chromium switch that
+ * would start its renderer through a caller's program, it says why and exits 1 with no window.
+ * Given none, it opens its window on its own page (`app://page/index.html`, from `app.asar`),
+ * whose script, through the preload, asks for its first view, the signed-out one, which the
+ * app says (`window.ts`); it makes its icon in the menu bar from the staged image and says so;
+ * then it quits.
  */
 async function launch(app) {
-  const debugged = started(app, ["--remote-debugging-port=0"], newHome());
-  const closed = new Promise((done) => debugged.child.once("close", done));
-  try {
-    const { code, signal } = await bounded(debugged.exited,
-                                           "the app given --remote-debugging-port did not exit");
-    // Its helpers may hold its output open a moment past it.
-    await bounded(groupGone(debugged.child.pid), "the app's helpers did not end");
-    await bounded(closed, "the app's output did not end");
-    assert.equal(code, 1, `the app given --remote-debugging-port exited ${code ?? signal}: ${
-      debugged.said.text}`);
-    assert.ok(debugged.said.text.includes(
-      refusedStart(true, (name) => name === "remote-debugging-port")),
-              `the app did not say why it does not start: ${debugged.said.text}`);
-    assert.doesNotMatch(debugged.said.text, /the icon in the menu bar or tray is made/);
-    console.log(`given --remote-debugging-port, it exits 1: ${debugged.said.text.trim()}`);
-  } finally {
-    if (debugged.child.exitCode === null && debugged.child.signalCode === null) {
-      debugged.child.kill("SIGKILL");
-    }
-    await bounded(groupGone(debugged.child.pid), "the app's helpers did not end");
-    rmSync(debugged.home, { recursive: true, force: true });
-  }
+  await refused(app, ["--renderer-cmd-prefix=/usr/bin/env"]);
 
   const run = started(app, []);
   await checked(run, async () => {
-    // Its icon in the menu bar, a real `Tray` made from the staged image once its window's
-    // page has loaded (`main.ts`, `lifecycle.ts`, `build/app.mjs`): an image not found there,
-    // or empty, is said in the log instead.
-    const tray = await bounded(new Promise((found, failed) => {
-      const look = () => {
-        const at = run.said.text.match(/the icon in the menu bar or tray is made, from (\S+)/);
-        if (at !== null) {
-          found(at[1]);
-        }
-      };
-      look();
-      run.child.stdout.on("data", look);
-      run.child.stderr.on("data", look);
-      run.exited.then(({ code, signal }) =>
-        failed(new Error(`the app exited (${code ?? signal}) before its window and tray`)));
-    }), "the app opened no window on its page, or made no icon in the menu bar,");
+    const [, view] = await heard(run, /the window's page asked for its first view: (\S+)/,
+                                 "its page's first view");
+    assert.equal(view, "signed-out", "the page's first view");
+    // Its icon in the menu bar, a real `Tray` made from the staged image (`lifecycle.ts`,
+    // `build/app.mjs`): an image not found there, or empty, is said in the log instead.
+    const [, tray] = await heard(run, /the icon in the menu bar or tray is made, from (\S+)/,
+                                 "its icon in the menu bar");
     assert.match(tray, /\/Contents\/Resources\/app\.asar\/app\/tray\/trayTemplate\.png$/);
-    console.log(`its window is open on its own page, its icon in the menu bar made from ${tray}`);
+    console.log(`its page shows its first view, ${view}; its icon in the menu bar is made, ` +
+                `from ${tray}`);
   });
 }
 
@@ -338,19 +355,15 @@ async function runtime(app) {
 
 /**
  * The app's binary started as Node (`ELECTRON_RUN_AS_NODE=1`, a script by `-e`) runs no script
- * (the `RunAsNode` fuse off): it starts as the app, which takes its lock under a new home, and
- * the script's mark never shows.
+ * (the `RunAsNode` fuse off): it starts as the app, whose own code refuses the arguments
+ * (`refused`), and the script's mark never shows.
  */
 async function asNodeOff(app) {
   const mark = "the app's binary ran this as Node";
-  const run = started(app, ["-e", `console.log(${JSON.stringify(mark)})`], newHome(),
-                      { ELECTRON_RUN_AS_NODE: "1" });
-  await checked(run, async () => {
-    const lock = await lockMade(run);
-    assert.ok(!run.said.text.includes(mark), "the app's binary ran a script as Node");
-    console.log(`started as the app, its lock at ${lock}, no script run`);
-    // Killed, as `userData`'s: a new home has no login keychain.
-  }, "SIGKILL");
+  const said = await refused(app, ["-e", `console.log(${JSON.stringify(mark)})`],
+                             { ELECTRON_RUN_AS_NODE: "1" });
+  assert.ok(!said.includes(mark), "the app's binary ran a script as Node");
+  console.log("started as the app, which refused the script's arguments, no script run");
 }
 
 /** The SHA-256 of an archive's header, as Electron's integrity check reads it from `Info.plist`. */

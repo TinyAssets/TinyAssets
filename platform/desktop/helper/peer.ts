@@ -33,8 +33,11 @@ export function signedClient(tool: string, requirement: string): ClientCheck {
       said += chunk;
     });
     child.once("error", (error) => resolve(`${tool} did not run: ${error.message}`));
+    // `killed` is set only by the kill at the deadline (`timeout`): another signal is the
+    // tool's own end, a crash among them.
     child.once("close", (status, signal) => resolve(status === 0 ? null
-      : signal !== null ? `${tool} peer did not answer within ${PEER_CHECK_MS} ms (${signal})`
-        : said.trim() || `${tool} peer exited ${status}`));
+      : child.killed ? `${tool} peer did not answer within ${PEER_CHECK_MS} ms (${signal})`
+        : signal !== null ? `${tool} peer ended by ${signal} ${said}`.trim()
+          : said.trim() || `${tool} peer exited ${status}`));
   });
 }

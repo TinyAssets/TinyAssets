@@ -11,13 +11,14 @@
  * status; and, given a check of each client (a Mac's Developer ID install's, `peer.ts`), it
  * hands that check the connection itself and serves only one it passes, closing any other
  * unanswered, runs at most `CLIENT_CHECKS` of a user's at once, closing more unchecked, and
- * kills a check still running at `PEER_CHECK_MS`, closing its connection. That its runner
+ * kills a check still running at `PEER_CHECK_MS`, closing its connection, and says a check
+ * that crashed ended by its signal, not by the deadline. That its runner
  * is opened with it, that the count, the rows and the report are its runner's word, and that
  * each ask reaches the asking user's own runner alone, are the root trials'
  * (`test/root-trials.ts`), since only root starts one from a proven install.
  */
 import {
-  chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync,
+  chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync,
 } from "node:fs";
 import { createConnection } from "node:net";
 import { tmpdir } from "node:os";
@@ -178,6 +179,29 @@ describe("the helper's check of each client", () => {
     }
   });
 
+  it("refuses a client whose check crashes, saying the signal it ended by", async () => {
+    const tool = join(dir, "tinyassets-service");
+    writeFileSync(tool, "#!/bin/sh\nkill -SEGV $$\n");
+    chmodSync(tool, 0o755);
+    const run = join(dir, "run-crash");
+    const checked = new Helper({ root: join(dir, "root"), state: join(dir, "state"), run,
+                                 account: (uid) => uid === UID
+                                   ? { uid, gid: process.getgid!(), home: dir, name: "owner" }
+                                   : null,
+                                 client: signedClient(tool, "the-app") });
+    await checked.listen();
+    const said = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    try {
+      expect(await ask({ op: "status" }, run)).toBeNull();
+      expect(said.mock.calls.map(([line]) => String(line)))
+        .toEqual([`user ${UID}'s socket closed a client its check refused: ${tool} peer ended ` +
+                  "by SIGSEGV"]);
+    } finally {
+      said.mockRestore();
+      await checked.close();
+    }
+  });
+
   it("runs a few checks of a user's at once, and kills one that does not answer in time",
      async () => {
     // The tool stood in for says each start, then hangs while `hang` is there, else passes.
@@ -216,7 +240,6 @@ describe("the helper's check of each client", () => {
       // Their places are free again: a check that passes is served.
       rmSync(hang);
       expect(await ask({ op: "capacity", capacity: 1 }, run)).toEqual({ id: 1, ok: true });
-      expect(existsSync(hang)).toBe(false);
     } finally {
       said.mockRestore();
       await checked.close();

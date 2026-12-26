@@ -33,10 +33,11 @@ and Windows are each owed below with their branch; `runAsNode` is off since
   `--remote-debugging-pipe` (corrected: a packaged app took them, so a process of the user's
   could start it with one and drive its page, and through the preload's calls reach the
   protected install's helper, which takes the app by its signature alone; since
-  `untangle/device-install-macos-signed` a packaged app refuses to start with either, saying
-  why and exiting 1 before any window, `app/switches.ts`; a run from this tree takes them, as
-  its tests drive it so. The package check sees the refusal, and no longer reads the
-  packaged page, below).
+  `untangle/device-install-macos-signed` a packaged app takes no command-line argument at
+  all, since many other switches hand it to a caller's program too, `--renderer-cmd-prefix`
+  among them; it says why and exits 1 before any window, `app/arguments.ts`; a run from this
+  tree takes them, as its tests drive it so. The package check sees the refusal, and no
+  longer reads the packaged page over CDP, below).
 - **Signing:** `build/sign-app.mjs`, one step whose identity and entitlements come from one
   table keyed by kind (`mac.mjs` `SIGNING`): `ad-hoc` now (identity `-`, the hardened runtime
   and V8's JIT), and `developer-id`, which had no identity yet and so refused to sign rather
@@ -115,11 +116,12 @@ and Windows are each owed below with their branch; `runAsNode` is off since
      `app://page/index.html` and paints the signed-out view with no console error, seen over
      CDP by Playwright's `connectOverCDP` (the `nodeCliInspect` fuse off refuses Playwright's
      own Electron launch, which passes `--inspect=0`), then quits on `SIGTERM` (`launch`)
-     (corrected: since `untangle/device-install-macos-signed` the app refuses that switch, so
-     `launch` sees it exit 1 given `--remote-debugging-port=0`, saying why, and, given none,
-     open its window, whose page has loaded once `openWindow` returns, and make its tray, then
-     quit on `SIGTERM`; the page's view and console are no longer read on the packaged app,
-     only by the end-to-end tests of a run from this tree).
+     (corrected: since `untangle/device-install-macos-signed` the app takes no argument, so
+     `launch` sees it exit 1 given `--renderer-cmd-prefix`, saying why, and, given none, say
+     its page's first view, `signed-out` (the page's script asking through the preload,
+     `window.ts`), and make its tray, then quit on `SIGTERM`; the page's text and console are
+     no longer read on the packaged app, only by the end-to-end tests of a run from this
+     tree).
      This checks the bundled ESM main in the archive, the page served from it, the hardened
      ad-hoc launch on each arch, and `grantFileProtocolExtraPrivileges` off. It runs on the
      runner's own home, which a hosted runner, new each job, has never run the app in: on a
