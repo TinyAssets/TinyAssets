@@ -119,6 +119,8 @@ export interface SlotLine {
    * unrung.
    */
   wait(owner: string, ceilingS: number): Promise<void>;
+  /** A start took a slot but still needs a retry behind the other waiters. */
+  retry(owner: string, ceilingS: number): Promise<void>;
   /** `owner`'s start got its sandbox: it leaves the line, and the next is rung. */
   took(owner: string): Promise<void>;
   /** `owner` waits no more (no run of its waits, or it is erased); the next is rung. */
@@ -160,7 +162,7 @@ export class SandboxSlots extends DurableObject<SandboxEnv> implements SlotLine 
     }
   }
 
-  async wait(owner: string, ceilingS: number): Promise<void> {
+  #register(owner: string, ceilingS: number): void {
     const line = this.#sql.exec<{ next_seq: number }>("SELECT next_seq FROM line").toArray()[0];
     const seq = line?.next_seq ?? 1;
     this.#sql.exec("INSERT INTO line (only, next_seq, ceiling_s) VALUES (1, ?, ?) ON CONFLICT " +
@@ -168,12 +170,48 @@ export class SandboxSlots extends DurableObject<SandboxEnv> implements SlotLine 
                      "excluded.ceiling_s", seq + 1, ceilingS);
     this.#sql.exec("INSERT INTO waiting (owner, seq) VALUES (?, ?) ON CONFLICT (owner) DO " +
                      "NOTHING", owner, seq);
-    await this.#arm();
+  }
+
+  async wait(owner: string, ceilingS: number): Promise<void> {
+    this.#register(owner, ceilingS);
+    await this.#arm("keep");
+  }
+
+  async retry(owner: string, ceilingS: number): Promise<void> {
+    const head = this.#head();
+    if (head?.owner !== owner) {
+      // No prior registration, or another waiter already has the turn.
+      return this.wait(owner, ceilingS);
+    }
+    this.#sql.exec("DELETE FROM waiting WHERE seq = ?", head.seq);
+    // The provider is busy. Give the peer the turn, but use the ordinary back-off.
+    // Even a peer hint can bounce straight back before this owner records the wait.
+    this.#register(owner, ceilingS);
+    await this.#arm("replace");
   }
 
   async took(owner: string): Promise<void> {
-    const wasHead = this.#head()?.owner === owner;
-    if (this.#sql.exec("DELETE FROM waiting WHERE owner = ? RETURNING owner", owner)
+    // The line tracks owners, not jobs. A different start (even a sign-in) may have
+    // consumed this turn. Wake the owner's remaining runs before retiring its only retry.
+    const row = this.#sql.exec<{ seq: number }>("SELECT seq FROM waiting WHERE owner = ?", owner)
+      .toArray()[0];
+    if (row === undefined) {
+      return;
+    }
+    try {
+      await this.env.RING.send({ owner });
+    } catch (error) {
+      // Pass the turn even on failure. Keep the failed wake behind the other waiters,
+      // with the ordinary alarm as its retry. Never move a later registration.
+      if (this.#head()?.seq === row.seq) {
+        const { ceiling_s } = this.#sql.exec<{ ceiling_s: number }>(
+          "SELECT ceiling_s FROM line").one();
+        await this.retry(owner, ceiling_s);
+      }
+      throw error;
+    }
+    const wasHead = this.#head()?.seq === row.seq;
+    if (this.#sql.exec("DELETE FROM waiting WHERE seq = ? RETURNING owner", row.seq)
       .toArray().length > 0) {
       await this.#ring(wasHead ? "replace" : "pending");
     }
@@ -229,7 +267,7 @@ export class SandboxSlots extends DurableObject<SandboxEnv> implements SlotLine 
    */
   async #ring(alarm: "pending" | "replace"): Promise<void> {
     if (alarm === "replace") {
-      await this.#arm();
+      await this.#arm("replace");
     }
     const head = this.#head();
     if (head !== null) {
@@ -239,10 +277,12 @@ export class SandboxSlots extends DurableObject<SandboxEnv> implements SlotLine 
   }
 
   /** The first in line rung again after its back-off; no one waiting, no alarm. */
-  async #arm(notifiedSeq?: number): Promise<void> {
+  async #arm(reason: "keep" | "replace" | number): Promise<void> {
+    // New arrivals may shorten the ceiling but cannot postpone the only pending wake.
+    const pending = reason === "keep" ? await this.ctx.storage.getAlarm() : null;
     const head = this.#head();
     // A send can finish after the owner has left and even joined again.
-    if (notifiedSeq !== undefined && head?.seq !== notifiedSeq) {
+    if (typeof reason === "number" && head?.seq !== reason) {
       return;
     }
     if (head === null) {
@@ -252,7 +292,10 @@ export class SandboxSlots extends DurableObject<SandboxEnv> implements SlotLine 
     const ceilingMs = (this.#sql.exec<{ ceiling_s: number }>("SELECT ceiling_s FROM line")
       .toArray()[0]?.ceiling_s ?? LEASE_TTL_S) * 1000;
     const wait = Math.min(LEASE_TTL_S * 1000 * 2 ** head.misses, ceilingMs);
-    await this.ctx.storage.setAlarm(Date.now() + wait);
+    const due = Date.now() + wait;
+    if (pending === null || due < pending) {
+      await this.ctx.storage.setAlarm(due);
+    }
   }
 
   /** The first in line's back-off ran out with no free rung: it is rung again, later next. */
