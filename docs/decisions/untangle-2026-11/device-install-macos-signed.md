@@ -414,7 +414,7 @@ against `system.test.ts`; M is `sign-app.mjs` or `sign-install.mjs` against
   writing that server. Close it by Chromium's own check of the rendezvous server's signature
   (`MachPortRendezvousValidatePeerRequirements` enforced, by Electron's switch or its
   default) or by the helper taking only the app's browser process, then add the start to
-  `launch`'s refused ones.
+  `launch`'s refused ones: `untangle/device-install-client-process`.
 - [ ] The helper installing and updating the app (`release.json` gains `app`), the app under
   the root (§3), `untangle/device-install-app`.
 
