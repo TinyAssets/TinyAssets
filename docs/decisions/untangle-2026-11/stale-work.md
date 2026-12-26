@@ -3,7 +3,7 @@
 A tested fix stalled on #6034 after its builder left. A GitHub login can
 represent many sessions. Use the existing coordinator pass, a unique session
 per attempt and GitHub's timestamps. Use a synchronized UTC clock for age.
-Two quiet hours cover two hourly passes and exceed a peer's ordinary task budget.
+Jonathan chose six hours of inactivity on December 25, 2026 (#6197).
 No new timer, reviewer or credential.
 
 ## Every coordinator pass, any AI family
@@ -24,7 +24,7 @@ No new timer, reviewer or credential.
    does not cap a new head. A never-watched draft may enter its first watch.
    Never restart a stopped or expired watch. Skip drafts quiet for seven days.
    Stop on missing or ambiguous evidence, competing work, a live claim or
-   activity in the last two hours, including work outside the PR.
+   activity in the last six hours, including work outside the PR.
 3. Save the fresh single REST pull as before.json. Recheck the same candidate
    immediately before posting its exact line as a top-level comment. Reread
    the pull and complete issue timeline (all pages as one array). Verify the comment is
@@ -41,7 +41,7 @@ No new timer, reviewer or credential.
    expire automatically. On ready PRs the current owner keeps ownership,
    reclaims the fix under finish-first and observes all holds and caps.
    Renew a draft build claim by a dated progress comment with session and
-   current SHA before two quiet hours elapse. Stop on expiry, changed head
+   current SHA before six quiet hours elapse. Stop on expiry, changed head
    or loss of ownership. A former owner must win a new transfer to return.
    Use a fresh worktree of the claimed head and fast-forward pushes only.
    Preserve history, findings and retry counts. Every changed head needs

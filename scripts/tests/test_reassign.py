@@ -12,7 +12,7 @@ SHA = "a" * 40
 REPO = {"full_name": "TinyAssets/TinyAssets"}
 PR = dict(state="open", draft=True, number=4, body="", labels=[],
           head=dict(repo=REPO, sha=SHA, ref="untangle/example"),
-          base=dict(repo=REPO, ref="main"), updated_at="2026-12-25T16:00:00Z")
+          base=dict(repo=REPO, ref="main"), updated_at="2026-12-25T12:00:00Z")
 
 
 class Transfer(unittest.TestCase):
@@ -20,7 +20,7 @@ class Transfer(unittest.TestCase):
         for branch in ("codex/x", "untangle/x", "other/x"):
             self.assertIn(SHA, offer(dict(PR, head=dict(PR["head"], ref=branch)), "s", NOW))
         for change in (dict(state="closed"), dict(draft=False),
-                       dict(updated_at="2026-12-25T16:00:01Z"),
+                       dict(updated_at="2026-12-25T12:00:01Z"),
                        dict(updated_at="2026-12-18T18:00:00Z"),
                        dict(head=dict(PR["head"], repo={"full_name": "fork/name"})),
                        dict(base=dict(PR["base"], ref="other")),
@@ -28,6 +28,17 @@ class Transfer(unittest.TestCase):
                        dict(body="first\n<!-- steward-disable -->")):
             with self.subTest(change=change):
                 self.assertIsNone(offer(dict(PR, **change), "s", NOW))
+
+    def test_six_hours_for_both_inactivity_and_claim_expiry(self):
+        self.assertIsNone(offer(dict(PR, updated_at="2026-12-25T16:00:00Z"), "s", NOW))
+        ticket = offer(PR, "s", NOW)
+        self.assertIsNotNone(ticket)
+        first = dict(event="commented", id=10, body=ticket, created_at=NOW.isoformat(),
+                     updated_at=NOW.isoformat())
+        current = dict(PR, updated_at=NOW.isoformat(), comments=1)
+        expiry = NOW + timedelta(hours=6)
+        self.assertTrue(won(PR, current, "s", [first], expiry - timedelta(seconds=1)))
+        self.assertFalse(won(PR, current, "s", [first], expiry))
 
     def test_only_first_writer_on_unchanged_head(self):
         ticket = offer(PR, "s", NOW)
@@ -37,7 +48,6 @@ class Transfer(unittest.TestCase):
         self.assertTrue(won(PR, current, "s", [second, first], NOW))
         self.assertFalse(won(PR, current, "other", [second, first], NOW))
         self.assertFalse(won(PR, current, "s", [], NOW))
-        self.assertFalse(won(PR, dict(current, comments=1), "s", [first], NOW + timedelta(hours=2)))
         edited = dict(first, updated_at="2026-12-25T18:00:01Z")
         self.assertFalse(won(PR, current, "s", [edited, second], NOW))
         self.assertFalse(won(PR, current, "s", [first], NOW))
@@ -63,7 +73,7 @@ class Transfer(unittest.TestCase):
         later = (NOW + timedelta(seconds=1)).isoformat()
         second = dict(event="commented", id=11, body=offer(PR, "other", NOW), created_at=later, updated_at=later)
         self.assertFalse(won(PR, dict(PR, comments=2), "other", [first, second],
-                             NOW + timedelta(hours=2)))
+                             NOW + timedelta(hours=6)))
 
     def test_only_the_current_head_record_and_label_cap_a_transfer(self):
         labeled = dict(PR, labels=[dict(name="queue-handoff")])

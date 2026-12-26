@@ -12,7 +12,7 @@ from pathlib import Path
 
 from queue_attempts import is_capped
 
-QUIET = timedelta(hours=2)
+QUIET = timedelta(hours=6)
 
 
 def _time(value):
