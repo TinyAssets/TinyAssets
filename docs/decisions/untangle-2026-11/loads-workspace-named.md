@@ -105,7 +105,8 @@ its own step, and replaced (decision 2).
   `platform/desktop` and `desktop-app` (`main` alone) and `WebSite/design-system` (`main`,
   `module`, `exports`, `types`). Over the whole repository (`probe-land.mts`, 4,982 path loads,
   the tracked files as `has`), decision 2's rule lands every load on the same file as 6184i's
-  resolver rule did, and refuses none (`land-before.jsonl`, `land-after.jsonl`).
+  resolver rule did, and refuses none (`land-before.jsonl`, `land-after.jsonl`); merged with
+  main, 5,024 path loads, none refused and none on a declaration (`land-after-merge.jsonl`).
 - **Other copies of the relative test** (review 6184a): `packagesOf` and `specifiers`'
   `/// <reference types>` filter each tested `startsWith(".")`, which disagrees with Node on
   a specifier such as `.x`, and so did the closure walk's (#6181's `pathImports` and
