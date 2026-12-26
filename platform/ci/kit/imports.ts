@@ -6,9 +6,10 @@
  * one layer by its path, and each of its imports must land where its layer may import
  * (`layerProblems`); a workflow's inline module is held the same way (`inlineImports`).
  * Imports are read from the syntax tree, every way one module names another, and one that
- * names a path (a relative one, or a workspace by its package) is held by the file
- * TypeScript's own resolver lands it on (`pathOf`), however it is spelled
- * (`./../../owner/...` included); one that lands on no file is refused. Over the table lies
+ * names a path (a relative one, or a workspace by its package) is held by the code that runs
+ * (`pathOf`): the file it names, else where TypeScript's resolver lands it, a declaration only
+ * for a load of types alone, however it is spelled (`./../../owner/...` included); one that
+ * lands on no file is refused. Over the table lies
  * the cutover layer (`cutover.ts`): the files the cutover's manifest deletes may import one
  * another, and a file that stays imports them only where the manifest names the import. Where
  * a layer limits what it takes of a module (`names`), it takes only the names listed
@@ -722,8 +723,8 @@ function resolving(): ts.CompilerOptions {
 /**
  * Each Worker's build output its config imports as data (`rules`' `Data` globs, from its
  * folder): the sandbox's runner, which its build writes before wrangler bundles it, so it is
- * on no disk a check runs on but a built one. A load of one, by the path it names (`pathOf`'s
- * exact path), lands there, built or not, whatever its extension.
+ * on no disk a check runs on but a built one. A load naming one lands there (`pathOf`, as the
+ * file it names), built or not, whatever its extension.
  */
 let OUTPUTS: readonly RegExp[] | undefined;
 function isBuilt(path: string): boolean {
@@ -735,17 +736,25 @@ function isBuilt(path: string): boolean {
   return OUTPUTS.some((output) => output.test(path));
 }
 
+/** A specifier that names a folder alone (`.`, `..`, a trailing `/`), never a file. */
+const FOLDER_ONLY = /(?:^|\/)(?:\.\.?)?$/;
+
+/** A TypeScript declaration's name (`x.d.ts`, `x.d.mts`, `x.d.cts`, `x.d.wasm.ts`). */
+const DECLARATION = /\.d(?:\.[^./]+)?\.[cm]?ts$/;
+
 /**
- * Where `specifier`, from `from`, lands where it names a path: a relative one, or one that
- * names a workspace by its package. One that names a file `has` holds, or a Worker's build
- * output (`isBuilt`), lands on that very file, whatever its extension, as Node and a bundler
- * load it, even beside a declaration of it (`x.d.mts`, `x.wasm.d.ts`), which TypeScript's
- * resolver would try first; any other by that resolver (the tree's `moduleResolution`:
- * extensions, a `.js` written for `.ts`, a folder's `package.json` `main` or `types`, then
- * its index) over the files `has` holds. `root` is the folder, from the repository root, its
- * caller keys files from (`""`, the root itself, or `"platform"`): `from`, each path `has` is
- * asked and the answer. Null for any other specifier (a package, a runtime's module);
- * undefined for a path that lands on no file, which the edge check and `loadsOf` refuse.
+ * Where `specifier`, from `from`, lands where it names a path (a relative one, or one that
+ * names a workspace by its package): on the code that runs, as Node and a bundler load it,
+ * a declaration only where there is no code. That is the file it names, where `has` holds it
+ * or it is a Worker's build output (`isBuilt`), whatever its extension; else where
+ * TypeScript's resolver lands it (the tree's `moduleResolution`: extensions, a `.js` written
+ * for `.ts`, a folder's `package.json` `main` or `types`, then its index) over the files
+ * `has` holds but declarations; else, for a load of types alone, over them too. A specifier
+ * that names a folder alone names no file, and a path that leaves the repository lands on
+ * none. `root` is the folder, from the repository root, its caller keys files from (`""`,
+ * the root itself, or `"platform"`): `from`, each path `has` is asked and the answer. Null
+ * for any other specifier (a package, a runtime's module); undefined for a path that lands
+ * on no file, which the edge check and `loadsOf` refuse.
  */
 export function pathOf(from: string, specifier: string, has: (path: string) => boolean,
                        root: string): string | null | undefined {
@@ -760,17 +769,23 @@ export function pathOf(from: string, specifier: string, has: (path: string) => b
     specifier === name || specifier.startsWith(`${name}/`));
   const written = named === undefined ? posix.join(posix.dirname(at), specifier)
     : `${named[1]}${specifier.slice(named[0].length)}`;
-  if (has(keyed(written)) || isBuilt(written)) {
+  if (written === ".." || written.startsWith("../")) {
+    return undefined;
+  }
+  if (!FOLDER_ONLY.test(specifier) && (has(keyed(written)) || isBuilt(written))) {
     return keyed(written);
   }
-  const landed = ts.resolveModuleName(specifier, join(REPO, at), resolving(), {
-    // A folder's `package.json` is read from disk, as the bundler reads it, whatever `has` is.
-    fileExists: (path) => ours(path)
-      && (has(keyed(fromRepo(path))) || (basename(path) === "package.json" && isFile(path))),
-    readFile: (path) => ours(path) ? ts.sys.readFile(path) : undefined,
-    directoryExists: ours,
-    getCurrentDirectory: () => REPO,
-  }).resolvedModule;
+  const resolve = (declarations: boolean) =>
+    ts.resolveModuleName(specifier, join(REPO, at), resolving(), {
+      // A folder's `package.json` is read from disk, as the bundler reads it, whatever `has` is.
+      fileExists: (path) => ours(path)
+        && ((has(keyed(fromRepo(path))) && (declarations || !DECLARATION.test(path)))
+            || (basename(path) === "package.json" && isFile(path))),
+      readFile: (path) => ours(path) ? ts.sys.readFile(path) : undefined,
+      directoryExists: ours,
+      getCurrentDirectory: () => REPO,
+    }).resolvedModule;
+  const landed = resolve(false) ?? resolve(true);
   return landed === undefined ? undefined : keyed(fromRepo(landed.resolvedFileName));
 }
 

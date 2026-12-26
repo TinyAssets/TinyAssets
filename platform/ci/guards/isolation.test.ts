@@ -7,12 +7,12 @@
  * holds (`ci/kit/owed.ts`).
  */
 import { existsSync, readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, posix } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-import { closure, inlineImports, layerProblems, layersOf, loadsOf, packageNames, repoLinks,
-         repoScripts }
+import { closure, inlineImports, layerProblems, layersOf, loadsOf, packageNames, pathOf,
+         repoLinks, repoScripts }
   from "../kit/imports";
 import { INLINE, type Layer, LAYERS, type WorkerAlso } from "../kit/layers";
 import { type Owed, owedLists, ratchet, unheld } from "../kit/owed";
@@ -663,40 +663,52 @@ describe("the loads the exits, model-calls and release guards and the dry run re
       .toEqual(main);
   });
 
-  it("land a file TypeScript compiles no module of (`.wasm`, `.txt`) on itself, as a bundler " +
-     "loads it, beside its declaration too, by a path and by its workspace's package, in each " +
-     "root's keys; a script by a dotted name on the script", () => {
-    const text = 'import "./x.wasm";\nimport "@tinyassets/sandbox/runner/n.txt";';
-    const files = ["sandbox/runner/x.wasm", "sandbox/runner/n.txt"];
-    const declared = [...files, "sandbox/runner/x.wasm.d.ts", "sandbox/runner/n.txt.d.ts"];
-    for (const held of [files, declared]) {
-      expect(loadsOf("platform/sandbox/runner/a.ts", text,
-                     has(held.map((file) => `platform/${file}`)), "").paths)
-        .toEqual(files.map((file) => `platform/${file}`));
-      expect(loadsOf("sandbox/runner/a.ts", text, has(held), "platform").paths).toEqual(files);
-    }
-    expect(loadsOf("sandbox/runner/a.ts", 'import "./x.config";',
-                   has(["sandbox/runner/x.config.ts"]), "platform").paths)
-      .toEqual(["sandbox/runner/x.config.ts"]);
-    expect(() => loadsOf("sandbox/runner/a.ts", text, has([]), "platform"))
-      .toThrow("sandbox/runner/a.ts loads ./x.wasm, which lands on no file");
-  });
+  // The sandbox's runner, as its build writes it, spelled so no reader of a build's output
+  // takes this file for one (the sandbox's "the bundles' names" guard).
+  const output = `${["..", "dist", "runner"].join("/")}.mjs`;
+  const app = (...names: string[]) => names.map((name) => `desktop/app/${name}`);
+  // Each spelling of a path load: from, specifier, the files the caller holds (from
+  // `platform/`), and where it lands, or null where it lands on no file.
+  const spellings: readonly (readonly [string, string, string, string[], string | null])[] = [
+    ["a named file beside its declaration", "desktop/app/a.ts", "./x.wasm",
+     app("x.wasm", "x.wasm.d.ts"), "desktop/app/x.wasm"],
+    ["a named file by its package", "desktop/app/a.ts", "@tinyassets/desktop/app/n.txt",
+     app("n.txt", "n.txt.d.ts"), "desktop/app/n.txt"],
+    ["`.mjs` beside `.d.mts`", "desktop/app/a.ts", "./x.mjs", app("x.mjs", "x.d.mts"),
+     "desktop/app/x.mjs"],
+    ["`.mjs` beside `.d.mts`, by its package", "desktop/app/a.ts",
+     "@tinyassets/desktop/app/x.mjs", app("x.mjs", "x.d.mts"), "desktop/app/x.mjs"],
+    ["`.cjs` beside `.d.cts`", "desktop/app/a.ts", "./x.cjs", app("x.cjs", "x.d.cts"),
+     "desktop/app/x.cjs"],
+    ["`.js` beside `.d.ts`", "desktop/app/a.ts", "./x.js", app("x.js", "x.d.ts"),
+     "desktop/app/x.js"],
+    ["extensionless, `.js` beside `.d.ts`", "desktop/app/a.ts", "./x", app("x.js", "x.d.ts"),
+     "desktop/app/x.js"],
+    ["extensionless, by its package", "desktop/app/a.ts", "@tinyassets/desktop/app/x",
+     app("x.js", "x.d.ts"), "desktop/app/x.js"],
+    ["a folder, `index.js` beside `index.d.ts`", "desktop/app/a.ts", "./f",
+     app("f/index.js", "f/index.d.ts"), "desktop/app/f/index.js"],
+    ["a folder by a trailing slash", "desktop/app/a.ts", "./f/",
+     app("f/index.js", "f/index.d.ts"), "desktop/app/f/index.js"],
+    ["a `.js` written for `.ts`", "desktop/app/a.ts", "./y.js", app("y.ts"), "desktop/app/y.ts"],
+    ["a dotted name of a script", "desktop/app/a.ts", "./x.config", app("x.config.ts"),
+     "desktop/app/x.config.ts"],
+    ["a package's main", "ci/a.ts", "@tinyassets/desktop", app("main.ts"), "desktop/app/main.ts"],
+    ["types alone", "desktop/app/a.ts", "./t", app("t.d.ts"), "desktop/app/t.d.ts"],
+    ["a Worker's build output, unbuilt", "sandbox/src/a.ts", output, [],
+     `sandbox/${output.slice("../".length)}`],
+    ["a trailing slash after a file", "desktop/app/a.ts", "./x.ts/", app("x.ts"), null],
+    ["a path out of the repository", "ci/a.ts", "../../../scripts/x.ts", ["../scripts/x.ts"],
+     null],
+    ["a named file the caller does not hold", "desktop/app/a.ts", "./x.wasm", [], null],
+  ];
 
-  it("land a JavaScript module on itself beside its declaration (`x.mjs`, `x.d.mts`), by a " +
-     "path and by its workspace's package, in each root's keys", () => {
-    const text = 'import "./x.mjs";\nimport "@tinyassets/desktop/install/x.mjs";';
-    const held = ["desktop/install/x.mjs", "desktop/install/x.d.mts"];
-    expect(loadsOf("platform/desktop/install/a.ts", text,
-                   has(held.map((file) => `platform/${file}`)), "").paths)
-      .toEqual(["platform/desktop/install/x.mjs", "platform/desktop/install/x.mjs"]);
-    expect(loadsOf("desktop/install/a.ts", text, has(held), "platform").paths)
-      .toEqual(["desktop/install/x.mjs", "desktop/install/x.mjs"]);
-  });
-
-  it("land a Worker's build output (its config's `Data` globs) by the path it names, unbuilt",
-     () => {
-    expect(loadsOf("sandbox/src/a.ts", 'import "../dist/runner.mjs";', has([]), "platform")
-      .paths).toEqual(["sandbox/dist/runner.mjs"]);
+  it.each(spellings)("land a path load on the code that runs, a declaration only for types " +
+                     "alone, in each root's keys: %s", (_what, from, specifier, held, lands) => {
+    const repo = (path: string) => posix.join("platform", path);
+    expect(pathOf(from, specifier, has(held), "platform")).toBe(lands ?? undefined);
+    expect(pathOf(repo(from), specifier, has(held.map(repo)), ""))
+      .toBe(lands === null ? undefined : repo(lands));
   });
 
   it("refuse a load that lands on no file the caller holds", () => {

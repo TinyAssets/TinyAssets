@@ -74,7 +74,12 @@ its own step, and replaced (decision 2).
     6184g); and its extension substitution tries a declaration before a JavaScript module
     (`x.mts`, `x.d.mts`, then `x.mjs` for `./x.mjs`; `x.d.ts` before `x.js`), so `./x.mjs`
     with `x.d.mts` beside it lands on the declaration, and a guard would follow it, never
-    the code (review 6184h, from TypeScript's documented substitution order);
+    the code (review 6184h, from TypeScript's documented substitution order); the same
+    holds where the specifier leaves the extension off (`./x` tries `x.ts`, `x.tsx`,
+    `x.d.ts`, then `x.js`) or names a folder (`index.d.ts` before `index.js`), where no
+    exact path answers (review 6184i). Three reviews each found the hole by another
+    spelling, so decision 2 states one rule for every spelling, and one fixture table
+    holds it across them;
   - reaches a workspace by its package either through npm's link (`node_modules`, then
     `realpath`: the disk alone answers, so a caller's overlay is never asked) or through
     `paths` mapping each workspace's name to its folder: then the caller's `has` answers,
@@ -126,23 +131,33 @@ its own step, and replaced (decision 2).
    walk's `resolved` are built on, moves `from`, `has`'s questions and its answers between
    the caller's keys and the root: the exits guard and the dry run `""`, the model-calls and
    release-signing guards and the walk `"platform"`, the layer table `""`.
-2. **`pathOf` resolves by TypeScript's own resolver**, the tool that typechecks this tree,
-   with `platform/tsconfig.json`'s options, `allowJs`, and each workspace's package name mapped
-   to its folder (`paths`, `resolving`), over a host whose files are the caller's `has` and each
-   folder's `package.json` on disk (as the bundler reads it). Extensions, a `.js` written for
-   `.ts`, a folder's `main` or `types`, then its index, and `.`/`..` as folders, are all its
-   rules, none of ours: `landing`, `FOLDER`, the extension tries and `workspaceNamed`'s landing
-   are gone. What names a path is one test each: `isRelative` (`/^\.\.?(?:\/|$)/`, which
-   `packagesOf`, the reference filter and the closure walk's `pathImports` read too) or
-   `isWorkspaceNamed`; any other is a package. A workspace with `exports` fails (`packageNames`,
-   the pure part of `workspacePackages`, so a fixture `package.json` checks it), since `paths`
-   would not read it. A path that names a file `has` holds, or a Worker's build output
-   (`isBuilt`, decision 4), lands first on that very file, whatever its extension, before the
-   resolver (reviews 6184f, 6184g, 6184h), as Node and a bundler load it and as main's `landing`
-   tried the path itself first, so a declaration beside it (`x.d.mts`, `x.wasm.d.ts`) never
-   wins; one that names no file (`./x.js` for `x.ts`, `./x.config` for `x.config.ts`) goes on to
-   the resolver. No reader of wrangler's module rules: the exact path covers every extension
-   they bundle.
+2. **A path load lands on the code that runs, a declaration only for a load of types alone,
+   however it is spelled** (reviews 6184f to 6184i): on the file the specifier names, where the
+   caller's `has` holds it or it is a Worker's build output (`isBuilt`, decision 4), whatever
+   its extension; else where TypeScript's own resolver lands it over the caller's files but
+   declarations (`x.d.ts`, `x.d.mts`, `x.d.cts`, `x.d.wasm.ts`); else, for a load of types
+   alone, where it lands over them too. That is how Node and esbuild load it: the named file
+   first (main's `landing` tried it first too), then the extensions and a folder's index, never
+   a declaration. A specifier that names a folder alone (`FOLDER_ONLY`: `.`, `..`, a trailing
+   `/`) names no file, and a path that leaves the repository (`../../../scripts/x.ts` from
+   `platform/ci/`) lands on none (review 6184i). The resolver is TypeScript's, the tool that
+   typechecks this tree, with `platform/tsconfig.json`'s options, `allowJs`, and each
+   workspace's package name mapped to its folder (`paths`, `resolving`), over a host whose files
+   are the caller's `has` and each folder's `package.json` on disk (as the bundler reads it).
+   Extensions, a `.js` written for `.ts`, a folder's `main` or `types`, then its index, and
+   `.`/`..` as folders, are all its rules, none of ours: `landing`, `FOLDER`, the extension
+   tries and `workspaceNamed`'s landing are gone. What names a path is one test each:
+   `isRelative` (`/^\.\.?(?:\/|$)/`, which `packagesOf`, the reference filter and the closure
+   walk's `pathImports` read too) or `isWorkspaceNamed`; any other is a package. A workspace
+   with `exports` fails (`packageNames`, the pure part of `workspacePackages`, so a fixture
+   `package.json` checks it), since `paths` would not read it. No reader of wrangler's module
+   rules: the named file covers every extension they bundle. The ci isolation guard's spellings
+   table holds the rule: a named file beside its declaration, by path and by package; `.mjs`,
+   `.cjs` and `.js` beside `.d.mts`, `.d.cts` and `.d.ts`; extensionless, by path and by
+   package; a folder's `index.js` beside `index.d.ts`, by name and by a trailing `/`; a `.js`
+   written for `.ts`; a dotted name; a package's `main`; types alone; an unbuilt build output; a
+   trailing `/` after a file; a path out of the repository; a named file not held; each in both
+   roots.
 3. **A path that lands on no file is refused by every reader but the closure walk's
    relative loads (owed) and the ban, which bans files** (review 6184g). `pathOf` returns
    undefined for it: the edge check reports `<from> imports <specifier>, which lands on no
@@ -154,8 +169,8 @@ its own step, and replaced (decision 2).
    `rules` `Data` globs (the sandbox's `dist/runner.mjs`), which its build writes before
    wrangler bundles it, so `sandbox/src/runner-bytes.ts`' import is one load, built or not.
    It is for an output on no disk at check time; one that is built is a file `has` holds.
-   It is asked by the exact path (decision 2), so it holds whatever the output's extension
-   (review 6184h), and the resolver's host asks it no more.
+   It is asked as the file a specifier names (decision 2), so it holds whatever the
+   output's extension (review 6184h), and the resolver's host asks it no more.
 5. **The name check lands through `pathOf`** (reviews 6184, 6184h): it takes the module
    `pathOf` lands, the edge check's own, so a package-named import of a limited module, and
    one by `.`, is name-checked.
@@ -197,7 +212,11 @@ log). Every row was run again on the head after review 6184f moved the keying in
 fix by `mutate-g.py` (`/home/user/ta-work/6184/`, with `mutate-g.log`), and the
 model-calls `treeFiles` row again, on the kit's `platformFiles`. Review 6184h's rows and
 every exact-path row again were run on its fix by `mutate-h.py` (`mutate-h.log`, same
-folder), each killed by the cases named.
+folder). Review 6184i's rows, every row of decision 2's rule, and the `root` and unlanded
+rows were run on its fix by `mutate-i.py` and `mutate-i2.py` (`mutate-i.log`,
+`mutate-i2.log`), each killed by the cases named. "Spellings" is the ci isolation guard's
+table "land a path load on the code that runs, a declaration only for types alone, in each
+root's keys: …", by its row.
 "Loads", "main", "refuse", "names" and "release" are the ci isolation guard's "land each
 path, a workspace's package's too, by the caller's files, in its keys", "land a folder on its
 package.json's main: by its workspace's package, and by `..`", "refuse a load that lands on
@@ -210,13 +229,13 @@ package-named cases.
 | Mutation | Result |
 |---|---|
 | `loadsOf` reads no specifier naming a workspace by its package (as `relativeLoads` did) | loads, main, refuse, release, exits, model-calls |
-| `pathOf` ignores `root` (review 6184f moved the keying there from `loadsOf`) | loads; ci isolation: "land a file TypeScript compiles no module of …" |
+| `pathOf` ignores `root` (review 6184f moved the keying there from `loadsOf`) | loads; spellings: each by its package; ci isolation: "land, in a Worker's closure, a data file in a workspace's `src/` by its package" |
 | `isRelative` reads `.` and `..` as packages, as on main | names, loads, main |
 | the resolver reads no folder's `package.json` (no `main`; review 6184b) | main |
 | the resolver asks the disk, not the caller's `has` | names, loads, release |
 | no workspace's name mapped to its folder (no `paths`) | names, loads, main, release, model-calls, exits |
-| a Worker's build output is no file until built | exits: "reads every module that ends by `exitDrained`"; ci isolation: "land a Worker's build output (its config's `Data` globs) by the path it names, unbuilt" |
-| `loadsOf` returns an unlanded load silently | refuse; ci isolation: "land a file TypeScript compiles no module of …" (its load of no file) |
+| a Worker's build output is no file until built | exits: "reads every module that ends by `exitDrained`"; spellings: "a Worker's build output, unbuilt" |
+| `loadsOf` returns an unlanded load silently | refuse |
 | the edge check passes an unlanded import | ci isolation: "an inline import after a cd", "an inline module by another flag, and a computed one" |
 | `loadsOf` drops a computed specifier (review 6184b) | loads, release |
 | the name check lands `./` alone (as on main; review 6184) | names |
@@ -230,12 +249,16 @@ package-named cases.
 | `resolved` lands a package-named specifier on disk alone, not the walk's `has` | gateway: "walks a module named by its workspace's package as the path it lands on" |
 | the walk passes a package-named load that lands on no file | ci isolation: "refuse, in a Worker's closure, a load by its workspace's package that lands on no file" |
 | the closure walk's `has` by `onDisk` (no file in a `src/` folder; `mutate-data.py`) | ci isolation: "land, in a Worker's closure, a data file in a workspace's `src/` by its package" |
-| no exact path before the resolver (reviews 6184f, 6184g; `mutate-h.py`) | ci isolation: "land a file TypeScript compiles no module of (`.wasm`, `.txt`) on itself, …", "land a JavaScript module on itself beside its declaration …", "land a Worker's build output …" |
-| the exact path keyed from the repository root, whatever `root` | ci isolation: those three, and "loads" |
-| the exact path tried only after the resolver (as on 18547cffd; review 6184g) | ci isolation: the `.wasm` case beside its declaration (`x.wasm.d.ts`), and the JavaScript module's |
-| a path that names no file never reaches the resolver | ci isolation: the `.wasm` case's dotted name (`./x.config`), and the layer table's tree cases |
-| the exact path only for an extension outside `ts.Extension` (as on e4716b640; review 6184h) | ci isolation: "land a JavaScript module on itself beside its declaration (`x.mjs`, `x.d.mts`), …", "land a Worker's build output …" |
-| the exact path asks `has` alone, not `isBuilt` (review 6184h) | ci isolation: "land a Worker's build output …"; exits: "reads every module that ends by `exitDrained`" |
+| no named file before the resolver (reviews 6184f, 6184g) | spellings: the named files, the build output; exits: both cases |
+| the named file keyed from the repository root, whatever `root` | loads; spellings: the named files, `.mjs`, `.cjs`, `.js`, the build output |
+| the named file tried only after the resolver (as on 18547cffd; review 6184g) | spellings: the named files |
+| a path that names no file never reaches the resolver | the layer table's tree cases ("find every import where its layer may import it, …") |
+| the named file asks `has` alone, not `isBuilt` (review 6184h) | spellings: the build output; exits: "reads every module that ends by `exitDrained`" |
+| declarations visible to the resolver's first pass (review 6184i) | spellings: extensionless (both), the folder, the trailing `/` |
+| declarations first, code only where none lands (as on 6cb6efb06; review 6184i) | the same |
+| no second pass: a load of types alone lands nowhere | spellings: "types alone" |
+| the named file asked of a specifier naming a folder alone (review 6184i) | spellings: "a trailing slash after a file" |
+| a path out of the repository is not refused (review 6184i) | spellings: "a path out of the repository" |
 | `resolved` keys a landed path from the repository root (root `""`) | ci isolation: "land, in a Worker's closure, a data file in a workspace's `src/` by its package"; gateway: "walks a module named by its workspace's package as the path it lands on" |
 | the model-calls guard's files the text files alone (`treeFiles`, not `treePaths`; since review 6184g the kit's `platformFiles`) | model-calls: "follows a module's loads past a data file of the tree (`.json`, a binary `.png`), …"; release |
 | the exits guard's `has` the texts it reads alone (`all.has`; review 6184g) | exits: "sees a module that loads `exitDrained` by a path, …, past a load of a binary file" |
