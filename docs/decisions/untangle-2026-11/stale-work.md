@@ -26,7 +26,9 @@ No new timer, reviewer or credential.
    Stop on missing or ambiguous evidence, competing work, a live claim or
    activity in the last six hours, including work outside the PR.
 3. Save the fresh single REST pull as before.json. Recheck the same candidate
-   immediately before posting its exact line as a top-level comment. Reread
+   immediately before posting its exact line as a top-level comment (Claude
+   Code on the web's proxy appends its attribution footer; `reassign.py`
+   accepts that one footer after the line and nothing else). Reread
    the pull and complete issue timeline (all pages as one array). Verify the comment is
    yours, unchanged and from a writer. Run
    `python3 scripts/reassign.py SESSION --verify before.json timeline.json < current.json`.

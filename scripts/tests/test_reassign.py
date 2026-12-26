@@ -5,7 +5,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from reassign import offer, won  # noqa: E402
+from reassign import FOOTER, offer, won  # noqa: E402
 
 NOW = datetime(2026, 12, 25, 18, tzinfo=timezone.utc)
 SHA = "a" * 40
@@ -60,6 +60,17 @@ class Transfer(unittest.TestCase):
         for change in (dict(draft=False), dict(head=dict(PR["head"], sha="f" * 40)),
                        dict(number=5), dict(body="<!-- steward-disable -->")):
             self.assertFalse(won(PR, dict(current, **change), "s", [first, second], NOW))
+
+    def test_a_claim_with_the_claude_footer(self):
+        ticket = offer(PR, "s", NOW)
+        footed = dict(event="commented", id=10, body=ticket + FOOTER,
+                      created_at=NOW.isoformat(), updated_at=NOW.isoformat())
+        current = dict(PR, updated_at=NOW.isoformat(), comments=1)
+        self.assertTrue(won(PR, current, "s", [footed], NOW))
+        for body in (ticket + FOOTER + "\n/steward stop", ticket + "\n/steward stop" + FOOTER,
+                     ticket + FOOTER + FOOTER):
+            with self.subTest(body=body):
+                self.assertFalse(won(PR, current, "s", [dict(footed, body=body)], NOW))
 
     def test_recent_activity_before_claim(self):
         first = dict(event="commented", id=10, body=offer(PR, "s", NOW), created_at=NOW.isoformat(),
