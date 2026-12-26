@@ -26,12 +26,15 @@
  * record declares them (`cli.api_key_env`). A base URL is the door, the run, the connection,
  * then the path of the sealed base URL: `https://egress.tinyassets.io/r/<run>/c/<connection>/`
  * for Anthropic's, `…/r/<run>/c/<connection>/v1` for OpenAI's, so a client appends its own
- * API path.
+ * API path. A run on a declared endpoint (`DECLARED_PROVIDER`) also carries its model's record
+ * with the API it speaks (`DECLARED_MODEL_ENV`), since no engine ships a catalog of one.
  */
 import egress from "../egress.json" with { type: "json" };
 
 import { object } from "./checks.ts";
-import type { EgressScope } from "./egress-scope.ts";
+import { DECLARED_PROVIDER, type EgressScope } from "./egress-scope.ts";
+import { base64 } from "./envelope.ts";
+import type { ModelRecord } from "./model-record.ts";
 import type { CredentialKind, NetworkRule } from "./sandbox.ts";
 import { type EgressCode, Refusal } from "./refusal.ts";
 import { CONNECTION_ID, HEX64, RUN_ID, SIGNIN_ID } from "./ids.ts";
@@ -146,8 +149,18 @@ export function withEgressToken<N extends { readonly rules: object }>(network: N
   return withDoorHeader(network, SANDBOX_HEADER, token);
 }
 
+/**
+ * A generation's most decimal digits: every number of 15 digits is below 2^53, so the one
+ * read back is the one written.
+ */
+const GENERATION_DIGITS = 15;
 /** A generation as `GENERATION_HEADER` carries it: a whole number from 1, in decimal. */
-const GENERATION_TEXT = /^[1-9][0-9]{0,14}$/;
+const GENERATION_TEXT = new RegExp(`^(?=.{1,${GENERATION_DIGITS}}$)[1-9][0-9]*$`);
+/** A placeholder key's random part (`sandboxEnv`): hex we mint, of these widths. */
+const PLACEHOLDER_HEX_LEAST = 16;
+const PLACEHOLDER_HEX_MOST = 64;
+const PLACEHOLDER_PART =
+  new RegExp(`^[0-9a-f]{${PLACEHOLDER_HEX_LEAST},${PLACEHOLDER_HEX_MOST}}$`);
 
 /**
  * The egress generation a `GENERATION_HEADER` value names, or null: the one reader of its
@@ -291,8 +304,9 @@ export function egressDoor(path: string): EgressDoor | null {
     return { door: "mcp", run, secret };
   }
   const connection = rest[1] ?? "";
-  return rest.length >= 3 && rest[0] === CONNECTION_SEGMENT && CONNECTION_ID.test(connection)
-    ? { door: "model", run, secret, connection, path: `/${rest.slice(2).join("/")}` } : null;
+  const segments = rest.slice(2);
+  return segments.length > 0 && rest[0] === CONNECTION_SEGMENT && CONNECTION_ID.test(connection)
+    ? { door: "model", run, secret, connection, path: `/${segments.join("/")}` } : null;
 }
 
 /**
@@ -394,11 +408,25 @@ export interface EngineRun {
    * the run's on a source that speaks several. Null on the vendor's own sign-in.
    */
   readonly api: string | null;
+  /**
+   * The record of the model an API-key run is given, as its connection keeps it (null on the
+   * vendor's own sign-in): a run on a declared endpoint carries it (`DECLARED_MODEL_ENV`).
+   */
+  readonly model_record: ModelRecord | null;
   readonly api_key_env: Readonly<Record<string, {
     readonly base_url: string | null; readonly api_key: string;
     readonly base: "sealed" | "connection" }>>;
   readonly forbid_env: readonly string[];
 }
+
+/**
+ * Where a run on a declared endpoint finds its model's record, with the API it speaks
+ * (`{...record, api}`, the model as the gateway serves the endpoint by it), for its engine's
+ * own file (`{model_record}`): the JSON's UTF-8 in base64, since the runner fills every
+ * variable's value as a template, and the owner's own text in it must reach the engine as
+ * written.
+ */
+export const DECLARED_MODEL_ENV = "TA_DECLARED_MODEL";
 
 /**
  * The sealed base URL a run on `egress` is given: a service's one URL; a model source's, that
@@ -453,10 +481,11 @@ export function connectorUrl(connection: string, run: string, secret: string,
  * One engine run's environment (`run`), from the owner's egress-able `connections`:
  * nothing on the vendor's own sign-in; on an API key, its one connection's base URL on the
  * door (its model's API's) and a placeholder key, `random()` making the placeholder's random
- * part (hex), under the rule's names and the engine's own. A placeholder carries no secret.
+ * part (hex), under the rule's names and the engine's own; on a declared endpoint, its model's
+ * record (`DECLARED_MODEL_ENV`). A placeholder carries no secret.
  * A connection that is not the owner's egress-able one, a provider the engine runs no key of,
- * a run given no API, two names for one variable that disagree, or a variable the credential
- * forbids fails loudly.
+ * a run given no API (or, on a declared endpoint, no model record), two names for one variable
+ * that disagree, or a variable the credential forbids fails loudly.
  */
 export function sandboxEnv(connections: readonly Egressible[], random: () => string,
                            run: EngineRun): Readonly<Record<string, string>> {
@@ -494,8 +523,9 @@ export function sandboxEnv(connections: readonly Egressible[], random: () => str
   const inPath = run.secret_header === undefined ? run.secret : undefined;
   const base = egressBaseUrl(connection, sealedBase(egress, run.api), run.run, inPath);
   const part = random();
-  if (!/^[0-9a-f]{16,64}$/.test(part)) {
-    throw new Error("a placeholder's random part is 16 to 64 hex");
+  if (!PLACEHOLDER_PART.test(part)) {
+    throw new Error(`a placeholder's random part is ${PLACEHOLDER_HEX_LEAST} to ` +
+                    `${PLACEHOLDER_HEX_MOST} hex`);
   }
   const placeholder = `ta_ph_${connection}_${part}`;
   set(`TA_${envStem(connection)}_BASE_URL`, base);
@@ -514,5 +544,13 @@ export function sandboxEnv(connections: readonly Egressible[], random: () => str
     set(run.secret_header.env, run.secret_header.value.replace("{run_secret}", run.secret));
   }
   set(names.api_key, placeholder);
+  if (provider === DECLARED_PROVIDER) {
+    if (run.model_record === null) {
+      throw new Refusal("run_config_invalid",
+                        "a run on a declared endpoint is given its model's record");
+    }
+    const model = JSON.stringify({ ...run.model_record, api: run.api });
+    set(DECLARED_MODEL_ENV, base64(new TextEncoder().encode(model)));
+  }
   return Object.freeze(env);
 }

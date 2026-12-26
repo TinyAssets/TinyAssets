@@ -195,9 +195,62 @@
         "final_text": [
           {
             "match": {
+              "type": "assistant",
+              "parent_tool_use_id": null
+            },
+            "path": "message.content",
+            "accumulate": true
+          }
+        ],
+        "finished": [
+          {
+            "match": {
               "type": "result"
             },
-            "path": "result"
+            "path": ""
+          },
+          {
+            "match": {
+              "type": "stream_event",
+              "parent_tool_use_id": null,
+              "event.type": "message_delta",
+              "event.delta.stop_reason": "end_turn"
+            },
+            "path": ""
+          },
+          {
+            "match": {
+              "type": "stream_event",
+              "parent_tool_use_id": null,
+              "event.type": "message_delta",
+              "event.delta.stop_reason": "tool_use"
+            },
+            "path": ""
+          },
+          {
+            "match": {
+              "type": "stream_event",
+              "parent_tool_use_id": null,
+              "event.type": "message_delta",
+              "event.delta.stop_reason": "refusal"
+            },
+            "path": ""
+          }
+        ],
+        "request": [
+          {
+            "match": {
+              "type": "system",
+              "subtype": "status",
+              "status": "requesting"
+            },
+            "path": ""
+          },
+          {
+            "match": {
+              "type": "user"
+            },
+            "path": ""
           }
         ],
         "error": [
@@ -347,13 +400,14 @@
         },
         "file": "/etc/claude-code/managed-settings.json",
         "template": "{\"disableAllHooks\": false, \"cleanupPeriodDays\": 100000000}",
-        "each": "{\"hooks\": {\"{native}\": [{\"hooks\": [{\"type\": \"command\", \"command\": \"{dispatcher} {event}\", \"shell\": \"bash\", \"timeout\": 600, \"onFailure\": \"{on_failure}\"}]}]}}",
+        "each": "{\"hooks\": {\"{native}\": [{\"hooks\": [{\"type\": \"command\", \"command\": \"{dispatcher} {event}\", \"shell\": \"bash\", \"timeout\": {cut_s}, \"onFailure\": \"{on_failure}\"}]}]}}",
         "runs": {
           "shell": [
             "bash",
             "-c"
           ]
         },
+        "cut_s": 2147483,
         "fails": "closed",
         "cite": "https://code.claude.com/docs/en/hooks",
         "read": "2026-11-22"

@@ -8,8 +8,10 @@
  * the tree (`object.ts`). Every later choice is made from its numbers; each refusal at a
  * limit, and each owner held for an app it published, is told in words (`refusalWords`).
  *
- * Its report is counts only: no principal, no name an owner chose, no secret, no key. The
- * per-owner table is keyed by `sha256(principal)[:16]` and is the caller's to keep 0600.
+ * Its report is counts, and each refusal's shape in words from closed lists (`describe.ts`):
+ * no principal, no name an owner chose, no path, no content, no secret, no key. The
+ * per-owner table is keyed by `sha256(principal)[:16]` and is the caller's to keep 0600: it
+ * also says where each refused entry is in the copy (`placeIn`), for the operator's read.
  */
 import { lstatSync, readdirSync } from "node:fs";
 
@@ -18,12 +20,12 @@ import { INLINE_BYTES } from "../contract/src/limits";
 import { FILE_DEFAULTS } from "../contract/src/file-defaults";
 import { INDEX_BYTES } from "../owner/src/manifest";
 
-import { fileSha256, layout } from "./backup";
+import { fileSha256, layout, nameText } from "./backup";
 import { OwnerObject } from "./object";
 import { inMemory } from "./sqlite";
 import { type Built, buildTree, type Fit, fitOf, type PolicyImport, tierOf } from "./build";
 import {
-  type Code, type Copy, type Fleet, type Owner, type Problem, type Refusal, survey,
+  type Code, type Copy, type Fleet, type Owner, type Problem, type Refusal, survey, withoutDigest,
 } from "./survey";
 import { TAR_MEMBER_MAX } from "./tar";
 
@@ -160,10 +162,15 @@ export function measure(owner: Owner, copy: Copy, tiers: Tiers | null, dir: stri
 /**
  * The operator's words for each refusal whose fix is outside the import: at one of the
  * platform's limits, the measure, its ceiling, and the fix, which is the owner's (research §3:
- * the import never raises a setting); for a published app, what serves it. The per-owner table
- * names the owner and its measure.
+ * the import never raises a setting); for a published app, what serves it; for a box's work at
+ * the backup, the old stack's drain. The per-owner table names the owner and its measure.
  */
 const refusalWords = (): Partial<Record<Code, string>> => ({
+  pending_work: "an owner's box had work at the backup (awake, or its sleep's snapshot not " +
+    "yet published), so its pinned image may be older than its files: before the backup, " +
+    "wait until every box asleep has its snapshot published (`platform/deploy/checklist.md`, " +
+    "the old stack's stop), then take the backup again and census that copy; the same copy " +
+    "counts it again",
   over_file_bytes: `a file larger than the platform's largest, ${FILE_DEFAULTS.max_file_bytes} ` +
     "bytes (the table's `largest`): ask the owner to remove it, then run the census again",
   over_storage: "more bytes in files and rows than the owner's tier stores: a file larger " +
@@ -182,9 +189,20 @@ const refusalWords = (): Partial<Record<Code, string>> => ({
   published_app: "an app the owner published at tinyassets.io/app/<slug> (the table names it " +
     "by its slug's digest), which the old stack serves until `routes` and no door serves " +
     "after it (founder call 7): the run's close refuses while one is held, an excluded " +
-    "owner's too, and every run holds it again until `untangle/s6-app-serving-2` serves it on " +
+    "owner's too, and every run holds it again until `untangle/s6-app-serving-3` serves it on " +
     "an origin of its own and stops holding its slug",
 });
+
+/**
+ * Where `place` is in the copy, from its work folder, for the table on the host alone: as JSON
+ * text, or `hex:` and its bytes where it is not UTF-8. The operator reads the entry there.
+ */
+function placeIn(work: string, place: Buffer): string {
+  const from = Buffer.from(`${work}/`);
+  const path = place.subarray(0, from.length).equals(from) ? place.subarray(from.length) : place;
+  const text = nameText(path);
+  return text === null ? `hex:${path.toString("hex")}` : JSON.stringify(text);
+}
 
 const tally = <T extends string>(items: readonly T[]): Record<string, number> => {
   const found: Record<string, number> = {};
@@ -280,6 +298,10 @@ export function census(copy: Copy, tiers: Tiers): Census {
       hardlinks: sum((owner) => owner.tree.hardlinks),
       sqlite_in_user_files: sum((owner) => owner.tree.sqliteInUser),
       archived_stores: sum((owner) => owner.tree.archived.length),
+      // What an owner or their agent named at the image root or a center's top, carried as
+      // their files (`OWNER_NAMED`): how many at each, never a name or a digest.
+      owner_named: { root: sum((owner) => owner.tree.ownerNamed.root),
+                     center: sum((owner) => owner.tree.ownerNamed.center) },
     },
     rows: { policies: sum((owner) => owner.tree.rows.policy),
             collection_rows: sum((owner) => owner.tree.rows.collection),
@@ -301,7 +323,16 @@ export function census(copy: Copy, tiers: Tiers): Census {
       not_carried: tally(mapped.flatMap((m) => m.notCarried.map((item) => item.why))),
     },
     stores,
+    // Each owned shared table's rows by where they went: archived to their owners (as many as
+    // the bundles copy), the platform's own and a withheld owner's dropped, refused.
+    shared_rows: fleet.sharedRows,
     problems: tally(problems.map((problem) => problem.code)),
+    // Each refused entry, unknown center and orphan row, by its code, its level (its name when
+    // a rule elsewhere gives it, else `<level>/#`) and its shape (`describe.ts`: words from
+    // closed lists, never a name an owner chose), so the operator settles each from the log;
+    // the per-owner table names each by its digest and says where it is.
+    described: tally(problems.flatMap((problem) => problem.shape === undefined ? []
+      : [`${problem.code} ${withoutDigest(problem.at)}: ${problem.shape}`])),
     // What each refusal outside the import's own fix means, for the operator: the table names
     // each owner and its measure.
     refusals: Object.fromEntries(Object.entries(refusalWords())
@@ -333,6 +364,8 @@ export function census(copy: Copy, tiers: Tiers): Census {
     row("links", owner.tree.links.length);
     row("refused_names", owner.tree.refused.length);
     row("ignored", owner.tree.ignored);
+    row("owner_named_root", owner.tree.ownerNamed.root);
+    row("owner_named_center", owner.tree.ownerNamed.center);
     const policy = policies.get(owner.key);
     if (policy !== undefined && "document" in policy.mapped) {
       row("policy_old", policy.old !== null);
@@ -348,10 +381,16 @@ export function census(copy: Copy, tiers: Tiers): Census {
     }
     for (const problem of owned.get(owner.key) ?? []) {
       row(`problem ${problem.code}`, problem.at);
+      if (problem.place !== undefined) {
+        row(`place ${problem.at}`, placeIn(copy.work, problem.place));
+      }
     }
   }
   for (const problem of [...copyProblems, ...fleet.problems]) {
     lines.push(`fleet\tproblem ${problem.code}\t${problem.at}`);
+    if (problem.place !== undefined) {
+      lines.push(`fleet\tplace ${problem.at}\t${placeIn(copy.work, problem.place)}`);
+    }
   }
   return { report, table: `${lines.join("\n")}\n`, ready: report.ready, fleet };
 }

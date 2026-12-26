@@ -10,7 +10,7 @@ import type { Files } from "../src/files";
 import { type Write, WriteGate } from "../src/gate";
 import {
   CHUNK_LIST_ROW_BYTES, CHUNK_ROW_BYTES, CONTENT_BYTES, CONTENT_RECORD_BYTES, ENTRY_BYTES,
-  HISTORY_BYTES, SCOPE_REF_BYTES, SHARE_BYTES,
+  HISTORY_BYTES, SCOPE_REF_BYTES, SHARE_BYTES, STAGED_BYTES,
 } from "../src/manifest";
 import { type OwnerDO, ownerStores } from "../src/owner-do";
 import { MIGRATIONS } from "../src/schema";
@@ -21,7 +21,7 @@ import { INLINE_BYTES, PLACE_BYTES } from "../../contract/src/limits";
 import { AGENT_FILES, agentPath } from "../../contract/src/agent-definition";
 import { carried, NEWER } from "../src/starter-package";
 import { LANE_PASS_S, SCHEDULE } from "../src/schedule";
-import { clock } from "../src/clock";
+import { clock, Deadline } from "../src/clock";
 import type { ChunkStore } from "../../contract/src/files";
 import type { FileSettings } from "../../contract/src/policy-document";
 import type { GateControl } from "../../ci/gate";
@@ -44,8 +44,8 @@ export const EVERY_SIGNIN_RECORD = signinRecord();
 export { OPEN_RECORD, openRecord, TIERS };
 
 /** A lane pass's end as the schedule hands it (`Lane.run`'s `until`): `LANE_PASS_S` on. */
-export function passEnd(): number {
-  return clock() + LANE_PASS_S;
+export function passEnd(): Deadline {
+  return Deadline.afterMs(LANE_PASS_S * 1000);
 }
 
 /**
@@ -211,6 +211,37 @@ export function inFiles<R>(stub: DurableObjectStub<OwnerDO>,
   });
 }
 
+/**
+ * `storage` with every statement's rows read and written counted, as its cursors count them
+ * (`rowsRead`, `rowsWritten`, triggers' work included): exact, whatever the host.
+ */
+export function counted(storage: DurableObjectStorage) {
+  const cursors: SqlStorageCursor<Record<string, SqlStorageValue>>[] = [];
+  const bound = <T extends object>(target: T, prop: string | symbol) => {
+    const value = Reflect.get(target, prop, target) as unknown;
+    return typeof value === "function" ? value.bind(target) : value;
+  };
+  const sql = new Proxy(storage.sql, { get: (target, prop) => prop !== "exec"
+    ? bound(target, prop)
+    : (query: string, ...bindings: unknown[]) => {
+      const cursor = target.exec(query, ...bindings);
+      cursors.push(cursor);
+      return cursor;
+    } });
+  return {
+    storage: new Proxy(storage, { get: (target, prop) => prop === "sql" ? sql
+      : bound(target, prop) }),
+    /** The rows read and written since the last take. */
+    take: () => {
+      const rows = cursors.reduce((sum, cursor) => ({ read: sum.read + cursor.rowsRead,
+                                                      written: sum.written + cursor.rowsWritten }),
+                                  { read: 0, written: 0 });
+      cursors.length = 0;
+      return rows;
+    },
+  };
+}
+
 type Row = Record<string, SqlStorageValue>;
 
 /** A schedule lane's Lifecycle job as Lifecycle stores it: due time in ms, and payload. */
@@ -368,28 +399,34 @@ const RECOUNT =
   // SQLite here takes few terms in one compound SELECT, so the unions are nested.
   "WITH RECURSIVE writers (writer) AS (SELECT writer FROM (SELECT writer FROM file_entries " +
   "UNION SELECT writer FROM file_history) UNION " +
-  "SELECT writer FROM (SELECT writer FROM file_intents UNION SELECT holder FROM file_chunks)), " +
+  "SELECT writer FROM (SELECT writer FROM (SELECT writer FROM file_intents UNION " +
+  "SELECT writer FROM file_staged) UNION SELECT holder FROM file_chunks)), " +
   `${SCOPED}, ` +
   "rows_c (writer, content_id) AS (SELECT writer, content_id FROM file_entries " +
   "WHERE content_id IS NOT NULL UNION ALL SELECT writer, content_id FROM file_history " +
   "WHERE content_id IS NOT NULL), " +
   "refs_c (scope, content_id, refs) AS (SELECT s.scope, r.content_id, COUNT(*) FROM rows_c r " +
   "JOIN scoped s ON s.writer = r.writer GROUP BY s.scope, r.content_id), " +
-  "cut (intent_id, writer, chunks, i) AS (SELECT intent_id, writer, chunks, 0 FROM " +
-  "file_intents WHERE length(chunks) > 0 UNION ALL SELECT intent_id, writer, chunks, i + 1 " +
+  // An open upload's chunks, and a staged file's, each held once by its holder.
+  "holders (holder, writer, chunks) AS (SELECT intent_id, writer, chunks FROM file_intents " +
+  "UNION ALL SELECT stage || path, writer, chunks FROM file_staged), " +
+  "cut (holder, writer, chunks, i) AS (SELECT holder, writer, chunks, 0 FROM " +
+  "holders WHERE length(chunks) > 0 UNION ALL SELECT holder, writer, chunks, i + 1 " +
   "FROM cut WHERE (i + 1) * 64 < length(chunks)), " +
-  "held (writer, sha256) AS (SELECT DISTINCT writer, intent_id || ':' || " +
+  "held (writer, sha256) AS (SELECT DISTINCT writer, holder || ':' || " +
   "substr(chunks, i * 64 + 1, 64) FROM cut), " +
   "refs_k (scope, sha256, refs) AS (SELECT scope, sha256, SUM(n) FROM (" +
   "SELECT c.scope, x.sha256, COUNT(*) AS n FROM refs_c c JOIN file_content_chunks x " +
   "ON x.content_id = c.content_id GROUP BY c.scope, x.sha256 UNION ALL " +
-  "SELECT s.scope, substr(h.sha256, 34), COUNT(*) FROM held h JOIN scoped s " +
-  "ON s.writer = h.writer GROUP BY s.scope, substr(h.sha256, 34)) GROUP BY scope, sha256), " +
+  "SELECT s.scope, substr(h.sha256, -64), COUNT(*) FROM held h JOIN scoped s " +
+  "ON s.writer = h.writer GROUP BY s.scope, substr(h.sha256, -64)) GROUP BY scope, sha256), " +
   "rows_own (who, entries, history, chunk_bytes, inline_bytes, manifest_bytes) AS (" +
   `SELECT s.scope, 1, 0, 0, 0, ${ENTRY_BYTES("e")} FROM file_entries e JOIN scoped s ` +
   "ON s.writer = e.writer UNION ALL " +
   `SELECT s.scope, 0, 1, 0, 0, ${HISTORY_BYTES("h")} FROM file_history h JOIN scoped s ` +
-  "ON s.writer = h.writer), " +
+  "ON s.writer = h.writer UNION ALL " +
+  `SELECT s.scope, 0, 0, 0, 0, ${STAGED_BYTES("g")} FROM file_staged g JOIN scoped s ` +
+  "ON s.writer = g.writer), " +
   "rows_held (who, entries, history, chunk_bytes, inline_bytes, manifest_bytes) AS (" +
   "SELECT r.scope, 0, 0, 0, coalesce(length(c.inline), 0), " +
   `${SCOPE_REF_BYTES("r")} + ${CONTENT_RECORD_BYTES("c")} + ${CHUNK_LIST_ROW_BYTES()} * ` +
@@ -439,6 +476,7 @@ export async function fileCounters(stub: DurableObjectStub<OwnerDO>): Promise<[R
       "(SELECT COALESCE(SUM(length(inline)), 0) FROM file_contents) AS inline_bytes, " +
       `(SELECT coalesce(SUM(${ENTRY_BYTES("e")}), 0) FROM file_entries e) + ` +
       `(SELECT coalesce(SUM(${HISTORY_BYTES("h")}), 0) FROM file_history h) + ` +
+      `(SELECT coalesce(SUM(${STAGED_BYTES("g")}), 0) FROM file_staged g) + ` +
       `(SELECT coalesce(SUM(${CONTENT_BYTES("c")}), 0) FROM file_contents c) + ` +
       `(SELECT COUNT(*) FROM file_chunks) * ${CHUNK_ROW_BYTES()} + ` +
       `(SELECT coalesce(SUM(${SCOPE_REF_BYTES("r")}), 0) FROM refs_c r) + ` +
@@ -458,7 +496,7 @@ export async function fileCounters(stub: DurableObjectStub<OwnerDO>): Promise<[R
       "FROM file_contents c ORDER BY c.content_id)) AS contents, " +
       "(SELECT json_group_object(sha256, r || '/' || h) FROM (SELECT k.sha256, " +
       "(SELECT COUNT(*) FROM file_content_chunks x WHERE x.sha256 = k.sha256) AS r, " +
-      "(SELECT COUNT(*) FROM file_intents i WHERE instr(i.chunks, k.sha256) > 0) AS h " +
+      "(SELECT COUNT(*) FROM holders i WHERE instr(i.chunks, k.sha256) > 0) AS h " +
       "FROM file_chunks k ORDER BY k.sha256)) AS chunks");
   return [kept!, counted!];
 }
@@ -470,7 +508,10 @@ export interface Owner {
   /** The owner, unique to the test, so no test sees another's rows. */
   readonly name: string;
   readonly stub: Stub;
-  /** The binder's binding: `caller` on `owner`'s object (this owner by default). */
+  /**
+   * `caller` on `owner`'s object (this owner by default): its own account as the binder binds
+   * it, or another owner visiting, as the postmaster binds it (a visitor binding).
+   */
   as(caller: string, owner?: string): Binding;
 }
 
@@ -572,7 +613,8 @@ export async function unseededObject(): Promise<Owner> {
   return {
     name,
     stub: await admitted(name),
-    as: (caller, owner = name) => ({ owner, caller, origin: null, control: OPEN_RECORD }),
+    as: (caller, owner = name) => caller === owner
+      ? { owner, caller, origin: null, control: OPEN_RECORD } : { owner, caller, origin: null },
   };
 }
 

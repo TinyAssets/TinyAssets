@@ -17,6 +17,7 @@
  * holds.
  */
 import { keyed } from "../../contract/src/checks";
+import { globMatcher } from "../../contract/src/glob";
 import { Refusal } from "../../contract/src/refusal";
 import { isPrintable, SOURCE_ID } from "../../contract/src/text";
 
@@ -36,12 +37,17 @@ export interface Ranking {
 
 /**
  * A model pattern as a test of a model id: `*` is any run of characters, nothing else
- * special, matched whole against the id and against its part after the last `/`.
+ * special, matched whole against the id and against its part after the last `/`, with no
+ * backtracking (`globMatcher`, `model-pattern-match.md`).
  */
 export function matcher(pattern: string): (id: string) => boolean {
-  const whole = new RegExp(`^${pattern.split("*").map((part) =>
-    part.replace(/[.+?^${}()|[\]\\]/g, "\\$&")).join(".*")}$`);
-  return (id) => whole.test(id) || whole.test(id.slice(id.lastIndexOf("/") + 1));
+  const whole = globMatcher(pattern, null);
+  return (id) => whole(id) || whole(id.slice(id.lastIndexOf("/") + 1));
+}
+
+/** Whether any of a record's model `patterns` matches `id` (`matcher`). */
+export function matchesAny(patterns: readonly string[] | undefined, id: string): boolean {
+  return (patterns ?? []).some((pattern) => matcher(pattern)(id));
 }
 
 /**
@@ -52,9 +58,8 @@ export function matcher(pattern: string): (id: string) => boolean {
  */
 export function pickable(record: SourceRecord | undefined, id: string, pays: boolean | null):
     boolean {
-  const matches = (patterns: readonly string[] = []) =>
-    patterns.some((pattern) => matcher(pattern)(id));
-  return !matches(record?.not_interactive) && (pays !== false || matches(record?.credit?.free));
+  return !matchesAny(record?.not_interactive, id)
+    && (pays !== false || matchesAny(record?.credit?.free, id));
 }
 
 /**
@@ -82,7 +87,7 @@ export function rankingOf(value: unknown, name: string): Ranking {
     if (!keyed(entry, ["provider", "model"]) || typeof entry["provider"] !== "string"
         || (entry["provider"] !== "*" && !SOURCE_ID.test(entry["provider"]))
         || typeof entry["model"] !== "string" || entry["model"].length < 1
-        || entry["model"].length > 256 || !isPrintable(entry["model"])) {
+        || !isPrintable(entry["model"])) {
       throw invalid("each entry is a provider (a provider id, or *) and a model pattern");
     }
     return { tier: index, provider: entry["provider"], model: matcher(entry["model"]) };

@@ -114,6 +114,13 @@ const TESTS_MAY = Object.freeze(["platform/<ws>/**", "platform/contract/**", "pl
 export const SHARED: readonly (readonly string[])[] =
   Object.freeze([CONTRACT, SOURCES, NOT_TESTS, TESTS_MAY]);
 
+/**
+ * How our Node commands end, once their output is written (`runner-exit-drained.md`): of the
+ * runner's core, the one module that imports nothing, which the deploy kit, the ci kit and the
+ * memory legs may import without the rest of the core (`ci-exit-drained.md`).
+ */
+export const DRAINED_EXIT = "platform/sandbox/runner/core/exit.ts";
+
 export const LAYERS: readonly Layer[] = Object.freeze([
   {
     name: "the contract",
@@ -187,8 +194,10 @@ export const LAYERS: readonly Layer[] = Object.freeze([
     // §13), and which system's install this is (where its helper's socket and key's file are):
     // it never installs from its own files. Of the runner's layout, only its data folder, which
     // holds the app's own data too (`userData`), so one name decides both
-    // (`desktop-release.md`); of the runner itself, only the owner's asks it takes (`Ask`), and
-    // how long its stop may take before it is killed (`END_MS`, `desktop-quit-settles.md`).
+    // (`desktop-release.md`); of the runner itself, only the owner's asks it takes (`Ask`),
+    // how long its stop may take before it is killed (`END_MS`, `desktop-quit-settles.md`), and
+    // its one-at-a-time order (`Serial`), which orders a kept file's writes and the pairing's
+    // record (`pairing-store-order.md`).
     // Of the install's environments, only the PATH its runner runs on,
     // which the helper sets alike (`device-node.md`). Of the source records, only an engine's
     // sign-in page as its record pins it, which it checks again before the owner's browser
@@ -200,14 +209,17 @@ export const LAYERS: readonly Layer[] = Object.freeze([
     may: ["platform/desktop/app/**", "platform/desktop/runner/link.ts",
           "platform/desktop/runner/layout.ts", "platform/desktop/runner/device.ts",
           "platform/desktop/runner/stop.ts", "platform/desktop/runner/folders.ts",
-          "platform/desktop/helper/paths.ts",
+          "platform/desktop/runner/serial.ts", "platform/desktop/helper/paths.ts",
           "platform/desktop/install/release.ts", "platform/desktop/install/system.ts",
           "platform/desktop/install/env.ts", "platform/sources/src/signin.ts",
           "platform/sources/src/served.ts", ...CONTRACT, ...NOT_TESTS],
-    names: { "platform/desktop/runner/layout.ts": ["dataFolder", "deviceSystem"],
+    names: { "platform/desktop/runner/layout.ts": ["cacheFolder", "dataFolder", "deviceLayout",
+                                                   "DeviceLayout", "deviceSystem"],
              "platform/desktop/runner/device.ts": ["Ask"],
              "platform/desktop/runner/stop.ts": ["END_MS"],
-             "platform/desktop/runner/folders.ts": ["grantRefused", "OwnPaths", "ownPaths"],
+             "platform/desktop/runner/serial.ts": ["Serial"],
+             "platform/desktop/runner/folders.ts": ["grantRefused", "OwnPaths", "ownPaths",
+                                                    "runnerOwn"],
              "platform/desktop/install/release.ts": ["RELEASES_PAGE"],
              "platform/desktop/install/system.ts": ["DEVICE_OS", "InstallSystem", "systemOf"],
              "platform/desktop/install/env.ts": ["runnerPath"],
@@ -260,12 +272,11 @@ export const LAYERS: readonly Layer[] = Object.freeze([
     may: ["platform/desktop/runner/**", "platform/sandbox/runner/core/**",
           "platform/sandbox/runner/protocol.ts", "platform/desktop/install/system.ts",
           "platform/desktop/install/env.ts", ...CONTRACT, ...SOURCES, ...NOT_TESTS],
-    names: { "platform/sandbox/runner/protocol.ts": ["COMMAND", "COMMAND_MS", "EXIT",
-                                                     "HookCommand", "StartDoc"],
+    names: { "platform/sandbox/runner/protocol.ts": ["COMMAND_MS", "StartDoc"],
              "platform/desktop/install/system.ts": ["SYSTEMS", "keychainPlist"],
              "platform/desktop/install/env.ts": ["runnerPath"] },
     packages: ["electron", "node:child_process", "node:crypto", "node:events", "node:fs",
-               "node:net", "node:os", "node:path", "node:readline", "node:stream"],
+               "node:net", "node:os", "node:path", "node:stream"],
   },
   {
     // The device runner's bundle, by the workspace's esbuild, from its entry named by path;
@@ -301,10 +312,11 @@ export const LAYERS: readonly Layer[] = Object.freeze([
     files: ["platform/sandbox/runner/core/**", ...NOT_TESTS],
     may: ["platform/sandbox/runner/core/**", "platform/sandbox/runner/protocol.ts", ...CONTRACT,
           ...SOURCES, ...NOT_TESTS],
-    names: { "platform/sandbox/runner/protocol.ts": ["COMMAND", "COMMAND_MS", "StartDoc",
-                                                     "DocHook", "DocMcpServer"] },
-    packages: ["node:child_process", "node:crypto", "node:fs", "node:http", "node:path",
-               "node:sqlite", "node:stream", "node:zlib"],
+    names: { "platform/sandbox/runner/protocol.ts": ["COMMAND", "COMMAND_MS", "EXIT",
+                                                     "HookCommand", "StartDoc", "DocHook",
+                                                     "DocMcpServer"] },
+    packages: ["node:child_process", "node:crypto", "node:fs", "node:http", "node:net",
+               "node:path", "node:sqlite", "node:stream", "node:zlib"],
   },
   {
     // The sandbox's shell, bundled into the runner the Worker ships. Of packages, Node's own
@@ -315,8 +327,7 @@ export const LAYERS: readonly Layer[] = Object.freeze([
     may: ["platform/sandbox/runner/**",
           "!platform/sandbox/runner/{probes,route,door-probe,egress-probe}.ts", ...CONTRACT,
           ...SOURCES, ...NOT_TESTS],
-    packages: ["node:child_process", "node:fs", "node:net", "node:path", "node:readline",
-               "node:tls", "undici"],
+    packages: ["node:child_process", "node:fs", "node:net", "node:path", "node:tls", "undici"],
   },
   {
     // The plan names each sealed API's model from the gateway's own catalog, the one the
@@ -326,8 +337,7 @@ export const LAYERS: readonly Layer[] = Object.freeze([
     may: ["platform/sandbox/runner/**", "platform/gateway/src/catalog.ts", ...CONTRACT,
           ...SOURCES, ...NOT_TESTS],
     packages: ["node:child_process", "node:crypto", "node:dgram", "node:dns", "node:fs",
-               "node:http", "node:net", "node:path", "node:readline", "node:stream",
-               "node:tls"],
+               "node:http", "node:net", "node:path", "node:stream", "node:tls"],
   },
   {
     // E2B's client outside a Worker's runtime: the transport, the tools' calls and a
@@ -366,12 +376,14 @@ export const LAYERS: readonly Layer[] = Object.freeze([
     // owner to their records. The migration locks' kit names the Workers whose locks it runs,
     // from the contract and the wrangler module alone, which the deploy kit may already
     // import. A file at an earlier commit (`ci/history.ts`) is what its plan reads of the
-    // versions the stage serves.
+    // versions the stage serves. Its commands end as the runner's do, once their output is
+    // written (`runner-exit-drained.md`).
     name: "the deploy kit",
     files: ["platform/deploy/**", "!platform/deploy/guards/**",
             "!platform/deploy/vitest.config.ts", ...NOT_TESTS],
     may: ["platform/deploy/**", "!platform/deploy/guards/**", ...CONTRACT, ...SOURCES,
           "platform/sandbox/e2b/**", "platform/sandbox/template/pair.ts",
+          DRAINED_EXIT,
           "platform/ci/{paths,wrangler,history}.ts", "platform/ci/kit/locks.ts",
           "platform/sandbox/runner/{protocol,speaks,runner-speaks}.json",
           ...NOT_TESTS],
@@ -415,7 +427,7 @@ export const LAYERS: readonly Layer[] = Object.freeze([
     name: "the ci kit",
     files: ["platform/ci/**", "!platform/ci/guards/**", "!platform/ci/{paths,wrangler}.ts"],
     may: ["platform/ci/**", "!platform/ci/guards/**", ...CONTRACT, "platform/deploy/control.json",
-          "platform/cutover.json"],
+          "platform/cutover.json", DRAINED_EXIT],
     computed: true,
     packages: { unlisted: "it runs the tests and checks in CI, never shipped" },
   },
@@ -445,7 +457,7 @@ export const LAYERS: readonly Layer[] = Object.freeze([
             "platform/<ws>/**/test/**", "platform/<ws>/**/*.test.*",
             "platform/<ws>/memory/**", "!platform/<ws>/guards/**", "!platform/ci/**",
             "!platform/desktop/test/**", "!platform/desktop/runner/**/*.test.*"],
-    may: TESTS_MAY,
+    may: [...TESTS_MAY, DRAINED_EXIT],
     inherits: true,
     packages: { unlisted: "they are tests, never shipped" },
   },
@@ -460,10 +472,11 @@ export const LAYERS: readonly Layer[] = Object.freeze([
   },
   {
     // The device's runner syncs on folding disks only a Mac has (`runner/fold.test.ts`),
-    // against the sync agent's own stand-in owner, moved there for both disks' tests.
+    // against the sync agent's own stand-in owner, moved there for both disks' tests; its hooks
+    // are held to their run's end by the core's tests' own hook (`held.ts`).
     name: "the device runner's tests",
     files: ["platform/desktop/runner/**/*.test.*"],
-    may: [...TESTS_MAY, "platform/sandbox/runner/test/sync-door.ts"],
+    may: [...TESTS_MAY, "platform/sandbox/runner/test/{sync-door,held}.ts"],
     inherits: true,
     packages: { unlisted: "they are tests, never shipped" },
   },

@@ -7,7 +7,8 @@
  *   (the runner, the probes, the checks, the tag's own code, a record's fields the install
  *   does not read);
  * - its install of the engines is the core's (`template/engines.ts`), carrying no record, no
- *   catalog and none of the runner's protocol, so a model's change moves no image;
+ *   catalog and none of the runner's protocol, so a model's change moves no image, and of the
+ *   contract only what it reads, so a limit it does not read moves none;
  * - the runner the Worker ships is the bundle as built, byte for byte, and carries none of
  *   the probes, which are a bundle of their own beside it; a change to the probes alone
  *   moves the pair's tag;
@@ -47,7 +48,7 @@ const SDK_RELEASE = "2.62.0";
  * copies' hashes take each staged file's mode: git's, 0644 (`image.ts` stages so). A new
  * recipe is a new image: a paid build, then the pin PR.
  */
-const RECIPE = "f0c211e64c3ce24142e416c307ebf2eff3263914453bd0309c660cc8cb272895";
+const RECIPE = "6252a614ce90166b489c34f733320108c48d9a757b2ab56a21e28debd09cafa3";
 
 /**
  * E2B's SDK as far as the image's steps reach it (`Template`, `Template.to_json`), written
@@ -152,7 +153,8 @@ let tree: string | null = null;
 function copied(): string {
   if (tree === null) {
     tree = temp("ta-tree-");
-    for (const part of ["contract/src", "contract/identity.json", "contract/acts.json",
+    for (const part of ["contract/src", "contract/package.json", "contract/identity.json",
+                        "contract/acts.json",
                         "contract/egress.json", "contract/placement.json",
                         "contract/place-kinds.json", "sources", "sandbox/runner",
                         "sandbox/template", "sandbox/build", "gateway/src/catalog.ts"]) {
@@ -376,6 +378,27 @@ describe("the image's install of its engines", () => {
           "sandbox/runner/core/frames.ts", "sandbox/runner/core/session.ts"].includes(path)))
       .toEqual([]);
   });
+
+  it("carries what it reads of the contract and nothing else of a module its imports reach",
+     async () => {
+    const copy = copied();
+    const { engines } = await bundler();
+    const bytes = engines(copy).bytes;
+    // A value no code of the install reads, even one esbuild cannot prove free of effects:
+    // the same bytes, so the same image.
+    const unread: [string, (text: string) => string][] = [
+      ["contract/src/limits.ts", (text) => `${text}export const UNREAD = CLIENT_WAIT_MS / 3;\n`],
+      ["contract/src/refusal.ts", (text) => `${text}export const UNREAD = Object.freeze([1]);\n`],
+    ];
+    for (const [file, change] of unread) {
+      expect(await changed(copy, file, change, () => engines(copy).bytes.equals(bytes)), file)
+        .toBe(true);
+    }
+    // One it reads: a CLI's check is stopped one heartbeat after its SIGTERM.
+    expect(await changed(copy, "contract/src/lease.ts",
+                         (text) => text.replace("HEARTBEAT_MS = 20_000", "HEARTBEAT_MS = 19_000"),
+                         () => engines(copy).bytes.equals(bytes))).toBe(false);
+  });
 });
 
 describe("the pair", () => {
@@ -420,8 +443,9 @@ describe("the pair", () => {
     for (const name of ["sourceRecord", "checkedTogether", "runCommand"]) {
       expect(text, name).not.toMatch(new RegExp(`\\b${name}\\d*\\b`));
     }
+    // `node:net` costs none: `node:child_process` loads it itself.
     expect([...new Set([...text.matchAll(/\brequire\("([^"]+)"\)/g)].map((found) => found[1]))]
-      .sort()).toEqual(["node:child_process", "node:fs", "node:path"]);
+      .sort()).toEqual(["node:child_process", "node:fs", "node:net", "node:path"]);
   });
 
   it("starts each process in the starter, and takes each run user in the run session alone",

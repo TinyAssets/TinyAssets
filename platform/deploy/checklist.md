@@ -23,7 +23,7 @@ to `production`: the uptime canary, the DR drill, deploy-prod and the host insta
 on their own, and a reviewer would hold every one of them for a click.
 
 **The go-ahead deploy** is the first `dark` run. It turns on the platform's storage, secrets,
-six Workers and control record (every gate closed), and nothing public: it moves no route,
+Workers and control record (every gate closed), and nothing public: it moves no route,
 so `tinyassets.io` keeps serving the old stack. The doors go live only with mode `routes`,
 at the cutover.
 
@@ -190,7 +190,8 @@ It never counts as "absent".
    mode `rollback`'s rules over the run's own rollout record (below), runs the platform canary
    as `rollback` does, then stops the run red, its message the failure, each Worker's way back
    and the canary's answer: every Worker the run moved, callers first, to the version its
-   rollout line in the plan names, stopping at the first that line says a rollback stops at.
+   rollout line in the plan names, stopping at the first that line says a rollback stops at,
+   and going on past each it says a rollback leaves.
    A rollback that itself stops says so beside the failure (no canary, as in `rollback`), naming
    the Workers it took back and those left where they stand; `rollback` of the run takes the
    rest back. Any other stop (a deployment Cloudflare refused, or one read back otherwise) is
@@ -395,11 +396,15 @@ It never counts as "absent".
 - **Mode `rollback`: a deploy's Workers taken back.** Dispatch it with `record` set to the
   id a `dark` or `routes` run's summary names. Its plan job reads the rollout record and
   each Worker's deployment and changes nothing. The apply job takes the Workers back to the
-  versions they served before the run, callers first (the doors, then the owner, ...), each
-  a deployment of that one version, read back, then runs the canary. It touches no route
-  (that is `handback`'s), no secret and no storage. It stops at the first Worker the run made
-  **forward-only**, which stays on the run's version with every Worker before it in the
-  deploy order, each named:
+  versions they served before the run, callers first (the postmaster, then the doors, then
+  the owner, ...), each a deployment of that one version, read back, then runs the canary.
+  It touches no route (that is `handback`'s), no secret and no storage. It stops at the
+  first Worker the run made **forward-only**, which stays on the run's version with every
+  Worker before it in the deploy order, each named. The plan's line for each Worker says
+  which, from the same rule (`deploy.ts` `rollbackAt`). A Worker the run never touched is
+  named and left (`touched`): one serving its version before alone, or one the run was to
+  make first that serves nothing, as before the run.
+  What makes a Worker forward-only:
   - the run deployed it first, or whole (`migrate`): there is no version to go back to, or
     Cloudflare rolls back across no Durable Object class change;
   - the run set its secrets: its version before holds the old values, and Cloudflare
@@ -797,6 +802,78 @@ stack, so no deletion request can arrive after an `admit` has read the jobs. At 
 doors' erase door takes them. The canaries' old side reads red from the stop, as expected. A
 rehearsal stops nothing. A handback's restart is its step 2 above.
 
+**Then every box sleeps, its snapshot published, before the backup.** The stop ends requests,
+not the boxes' work. A box mid-turn finishes, stops once no work runs, and its snapshot is
+published 15 minutes after the stop (`SNAPSHOT_QUIET`, `tinyassets/broker/owner_volumes.py`), or
+at once when its newest is a day old; a scheduled wake can still start one. The backup pins
+each owner's published snapshot alone, so the census refuses an owner whose volume row still
+holds work (`pending_work`). The old broker's readiness cannot show it: it skips `running`.
+The drain read and the backup are one dispatch: `gh workflow run install-host-services.yml -f
+run_backup=true` (it installs what every deploy installs, then its backup step reads, then
+backs up). Its log's `drain read:` lines, printed right before the backup starts, are each a
+work kind and how many boxes hold it; a box never run, or an erased one's, holds none the
+census counts (`platform/import/survey.ts` `noImage`). The backup publishes the newest
+manifest, the one `census` copies. A read that lists a kind means dispatch again once the
+boxes sleep (a snapshot is published 15 minutes after a box stops); one that lists none says
+no box held work just before the backup, and the census's `pending_work` says whether the copy
+does.
+The read is that step's script, the one copy of it; at the window it can also be run by hand
+on the droplet, then `sudo systemctl start tinyassets-backup.service` at once. A line that does
+not clear (a box still `running`, a `restore` or `evict`, a lifecycle fault) stops the window:
+go to the founder. A wake between the read and the backup shows as `pending_work` in the
+census, whose words say so: read again, and back up again. A rehearsal stops nothing, so its
+backup is drained only while no box wakes; one that never sleeps without the stop waits for
+the window. A fresh backup needs a fresh copy: `clean` the run, then `census` again.
+
+**A census's refusals are settled from its log, by what each is, never its name.** The
+report's `described` counts each `unknown_entry`, `unknown_center` and `orphan_row` by its
+code, its level and its shape. The level is the entry's name when a platform rule gives that
+name elsewhere (a platform file out of place), else `<level>/#` (a name that is not UTF-8, one
+made from a platform file's name, or at the shared root, a sessions folder or an account any
+name no rule gives). Each `unknown_center` is a folder holding a center's files that no centers
+list names. The shape is words from closed lists (`platform/import/describe.ts`): the name's
+kind (whether a platform rule or an owner's rule gives it, never which name; the platform name
+a refused entry's name is made from, never an unknown center's, and its suffix's family; or a
+generic shape), what it is (a file's size and, for a SQLite store, which ruled store's tables
+it holds; a folder's contents and the rules its top names match), its age against the backup,
+and an orphan row's actor's kind. It holds no name an owner may have chosen, a rule's
+included: the one name it may say is a platform rule's, which the census prints anyway. It
+holds no path, no content and no digest. Settle each from it: a platform file the rules do
+not name is ruled in `platform/import/rules.ts` with its reason, from the old code that
+writes that shape, and the census runs again; anything else (an owner's own file under a name
+the census reads as the platform's, a folder holding a center's files) is settled in the
+window's decision log by its count and kind, never its name. Until then the census refuses
+its owner.
+
+Only an entry its shape cannot settle needs a read on the host, by a person with its key. The
+per-owner table names each by its digest and, on a `place` line, where it is in the
+run's copy. On the host (`ssh root@<IMPORT_RESERVED_IP>` with the deploy key; trust the host key
+whose SHA-256 is the hex of the Droplet's `ta-hostkey-<hex>` tag, as `host.py pin` does), run
+`grep -P '\tplace ' /var/tmp/ta-import-<run>/census/census.private.tsv`: each line is the
+owner's key (`fleet` at the shared root), `place` and the problem's place, then the entry's
+path from `/var/tmp/ta-import-<run>`, as JSON text (`data/_data/...` is the shared layer,
+`mnt/<uid>/...` an owner's image), or `hex:` and its bytes when it is not UTF-8. An image is
+mounted only while a job runs: to read one, mount it read-only with the census's own options
+(`platform/import/backup.ts` `MOUNT_OPTIONS`, from the run folder:
+`mount -t xfs -o ro,norecovery,nosuid,nodev,loop,nouuid <uid>.img mnt/<uid>`), and `umount` it
+after, as the next job refuses an image a loop device still holds. Settle it as above.
+
+An `orphan_row` at `shared/<store>/<table>/#<digest>` is settled the same way: rows of a shared
+table whose rows are each an owner's (`rules.ts` `RowOwner`) that name an actor no imported
+owner answers to (`shared_rows` counts them), its shape saying which kind of actor and, for a
+universe, why its records reach no one. Read on the host, its `place` is the store; the digest
+is the first 12 hex of the SHA-256 of the actor column's value (`publisher` in
+`.published/.runs.db`), so a read-only `GROUP BY` of that column finds it. A `universe:<id>` row
+is refused when no image's `universe_owner` record of `<id>` held when it was published, or two
+holders' did: read those records in the images. A record holds for its own image's owner
+when it names them, and for an erased person when it names `deleted:<fingerprint>` (what an
+erasure leaves on a universe that outlived its owner) whose fingerprint is the first 16 hex
+of an erasure fact's digest: that universe's rows are withheld, counted in `shared_rows`
+`withheld`, never refused. A record naming anyone else counts for no one. An actor the old
+stack charged in a way the census does not read yet is ruled in `survey.ts` `attributeOwned`
+and the census runs again; anything else goes in the decision log by its count, and the
+window does not open while one is refused.
+
 | `production` secret | What it is | Scope |
 |---|---|---|
 | `IMPORT_RESERVED_IP` | One reserved IPv4 in `sfo3` (step 1). | Every run's import host is given it in turn. Free while assigned, $0.01 an hour while not. |
@@ -845,10 +922,11 @@ command line. **Reserve the IP first:** the job's two Cloudflare tokens are mint
    - your WorkOS user id (`user_…`, WorkOS → Users);
    - the core canary's, the Actions variable `TINYASSETS_CANARY_USER_ID` (the
      repository's or the `production` environment's);
-   - the literal `canary`, the probe service principal's owner, whose box its `/mcp`
-     reaches (`tinyassets/auth/provider.py` `CANARY`), when the census report's
-     `owners.not_authkit` (owners whose principal is no WorkOS id) is 1. At 0 the backup
-     holds no `canary` box: leave the line out. Above 1 it holds an owner no line names,
+   - **the literal line `canary` whenever the census report's `owners.not_authkit` (owners
+     whose principal is no WorkOS id) is 1**, as the rehearsal `reh2`'s was: the probe service
+     principal's owner, whose box its `/mcp` reaches (`tinyassets/auth/provider.py`
+     `CANARY`). At 0 the backup holds no `canary` box: leave the line out. Above 1 it holds
+     an owner no line names,
      which `bundle` imports unless it is erased or pending erasure: stop and find whose it is
      first. At 1, if `bundle` refuses the list while the other two lines are right, that one
      owner is not `canary`: stop the same way.
@@ -960,7 +1038,7 @@ reached or destroyed.
 **After the admit, before `routes`,** run `close` with rehearsal false and its confirm. It
 refuses at once while the run's `bundle` held an owner, excluded or not, whose published app
 no door serves after `routes` (`published_app`, its count `held`; founder call 7): no rerun
-lifts it, only `untangle/s6-app-serving-2` serving the app and no longer holding its slug. It
+lifts it, only `untangle/s6-app-serving-3` serving the app and no longer holding its slug. It
 passes only when every owner the staging bucket holds an index of, in any run, has its
 directory record (admitted) or no index left (discarded by its run's `wipe`). Then it deletes the
 doors' copy of `IMPORT_KEY` itself, since a replayed admit is accepted by design, and from then

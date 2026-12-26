@@ -31,6 +31,9 @@ import { exported } from "./export";
 import { CHUNK_BYTES, LOG_BYTES } from "../../contract/src/limits";
 import type { OwnerStorage } from "./gate";
 
+/** The lines one segment reads at most, in one query: the rest go in the next segment. */
+const SEGMENT_LINES = 4096;
+
 /** The capture's one row. */
 export type Capture = {
   readonly gen: string | null;
@@ -112,7 +115,7 @@ export class ChangeLog {
     let size = 0;
     for (const row of this.#sql.exec<{ seq: number; line: string }>(
            "SELECT seq, line FROM change_log WHERE seq > ? AND seq <= ? ORDER BY seq " +
-             "LIMIT 4096", at.shipped, through)) {
+             "LIMIT ?", at.shipped, through, SEGMENT_LINES)) {
       // Every line as written, kept or not: the segment keeps at most these.
       const n = Buffer.byteLength(writtenLine(row.seq, row.line), "utf8") + 1;
       if (size > 0 && size + n > CHUNK_BYTES) {

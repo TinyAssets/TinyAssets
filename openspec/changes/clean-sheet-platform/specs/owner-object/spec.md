@@ -364,7 +364,12 @@ An agent's register, disable, delete or file change, a policy write, a wake-limi
 - **THEN** it is refused as having no session
 
 ### Requirement: Every agent may change the agent trees unless the owner narrowed it
-A change under `OWNER_TREES` (agents' `agent.json`, instructions and skills, the goals, the owner's profile `/workspace/USER.md`, whose directives every agent follows, and the owner's model ranking `/workspace/model-ranking.json`) SHALL be taken from every agent of the owner by default (founder, 2026-11-03): an outside client under a full grant, a run, and a sandbox sync. A grant the owner narrowed (`scoped`), its runs and its sandbox's sync SHALL be refused there (`AGENTS_OWNER_ONLY`). The owner's own app token SHALL change them only in the live session, receipted when refused.
+A change under `OWNER_TREES` (agents' `agent.json`, instructions and skills, the goals, the owner's
+profile `/workspace/USER.md`, whose directives every agent follows, and the owner's model ranking
+`/workspace/model-ranking.json`) SHALL be taken from every agent of the owner by default (founder,
+2026-11-03): an outside client under a full grant, a run, and a sandbox sync. A grant the owner
+narrowed (`scoped`), its runs and its sandbox's sync SHALL be refused there (`agentsOwnerOnly`). The
+owner's own app token SHALL change them only in the live session, receipted when refused.
 
 #### Scenario: A default-grant agent edits another agent's agent.json
 - **WHEN** an outside client under its default full grant widens `/workspace/agents/other/agent.json`
@@ -372,7 +377,7 @@ A change under `OWNER_TREES` (agents' `agent.json`, instructions and skills, the
 
 #### Scenario: A narrowed agent edits an agent.json
 - **WHEN** the owner narrowed a client's grant to `scoped` and it, its run or its sandbox writes an agent's `agent.json`
-- **THEN** it is refused `AGENTS_OWNER_ONLY` and the file is unchanged
+- **THEN** it is refused `agentsOwnerOnly` and the file is unchanged
 
 #### Scenario: The owner's token alone renames an agent's folder
 - **WHEN** the owner's first-party token, with no session, renames `/workspace/agents/main`
@@ -482,7 +487,7 @@ The object SHALL admit each call from an outside client against that client's gr
 
 #### Scenario: A grant revoked and granted again
 - **WHEN** the owner revokes a client's grant and then grants it `full` again
-- **THEN** a call from a credential signed in before the revoke is refused, and one signed in after it is admitted
+- **THEN** a call from a credential signed in before the revoke, or with no known sign-in time, is refused, and one signed in after it is admitted
 
 #### Scenario: A scoped client at a collection door
 - **WHEN** a client scoped to `read_collections` writes a board row through the owner's account
@@ -563,26 +568,26 @@ A call from an outside client that also carries the owner's session cookie SHALL
 - **THEN** the call is refused with "an outside client's call never carries the owner's session" and no receipt or grant is written
 
 ### Requirement: Grant rows stay bounded without forgetting a fence
-A grant row an agent is registered from, or that stamped work or a held registration holds, SHALL never be deleted, and a row the owner set SHALL be kept until the owner's own act forgets it. Any other row SHALL be forgotten, least recently seen first, so a new client's verified call is never refused for the bound. The owner's set rows, revoked ones included, SHALL be bounded at the owner's own grant change, which never deletes a row to make room; a revoke SHALL never be refused for a bound.
+A grant row an agent is registered from, or that stamped work or a held registration holds, SHALL never be deleted, and a row the owner set SHALL be kept while it stands. Any other row SHALL be forgotten, least recently seen first, so a new client's verified call is never refused for the bound. The owner's live set rows SHALL be bounded at the owner's own grant change, refused there with revoking one named as the way to make room, and a revoked row SHALL never count toward that bound. Revoked set rows SHALL be bounded apart: past their bound the oldest revoked row nothing holds SHALL be forgotten, so a revoke SHALL never be refused for a bound.
 
 #### Scenario: A new client at the cap
 - **WHEN** the free grant rows are at their bound and the owner has revoked one client
 - **THEN** a new client is admitted `full`, the least recently seen free row is gone, and the revoked row is kept
 
-### Requirement: Only the owner's own act lifts a revoke
-A revoked API key's row nothing holds MAY be forgotten when the binder reports the directory deleted the key, without a session. A revoked MCP client's row SHALL be forgotten only by the owner in its session, a widening receipted per client, never by time or as a side effect of another change. Every forgotten MCP revoke SHALL move an owner-wide fence to its time, and an MCP client with no row SHALL be recorded only from a sign-in known to be after that fence.
+### Requirement: A revoke ends only by the owner's set or the revoked bound
+A revoked API key's row nothing holds MAY be forgotten when the binder reports the directory deleted the key, without a session; the binder's forget SHALL apply to API keys only. An MCP client's revoke SHALL end in only two ways, never by time: the owner sets its grant again in its session, a widening receipted, which keeps the revoke's time on the row as its fence; or the revoked bound forgets its row as the oldest revoke past it, which, for an MCP client's row, raises the owner-wide fence to at least that revoke's time; the fence never lowers. After either, the fence SHALL hold: a call from a credential signed in before the revoke, or with no known sign-in time, SHALL be refused, and an MCP client with no row SHALL be recorded only from a sign-in known to be after the fence.
 
 #### Scenario: The binder forgets an old MCP revoke
 - **WHEN** an MCP client signed in a month ago is revoked, and the binder asks to forget its row without a session
 - **THEN** the forget is refused, the row is kept, and the client's pre-revoke credential is still refused
 
 #### Scenario: Another client's grant at the bound
-- **WHEN** the owner's set rows are at their bound, one of them an old MCP revoke, and the owner grants a different client
-- **THEN** the grant is refused, naming forgetting revoked clients as the way to make room, and the revoked row is kept
+- **WHEN** the owner's live set rows are at their bound and the owner grants a different client
+- **THEN** the grant is refused, naming revoking one as the way to make room, a revoke still lands, and a revoked row never holds a live row's place
 
-#### Scenario: The owner forgets a revoked MCP client
-- **WHEN** the owner, in its session, forgets a revoked MCP client
-- **THEN** its row is gone, a call from a credential signed in before the revoke, or with no known sign-in time, is refused, and a call from a sign-in after it is recorded `full`
+#### Scenario: The revoked bound forgets the oldest MCP revoke
+- **WHEN** the owner's revoked set rows pass their bound, and the oldest revoked row nothing holds is an MCP client's
+- **THEN** that row is gone and every other row is kept, the owner-wide fence is raised to at least that revoke's time, a call from a credential signed in before it, or with no known sign-in time, is refused, and a call from a sign-in after it is recorded `full`
 
 #### Scenario: A revoked key the directory deleted
 - **WHEN** the binder reports that an API key whose grant is revoked has been deleted
@@ -1083,11 +1088,12 @@ A change under `/workspace/agents`, `/workspace/.agents`, `/workspace/skills`, `
 
 #### Scenario: A narrowed client renames a skill
 - **WHEN** a client whose grant the owner narrowed renames a file under `/workspace/skills`
-- **THEN** it is refused `AGENTS_OWNER_ONLY`
+- **THEN** it is refused `agentsOwnerOnly`
 
 #### Scenario: A goal under a narrowed grant
 - **WHEN** a client under the default (full) grant writes `/workspace/goals/a-goal.md`, and then the owner narrows its grant and it writes, moves or removes a goal
-- **THEN** the first write lands as that client's, each later change is refused `AGENTS_OWNER_ONLY` and the goal is unchanged, and the owner in its session still writes it
+- **THEN** the first write lands as that client's, each later change is refused `agentsOwnerOnly`
+  and the goal is unchanged, and the owner in its session still writes it
 
 ### Requirement: Erasing the owner ends every run before the owner is wiped
 Erasing the owner SHALL mark it erasing, after which every door refuses and no lane runs; end every run (the sandbox's in-flight egress streams, the owner app's sockets, and each live run's cancel through the sandbox; the sandbox slice adds the sandbox's kill and the session files' purge), recorded as the erasure's second step; wait for the doors' confirmation of the outside record (the erasure queue, sent by the erasure's own job at the mark and at each attempt until confirmed); delete every chunk its rows name from R2, its files' and its placed bodies' (ADR-035), and every generation (each root a copy of the owner's wrapped data key), repeatable; then `deleteAll()` the owner and leave one `erased` admission row, the tombstone, in the wiped database. Each step SHALL resume after a crash from the step the mark records. An object holding the tombstone SHALL migrate nothing, start no Lifecycle and refuse every door.

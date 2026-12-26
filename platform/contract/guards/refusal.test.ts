@@ -37,7 +37,8 @@ describe("the Workers' runtime", () => {
   const workers = workerFolders();
 
   it("carries a refusal's own fields across RPC in every Worker", () => {
-    expect(workers).toEqual(["codemode", "doors", "files", "gateway", "owner", "sandbox"]);
+    expect(workers).toEqual(["codemode", "doors", "files", "gateway", "owner", "postmaster",
+                            "sandbox"]);
     for (const worker of workers) {
       const config = readWrangler(join(PLATFORM, worker));
       expect(String(config["compatibility_date"]) >= ENHANCED_SINCE, worker).toBe(true);

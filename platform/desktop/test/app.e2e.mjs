@@ -19,10 +19,10 @@
 // (`untangle/desktop-keep-awake`). Its quit asks its runner to stop and waits for it, the runner
 // exiting 0 by its `stop`, not killed at `END_MS`, a utility process's network still answering
 // while the quit is held (`untangle/desktop-quit-settles`). The test answers in the doors'
-// place only a poll's `slow_down` and a lapsed code, each once. Electron runs with no display
-// (`--ozone-platform=headless`) and without Chromium's OS sandbox (`--no-sandbox`), which a CI
-// runner's user namespaces and a root user refuse; the window's own renderer sandbox
-// (`sandbox: true`) is unchanged.
+// place only a poll's `slow_down` and a pairing gone before its claim, each once. Electron
+// runs with no display (`--ozone-platform=headless`) and without Chromium's OS sandbox
+// (`--no-sandbox`), which a CI runner's user namespaces and a root user refuse; the window's
+// own renderer sandbox (`sandbox: true`) is unchanged.
 //
 // Run: `npm run test:app` in platform/desktop. Electron fetches its binary at its first launch.
 import assert from "node:assert/strict";
@@ -733,18 +733,35 @@ process.parentPort.once("message", async ({ data }) => {
     assert.equal(existsSync(device), false);
   });
 
-  test("a pairing the owner refuses, or whose code lapses, stops and says so",
-       { timeout: 60_000 }, async () => {
+  test("a pairing the owner refuses, or that is gone before its claim, stops and says so; " +
+       "one a quit left is ended at the app's next start", { timeout: 90_000 }, async () => {
     let { asked, code } = await askToPair();
     await answer(asked, code, "Not mine");
     await shown("The pairing was refused in TinyAssets.", page);
     await doorsAnswer(app, { poll: { status: 400, type: "application/json",
                                      body: JSON.stringify({ error: "expired_token" }) } });
     ({ asked, code } = await askToPair());
-    assert.match(await shown("The code lapsed before it was approved.", page),
+    assert.match(await shown("This pairing has ended, and this computer is not paired", page),
                  /Pair this computer/);
     await doorsAnswer(app, {});
     assert.equal(existsSync(device), false);
+    // A pairing asked, then the app quit while it waits: it lives as its row, so the app ends
+    // it at the doors when it next starts, and the owner's list no longer offers it.
+    ({ asked, code } = await askToPair());
+    await devicesScreen();
+    await tab.locator("li", { hasText: code }).waitFor();
+    await restart(port, keychain);
+    await shown("Pair this computer", page);
+    const until = Date.now() + 15_000;
+    for (;;) {
+      await devicesScreen();
+      await tab.locator("section", { hasText: "Waiting for you" }).waitFor();
+      if (await tab.locator("li", { hasText: code }).count() === 0) {
+        break;
+      }
+      assert.ok(Date.now() < until, `the pairing ${code} still waits after the app's restart`);
+      await new Promise((resolve) => setTimeout(resolve, 500));
+    }
   });
 
   test("a key the doors' directory does not hold yet, right after its claim, is retried " +
@@ -800,12 +817,18 @@ process.parentPort.once("message", async ({ data }) => {
     assert.equal(existsSync(device), false);
   });
 
-  test("a key the keychain refuses to seal is held for this run alone, and signing out " +
-       "unpairs the computer", { timeout: 60_000 }, async () => {
+  test("a key the keychain refuses to seal pairs nothing, and says so; signing out unpairs a " +
+       "computer paired", { timeout: 90_000 }, async () => {
     await restart(port, locked);
-    await paired();
-    assert.match(await page.locator("main").innerText(), /has not kept this pairing yet/);
+    const { asked, code } = await askToPair();
+    await answer(asked, code, "Pair it");
+    assert.match(await shown("This computer did not keep its key", page),
+                 /Pair this computer/);
     assert.equal(existsSync(device), false);
+    await devicesScreen();
+    await tab.getByText("No computer is paired.").waitFor();
+    await restart(port, keychain);
+    await paired();
     await page.getByRole("button", { name: "Sign out" }).click();
     await shown("Sign in to use TinyAssets", page);
     await devicesScreen();

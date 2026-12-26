@@ -567,21 +567,59 @@
         "owner": {
           "refused": "invalid package request",
           "required": { "package": { "type": "string" }, "agent": { "type": "string" } },
-          "optional": {}
+          "optional": { "owner": { "type": "string" } }
         },
         "outside": {
           "refused": "invalid package request",
           "required": {
-            "package": { "type": "string", "description": "The package's folder in the owner's files: an agent's folder holding its agent.json and a manifest.json, such as /workspace/agents/main" },
+            "package": { "type": "string", "description": "The package's folder in the owner's files: an agent's folder holding its agent.json and a manifest.json, such as /workspace/agents/main; with owner, the name that owner publishes it under, as package_list lists it" },
             "agent": { "type": "string", "description": "The new agent's name: letters, digits, dots, dashes and underscores, starting with a letter or digit" }
           },
-          "optional": {}
+          "optional": {
+            "owner": { "type": "string", "description": "Another TinyAssets owner's id, as they gave it to you, to copy a package they publish" }
+          }
         }
       },
       "tool": {
         "name": "package_copy", "title": "Copy package", "readOnlyHint": false,
         "destructiveHint": false, "idempotentHint": true, "openWorldHint": false,
-        "description": "Copy a package as a new agent: its folder, whole, to /workspace/agents/<agent>, then change the copy as files. A package is an agent's folder (agent.json, AGENTS.md, SOUL.md, skills, mcp.json, hooks.json) with a manifest.json of its description; the owner's main is one. Nothing is written when an agent of that name exists (exists) or a file of the package does not read (naming it)."
+        "description": "Copy a package as a new agent: its folder, whole, to /workspace/agents/<agent>, then change the copy as files. With owner, the package is one another owner publishes (package_list), copied whole as their files stand when it is read. A package is an agent's folder (agent.json, AGENTS.md, SOUL.md, skills, mcp.json, hooks.json) with a manifest.json of its description; the owner's main is one. Nothing is written when an agent of that name exists (exists) or a file of the package does not read (naming it)."
+      }
+    },
+    {
+      "door": "packageList", "class": "read", "capability": "read_files",
+      "args": {
+        "owner": {
+          "refused": "invalid package request",
+          "required": { "owner": { "type": "string" } },
+          "optional": {}
+        },
+        "outside": {
+          "refused": "invalid package request",
+          "required": {
+            "owner": { "type": "string", "description": "The publisher: another TinyAssets owner's id, as they gave it to you" }
+          },
+          "optional": {}
+        }
+      },
+      "tool": {
+        "name": "package_list", "title": "List owner's packages", "readOnlyHint": true,
+        "destructiveHint": false, "idempotentHint": true, "openWorldHint": false,
+        "description": "List the packages another TinyAssets owner publishes: each by its folder's name and its manifest's description, and each folder they name that is no package, with why. An owner publishes a package by naming its folder of /workspace/agents in /workspace/published.json, as {\"packages\": [\"<folder>\"]}."
+      }
+    },
+    {
+      "door": "publishedPackages", "class": "read", "capability": "read_files", "args": "none"
+    },
+    {
+      "door": "publishedFiles", "class": "read", "capability": "read_files",
+      "args": {
+        "refused": "invalid package request",
+        "required": { "package": { "type": "string" } },
+        "optional": {
+          "after": { "type": "string" }, "offset": { "type": "integer" },
+          "state": { "type": "string" }
+        }
       }
     },
     {
@@ -883,13 +921,6 @@
       "answer": { "required": { "forgotten": { "type": "boolean" } }, "optional": {} }
     },
     {
-      "door": "grantForgetRevoked", "class": "reduce", "capability": null, "dropped": true,
-      "args": {
-        "refused": "invalid policy request", "required": { "clients": { "type": "array" } },
-        "optional": {}
-      }
-    },
-    {
       "door": "keyMint", "class": "work", "act": { "name": "access.grant" }, "capability": null,
       "args": {
         "refused": "invalid policy request",
@@ -897,7 +928,7 @@
           "key_id": { "type": "string" }, "name": { "type": "string" },
           "scopes": { "type": "array" }
         },
-        "optional": {}, "dropped": ["proposal"]
+        "optional": { "app": { "type": "string" } }, "dropped": ["proposal"]
       },
       "answer": {
         "required": {
@@ -943,14 +974,19 @@
       "args": {
         "refused": "invalid device request",
         "required": { "name": { "type": "string" }, "os": { "type": "string" } },
-        "optional": { "helper_key": { "type": "string" }, "replaces": { "type": "string" } }
+        "optional": {
+          "key": { "type": "string" }, "helper": { "type": "boolean" },
+          "replaces": { "type": "string" }
+        },
+        "dropped": ["helper_key"]
       },
       "answer": {
         "required": {
           "device_code": { "type": "string" }, "user_code": { "type": "string" },
           "expires_at": { "type": "integer" }, "interval": { "type": "integer" }
         },
-        "optional": {}
+        "optional": {},
+        "unread": ["expires_at"]
       }
     },
     {
@@ -976,6 +1012,10 @@
         "optional": { "device_id": { "type": "string" }, "name": { "type": "string" },
                       "replaced": { "type": "string" } }
       }
+    },
+    {
+      "door": "devicePairCancel", "class": null, "capability": null, "args": "loose",
+      "answer": { "required": {}, "optional": { "revoked": { "type": "string" } } }
     },
     {
       "door": "deviceRevoke", "class": "reduce", "capability": null,
@@ -1029,6 +1069,12 @@
     },
     {
       "door": "erasureOutsideDone", "class": "admission", "capability": null, "args": "none"
+    },
+    {
+      "door": "outboxRead", "class": "admission", "capability": null, "args": "none"
+    },
+    {
+      "door": "outboxAnswer", "class": "admission", "capability": null, "args": "loose"
     },
     {
       "door": "inboundList", "class": "read", "capability": null, "args": "none"

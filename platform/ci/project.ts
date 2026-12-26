@@ -9,6 +9,8 @@
  * so a leg's tests are its `include` (`configProblems`). Each refuses an install that is not
  * the lockfile's first (`deps.ts`).
  */
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { isDeepStrictEqual } from "node:util";
 
 import { cloudflareTest } from "@cloudflare/vitest-plugin";
@@ -55,9 +57,18 @@ function extraProblem(name: ProjectName, extra: Extra): string | null {
     : "a workerd project, and it alone, runs in the Workers pool (its pool)";
 }
 
+/** The Workers pool's setup file that keeps its module resolutions for each run request. */
+export const RESOLVE_ONCE = join(dirname(fileURLToPath(import.meta.url)), "resolve-once.ts");
+
+/** The setup files `project()` puts first: the class check, and in the Workers pool its own. */
+function kitSetup(name: ProjectName): string[] {
+  return name === "workerd" ? [CLASS_CHECK, RESOLVE_ONCE] : [CLASS_CHECK];
+}
+
 /** A project's test options, from its key and its own setup. */
 function options(workspace: string, name: ProjectName, own: Own): Test {
   const setup = own.setupFiles === undefined ? [] : [own.setupFiles].flat();
+  const kit = kitSetup(name);
   return {
     name,
     include: [`${PROJECTS[name]}/**/*.test.ts`],
@@ -68,7 +79,7 @@ function options(workspace: string, name: ProjectName, own: Own): Test {
     ...(name === "workerd" ? {} : { environment: "node" }),
     ...(own.globalSetup === undefined ? {} : { globalSetup: own.globalSetup }),
     ...medium(`${workspace}/${name}`),
-    setupFiles: [CLASS_CHECK, ...setup.filter((file) => file !== CLASS_CHECK)],
+    setupFiles: [...kit, ...setup.filter((file) => !kit.includes(file))],
   };
 }
 
@@ -127,8 +138,9 @@ export function configProblems(workspace: string, config: ViteUserConfig): strin
     for (const option of Object.keys(rest)) {
       found.push(`${key}: sets ${option}`);
     }
+    const kit = kitSetup(name as ProjectName);
     const setupFiles = ([own["setupFiles"] ?? []].flat() as string[])
-      .filter((file) => file !== CLASS_CHECK);
+      .filter((file) => !kit.includes(file));
     const globalSetup = own["globalSetup"] as Own["globalSetup"];
     const setup: Own = globalSetup === undefined ? { setupFiles } : { setupFiles, globalSetup };
     let want: Options;

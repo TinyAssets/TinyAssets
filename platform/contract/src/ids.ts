@@ -4,8 +4,17 @@
  * Worker checks an id by its grammar here, never by a copy of it.
  */
 
-/** 256 bits as hex: a digest, a secret, a client's or a family's id. */
-export const HEX64 = /^[0-9a-f]{64}$/;
+/**
+ * A SHA-256 as hex (`digest.ts` `sha256Hex`): 64 characters, fixed by the hash. A client's
+ * and a family's id are one, and so is an inbound route's, and the owner's frozen SQL
+ * checks them at it, as a hash's length (`owner/guards/frozen-bounds.test.ts` `SHARED`).
+ */
+export const SHA256_HEX = 64;
+/**
+ * 256 bits as hex: a digest, a client's or a family's id, or a secret of 32 random bytes,
+ * which is as wide as a SHA-256 but no hash.
+ */
+export const HEX64 = new RegExp(`^[0-9a-f]{${SHA256_HEX}}$`);
 /** 128 bits as hex: an inbound binding's, a lease's, a files namespace's id. */
 export const HEX32 = /^[0-9a-f]{32}$/;
 /** 64 bits as hex: an API key's id, a generation's. */
@@ -20,21 +29,28 @@ export const SCHEDULE_ID = /^sch_[0-9a-f]{32}$/;
 export const SIGNIN_ID = /^si_[0-9a-f]{32}$/;
 /** A model connection: `c` and 24 hex. */
 export const CONNECTION_ID = /^c[0-9a-f]{24}$/;
-/** A doorbell subscription: `sub_` and 32 hex of a SHA-256, derived by the server, never sent. */
-export const SUBSCRIPTION_ID = /^sub_[0-9a-f]{32}$/;
+/** A doorbell subscription's hex: the head of a SHA-256's (`wake-kinds.ts` `subscriptionId`). */
+export const SUBSCRIPTION_HEX = 32;
+/** A doorbell subscription: `sub_` and its hex, derived by the server, never sent. */
+export const SUBSCRIPTION_ID = new RegExp(`^sub_[0-9a-f]{${SUBSCRIPTION_HEX}}$`);
+/** A shared inbound app's id, in an `i:` route: the platform's own app list names it. */
+export const INBOUND_APP_CHARS = 32;
+const CAPABILITY_ROUTE = `h:[0-9a-f]{${SHA256_HEX}}`;
+const APP_ROUTE = `i:(?=[a-z0-9_]{1,${INBOUND_APP_CHARS}}:)[a-z][a-z0-9_]*:` +
+  `(?:workspace|enterprise):[0-9a-f]{${SHA256_HEX}}`;
 /** An inbound binding's directory route: a capability URL's (`h:`) or a shared app's (`i:`). */
-export const INBOUND_ROUTE =
-  /^(?:h:[0-9a-f]{64}|i:[a-z][a-z0-9_]{0,31}:(?:workspace|enterprise):[0-9a-f]{64})$/;
+export const INBOUND_ROUTE = new RegExp(`^(?:${CAPABILITY_ROUTE}|${APP_ROUTE})$`);
 /**
- * The directory's record of an owner: `o:` and the owner's name (`doors/src/directory.ts`),
- * which the deploy kit's key rotation lists to reach every owner (`deploy/operator.ts`).
+ * The directory's record of an owner: `o:` and the owner's name (`owner-record.ts`), which the
+ * deploy kit's key rotation lists to reach every owner (`deploy/operator.ts`).
  */
 export const OWNER_ENTRY = "o:";
 /**
  * Whose authority a sandbox runs under: the owner's own work (`owner`), or an outside
- * client's, by its 64-hex id. One sandbox an authority (`contract/src/sandbox.ts`).
+ * client's, by its id, a SHA-256 as hex (`SHA256_HEX`). One sandbox an authority
+ * (`contract/src/sandbox.ts`).
  */
-export const AUTHORITY = /^(?:owner|[0-9a-f]{64})$/;
+export const AUTHORITY = new RegExp(`^(?:owner|[0-9a-f]{${SHA256_HEX}})$`);
 
 /**
  * The client message id a run's hand-off to a vendor's own agent is posted under

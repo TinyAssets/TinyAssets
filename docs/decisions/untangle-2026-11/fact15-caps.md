@@ -116,7 +116,7 @@ approval is not given within 30 days (docs.github.com, reviewing deployments).
 
 - Its held-requests line is ticked. Its shares line names `untangle/limits-guard` too, so it
   stays open for that branch to tick; the shares half is done here (the rows' `Share:`
-  clauses).
+  clauses). `untangle/limits-guard` ticked it (`limits-guard.md`).
 - Its `cleanupPeriodDays` line (`untangle/fact15-defaults-2`) asks what the held-call card's
   30 days rests on then: nothing, since the card has no life now.
 

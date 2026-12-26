@@ -125,7 +125,7 @@ import type {
 } from "../../contract/src/owner";
 import { Refusal } from "../../contract/src/refusal";
 
-import { clock } from "./clock";
+import { clock, Deadline } from "./clock";
 import { exported, NOT_EXPORTED } from "./export";
 import type { OwnerStorage } from "./gate";
 import type { Backups } from "./backup";
@@ -141,6 +141,8 @@ import type { Notices } from "./notices";
 import type { Launcher } from "./launch";
 import type { DeviceLink, Devices } from "./devices";
 import type { Relay } from "./relay";
+import type { Runs } from "./runs";
+import { LIVE_STATES } from "./run-states";
 import { addNames, emptyFilter, filterOf, mayHold } from "./names-filter";
 import { MIGRATIONS, unforwardable } from "./schema";
 import LOCK from "../migrations.json" with { type: "json" };
@@ -154,13 +156,18 @@ type Bucket = Pick<ChunkStore, "getManifestRoot" | "getManifestPart" | "getManif
 
 /**
  * One exported table as a restore loads it: its name, the columns a trigger keeps as a
- * reference count (`refs`: 0 at insert, rebuilt by the rows that name it, then checked), and
- * the columns held back until the check passes (`held`).
+ * reference count (`refs`: 0 at insert, rebuilt by the rows that name it, then checked), the
+ * columns held back until the check passes (`held`), and the columns the export leaves out
+ * that the schema requires of a run live at E by a CHECK, not `NOT NULL` (`live`: a lease),
+ * each made afresh for such a run as `required` makes one, held by no one: so a sandbox's run
+ * is settled lost by the runs lane once the owner is admitted (`Runs.lost`), and the fence
+ * settles a computer's and a vendor's own agent's (`Runs.fenced`).
  */
 interface Load {
   readonly table: string;
   readonly refs?: readonly string[];
   readonly held?: readonly string[];
+  readonly live?: readonly string[];
 }
 
 /**
@@ -212,9 +219,10 @@ export function loadOrder(): readonly Load[] {
     { table: "ledger_ids" },
     { table: "egress_reservations" },
     { table: "model_spend" },
-    { table: "runs" },
+    { table: "runs", live: ["lease_id"] },
     { table: "run_inputs" },
     { table: "run_schedules" },
+    { table: "vendor_limits" },
     { table: "conversations" },
     { table: "owner_keys" },
     { table: "devices" },
@@ -256,7 +264,15 @@ type Held = {
 type Step = "pinned" | "wiped" | "index" | "log" | "apply" | "check" | "chunks" | "names"
   | "sweep" | "clear" | "done" | "failed";
 
-/** How long one `restoreStep` call takes new work: its answer is well inside the kit's wait. */
+/**
+ * How long one restore call takes new work: `restoreStep`'s pieces, and `restorePin`'s pass
+ * carrying its fresh generation, which may join a lane's pass under way instead (`LANE_PASS_S`).
+ * The deploy kit waits `WAIT_MS` (`deploy/operator.ts`, 120 s) for each answer: this pass, a
+ * lane's joined and the step each leaves under way fit inside it as budgeted, each step at a
+ * lane's allowance for one outside call (`deploy/guards/operator.test.ts`). The budgets, not
+ * the worst case: a step under way at a pass's end is not cut short, and a burst's puts
+ * carry no bound of their own.
+ */
 const RESTORE_PASS_MS = 30_000;
 /** Logged rows one apply, check or clear unit takes (a base part's are one unit's). */
 const SLICE_ROWS = 500;
@@ -625,10 +641,12 @@ function insert(sql: Pick<SqlStorage, "exec">, load: Load,
   const refs = load.refs ?? [];
   const loaded = columns.filter((column) => !held.includes(column));
   const fresh = required(sql, load.table);
+  const live = load.live ?? [];
   const updated = loaded.filter((column) => !key.includes(column) && !refs.includes(column));
   // A seeded row, or one a trigger of a table loaded before made, takes the stream's values.
-  const statement = `INSERT INTO ${load.table} (${[...loaded, ...fresh, ...held].join(", ")}) ` +
-    `VALUES (${[...loaded, ...fresh].map(() => "?").concat(held.map((column) =>
+  const statement = `INSERT INTO ${load.table} (${
+    [...loaded, ...fresh, ...live, ...held].join(", ")}) ` +
+    `VALUES (${[...loaded, ...fresh, ...live].map(() => "?").concat(held.map((column) =>
       `(SELECT ${column} FROM ${load.table})`)).join(", ")}) ON CONFLICT DO ${
       updated.length === 0 ? "NOTHING"
         : `UPDATE SET ${updated.map((column) => `${column} = excluded.${column}`).join(", ")}`}`;
@@ -639,7 +657,8 @@ function insert(sql: Pick<SqlStorage, "exec">, load: Load,
       sql.exec("UPDATE owner_restore SET held = ?", JSON.stringify(kept));
     }
     sql.exec(statement, ...loaded.map((column) => refs.includes(column) ? 0 : cell(row[column])),
-             ...fresh.map(() => randomHex(32)));
+             ...fresh.map(() => randomHex(32)),
+             ...live.map(() => LIVE_STATES.includes(String(row["state"])) ? randomHex(16) : null));
   }
 }
 
@@ -680,19 +699,23 @@ const START = "{\"p\":0,\"n\":0}";
  * In the last unit: the fence, each by its own module. Every outside client is revoked as
  * the owner's own revoke revokes one, its API key, its agent and its sandbox's notices with it
  * (`clientGone`), and every MCP grant before now is fenced (`Grants.revokeAll`); no sandbox
- * of a client's, nor its sign-ins, is kept in a generation, so nothing else of it is here; every paired device is
- * revoked, to pair again (`Devices.fenced`); every inbound binding is disabled at a new revision, so
- * no route the directory still holds for it reaches it (`Inbound.disableAll`); every connection
- * is marked failed, for its owner to connect again (`Connections.secretsLost`). Runs live at E
- * have no lease here, so the runs lane settles them `unknown` once the owner is admitted
- * (`Runs.lost`). The doors delete the API keys and the devices' keys from the directory
- * (`restoreStep`'s answer).
+ * of a client's, nor its sign-ins, is kept in a generation, so nothing else of it is here;
+ * every paired device is revoked, to pair again (`Devices.fenced`), and `Runs.fenced` settles
+ * every run live at E at a computer or a vendor's own agent `unknown` (none reports or answers
+ * again) and ends the vendors' limits of those clients' sandboxes and those computers with
+ * their notices; every inbound binding is disabled at a new revision, so no route the
+ * directory still holds for it reaches it (`Inbound.disableAll`); every connection is marked
+ * failed, for its owner to connect again (`Connections.secretsLost`). A sandbox's run live at
+ * E has a lease held by no one here, so the runs lane settles it `unknown` once the owner is
+ * admitted (`Runs.lost`). The doors delete the API keys and the devices' keys from the
+ * directory (`restoreStep`'s answer).
  */
 function fence(o: RestoreDoorNeeds, now: number): void {
   for (const client of o.grants.revokeAll(now)) {
     clientGone(o, client, now);
   }
   o.devices.fenced(now);
+  o.launcher.runs.fenced(now);
   o.inbound.disableAll(now);
   o.connections.secretsLost();
 }
@@ -1031,7 +1054,7 @@ export interface RestoreDoorNeeds extends Pick<DoorUnits, "door" | "quiet" | "sy
   readonly grants: { revokeAll(now: number): string[] };
   readonly inbound: Pick<Inbound, "disableAll">;
   readonly keys: Pick<Keys, "ids" | "revoked">;
-  readonly launcher: Pick<Launcher, "endAll">;
+  readonly launcher: Pick<Launcher, "endAll"> & { readonly runs: Pick<Runs, "fenced"> };
   readonly ledger: { restored(): void; removeKeyAgents(client: string, now: number): unknown };
   readonly relay: Pick<Relay, "closeAll">;
   readonly link: Pick<DeviceLink, "closeAll">;
@@ -1135,14 +1158,16 @@ export const restoreDoors = Object.freeze({
         throw refused(why);  // another call began one, or wrote, while the root was read
       }
       wipedFor(record(o.storage.sql), ns, gen);
-      o.files.adoptSpace(ns, root.key);
-      // A wiped object's record goes on, its pin's fresh generation kept: the undo.
-      o.storage.sql.exec("INSERT INTO owner_restore (only, ns, gen, step, at, since, schema, " +
-                           "source) VALUES (1, ?, ?, 'index', 0, ?, ?, ?) ON CONFLICT (only) DO " +
-                           "UPDATE SET ns = excluded.ns, gen = excluded.gen, step = 'index', " +
-                           "at = 0, staged = 0, peak = 0, schema = excluded.schema, source = " +
-                           "excluded.source", ns,
-                         gen, clock(), MIGRATIONS.length, schema);
+      o.storage.transactionSync(() => {
+        o.files.adoptSpace(ns, root.key);
+        // A wiped object's record goes on, its pin's fresh generation kept: the undo.
+        o.storage.sql.exec("INSERT INTO owner_restore (only, ns, gen, step, at, since, schema, " +
+                             "source) VALUES (1, ?, ?, 'index', 0, ?, ?, ?) ON CONFLICT (only) DO " +
+                             "UPDATE SET ns = excluded.ns, gen = excluded.gen, step = 'index', " +
+                             "at = 0, staged = 0, peak = 0, schema = excluded.schema, source = " +
+                             "excluded.source", ns,
+                           gen, clock(), MIGRATIONS.length, schema);
+      });
       return answer(o, record(o.storage.sql)!);
     });
   },
@@ -1184,9 +1209,9 @@ export const restoreDoors = Object.freeze({
    */
   async restoreStep(o: RestoreDoorNeeds, door: Door<undefined>): Promise<RestoreAnswer> {
     await o.door(() => door.check());
-    const until = clock() + RESTORE_PASS_MS / 1000;
+    const until = Deadline.afterMs(RESTORE_PASS_MS);
     const source: Bucket = o.env.FILES;
-    while (await piece(o, door, source) && clock() < until) {
+    while (await piece(o, door, source) && !until.passed()) {
       // the next piece
     }
     await o.sync();
@@ -1253,7 +1278,7 @@ export const restoreDoors = Object.freeze({
       }
     });
     if (!await o.door(() => holdOf(o, record(o.storage.sql)!).written)) {
-      await o.backups.run(clock(), clock() * 1000 + RESTORE_PASS_MS);
+      await o.backups.run(clock(), Deadline.afterMs(RESTORE_PASS_MS));
     }
     return o.door(() => {
       door.check();

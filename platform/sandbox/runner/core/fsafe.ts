@@ -94,7 +94,10 @@ export function safeDirs(base: string, dir: string, mode: number,
  * random name beside it (`O_EXCL | O_NOFOLLOW`), each piece appended as it comes, then its
  * mode and owner set on the descriptor and renamed over whatever is there (a link at the
  * name is replaced, never written through). What it holds at once is the piece in hand,
- * whatever the file's size; a failure, or `abort`, removes what was written.
+ * whatever the file's size; a failure, its rename refused among them (over a file flagged
+ * immutable, or another user's in a sticky folder), or `abort`, removes what was written, the
+ * failure thrown; where that removal is refused too, what was written is kept, and the thrown
+ * failure names it.
  */
 export function safeStream(base: string, path: string, mode: number,
                            owner?: { uid: number; gid: number }, dirMode = 0o700):
@@ -106,15 +109,37 @@ export function safeStream(base: string, path: string, mode: number,
   const fd = openSync(temp, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL
                       | constants.O_NOFOLLOW, mode);
   let open = true;
+  // Once committed, or once a failure has tried to let the file go (and said so where it was
+  // refused), the stream is settled, and `abort` has nothing left to do: a caller's `finally`
+  // never throws over the first failure.
+  let settled = false;
   const close = () => {
     if (open) {
       open = false;
       closeSync(fd);
     }
   };
+  // Closed where what was written is let go: a close can report a deferred write's failure,
+  // which stands for nothing once the file goes, so the file goes whether or not it succeeds.
+  const closeToDrop = () => {
+    try {
+      close();
+    } catch {
+      // The file is let go next; what its writes came to no longer matters.
+    }
+  };
+  // The first failure is thrown. Where letting the file go is refused too (its folder made
+  // read-only since the open), the file is kept, and the thrown failure says so.
   const failed = (error: unknown): never => {
-    close();
-    unlinkSync(temp);
+    settled = true;
+    closeToDrop();
+    try {
+      unlinkSync(temp);
+    } catch (kept) {
+      if (error instanceof Error) {
+        error.message += ` (${temp} is kept: ${kept instanceof Error ? kept.message : kept})`;
+      }
+    }
     throw error;
   };
   return {
@@ -133,18 +158,22 @@ export function safeStream(base: string, path: string, mode: number,
         if (owner !== undefined) {
           fchownSync(fd, owner.uid, owner.gid);
         }
+        close();
+        if (kind(path) === "dir") {
+          throw new LinkRefused(`${path} is a directory`);
+        }
+        renameSync(temp, path);
+        settled = true;
       } catch (error) {
         failed(error);
       }
-      close();
-      if (kind(path) === "dir") {
-        unlinkSync(temp);
-        throw new LinkRefused(`${path} is a directory`);
-      }
-      renameSync(temp, path);
     },
     abort() {
-      close();
+      if (settled) {
+        return;
+      }
+      settled = true;
+      closeToDrop();
       rmSync(temp, { force: true });
     },
   };
@@ -380,9 +409,194 @@ function escapedName(raw: Buffer): string {
   return out;
 }
 
-/** A tree removed, links removed as links (Node's `rm` never follows one). */
+/**
+ * A tree removed, links removed as links (Node's `rm` never follows one), and nothing else: an
+ * entry it is refused (`EACCES`, a remover not root in a directory it may not write) is thrown,
+ * no mode changed, wherever the tree is. The one remover that makes a folder writable is
+ * `removeWithin`, and only in a folder no run reaches (`RunnerOnly`).
+ */
 export function remove(path: string | Buffer): void {
   rmSync(path, { recursive: true, force: true });
+}
+
+declare const RUNNER_ONLY: unique symbol;
+
+/**
+ * A folder only the runner reaches: the scratch area or the homes, which hold each agent's
+ * scratch and each run's home, never reached themselves by a run (it reaches its own folder in
+ * them) and never held by a grant (`desktop/runner/folders.ts` `runnerOwn`). Made only by
+ * `layout.ts` `runnerOnly`, so a workspace path is never one without a cast.
+ */
+export type RunnerOnly = string & { readonly [RUNNER_ONLY]: true };
+
+/**
+ * `tree`, an entry directly in `folder` (its name no dot name), removed even where its own user
+ * may not write a directory of it (Go's module cache makes its folders 0555, and
+ * `go clean -modcache` makes each writable before removing it): the scratch pruning's
+ * (`scratch.ts`) and a home's (`session.ts` `dropHome`), its only callers. Where `rmSync` is
+ * refused an entry (`EACCES`), the tree is first moved into a folder made in `folder`
+ * (`.going-…`, 0700), and only there is each directory of it that its user owns given its
+ * owner's read, write and search (`writable`) and the tree removed again. Root's removal needs
+ * none of it.
+ *
+ * The move is what keeps the walk to the tree. The walk names each directory by its path, as
+ * Node has no `openat`, and `O_NOFOLLOW` refuses a link only as a path's last part: a process
+ * still writing in the tree could swap a folder on that path for a link, and the walk would
+ * change the modes of what the link leads to. `folder` is in no run's reach (`RunnerOnly`).
+ * That holds under a confinement that matches each access's resolved path, as macOS's Seatbelt
+ * does (`desktop/runner/confine.ts`): once moved, no run's process can change anything in the
+ * tree, through a folder of it it holds open included. It does not hold under one that keys
+ * its rules to a folder's inode, as Linux's Landlock does, since the moved tree keeps its
+ * root's; Linux takes no runs until its launcher answers that (`device-confine.md`, Owed). The
+ * move stays in `folder`, so on its filesystem. A tree that still cannot be removed is moved
+ * back, where its owner finds it, and its error thrown; one left aside (by a crash, or a move
+ * back refused) goes at the next `sweepAside` of `folder`.
+ */
+export function removeWithin(folder: RunnerOnly, tree: string): void {
+  const name = tree.startsWith(`${folder}${sep}`) ? tree.slice(folder.length + 1) : "";
+  if (name === "" || name.includes(sep) || name.startsWith(".")) {
+    throw new Error(`${tree} is not an entry of ${folder}, so it is not removed there`);
+  }
+  try {
+    rmSync(tree, { recursive: true, force: true });
+    return;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "EACCES") {
+      throw error;
+    }
+  }
+  sweepAside(folder);
+  const holding = join(folder, `.going-${randomBytes(8).toString("hex")}`);
+  const held = join(holding, "tree");
+  mkdirSync(holding, { mode: 0o700 });
+  try {
+    ownerAll(tree); // a folder moved to another parent has its `..` rewritten: its own write
+    renameSync(tree, held);
+  } catch (error) {
+    rmdirSync(holding);
+    throw error;
+  }
+  try {
+    writable(held);
+    rmSync(holding, { recursive: true, force: true });
+  } catch (error) {
+    try {
+      renameSync(held, tree);
+      rmdirSync(holding);
+    } catch {
+      throw new Error(`${tree} could not be removed (${String(error)}), and what is left of ` +
+                      `it stays at ${held}`);
+    }
+    throw error;
+  }
+}
+
+/** A folder `removeWithin` holds a tree aside in, in the folder only the runner reaches. */
+const ASIDE = /^\.going-[0-9a-f]{16}$/;
+
+/** The names in `dir`, none where it is not there. */
+function names(dir: string): string[] {
+  let listing: Dir;
+  try {
+    listing = opendirSync(dir);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+      return [];
+    }
+    throw error;
+  }
+  try {
+    const found: string[] = [];
+    for (let entry = listing.readSync(); entry !== null; entry = listing.readSync()) {
+      found.push(entry.name);
+    }
+    return found;
+  } finally {
+    listing.closeSync();
+  }
+}
+
+/**
+ * The names in `dir` a caller's own entries have (none where it is not there): every one but
+ * a dot name, as no agent's, run's or home's name starts with a dot (`AGENT_ID`, `RUN_ID`), so
+ * a tree `removeWithin` left aside (`.going-…`) is never read as one of them.
+ */
+export function listed(dir: string): string[] {
+  return names(dir).filter((name) => !name.startsWith("."));
+}
+
+/**
+ * Each tree `removeWithin` left aside in `dir` (`.going-…`: by a crash between its move and
+ * its removal, or a move back refused) removed, as `removeWithin` would, each it still cannot
+ * said loudly and left. Nothing else is touched. Only in a folder no run reaches
+ * (`RunnerOnly`): a run could plant a `.going-…` folder anywhere it writes.
+ */
+export function sweepAside(dir: RunnerOnly): void {
+  for (const name of names(dir).filter((each) => ASIDE.test(each))) {
+    const aside = join(dir, name);
+    try {
+      try {
+        rmSync(aside, { recursive: true, force: true });
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== "EACCES") {
+          throw error;
+        }
+        writable(aside);  // already out of every run's reach
+        rmSync(aside, { recursive: true, force: true });
+      }
+    } catch (error) {
+      console.error(`${aside}, a tree held aside to be removed, is still there: ` +
+                    String(error));
+    }
+  }
+}
+
+/**
+ * `dir` given its owner's read, write and search if it is a directory this user owns, its mode
+ * set on a descriptor opened `O_DIRECTORY | O_NOFOLLOW` (a link there refused): whether it was.
+ */
+function ownerAll(dir: string): boolean {
+  let fd: number;
+  try {
+    fd = openSync(dir, constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW);
+  } catch {
+    return false; // gone, a link, or not readable even to its owner: the removal says so
+  }
+  try {
+    const stat = fstatSync(fd);
+    if (stat.uid !== process.getuid!()) {
+      return false;
+    }
+    fchmodSync(fd, (stat.mode & 0o7777) | 0o700);
+    return true;
+  } finally {
+    closeSync(fd);
+  }
+}
+
+/**
+ * Each directory of the tree at `root` that this user owns given its owner's read, write and
+ * search (`ownerAll`), a parent before its entries are listed. It names each by its path, so
+ * it runs only on a tree no other process can change (`removeWithin` moves the tree out of
+ * reach first).
+ */
+function writable(root: string): void {
+  for (const dirs = [root]; dirs.length > 0;) {
+    const dir = dirs.pop()!;
+    if (!ownerAll(dir)) {
+      continue;
+    }
+    const listing = opendirSync(dir);
+    try {
+      for (let entry = listing.readSync(); entry !== null; entry = listing.readSync()) {
+        if (entry.isDirectory()) {
+          dirs.push(join(dir, entry.name));
+        }
+      }
+    } finally {
+      listing.closeSync();
+    }
+  }
 }
 
 /**

@@ -36,7 +36,13 @@ const ACCOUNT = Object.freeze(["account", "session", "run"] as const);
 const READER = Object.freeze(["account", "session", "run", "sync"] as const);
 /** The owner's account but a run's, or the sync agent at its lease: the file changes, a lease. */
 const LEASER = Object.freeze(["account", "session", "sync"] as const);
+/** The owner's account, or another owner visiting, as the postmaster delivers its call. */
+const VISITORS = Object.freeze(["account", "session", "run", "visitor"] as const);
+/** Another owner visiting alone. */
+const VISITOR = Object.freeze(["visitor"] as const);
 const RESERVED = Object.freeze(["reserved"] as const);
+/** The postmaster, reading the owner's outbox and answering it. */
+const POSTMASTER = Object.freeze(["postmaster"] as const);
 const IMPORT = Object.freeze(["import"] as const);
 const EGRESS = Object.freeze(["egress"] as const);
 
@@ -46,8 +52,10 @@ const EGRESS = Object.freeze(["egress"] as const);
  * kind it presents, and refuses a kind its caller does not take.
  * - `account`: the owner's own account, acting itself or through a verified outside client
  *   admitted against its grant, or a run on the egress host as its initiator;
- * - `visitors`: `account`, and another owner visiting (origin null): the collections, the
- *   postmaster's delivery door, since only the postmaster names a second owner (ADR-032 d2);
+ * - `visitors`: `account`, and another owner visiting as itself (a `visitor` binding, which
+ *   only the postmaster builds; ADR-032 d2): the collections, the postmaster's delivery doors;
+ * - `visitor`: another owner visiting, alone: a published package's doors (`packages.ts`),
+ *   what the owner itself reads as its own files;
  * - `owner`: the owner itself, on its own account, never an outside client nor a run
  *   (`action`: what only the owner may do; `live`: in its live session, receipting nothing);
  * - `session`: the owner in its live session, a widening, whose refusals leave a receipt
@@ -56,6 +64,8 @@ const EGRESS = Object.freeze(["egress"] as const);
  * - `reserved`: the platform's reserved caller, with no outside client and no session
  *   (`action`: its act, `admission` or `tier`);
  * - `erasure`: the platform's reserved caller, at an erasure under way;
+ * - `postmaster`: the postmaster, as only it binds (a `postmaster` binding; ADR-032 d2): the
+ *   owner's outbox, which it reads and answers (`outbox.ts`), and nothing else;
  * - `import`: the platform's reserved caller with an import binding (the doors' import
  *   consumer, `doors/src/import/`), while the owner is `pending`: the `import` class's doors
  *   alone, deleted at the cutover;
@@ -71,8 +81,9 @@ const EGRESS = Object.freeze(["egress"] as const);
  *   steps name no caller, and every other door's names one of the others.
  */
 export const CALLER_BINDINGS = Object.freeze({
-  account: ACCOUNT, visitors: ACCOUNT, owner: ACCOUNT, session: ACCOUNT,
-  reserved: RESERVED, erasure: RESERVED, import: IMPORT, discard: IMPORT,
+  account: ACCOUNT, visitors: VISITORS, visitor: VISITOR, owner: ACCOUNT, session: ACCOUNT,
+  reserved: RESERVED, erasure: RESERVED, postmaster: POSTMASTER, import: IMPORT,
+  discard: IMPORT,
   egress: EGRESS, runner: EGRESS, run: Object.freeze(["run"] as const),
   device: Object.freeze(["device"] as const),
   sync: Object.freeze(["sync"] as const), reader: READER, changes: LEASER, lease: LEASER,
@@ -174,7 +185,7 @@ export function stepProblems(steps: unknown, rows: readonly DoorRow[]): string[]
       say("no caller kind");
     }
     if (row !== undefined
-        && (row.class === "admission") !== among(["reserved", "erasure"], caller)) {
+        && (row.class === "admission") !== among(["reserved", "erasure", "postmaster"], caller)) {
       say("only the platform's doors read no admission");
     }
     if (row !== undefined && (row.class === "import") !== among(["import", "discard"], caller)) {

@@ -33,7 +33,7 @@ const SANDBOX_GATE = "sandbox-gate";
 const FILES_GATE = "files-gate";
 const GATEWAY_GATE = "gateway-gate";
 /** The erasure queue's consumer in the doors' place: it records what each object sent. */
-const FAKE_ERASURES = join(PLATFORM, "owner", "test", "fake-erasures.ts");
+const FAKE_QUEUES = join(PLATFORM, "owner", "test", "fake-queues.ts");
 /** The gateway's fake outside world, which every fetch of the gateway and the tests reaches. */
 const FAKE_UPSTREAM = join(PLATFORM, "gateway", "test", "fake-upstream.ts");
 /**
@@ -50,13 +50,13 @@ const FAKE_UPSTREAM = join(PLATFORM, "gateway", "test", "fake-upstream.ts");
  * sandbox Worker (`ci/fake-sandbox.ts`), which records what each owner's object asked and
  * answers as a test scripts it: a test reads and scripts it through SANDBOX_LOG, and holds a
  * call at the gate through SANDBOX_GATE, both bound to the test Worker alone. The real sandbox
- * Worker is tested against a fake E2B in its own package (`sandbox/test`). ERASURES is the
- * config's queue, consumed by a fake Worker (`test/fake-erasures.ts`) a test reads through
- * ERASURES_SENT. CONNECT_OLDER and FILES_OLDER are the gateway's connect steps and the files
+ * Worker is tested against a fake E2B in its own package (`sandbox/test`). ERASURES and POSTMASTER
+ * are the config's queues, each consumed by a fake Worker (`test/fake-queues.ts`) a test reads
+ * through QUEUES_SENT. CONNECT_OLDER and FILES_OLDER are the gateway's connect steps and the files
  * Worker on the same rings with the older kid `k1` active, as a Worker still sealing under it
- * mid-rotation, so a test seals a credential or wraps a data key under `k1` through their own
- * front doors; GATEWAY_RETIRED is the gateway once `k1` is retired from its ring, so a test
- * sees a blob open without it. Every fetch of the gateway and the tests reaches the gateway's
+ * mid-rotation, so a test seals a credential or wraps a data key under `k1` through their own front
+ * doors; GATEWAY_RETIRED is the gateway once `k1` is retired from its ring, so a test sees a blob
+ * open without it. Every fetch of the gateway and the tests reaches the gateway's
  * fake outside world (`gateway/test/fake-upstream.ts`). ROUTING_KEYRING is the config's one
  * secret, the sandbox tokens' routing keyring. The test Worker and each Worker beside it have
  * every binding their configs give them (`main`, `auxiliary`), and a test states only their
@@ -78,8 +78,8 @@ const OWNER = async () => main(join(PLATFORM, "owner"), {
                      FILES: FILES_GATE, FILES_GATE: control(FILES_GATE),
                      GATEWAY: GATEWAY_GATE, GATEWAY_GATE: control(GATEWAY_GATE),
                      SANDBOX_LOG: { name: fakeConfig(FAKE_SANDBOX).name, entrypoint: "Log" },
-                     ERASURES_SENT: { name: fakeConfig(FAKE_ERASURES).name,
-                                      entrypoint: "Sent" } },
+                     QUEUES_SENT: { name: fakeConfig(FAKE_QUEUES).name,
+                                    entrypoint: "Sent" } },
   outboundService: fakeConfig(FAKE_UPSTREAM).name,
   workers: [
     await auxiliary(join(PLATFORM, "files"), { bindings: { FILES_KEYRING: FILES_RING } }),
@@ -97,10 +97,12 @@ const OWNER = async () => main(join(PLATFORM, "owner"), {
     gate(GATEWAY_GATE, methodsOf(join(PLATFORM, "contract", "src", "gateway.ts"),
                                  "GatewayService"), { worker: join(PLATFORM, "gateway") }),
     fake(FAKE_SANDBOX),
-    // The erasure queue (the config's own ERASURES) consumed at once, each message recorded by
-    // owner: a test confirms the outside record itself, as the doors do.
-    fake(FAKE_ERASURES, { queueConsumers: {
-      [QUEUES.ERASURES]: { maxBatchSize: 1, maxBatchTimeout: 0 } } }),
+    // The erasure queue and the postmaster's ring (the config's own ERASURES and POSTMASTER)
+    // consumed at once, each message recorded by queue and owner: a test confirms the outside
+    // record itself, as the doors do, and reads and answers the outbox, as the postmaster does.
+    fake(FAKE_QUEUES, { queueConsumers: {
+      [QUEUES.ERASURES]: { maxBatchSize: 1, maxBatchTimeout: 0 },
+      [QUEUES.POSTMASTER]: { maxBatchSize: 1, maxBatchTimeout: 0 } } }),
     fake(FAKE_UPSTREAM),
   ],
 });

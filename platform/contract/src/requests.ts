@@ -126,8 +126,17 @@ export interface DoorRequests {
     | { readonly path: string; readonly version: number; readonly expected_etag: string | null }
     | { readonly path: string; readonly version: number; readonly expected_etag: string };
   readonly packageCopy:
-    | { readonly package: string; readonly agent: string }
-    | { readonly package: string; readonly agent: string };
+    | { readonly package: string; readonly agent: string; readonly owner?: string }
+    | { readonly package: string; readonly agent: string; readonly owner?: string };
+  readonly packageList:
+    | { readonly owner: string }
+    | { readonly owner: string };
+  readonly publishedFiles: {
+    readonly package: string;
+    readonly after?: string;
+    readonly offset?: number;
+    readonly state?: string;
+  };
   readonly agentSubmit: {
     readonly message: string;
     readonly client_send_id: string;
@@ -174,18 +183,19 @@ export interface DoorRequests {
   };
   readonly grantRevoke: { readonly client: string };
   readonly grantForget: { readonly client: string };
-  readonly grantForgetRevoked: { readonly clients: readonly unknown[] };
   readonly keyMint: {
     readonly key_id: string;
     readonly name: string;
     readonly scopes: readonly unknown[];
+    readonly app?: string;
   };
   readonly probeKeyMint: { readonly key_id: string };
   readonly probeKeyRevoke: { readonly key_id: string };
   readonly devicePair: {
     readonly name: string;
     readonly os: string;
-    readonly helper_key?: string;
+    readonly key?: string;
+    readonly helper?: boolean;
     readonly replaces?: string;
   };
   readonly devicePairAnswer: { readonly user_code: string; readonly approve: boolean };
@@ -430,7 +440,6 @@ export interface DoorAnswers {
   readonly devicePair: {
     readonly device_code: string;
     readonly user_code: string;
-    readonly expires_at: number;
     readonly interval: number;
   };
   readonly deviceList: {
@@ -443,6 +452,7 @@ export interface DoorAnswers {
     readonly name?: string;
     readonly replaced?: string;
   };
+  readonly devicePairCancel: { readonly revoked?: string } & object;
   readonly deviceRevoke: { readonly device_id: string; readonly revoked: boolean };
   readonly ownerErase: { readonly erasing: boolean };
   readonly erasureOutside: {
@@ -583,6 +593,7 @@ export interface UnreadAnswers {
   readonly agentSubmit: { readonly result: string | null };
   readonly agentCancel: { readonly result?: string | null } & object;
   readonly keyMint: { readonly scopes: readonly (string | number | boolean | object | null)[] };
+  readonly devicePair: { readonly expires_at: number };
   readonly toolProfile: { readonly profile: string };
   readonly fileRead: {
     readonly chunks?: readonly (string | number | boolean | object | null)[];
@@ -637,6 +648,7 @@ export interface ToolDoors {
   readonly file_rename: "fileRename";
   readonly file_restore: "fileRestore";
   readonly package_copy: "packageCopy";
+  readonly package_list: "packageList";
   readonly converse: "agentSubmit";
   readonly run_start: "agentRun";
   readonly run_status: "agentStatus";

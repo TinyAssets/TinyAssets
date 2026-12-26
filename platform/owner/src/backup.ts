@@ -9,11 +9,13 @@
  * not yet acknowledged. It is the `manifest` lane of the object's one schedule
  * (`schedule.ts`): no platform cron looks at every owner.
  *
- * - **Only on change.** Every write unit of the object but a quiet one (this lane's own, an
- *   export's bookkeeping, a session's renewal: `gate.ts`) marks each generation with no
- *   change yet changed (`mark`, `changed_at`): a generation begun since has none, and no
- *   begin clears a mark, so a given-up one leaves the newest marked. With the newest unmarked,
- *   the lane has no job: an idle owner's object is never woken for it.
+ * - **Only on change.** Every write unit of the object that changed a row, but a quiet one
+ *   (this lane's own, an export's bookkeeping, a session's renewal, a migration a restore
+ *   brings forward: `gate.ts`),
+ *   marks each generation with no change yet changed (`mark`, `changed_at`): a generation
+ *   begun since has none, and no begin clears a mark, so a given-up one leaves the newest
+ *   marked. While the newest still is the owner, unmarked and loadable by a restore
+ *   (`currentAt`), the lane has no job: an idle owner's object is never woken for it.
  * - **When.** Nightly, from its day's start in UTC plus the owner's own offset in the night
  *   (`MANIFEST_SPREAD_S`), the first the night after the object first serves its owner; or
  *   at once, when an export asks and none is running or reusable. One a pass did not finish
@@ -69,7 +71,7 @@ import {
   CHUNK_BYTES, GC_GRACE_S, LOG_BYTES, MANIFEST_PARTS, SLOT_WAIT_MS,
 } from "../../contract/src/limits";
 import type { ChangeLog } from "./changelog";
-import { clock, clockMs } from "./clock";
+import { clock, clockMs, Deadline } from "./clock";
 import {
   chunkLine, type Cursor, decodeCursor, encodeCursor, encodeLines, endLine, EXPORT_PAGE_BYTES,
   type Lines,
@@ -323,6 +325,19 @@ function restorableAt(row: GenerationRow, now: number): boolean {
 }
 
 /**
+ * Whether finished generation `row` still is the owner at `now`: nothing it holds changed
+ * since it began (`changed_at`), and a restore loads it (`restorableAt`). A migration a
+ * restore refuses (a non-null `schema.ts` `FORWARD` entry) fails both: the start that applies
+ * it marks (`owner-do.ts`), so its age also bounds how long such a generation stands
+ * (`wholeAt`); one a restore brings forward changes no exported table and fails neither. An export
+ * reuses only such a one (`forExport`), and the lane makes a fresh one while the newest is not
+ * (`next`, `#run`).
+ */
+function currentAt(row: GenerationRow | undefined, now: number): row is GenerationRow {
+  return row !== undefined && row.changed_at === null && restorableAt(row, now);
+}
+
+/**
  * The finished generation kept behind the newest while the newest cannot be restored: the
  * latest older one that can, so one a restore can load stands while one does; null while the
  * newest can be.
@@ -375,7 +390,18 @@ export class Backups {
   }
 
   /**
-   * In a unit that wrote (the write gate's `onChange`, never a quiet unit): the owner changed
+   * What stops the pass before its next outside write, read after each outside call lands:
+   * "halted", an erasure begun (the lane ends, nothing goes on later: the root carries the
+   * key), or "passed", the pass's end (what follows is the next pass's); null to go on. A
+   * read.
+   */
+  #stop(until: Deadline): "halted" | "passed" | null {
+    return this.#parts.halted() ? "halted" : until.passed() ? "passed" : null;
+  }
+
+  /**
+   * In a unit that wrote (the write gate's `onChange`, never a quiet unit), or at once where a
+   * changed control record is kept (`keepControl`, any unit): the owner changed
    * since each generation that had no change yet began (`changed_at`). Whether this was the
    * first change since one, which sets the job.
    */
@@ -388,11 +414,6 @@ export class Backups {
   #began(): number | null {
     return this.#sql.exec<{ began_at: number | null }>(
       "SELECT began_at FROM owner_backup_state").one().began_at;
-  }
-
-  /** Whether the owner changed since the newest finished generation began. */
-  #changed(done: readonly GenerationRow[]): boolean {
-    return done.at(-1)?.changed_at != null;
   }
 
   #rows(): GenerationRow[] {
@@ -507,7 +528,7 @@ export class Backups {
     const began = this.#began();
     const day = [done.at(-1)?.day ?? manifestDay(now), began === null ? "" : manifestDay(began)]
       .sort().at(-1)!;
-    const nightly = done.length > 0 && !this.#changed(done) ? null
+    const nightly = currentAt(done.at(-1), now) ? null
       : Math.max(now, dayStart(day) + DAY_S + spread(this.#parts.owner()));
     const { sweep, sweep_retry: sweepRetry } = this.#sweepState();
     const swept = sweep > 0 ? sweepRetry ?? now : null;
@@ -517,17 +538,17 @@ export class Backups {
   }
 
   /**
-   * In a quiet unit: the generation an export at `now` reads: the one running; else the
-   * newest finished, while nothing changed since it began; else a new one begun now.
+   * In a quiet unit: the generation an export at `now` reads: the one running, at the object's
+   * schema (`#writing`); else the newest finished, while it still is the owner (`currentAt`);
+   * else a new one begun now.
    */
   forExport(now: number): string {
-    const rows = this.#rows();
-    const writing = rows.find((row) => row.state === "writing");
+    const writing = this.#writing(now);
     if (writing !== undefined) {
       return writing.gen;
     }
-    const done = rows.filter((row) => row.state === "done");
-    return done.length > 0 && !this.#changed(done) ? done.at(-1)!.gen : this.#open(now);
+    const newest = this.#rows().filter((row) => row.state === "done").at(-1);
+    return currentAt(newest, now) ? newest.gen : this.#open(now);
   }
 
   /**
@@ -601,19 +622,20 @@ export class Backups {
 
   /**
    * One pass: the rows of generations no longer kept deleted and any sweep owed made, then the
-   * one due begun or carried on, until the wall clock reaches `until` (ms). One it did not
-   * finish goes on `MANIFEST_CONTINUE_S` later; an R2 call that fails backs the lane off in its
-   * row (`MANIFEST_RETRY_S`); the pass itself completes. One at a time: a pass asked while one
-   * runs (the lane's, or a restore's pin carrying its fresh generation) joins it.
+   * one due begun or carried on, until `until` has passed, after which nothing new begins
+   * (`#run` opens none, and each step gives the next leave only with time left). One it did
+   * not finish goes on `MANIFEST_CONTINUE_S` later; an R2 call that fails backs the lane off
+   * in its row (`MANIFEST_RETRY_S`); the pass itself completes. One at a time: a pass asked
+   * while one runs (the lane's, or a restore's pin carrying its fresh generation) joins it.
    */
-  run(now: number, until: number): Promise<void> {
+  run(now: number, until: Deadline): Promise<void> {
     this.#pass ??= this.#run(now, until).finally(() => {
       this.#pass = null;
     });
     return this.#pass;
   }
 
-  async #run(now: number, until: number): Promise<void> {
+  async #run(now: number, until: Deadline): Promise<void> {
     try {
       await this.#write(() => this.#prune(clock()));
       if (!await this.#sweep(until)) {
@@ -621,37 +643,41 @@ export class Backups {
       }
       const due = this.next(now);
       let writing = this.#rows().find((row) => row.state === "writing");
-      const done = this.#rows().filter((row) => row.state === "done");
-      if (writing === undefined && due !== null && now >= due
-          && (done.length === 0 || this.#changed(done))) {
+      const newest = this.#rows().filter((row) => row.state === "done").at(-1);
+      // Nothing new begins once the pass has ended: tonight's generation is the next pass's.
+      if (writing === undefined && due !== null && now >= due && !currentAt(newest, now)
+          && !until.passed()) {
         const gen = await this.#write(() => this.#open(now));
         writing = this.#rows().find((row) => row.gen === gen);
       }
       if (writing !== undefined && !await this.#carry(writing, until)) {
-        await this.#write(() => this.#sql.exec(
-          "UPDATE owner_backups SET retry_at = ? WHERE gen = ? AND state = 'writing'",
-          clock() + MANIFEST_CONTINUE_S, writing.gen));
+        await this.#later(MANIFEST_CONTINUE_S);
       }
     } catch (error) {
       if (isSlotBusy(error)) {
         // A burst or a segment's ship found the pool full: nothing of it was read or put; it
         // goes on once units turn over, never counted a failure.
-        await this.#write(() => this.#sql.exec(
-          "UPDATE owner_backups SET retry_at = ? WHERE state = 'writing'",
-          clock() + MANIFEST_BUSY_RETRY_S));
+        await this.#later(MANIFEST_BUSY_RETRY_S);
         return;
       }
       // An R2 call that failed, kept in the rows: the lane comes back after its retry.
       console.error("the generation's pass failed; it is tried again later");
-      await this.#write(() => this.#sql.exec(
-        "UPDATE owner_backups SET retry_at = ? WHERE state = 'writing'",
-        clock() + MANIFEST_RETRY_S));
+      await this.#later(MANIFEST_RETRY_S);
     } finally {
       // After what the pass did, so a give-up's own notice, the more telling one, comes first.
       if (!this.#parts.halted()) {
         await this.#write(() => this.#tellUnrestorable(clock()));
       }
     }
+  }
+
+  /**
+   * The generation under way, whichever the pass ended on (`#carry` may have begun it in place
+   * of the one it was given, `#writing`), goes on `seconds` from now (`retry_at`, `next`).
+   */
+  async #later(seconds: number): Promise<void> {
+    await this.#write(() => this.#sql.exec(
+      "UPDATE owner_backups SET retry_at = ? WHERE state = 'writing'", clock() + seconds));
   }
 
   /**
@@ -696,7 +722,7 @@ export class Backups {
    * names what it restores from. Whether the pass goes on: false when it ran out of time or
    * the lane halted, the sweep still owed.
    */
-  async #sweep(until: number): Promise<boolean> {
+  async #sweep(until: Deadline): Promise<boolean> {
     const { sweep: owed, sweep_retry: retry } = this.#sweepState();
     if (owed === 0 || (retry !== null && retry > clock()) || this.#parts.pinned() !== null) {
       return true;
@@ -704,7 +730,7 @@ export class Backups {
     const { ns } = await this.#parts.space();
     let cursor: string | null = null;
     do {
-      if (clock() >= until || this.#parts.halted()) {
+      if (this.#stop(until) !== null) {
         return false;
       }
       const names = await this.#write(() => this.#parts.pinned() === null
@@ -747,16 +773,21 @@ export class Backups {
     return gen;
   }
 
-  /**
-   * The generation of `gen` given up (past `MANIFEST_PARTS`, its log past `LOG_BYTES`, a
-   * migration while it ran, or its capture lost): its row and its log gone, a sweep owed for
-   * its objects, and the owner told once (`why`, unless null) until one is written again. The
-   * newest still lacks what it would have held, so the lane tries the next night, or at once
-   * after a migration, which begins a fresh one.
-   */
+  /** `#giveUp`, in a unit of its own. */
   async #abandon(row: GenerationRow, why: string | null): Promise<void> {
+    await this.#write(() => this.#giveUp(row, why));
+  }
+
+  /**
+   * In a unit: the generation of `row` given up (past `MANIFEST_PARTS`, its log past
+   * `LOG_BYTES`, a migration while it ran, or its capture lost): its row and its log gone, a
+   * sweep owed for its objects, and the owner told once (`why`, unless null) until one is
+   * written again. The newest still lacks what it would have held, so the lane tries the next
+   * night, or at once after a migration, which begins a fresh one (`#writing`).
+   */
+  #giveUp(row: GenerationRow, why: string | null): void {
     console.error(`a generation was given up (${why ?? "its capture was lost"})`);
-    await this.#write(() => this.#parts.storage.transactionSync(() => {
+    this.#parts.storage.transactionSync(() => {
       this.#sql.exec("DELETE FROM owner_backups WHERE gen = ?", row.gen);
       this.#owe();
       if (this.#parts.log.state().gen === row.gen) {
@@ -779,21 +810,47 @@ export class Backups {
             "unavailable for too long while it ran. Your data is intact; it is tried again " +
             "the next night.");
       }
-    }));
+    });
+  }
+
+  /**
+   * In a unit: the generation under way at `now`, as its writer carries it on and a new reader
+   * binds to it; undefined while none is. One begun before a migration is the old schema's in
+   * its base and log, so the writer would give it up: it is given up here, loudly
+   * (`MANIFEST_SCHEMA`), and a fresh one begun under the new, in this one unit, so no reader
+   * binds to it or comes between. A reader already bound to a finished generation keeps it
+   * (`openExports.named`); one bound to the generation given up here is refused, told to
+   * begin again ("this export is not open"), as its row is gone.
+   */
+  #writing(now: number): GenerationRow | undefined {
+    const row = this.#rows().find((each) => each.state === "writing");
+    if (row === undefined || row.schema === MIGRATIONS.length) {
+      return row;
+    }
+    this.#giveUp(row, MANIFEST_SCHEMA);
+    const gen = this.#open(now);
+    return this.#rows().find((each) => each.gen === gen)!;
   }
 
   /**
    * The generation finished: its tail (segments past E) deleted, its root put naming the
    * segments through E, its row done (its lists in the root) with what a restore stages of its
    * log (the capture's peak), its log gone; from here on none restorable is told (`lost`, 0
-   * while this one can be restored).
+   * while this one can be restored). Null once it is; else what stopped it after its tail's
+   * delete landed (`#stop`): no root is put, and after "passed" the next pass deletes the tail
+   * its row still lists again, then puts it.
    */
-  async #finish(ns: string, key: string, gen: string): Promise<void> {
+  async #finish(ns: string, key: string, gen: string,
+                until: Deadline): Promise<"halted" | "passed" | null> {
     const row = this.#rows().find((each) => each.gen === gen)!;
     const segments = segmentsOf(row.segment_list);
     const tail = segments.filter((segment) => segment.b > row.e!);
     if (tail.length > 0) {
       await this.#parts.store.deleteSegments(ns, gen, tail);  // no root is put yet
+      const stop = this.#stop(until);
+      if (stop !== null) {
+        return stop;
+      }
     }
     const logged = segments.filter((segment) => segment.b <= row.e!);
     await this.#parts.store.putManifestRoot(ns, key, gen, partsOf(row.part_list), logged,
@@ -808,33 +865,37 @@ export class Backups {
                        "ELSE coalesce(lost, 0) END", restorableAt(done, now) ? 1 : 0);
       this.#parts.log.stop();
     }));
+    return null;
   }
 
   /**
    * Ship the generation's log through `through`, a segment at a time, until it is or the pass
    * ends: each pending segment recorded, put, then acknowledged with its list's entry. No
    * segment spans `cut` (E, once fixed): those past it are the tail, which only a base read
-   * again after a crash needs, and which the root never names. Whether every seq through
-   * `through` is shipped; null once past `MANIFEST_PARTS`. Each segment built and put holding
-   * `SHIP_UNITS` of the pool, now or refused `busy` (the lane goes on after
+   * again after a crash needs, and which the root never names. Null once every seq through
+   * `through` is shipped and the pass goes on; else what stopped it before a segment or after
+   * the last landed (`#stop`: a segment that lands at the pass's end is kept, and what follows
+   * is the next pass's), or "ceiling" once past `MANIFEST_PARTS`. Each segment built and put
+   * holding `SHIP_UNITS` of the pool, now or refused `busy` (the lane goes on after
    * `MANIFEST_BUSY_RETRY_S`); never inside a burst, which holds its parts meanwhile.
    */
-  async #ship(ns: string, key: string, row: GenerationRow, through: number, until: number,
-              cut: number | null = null): Promise<boolean | null> {
+  async #ship(ns: string, key: string, row: GenerationRow, through: number, until: Deadline,
+              cut: number | null = null): Promise<"halted" | "passed" | "ceiling" | null> {
     const log = this.#parts.log;
     while (log.state().shipped < through) {
-      if (clock() >= until || this.#parts.halted()) {
-        return false;
+      const stop = this.#stop(until);
+      if (stop !== null) {
+        return stop;
       }
       const at = this.#rows().find((each) => each.gen === row.gen)!;
       if (at.parts + at.segments + 1 > MANIFEST_PARTS) {
-        return null;
+        return "ceiling";
       }
       if (!await this.#shipOne(ns, key, row, through, cut)) {
-        return true;  // nothing left to ship through `through`
+        break;  // nothing left to ship through `through`
       }
     }
-    return true;
+    return this.#stop(until);
   }
 
   /**
@@ -918,25 +979,24 @@ export class Backups {
   /**
    * The generation of `row` carried on until it finishes or the pass does: base bursts, each
    * followed by shipping the log so far. Whether it ended (finished, given up, or halted), so
-   * a pass that did not finish backs off.
+   * a pass that did not finish backs off. A step stopped (`#stop`) goes back to the loop's
+   * top, the one place that answers it, the halt before the pass's end.
    */
-  async #carry(row: GenerationRow, until: number): Promise<boolean> {
+  async #carry(row: GenerationRow, until: Deadline): Promise<boolean> {
     const { ns, key } = await this.#parts.space();
     const log = this.#parts.log;
     if (row.schema !== MIGRATIONS.length) {
-      // A migration ran while it was under way: its base and log are the old schema's, so it
-      // is given up, loudly, and a fresh one begun under the new.
-      await this.#abandon(row, MANIFEST_SCHEMA);
-      const gen = await this.#write(() => this.#open(clock()));
-      return this.#carry(this.#rows().find((each) => each.gen === gen)!, until);
+      // A migration ran while it was under way: given up, and a fresh one begun, in one unit.
+      return this.#carry((await this.#write(() => this.#writing(clock())))!, until);
     }
     if (log.state().gen !== row.gen) {
       await this.#abandon(row, null);  // a generation whose capture is not its own
       return true;
     }
-    while (clock() < until) {
-      if (this.#parts.halted()) {
-        return true;
+    for (;;) {
+      const stop = this.#stop(until);
+      if (stop !== null) {
+        return stop === "halted";  // an erasure ends the lane; the pass's end backs off
       }
       if (log.state().overflow === 1) {
         await this.#abandon(row, MANIFEST_LOG_OVERFLOW);
@@ -945,17 +1005,13 @@ export class Backups {
       const at = this.#rows().find((each) => each.gen === row.gen)!;
       if (at.cursor === ENDED) {
         const shipped = await this.#ship(ns, key, at, at.e!, until);
-        if (shipped === null) {
+        if (shipped === "ceiling") {
           await this.#abandon(at, MANIFEST_CEILING);
           return true;
         }
-        if (!shipped) {
-          return false;
+        if (shipped !== null || await this.#finish(ns, key, at.gen, until) !== null) {
+          continue;  // stopped: the loop's top answers it
         }
-        if (this.#parts.halted()) {
-          return true;  // the root carries the key: none is written once the erasure began
-        }
-        await this.#finish(ns, key, at.gen);
         // What it supersedes goes in the same pass.
         await this.#write(() => this.#prune(clock()));
         await this.#sweep(until);
@@ -964,15 +1020,12 @@ export class Backups {
       // The log so far first: what a pass that ended mid-burst, and the wait for the next,
       // left unshipped never waits on another burst too.
       const first = await this.#ship(ns, key, at, log.state().last, until);
-      if (first === null) {
+      if (first === "ceiling") {
         await this.#abandon(at, MANIFEST_CEILING);
         return true;
       }
-      if (!first) {
-        return false;
-      }
-      if (this.#parts.halted()) {
-        return true;  // an erasure begun while the log shipped: no burst begins
+      if (first !== null) {
+        continue;  // stopped: no burst begins
       }
       // A burst of whole base pages, its parts put and recorded (`#burst`), in a frame of
       // its own, so nothing of it is live once its log ships.
@@ -983,12 +1036,11 @@ export class Backups {
       const e = burst.e;
       // And the log written while the burst's parts were put and recorded, before the next
       // burst, each segment under its own hold (cut at E once fixed).
-      if (await this.#ship(ns, key, at, log.state().last, until, e) === null) {
+      if (await this.#ship(ns, key, at, log.state().last, until, e) === "ceiling") {
         await this.#abandon(at, MANIFEST_CEILING);
         return true;
       }
     }
-    return false;
   }
 
   /**

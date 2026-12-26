@@ -21,15 +21,19 @@
  * `agent.json` is no agent (`AGENT_UNDEFINED`). A file that does not fit is refused whole
  * (`agent_file_invalid`, naming the file), never half-read (Fact 8).
  */
-import { isHookKind, type HookKind, TOOL_MATCHER } from "./acts.ts";
+import { isHookKind, type HookKind, SERVER_NAME_UNITS, TOOL_MATCHER } from "./acts.ts";
 import { RENAMED_CAPABILITIES, RUN_CAPABILITIES, type RunCapability } from "./capabilities.ts";
 import { CAN, type Can, canList } from "./can.ts";
 import { DEFAULT_NEEDS } from "./placement.ts";
 import { keyed, object, whole } from "./checks.ts";
-import { MODEL_ID } from "./model-record.ts";
-import { ABILITIES_DIR, AGENTS_DIR, SKILLS_DIR } from "./paths.ts";
+import { TIMER_MOST_MS } from "./deadline.ts";
+import { MODEL_ID, NAME_UNITS } from "./model-record.ts";
+import { MAX_LIST } from "./limits.ts";
+import { ABILITIES_DIR, AGENTS_DIR, nameOf, PUBLISHED, SKILLS_DIR } from "./paths.ts";
 import { Refusal } from "./refusal.ts";
-import { AGENT_ID, CREDENTIAL_NAME, isPrintable, utf8Bytes, utf8Text } from "./text.ts";
+import {
+  AGENT_ID, CREDENTIAL_NAME, isPrintable, SOURCE_ID_CHARS, utf8Bytes, utf8Text,
+} from "./text.ts";
 
 /** The definition's files, by part, relative to the agent's directory. */
 export const AGENT_FILES = Object.freeze({
@@ -161,7 +165,8 @@ const AGENT_KEYS: readonly string[] = Object.freeze(["enabled", "engine", "model
  * (`places.sources`, ADR-040 decision 3), which only the owner writes.
  */
 const RETIRED_KEYS: readonly string[] = Object.freeze(["connection", "credential"]);
-const RECORD = /^[a-z0-9][a-z0-9_-]{0,63}$/;
+/** An engine's source record's id, as wide as `SOURCE_ID`'s. */
+const RECORD = new RegExp(`^(?=.{1,${SOURCE_ID_CHARS}}$)[a-z0-9][a-z0-9_-]*$`);
 
 /**
  * `agent.json`:
@@ -209,7 +214,8 @@ export function agentFile(text: string): AgentFile {
   // A model id as every vendor's listing names one (`MODEL_ID`): a run's model is shown in the
   // owner's app inside its own words, and a full grant's runs may write this file.
   if (model !== undefined && (typeof model !== "string" || !MODEL_ID.test(model))) {
-    refuse(name, "its model is a model id: 1 to 200 printable ASCII characters, no space");
+    refuse(name, `its model is a model id: 1 to ${NAME_UNITS} printable ASCII characters, no ` +
+                 "space");
   }
   if (!Array.isArray(scopes) || new Set(scopes).size !== scopes.length
       || !scopes.every((scope) => (RUN_CAPABILITIES as readonly unknown[]).includes(scope))) {
@@ -330,7 +336,8 @@ export function agentMcp(text: string): AgentMcp {
   for (const [server, entry] of Object.entries(file["mcpServers"] as Record<string, unknown>)) {
     const what = `server ${JSON.stringify(server)}`;
     if (!serverName(server) || server === RUN_DOOR_SERVER) {
-      refuse(name, `${what}: a name is letters, digits, _ and -, at most 64, and not ` +
+      refuse(name, `${what}: a name is letters, digits, _ and -, at most ` +
+                   `${SERVER_NAME_UNITS}, and not ` +
                    `${RUN_DOOR_SERVER}, the run's own door`);
     }
     if (keyed(entry, ["url"])) {
@@ -442,16 +449,32 @@ export interface HookMatch {
   readonly tools?: readonly string[];
 }
 
+/**
+ * The most whole seconds a hook's timer may run, its own `timeout_s` or its engine's cut of the
+ * dispatcher (a record's `cut_s`): `TIMER_MOST_MS` in whole seconds, the dispatcher's own timer
+ * and Gemini CLI's (each Node's).
+ */
+export const CUT_MOST_S = (TIMER_MOST_MS - TIMER_MOST_MS % 1000) / 1000;
+
+/**
+ * How long before its engine's cut (a record's `cut_s`, so longer than this) the dispatcher
+ * answers: its start after the engine's timer, and its answer, fit in it.
+ */
+export const CUT_MARGIN_MS = 10_000;
+
 /** One hook: what it runs (an argv, never a shell line), on which calls, for how long. */
 export interface Hook {
   readonly match?: HookMatch;
   readonly run: readonly string[];
-  /** Whole seconds; absent, `HOOK_TIMEOUT_S`. */
+  /**
+   * Whole seconds up to `CUT_MOST_S`, the owner's own setting; absent, none: the hook runs
+   * until it ends, the run ends or its engine's cut of the dispatcher nears (each record's
+   * `cut_s`, the most Node's timer takes, about 24.8 days), where the dispatcher stops it and
+   * fails, so a call it would block is held on every engine. On `session_end` its engine's own
+   * shorter hold ends it first: Codex's 3 s, Claude Code's 60 s.
+   */
   readonly timeout_s?: number;
 }
-
-/** How long a hook with no `timeout_s` runs: the 60 s each record gives its decide hook. */
-export const HOOK_TIMEOUT_S = 60;
 
 /** `hooks.json`: the agent's hooks, by event, every event listed. */
 export interface AgentHooks {
@@ -506,8 +529,9 @@ function hook(entry: unknown, event: HookEvent, name: string, what: string): Hoo
     return arg as string;
   });
   const timeout = entry["timeout_s"];
-  if (timeout !== undefined && !whole(timeout, 1)) {
-    refuse(name, `${what}'s timeout_s is whole seconds from 1`);
+  if (timeout !== undefined && !whole(timeout, 1, CUT_MOST_S)) {
+    refuse(name, `${what}'s timeout_s is whole seconds from 1 to ${CUT_MOST_S}, ` +
+                 "the most Node's timer takes");
   }
   const match = entry["match"];
   if (match !== undefined && !HOOK_EVENTS[event].tool) {
@@ -634,6 +658,33 @@ export function folderPackage(folder: string, held: PackageHeld): AgentPackage {
     throw new Error(`${folder}'s ${AGENT_FILES.package} is within its bound and was not read`);
   }
   return agentPackage(definitionText(`${folder}/${AGENT_FILES.package}`, bytes));
+}
+
+// ---- published.json ----
+
+/**
+ * The owner's `published.json` (`PUBLISHED`), checked whole: `{"packages": [<folder>, ...]}`, the
+ * folders of `/workspace/agents/` another owner may find and install (`owner/src/packages.ts`),
+ * each an agent's id, named once, and nothing else. At most `MAX_LIST`, the files plane's one
+ * page: the directory reads each one's manifest in one answer, as the app's list does a page.
+ * The owner publishes by naming a folder and withdraws by taking it out.
+ */
+export function publishedPackages(text: string): readonly string[] {
+  const name = nameOf(PUBLISHED);
+  const file = parsed(text, name);
+  const { packages } = file;
+  if (!keyed(file, ["packages"]) || !Array.isArray(packages)) {
+    refuse(name, "holds only packages, a list of folders of /workspace/agents");
+  }
+  const listed = packages as unknown[];
+  if (listed.length > MAX_LIST) {
+    refuse(name, `names at most ${MAX_LIST} packages`);
+  }
+  if (!listed.every((each) => typeof each === "string" && AGENT_ID.test(each))
+      || new Set(listed).size !== listed.length) {
+    refuse(name, "names each package once, by its folder's name: an agent's id");
+  }
+  return Object.freeze(listed as string[]);
 }
 
 // ---- the definition's files ----

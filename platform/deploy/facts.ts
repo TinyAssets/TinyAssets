@@ -1,5 +1,5 @@
 /**
- * The platform's deploy facts, each read from the one place it is written: the six Workers'
+ * The platform's deploy facts, each read from the one place it is written: the Workers'
  * `wrangler.jsonc` (names, bindings, required secrets, buckets, queues, Durable Object
  * migrations, and so the deploy order), `platform.json` (what no config can say, each entry
  * with its reason, and so each Worker's record, `WORKER_FACTS`), the shared apps' file it
@@ -62,15 +62,18 @@ function workerNamed(name: string, by: string): string {
   return worker;
 }
 
-/** The Workers `worker` binds: its services, and the scripts its Durable Objects live in. */
-export function boundBy(worker: string): string[] {
-  const config = configOf(worker);
+/** The scripts `config` binds: its services, and the scripts its Durable Objects live in. */
+function boundNames(config: Config): string[] {
   const services = (config["services"] ?? []) as { service: string }[];
   const objects = ((config["durable_objects"] as { bindings?: { script_name?: string }[] }
                     | undefined)?.bindings ?? []);
   return [...new Set([...services.map((service) => service.service),
-                      ...objects.flatMap((object) => object.script_name ?? [])])]
-    .map((name) => workerNamed(name, worker));
+                      ...objects.flatMap((object) => object.script_name ?? [])])];
+}
+
+/** The Workers `worker` binds: its services, and the scripts its Durable Objects live in. */
+export function boundBy(worker: string): string[] {
+  return boundNames(configOf(worker)).map((name) => workerNamed(name, worker));
 }
 
 /** The Workers in deploy order: each after every Worker it binds, ties by folder name. */

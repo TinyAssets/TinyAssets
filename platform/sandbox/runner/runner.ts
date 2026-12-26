@@ -46,9 +46,9 @@
  * - `cancel <run>`: SIGTERM to the CLI, a kill after `KILL_GRACE_MS`; 3 when not live.
  * - `status <run>`: 0 while its runner runs, else 3.
  * - `state`: the live runs, whether every CLI is quiet, and the protocol (`StateAnswer`).
- * - `quiet-wait <until_ms>`: until every live CLI is quiet (between turns, as its events
- *   show) or `until`, then the live runs and whether they are quiet (`QuietAnswer`): the
- *   renewal's look for a quiet moment, signalling nothing.
+ * - `quiet-wait <until_ms>`: until every live CLI is quiet (between its model's requests, as
+ *   its events show) or `until`, then the live runs and whether they are quiet
+ *   (`QuietAnswer`): the renewal's look for a quiet moment, signalling nothing.
  * - `renew-wait <deadline_ms>`: each live run's runner, told on its channel at once (`tell`;
  *   the Worker's look chose the moment), posts `ta.renewing` and holds its posts, its answer
  *   waited for until the deadline; `renewed`: each posts `ta.renewed` and goes on.
@@ -93,17 +93,18 @@ import { spawnSync } from "node:child_process";
 import { chmodSync, closeSync, existsSync, lchownSync, lstatSync, mkdirSync, mkdtempSync,
          openSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join, relative } from "node:path";
-import { createConnection, createServer, type Server } from "node:net";
-import { createInterface } from "node:readline";
+import { createConnection, createServer, isIPv4, type Server } from "node:net";
 
 import { CODE_LOADING_ENV, RUN_BASICS } from "../../sources/src/run-env";
 import type { Definition } from "../../sources/src/schema";
 import { type Served, served, signsIn } from "../../sources/src/served";
 import { SIGNIN_REFUSALS, type SigninRefusal, signinShape } from "../../sources/src/signin";
 import { DECIDE_HEADER, decideDoor, RUNNER_HEADER, SYNC_HEADER } from "../../contract/src/egress";
-import { CHUNK_BYTES, HEARTBEAT_MS, SIGNIN_PASTE_MAX } from "../../contract/src/limits";
+import { TIMER_MOST_MS } from "../../contract/src/deadline";
+import { HEARTBEAT_MS } from "../../contract/src/lease";
+import { CHUNK_BYTES, SIGNIN_PASTE_MAX } from "../../contract/src/limits";
 import { WORKSPACE } from "../../contract/src/paths";
-import { FRAME_UNITS_MAX, readEvent } from "../../contract/src/run-events";
+import { answerFields, FRAME_UNITS_MAX, readEvent } from "../../contract/src/run-events";
 
 import {
   type Invocation, invocation, isKept, keptPaths, resumePaths,
@@ -117,17 +118,19 @@ import { type CheckAt, envFiles, hooksCheck, startCheck } from "./core/checks";
 import { remove, safeDirs, safePieces, safeRead, safeWrite, walkFiles } from "./core/fsafe";
 import { alive, holderLine, liveHolder, withLock } from "./core/pid-lock";
 import { definitionRefusal, homeEnvFile, projectEnvRefusal, secretAtoms } from "./core/guards";
+import type { Unmade } from "./core/left";
 import { agentFolder, project, skillsOf } from "./core/project";
-import { diskLow, type DiskLow, diskOf, keepReserve, letGoSessions, low, madeScratch,
-         markUsed, pruneScratch, readIndex, RESERVE_BYTES, scratchArea, scratchCleared,
-         type ScratchCleared, writeOrRelease } from "./scratch";
+import { diskLow, type DiskLow, keepReserve, letGoSessions, madeScratch, RESERVE_BYTES,
+         writeOrRelease } from "./scratch";
+import { diskOf, low, markUsed, pruneScratch, readIndex,
+         type ScratchCleared } from "./core/scratch";
 import { credentialShaped, loginArgv, onTerminal, pastedLine, plain, type Prompt,
          prompted, statesHold } from "./core/login";
 import {
   carryIn, carryOut, type Fetch, fetchSessions, type Held, heldOf, keepSeen, openMirror,
   type ResumeDoor, sessionsIn, sessionsOut, sessionsSeen, synced, stageSessions, stillHashed,
   storeResume, storeSessions, storeSources, reportSync, type StoreSession, SyncClient,
-  SyncFenced, syncIn, syncOut, type SyncReport, tookSessions,
+  SyncFenced, syncIn, syncOut, type SyncReport, tookSessions, reportUnmade,
 } from "./core/sync";
 import { sha256Hex, sha256Stream } from "../../contract/src/digest";
 import { CARRY_FILE, CARRY_MAX_BYTES, type CarryAnswer, CODE_SUFFIX, type Command, COMMAND,
@@ -137,6 +140,8 @@ import { CARRY_FILE, CARRY_MAX_BYTES, type CarryAnswer, CODE_SUFFIX, type Comman
 import { engineEnv } from "./core/engine-env";
 import { dropHome, generationsDir, homeOf, keepHome, locksDir, nextGeneration, readJson, record,
          sortedWalk, storeDir, storeHome, systemOf, withStore } from "./core/session";
+import { exitDrained } from "./core/exit";
+import { spawnFollowed, stdoutOf } from "./core/follow";
 import { type Bounded, KILLED_BY_TERM, spawnBounded } from "./core/spawn";
 import { loginFiles, withRunUser } from "./run-user";
 import { binPath, SANDBOX, SYNC_HOME, TERMINAL } from "./sandbox";
@@ -147,8 +152,7 @@ import { asUser, E2B_USER, group, killAll, POOL_PREFIX, shared, SHARED_GROUP, SY
 
 const STATE = STATE_DIR;
 const STORE = storeDir(SANDBOX);
-/** Each agent's stamp of its scratch's last use (`scratch.ts`), and the runner's reserve. */
-const SCRATCH_INDEX = `${STATE}/scratch-used`;
+/** The runner's reserve (`scratch.ts`). */
 const RESERVE = `${STATE}/reserve`;
 /** What the runner keeps that is a cache alone, discarded when its format changes. */
 const CACHES: readonly string[] = Object.freeze([sessionsSeen(SANDBOX)]);
@@ -178,7 +182,8 @@ interface RunState extends JobState {
   cli_pid: number | null;
   seq: number;
   session_id: string | null;
-  last_kind: string | null;
+  /** Whether its CLI is between its model's requests, as its events show (`quiet`). */
+  between: boolean;
   renewing: boolean;
 }
 
@@ -188,9 +193,8 @@ const KINDS = Object.freeze({
     id: RUN_ID,
     refused: "a run id is run_ and 32 hex",
     started: (prior: () => JobState | null, pid: number | undefined): unknown => ({
-      ...((prior() as RunState | null) ?? { seq: 0, session_id: null, last_kind: null,
-                                            cli_pid: null }),
-      pid, ended: false, renewing: false }),
+      ...((prior() as RunState | null) ?? { seq: 0, session_id: null, cli_pid: null }),
+      pid, between: false, ended: false, renewing: false }),
   },
   signin: {
     id: SIGNIN_ID,
@@ -513,8 +517,7 @@ async function signedIn(rec: Served): Promise<boolean> {
 // -- prepare --------------------------------------------------------------------------
 
 async function prepare(servers: readonly string[]): Promise<number> {
-  if (servers.length === 0 || !servers.every((server) => /^[0-9]{1,3}(?:\.[0-9]{1,3}){3}$/
-    .test(server))) {
+  if (servers.length === 0 || !servers.every((server) => isIPv4(server))) {
     throw new Error("prepare takes the network's resolvers, IPv4");
   }
   writeFileSync("/etc/resolv.conf",
@@ -701,11 +704,12 @@ const CARRY_PID = `${STATE}/carry.pid`;
 /**
  * A carry command's budget (ms, its argument), counted on this process's own clock from its
  * start, never on the sandbox's wall clock, which lags after a resume: its deadline on
- * `performance.now()`. One not a count of ms is refused.
+ * `performance.now()`. One not a count of ms, or past the most a timer waits (`TIMER_MOST_MS`:
+ * a carry's sync agent stops on one, `atUntil`), is refused.
  */
 function withinOf(arg: string): number {
-  const ms = /^[0-9]{1,9}$/.test(arg) ? Number(arg) : 0;
-  if (ms <= 0) {
+  const ms = /^[0-9]+$/.test(arg) ? Number(arg) : 0;
+  if (ms <= 0 || ms > TIMER_MOST_MS) {
     throw new Error("a carry command takes its budget, a count of ms");
   }
   return performance.now() + ms;
@@ -822,12 +826,15 @@ function ownersNotHeld(archive: string, until: number): string | null {
   return null;
 }
 
+/** How many of a refused carry's largest parts its refusal names. */
+const LARGEST_SHOWN = 3;
+
 /**
  * A carry of `bytes` past the cap refused, its largest parts named first, so its owner knows
  * what to remove: nothing is carried.
  */
 function tooLarge(bytes: number, parts: readonly { name: string; size: number }[]): number {
-  const largest = [...parts].sort((a, b) => b.size - a.size).slice(0, 3)
+  const largest = [...parts].sort((a, b) => b.size - a.size).slice(0, LARGEST_SHOWN)
     .map((each) => `${each.name} (${each.size} bytes)`).join(", ");
   process.stderr.write(`ta-runner: the carry is ${bytes} bytes, past ${CARRY_MAX_BYTES}; its ` +
                        `largest: ${largest}: nothing is carried\n`);
@@ -1124,14 +1131,14 @@ async function carryDropCommand(): Promise<number> {
 // -- launch, cancel, state, renewal ---------------------------------------------------
 
 /**
- * Whether a run's CLI is between turns, as its events show: none running (its runner is
- * syncing, or between a renewal's resume and its CLI's), or its last event a tool call, a
- * result or a usage report (its model call answered). A CLI that is never quiet is renewed
- * at the ceiling's edge regardless.
+ * Whether a run's CLI has no model call in flight: none running (its runner is syncing, or
+ * between a renewal's resume and its CLI's), or between its model's requests (`between`). A
+ * live run is always read by its own runner (the Worker adopts another only when nothing
+ * lives), so a run state without it is met only by a fault, and reads not quiet as a
+ * fail-safe. A CLI never quiet is renewed at the ceiling's edge regardless.
  */
 function quiet(state: RunState): boolean {
-  return !alive(state.cli_pid) || state.last_kind === "tool_call"
-    || state.last_kind === "result" || state.last_kind === "usage";
+  return !alive(state.cli_pid) || state.between === true;
 }
 
 function answer(value: StateAnswer | QuietAnswer | CarryAnswer): number {
@@ -1180,13 +1187,15 @@ async function recover(): Promise<number> {
     const state = jobState<RunState>("run", run);
     if (state !== null && !state.ended && !alive(state.pid)) {
       // The rebooted run's home: its kept paths into the store first (its processes died
-      // with the boot), so its session resumes from where it was.
+      // with the boot), so its session resumes from where it was. Its CLI's stdout file goes
+      // too: the restart may end before it starts a CLI, which alone would remove it.
       const start = readJson<StartDoc>(`${jobDir("run", run)}/${JOB_FILES.start}`);
       const home = homeOf(SANDBOX, run);
       if (existsSync(home)) {
         await keepHome(SANDBOX, home, record(start.engine));
         dropHome(SANDBOX, home);
       }
+      remove(stdoutOf(SANDBOX, run));
       await startJob("run", run, [RECOVERING]);
     }
   }
@@ -1442,13 +1451,13 @@ async function syncLocked(job: SyncJob | CarryJob): Promise<number> {
         return OK;
       }
       if (job.direction === "in") {
-        await syncIn(client, place, mirror);
+        const left = await syncIn(client, place, mirror);
         const projected = `${SYNC_HOME}/${PROJECTED}${job.agent}.json`;
         const previous = existsSync(projected) ? readJson<string[]>(projected) : [];
         const made = project(WORKSPACE, job.agent, record(job.engine).cli.definition.skills.paths,
-                             previous);
+                             previous, left);
         safeWrite(SYNC_HOME, projected, new TextEncoder().encode(JSON.stringify(made)), 0o600);
-        process.stdout.write(JSON.stringify({ ok: true }));
+        process.stdout.write(JSON.stringify(left.report()));
         return OK;
       }
       if (job.direction === "fetch") {
@@ -1542,19 +1551,19 @@ function liveStarts(start: StartDoc, run: string): StartDoc[] {
 }
 
 /**
- * The run's agent's scratch (`scratch.ts`): made (root's at the top, group `ta`'s below), old
- * scratch let go first (least recently used while the disk is low, never a `live` run's
- * agent), and the agent's marked used now. What went, in plain words for the agent and the
- * user, or null.
+ * The run's agent's scratch: old scratch let go first by the rule every place runs
+ * (`core/scratch.ts`: least recently used while the disk is low, never a `live` run's agent),
+ * then the agent's made (root's at the top, group `ta`'s below, `scratch.ts`) and marked used
+ * now. What went, for the agent and the user, or null.
  */
 function scratchFor(start: StartDoc, live: readonly StartDoc[]): ScratchCleared | null {
-  const index = readIndex(SCRATCH_INDEX);
-  const pruned = pruneScratch(scratchArea(), index, Date.now(),
-                              new Set(live.map((each) => each.agent)));
+  const index = readIndex(SANDBOX);
+  const now = Date.now();
+  const cleared = pruneScratch(SANDBOX, index, now, new Set(live.map((each) => each.agent)));
   madeScratch(start.agent);
-  writeOrRelease(() => markUsed(index, start.agent, Date.now()), RESERVE);
+  writeOrRelease(() => markUsed(index, start.agent, now), RESERVE);
   keepReserve(RESERVE);
-  return scratchCleared(pruned);
+  return cleared;
 }
 
 /**
@@ -1640,7 +1649,7 @@ async function runCommand(run: string, recovering: boolean): Promise<number> {
   const prior = jobState<RunState>("run", run);
   const state: RunState = { pid: process.pid, cli_pid: null, seq: prior?.seq ?? 0,
                             session_id: prior?.session_id ?? start.session_id,
-                            last_kind: null, ended: false, renewing: false };
+                            between: false, ended: false, renewing: false };
   // A full disk never stops the runner: its reserve goes first, and a write that still
   // fails leaves the state in memory, the run going on and reporting its end.
   const save = () => {
@@ -1688,9 +1697,11 @@ async function runCommand(run: string, recovering: boolean): Promise<number> {
       outbox.push({ type: "ta.recovered" });
     }
     await reportSignins(start, lease);
-    if ((await syncAgent(job("in"), work.poster.lapse)).code === FENCED) {
+    const sunk = await syncAgent(job("in"), work.poster.lapse);
+    if (sunk.code === FENCED) {
       throw new SyncFenced("the sync door fenced the lease");
     }
+    reportUnmade(outbox, sunk.report as Unmade | null);
     synced = true;
     const agentDir = agentFolder(SANDBOX.workspace, start.agent);
     if (!existsSync(`${agentDir}/agent.json`)) {
@@ -1705,10 +1716,11 @@ async function runCommand(run: string, recovering: boolean): Promise<number> {
     if (pressed !== null) {
       outbox.push(pressed);
     }
-    await storeResume(SANDBOX, run, rec, start.authority, start.session_id, agentDir,
-                      storeHome(SANDBOX, rec), null, resumeDoor(start.session_id, (part) =>
+    reportUnmade(outbox, await storeResume(
+      SANDBOX, run, rec, start.authority, start.session_id, agentDir, storeHome(SANDBOX, rec),
+      null, resumeDoor(start.session_id, (part) =>
         syncAgent({ ...job(part.direction), session: start.session_id!, ...part },
-                  work.poster.lapse), known));
+                  work.poster.lapse), known)));
     const home = homeOf(SANDBOX, run);
     const system = systemOf(SANDBOX, run);
     // The CLI's doors are the forwarder's; the runner's own calls keep `start.urls`.
@@ -1767,6 +1779,7 @@ async function runCommand(run: string, recovering: boolean): Promise<number> {
           await hooksCheck(checkAt(as), call, cli.definition.hooks, system);
         }
         const events = cli.engine.events;
+        const answer = answerFields(events);
         for (let attempt = 0; ; attempt += 1) {
           renewed = false;
           if (work.stopped) {
@@ -1776,10 +1789,24 @@ async function runCommand(run: string, recovering: boolean): Promise<number> {
           // Its doors up before each start of the CLI, a resume's too, as at its start check.
           await forwarderUp();
           process.umask(0o002);
-          const cliRun = spawnBounded(asUser(as, [shared()], call.argv), {
-            cwd: call.cwd, env: call.env,
-            stdio: [call.stdin === null ? "ignore" : "pipe", "pipe", "pipe"] },
-          Number.POSITIVE_INFINITY);
+          state.between = false;
+          const cliRun = spawnFollowed(asUser(as, [shared()], call.argv), {
+            cwd: call.cwd, env: call.env, stdin: call.stdin === null ? "ignore" : "pipe" },
+          Number.POSITIVE_INFINITY, stdoutOf(SANDBOX, run), (line) => {
+            if (line.trim() === "") {
+              return;
+            }
+            const event = lineEvent(line);
+            outbox.push(event, Date.now(), answer);
+            const read = readEvent(events, event);
+            if (read.session_id !== null) {
+              state.session_id = read.session_id;
+            }
+            // From its model's reply's end (its record's `finished`) to its next request.
+            state.between = !read.request && (read.finished || state.between);
+            state.seq = outbox.seq;
+            save();
+          });
           const { child } = cliRun;
           work.cli = cliRun;
           state.cli_pid = child.pid ?? null;
@@ -1791,20 +1818,6 @@ async function runCommand(run: string, recovering: boolean): Promise<number> {
           child.stderr!.on("data", (data: Buffer) => {
             // Its tail, as much as one frame shows (`FRAME_UNITS_MAX`; the frame cuts the rest).
             stderr = (stderr + data.toString("utf8")).slice(-FRAME_UNITS_MAX);
-          });
-          createInterface({ input: child.stdout! }).on("line", (line) => {
-            if (line.trim() === "") {
-              return;
-            }
-            const event = lineEvent(line);
-            outbox.push(event);
-            const read = readEvent(events, event);
-            if (read.session_id !== null) {
-              state.session_id = read.session_id;
-            }
-            state.last_kind = read.kind;
-            state.seq = outbox.seq;
-            save();
           });
           exitCode = await cliRun.exit;
           if (exitCode !== 0 && stderr !== "") {
@@ -1846,11 +1859,12 @@ async function runCommand(run: string, recovering: boolean): Promise<number> {
       roomForEnd();
       if (synced) {
         const secrets = atoms();
-        const { refused } = await stageSessions(SANDBOX, start.authority, run, secrets, known,
-                                                storeSources(SANDBOX));
-        for (const path of refused) {
+        const staged = await stageSessions(SANDBOX, start.authority, run, secrets, known,
+                                           storeSources(SANDBOX));
+        for (const path of staged.refused) {
           outbox.push({ type: "ta.sync_refused", path, code: "secret_bytes" });
         }
+        reportUnmade(outbox, staged);
         const startedAt = Date.now();
         const done = await syncAgent(job("out", secrets), work.poster.lapse);
         remove(sessionsOut(SANDBOX, run));
@@ -2149,9 +2163,28 @@ export async function main(argv: readonly string[]): Promise<number> {
   return HANDLERS[command as keyof typeof HANDLERS](args);
 }
 
+/**
+ * Every warning printed as Node prints it (its own listeners) but an ExperimentalWarning: Node
+ * prints `node:sqlite`'s a tick after the module loads, so after a quick command's own last
+ * line on stderr, which the Worker reads as its why (`control.ts` `answered`), now that the
+ * exit waits for stderr (`runner-exit-drained.md`). A deprecation or a listener leak is said.
+ */
+export function quietExperimental(): void {
+  const printing = process.listeners("warning");
+  process.removeAllListeners("warning");
+  process.on("warning", (warning) => {
+    if (warning.name !== "ExperimentalWarning") {
+      for (const print of printing) {
+        print(warning);
+      }
+    }
+  });
+}
+
 if (process.argv[1] !== undefined && /runner\.(?:mjs|ts|js)$/.test(process.argv[1])) {
-  main(process.argv.slice(2)).then((code) => process.exit(code), (error: unknown) => {
+  quietExperimental();
+  main(process.argv.slice(2)).then(exitDrained, (error: unknown) => {
     process.stderr.write(`ta-runner: ${String(error)}\n`);
-    process.exit(1);
+    exitDrained(1);
   });
 }

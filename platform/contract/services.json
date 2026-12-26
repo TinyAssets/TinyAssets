@@ -42,6 +42,7 @@
     "IMPORTS": "import-message#ImportMessage",
     "OPERATOR": "operator-message#OperatorMessage",
     "PAGES": "canary#Page",
+    "POSTMASTER": "queues#OwnerMessage",
     "RING": "queues#OwnerMessage"
   }
 }

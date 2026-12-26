@@ -194,8 +194,13 @@ export function exported(): Readonly<Record<string, ExportTable>> {
     runs: t("seq id agent conversation source credential place model state initiator client " +
             "stamp request unattended mail cancel_requested requests tokens cost last_seq result " +
             "result_cut error code exit_code created_at started_at settled_at epoch beat_at " +
-            "sandbox_ms held vendor_reset moved",
+            "sandbox_ms held vendor_reset moved vendor_limit quit deferred limited unfinished",
             "seq", { lease_id: "the sandbox lease's claim token" }),
+    // The vendors' limits standing on the agents' sources, at most `VENDOR_LIMITS_KEPT`, so a
+    // restored owner's fires stay held until the resets the vendors stated; the fence ends an
+    // outside client's and a computer's (`Runs.fenced`).
+    vendor_limits: t("agent client source credential place kind reset at",
+                     "agent client source credential place"),
     run_inputs: t("run prompt bytes origin", "run"),
     run_schedules: t("id agent input trigger cron next_at client stamp origin last_run " +
                      "last_error created_at due_s", "id"),
@@ -226,8 +231,10 @@ export const NOT_EXPORTED: Readonly<Record<string, string>> = Object.freeze({
   connection_model_reads: "when each connection's models are read next, and since when its " +
     "reads have failed: the lane's, and a restored connection is connected again",
   connection_flows: "an OAuth connect in flight: its PKCE verifier and state",
-  device_pairings: "a device's pairing in flight: its device code's hash, gone in 15 minutes, " +
-    "and a restored owner pairs its devices again",
+  outbox: "a message in flight to another owner, which lives while its act waits on its " +
+    "answer (`outbox.ts`)",
+  device_pairings: "a device's pairing in flight: its device code's hash, gone at its " +
+    "device's first attach or its end, and a restored owner pairs its devices again",
   device_helpers: "a device's helper's public key, which a restore's fence makes moot: every " +
     "device is revoked and pairs again, its helper claiming afresh",
   device_syncs: "each device's newest applied sync report, a mark its next report sets again, " +
@@ -242,6 +249,8 @@ export const NOT_EXPORTED: Readonly<Record<string, string>> = Object.freeze({
     "reports again at its next run there",
   file_space: "the bucket namespace, the wrapped data key, and counters the triggers keep",
   file_intents: "uploads in flight, not yet a file",
+  file_staged: "a copy in flight, not yet files: its install lands it or lets it go, and the " +
+    "object's start lets go any an earlier instance left (`Files.stage`)",
   file_shares: "counters the schema's triggers derive",
   file_scope_contents: "counters the schema's triggers derive",
   file_scope_chunks: "counters the schema's triggers derive",
@@ -509,10 +518,12 @@ export interface ExportDoorNeeds extends Pick<DoorUnits, "door" | "quiet" | "syn
 export const exportDoors = Object.freeze({
   /**
    * One object of the owner's export from `cursor` (null: the start, which opens the export
-   * on a generation, `backup.ts`: the one running, the newest finished while nothing changed
-   * since, or a new one, begun at once): its lines, and the next object's cursor, or null
-   * after its end line. Every object is immutable once R2 holds it, so any cursor resumes;
-   * one not yet written answers `pending`, its cursor the same, to ask again. The owner's
+   * on the generation `Backups.forExport` names): its lines, and the next object's cursor, or
+   * null after its end line. Every object is immutable once R2 holds it, so a cursor resumes
+   * while its generation is kept: one of a finished generation does; one of a generation
+   * under way that is given up (a migration, `Backups.#writing`) is refused, its reader told
+   * to begin again. One not yet written answers `pending`, its cursor the same, to ask again.
+   * The owner's
    * alone, in its live session: no outside client, no run, and no request without the
    * session cookie reaches it. A `read` door, so a billing suspension still lets the owner
    * take its data; its writes (the export's own rows) are quiet: they mark nothing changed.
@@ -536,8 +547,11 @@ export const exportDoors = Object.freeze({
       await o.sync();  // a generation begun or joined goes on at once
     }
     const { ns, key } = await o.files.space();
-    const root = o.backups.finished(open.gen)
-      ? await o.env.FILES.getManifestRoot(ns, open.gen) : null;
+    const finished = o.backups.finished(open.gen);
+    const root = finished ? await o.env.FILES.getManifestRoot(ns, open.gen) : null;
+    if (finished && root === null) {
+      throw new Error("a finished export is missing its manifest root");
+    }
     const object = o.backups.object(open.gen, index, root);
     const answer = (lines: string[], next: string | null, pending = false) =>
       ({ export_id: open.export_id, lines, next, pending });

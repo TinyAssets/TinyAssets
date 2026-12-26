@@ -43,7 +43,7 @@ import { keyed, object } from "./checks.ts";
 /** A kid's most characters. */
 const KID_MAX = 32;
 /** A kid, as a ring names it and a blob carries it: at most `KID_MAX` characters. */
-export const KID = /^[A-Za-z0-9_-]{1,32}$/;
+export const KID = new RegExp(`^[A-Za-z0-9_-]{1,${KID_MAX}}$`);
 /** A key's bytes: AES-256's, and HKDF's input. */
 export const KEY_BYTES = 32;
 
@@ -167,7 +167,8 @@ export function ringText(ring: Ring): string {
   const text = JSON.stringify({ active: ring.active, keys: Object.fromEntries(
     [...ring.keys].map(([kid, key]) => [kid, base64(key)])) });
   if (parseRing(text) === null) {
-    throw new Error("a ring is at most 64 kids, each a 32-byte key, its active kid among them");
+    throw new Error(`a ring is at most ${KIDS_MAX} kids, each a ${KEY_BYTES}-byte key, ` +
+                    "its active kid among them");
   }
   return text;
 }
@@ -272,7 +273,7 @@ function objectAad(objectKey: string): Uint8Array {
 /** A data key as AES-256-GCM takes it; anything but 32 bytes fails loudly. */
 function objectCipher(dataKey: ArrayBuffer): Promise<CryptoKey> {
   if (dataKey.byteLength !== KEY_BYTES) {
-    throw new Error("a data key is 32 bytes");
+    throw new Error(`a data key is ${KEY_BYTES} bytes`);
   }
   return crypto.subtle.importKey("raw", dataKey, "AES-GCM", false, ["encrypt", "decrypt"]);
 }

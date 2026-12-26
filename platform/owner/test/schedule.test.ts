@@ -25,7 +25,7 @@ import { MUSE, rig, dm } from "./ledger-support";
 import {
   alarmOf, clockAt, drainDue, failure, laneJobs, ownerObject, unseededObject,
 } from "./support";
-import { clock, inTime } from "../src/clock";
+import { clock, Deadline, inTime } from "../src/clock";
 
 afterEach(() => {
   vi.useRealTimers();
@@ -49,14 +49,14 @@ class ScriptedLane implements Lane {
   held: Promise<void> | null = null;
   #running = 0;
   mostAtOnce = 0;
-  /** The end each run was given, on the owner's clock (seconds). */
-  readonly untils: number[] = [];
+  /** The end each run was given. */
+  readonly untils: Deadline[] = [];
 
   next(now: number): number | null {
     return this.due === null ? null : this.fixed ? this.due : Math.max(this.due, now);
   }
 
-  async run(_now: number, until: number): Promise<void> {
+  async run(_now: number, until: Deadline): Promise<void> {
     this.untils.push(until);
     this.runs++;
     this.#running++;
@@ -388,8 +388,15 @@ describe("a lane's run", () => {
                          "WHERE id = ?", laneJob("a"));
     expect([Boolean(job!["singleflight"]), job!["hung_timeout_seconds"]])
       .toEqual([true, LANE_HUNG_S]);
+    const start = p.now;
+    p.now = start;
     await p.alarm();
-    expect(a.untils).toEqual([p.now + LANE_PASS_S]);
+    // The pass's end is LANE_PASS_S on, in the clock's own unit: not passed a second before.
+    const [until] = a.untils;
+    p.now = start + LANE_PASS_S - 1;
+    expect([a.untils.length, until!.passed()]).toEqual([1, false]);
+    p.now = start + LANE_PASS_S;
+    expect(until!.passed()).toBe(true);
     expect(await inTime(new Promise(() => undefined), 10)).toBe("late");
     const slow = new Promise((resolve) => setTimeout(() => resolve("done"), 20));
     expect(await inTime(slow, Infinity)).toBe("done");  // unbounded waits it out
@@ -530,6 +537,9 @@ describe("the object's schedule", () => {
       const claim = ledger.claim(ledger.dueOpen(t + 120, 1)[0]!.wake_id, t + 120);
       expect(claim.outcome).toBe("claimed");
     });
+    // The post's wake was due at once, so its lane's job is due, which a door's sync leaves be
+    // (its pass may be running): the pass, run now, sets it from the rows, the claim's lease.
+    await drainDue(r.stub);
     await r.stub.grantRevoke(r.bind(null), { client: "f".repeat(64) });  // any change syncs
     const jobs = await laneJobs(r.stub);
     expect(Object.keys(jobs)).toEqual(["files", "manifest", "wakes"]);

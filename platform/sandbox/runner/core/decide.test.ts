@@ -11,7 +11,7 @@ import { Readable } from "node:stream";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { DECIDE_HEADER } from "../../../contract/src/egress";
-import { DECIDE_ENV, decideCommand, matcherOf } from "./decide";
+import { DECIDE_ENV, decideCommand } from "./decide";
 
 const RUN = `run_${"1".repeat(32)}`;
 const CREDENTIAL = `${RUN}:${"2".repeat(64)}`;
@@ -89,6 +89,7 @@ describe("the hook helper", () => {
     ["a door with a query", ["http://127.0.0.1:1/decide?allow=1"]],
     ["no door", [""]],
     ["a mode it does not take", ["http://127.0.0.1:1/decide", "allow"]],
+    ["an argument past its mode", ["http://127.0.0.1:1/decide", "check", "check"]],
   ])("refuses a command line with %s", async (_what, args) => {
     answer = () => ({ status: 200, value: { allow: true } });
     const { code, out, err } = await helper(CALL, args);
@@ -122,12 +123,5 @@ describe("the hook helper", () => {
       .toEqual({ code: 0, out: `{"tools":["Bash"],"generation":3}\n`, err: "" });
     answer = () => ({ status: 403, value: { error: { message: "suspended" } } });
     expect(await helper("", [door, "check"])).toEqual({ code: 2, out: "", err: "suspended\n" });
-  });
-
-  it("matches exactly the tools it is given", () => {
-    const matcher = new RegExp(matcherOf(["Bash", "mcp__gmail__send_.*"]));
-    expect(["Bash", "mcp__gmail__send_mail"].every((tool) => matcher.test(tool))).toBe(true);
-    expect(["Bashful", "xBash", "mcp__gmail__read"].some((tool) => matcher.test(tool)))
-      .toBe(false);
   });
 });

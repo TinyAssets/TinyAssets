@@ -38,16 +38,21 @@ import { carried } from "../owner/src/starter-package";
 import { layout, openFile, openStore, quoted, storeUri } from "./backup";
 import type { Body, OwnerObject, Written } from "./object";
 import { type Mapped, mapPolicy, readmeLines } from "./policy";
-import { type Archived, type Copy, type Owner, type Problem, type Refusal } from "./survey";
+import {
+  type Archived, type Copy, MADE, type Owner, type Problem, type Refusal,
+} from "./survey";
 import { TarWriter } from "./tar";
 
-/** The files the import itself writes into an owner's tree beside what it carries. */
-export const README = `${IMPORTED}/README.md`;
-export const LINKS = `${IMPORTED}/links.txt`;
-export const RENAMED = `${IMPORTED}/renamed.txt`;
-export const REFUSED = `${IMPORTED}/refused.tar`;
-export const IGNORED = `${IMPORTED}/ignored.tar`;
-export const POLICY_ARCHIVE = `${IMPORTED}/policy.json`;
+/**
+ * The files the import itself writes into an owner's tree beside what it carries, by their
+ * names in `MADE`, which an owner's entry is never carried under (`survey.ts`).
+ */
+export const README = `${IMPORTED}/${MADE.readme}`;
+export const LINKS = `${IMPORTED}/${MADE.links}`;
+export const RENAMED = `${IMPORTED}/${MADE.renamed}`;
+export const REFUSED = `${IMPORTED}/${MADE.refused}`;
+export const IGNORED = `${IMPORTED}/${MADE.ignored}`;
+export const POLICY_ARCHIVE = `${IMPORTED}/${MADE.policy}`;
 
 /** The tier the owner's plan names, by name, or `DEFAULT_TIER`. */
 export const tierName = (owner: Owner): string => owner.plan?.tier ?? DEFAULT_TIER;
@@ -184,16 +189,29 @@ export class Store {
   }
 }
 
-/** A store's kept tables copied into a new SQLite file at `to`: rows verbatim, no index. */
+/**
+ * A store's kept tables copied into a new SQLite file at `to`: rows and definitions verbatim,
+ * no index, and of a shared store the owner's rows alone (`Archived` `owner`). A kept table's
+ * definition may name a table the archive leaves out (`universe_rules` names `universes`),
+ * so the copy does not enforce foreign keys.
+ */
 function tablesCopy(archived: Archived, to: string): void {
-  const db = new DatabaseSync(to);
+  const db = new DatabaseSync(to, { enableForeignKeyConstraints: false });
   try {
     db.prepare("ATTACH DATABASE ? AS src").run(storeUri(archived.source));
+    const owner = archived.owner;
     for (const table of archived.tables) {
       const made = db.prepare("SELECT sql FROM src.sqlite_master WHERE type = 'table' AND name = ?")
         .get(table.table);
       db.exec(String(made!["sql"]));
-      db.exec(`INSERT INTO main.${quoted(table.table)} SELECT * FROM src.${quoted(table.table)}`);
+      const name = quoted(table.table);
+      const copy = `INSERT INTO main.${name} SELECT * FROM src.${name}`;
+      if (owner === null) {
+        db.exec(copy);
+      } else {
+        db.prepare(`${copy} WHERE rowid IN (SELECT value FROM json_each(?))`)
+          .run(JSON.stringify(owner.rows));
+      }
     }
     db.exec("DETACH DATABASE src");
   } finally {

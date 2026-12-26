@@ -83,10 +83,11 @@ import { AUTHORITY, HEX32, HEX64, randomHex } from "../../contract/src/ids";
 import type { RewrapAnswer, SyncOp } from "../../contract/src/owner";
 
 import { chunkedId, chunkPlan, cut, inlineId } from "../../contract/src/content";
-import { sha256Hex } from "../../contract/src/digest";
+import { sha256Hex, sha256Stream } from "../../contract/src/digest";
 import { blobMax, KEY_BYTES, parseBlob } from "../../contract/src/envelope";
+import { LEASE_TTL_S } from "../../contract/src/lease";
 import {
-  BATCH_BYTES, CHUNK_BYTES, DELETE_BATCH, GC_GRACE_S, INLINE_BYTES, INTENT_ID_BYTES, LEASE_TTL_S,
+  BATCH_BYTES, CHUNK_BYTES, DELETE_BATCH, GC_GRACE_S, INLINE_BYTES, INTENT_ID_BYTES,
   MAX_INTENT_CHUNKS, MAX_LIST, MAX_PATH_BYTES, MAX_SYNC_OPS,
 } from "../../contract/src/limits";
 
@@ -99,11 +100,11 @@ import { CLIENT_WRITER, CLIENTS, INDEX_BYTES } from "./manifest";
 import { OWNER, scopeOf } from "./authority";
 import { refuseErasing } from "./erasure";
 import { heldGenerations } from "./restore";
-import { AGENTS_OWNER_ONLY, ownersOnly } from "./paths";
+import { agentsOwnerOnly, ownersOnly } from "./paths";
 import {
   ancestors, isRoot, MAX_NAME_BYTES, nameOf, parentOf, storedPath, unportable, within, WORKSPACE,
 } from "../../contract/src/paths";
-import { printable, utf8Bytes, utf8Decoder } from "../../contract/src/text";
+import { utf8Bytes, utf8Decoder } from "../../contract/src/text";
 import { APPEND_UNITS, EDIT_MAKE_UNITS, EDIT_READ_UNITS, ownerSlots } from "./holds";
 import {
   DEFAULT_IGNORES, LIST_BYTES, ruleLines, SYNC_IGNORE,
@@ -124,7 +125,7 @@ import {
 } from "./file-search";
 import { PAGE_BYTES, windowEnd } from "./bodies";
 import { joined } from "./bytes";
-import { clock, inTime } from "./clock";
+import { clock, Deadline, inTime } from "./clock";
 import { fitted, jsonBytes } from "../../contract/src/encoded";
 import { slotted } from "../../contract/src/slots";
 import { appPage } from "../../contract/src/identity";
@@ -160,8 +161,9 @@ export const WHOLE_BYTES = 4 * CHUNK_BYTES;
  * which the owner's app serves (`doors/src/file-bytes.ts`), or a run's sandbox, whose sync
  * uploads every large file it makes.
  */
-export const UPLOAD_LARGER = "a file past 4 MiB is uploaded: through the owner app's " +
-  "files/upload doors, or made in a run's sandbox, whose sync uploads it";
+export const UPLOAD_LARGER = `a file past ${CHUNK_BYTES / 2 ** 20} MiB is uploaded: ` +
+  "through the owner app's files/upload doors, or made in a run's sandbox, whose sync " +
+  "uploads it";
 /** An upload intent's life: past it, its uncommitted chunks become garbage. */
 export const INTENT_TTL_S = 86_400;
 /**
@@ -181,6 +183,26 @@ export const HOUSEKEEPING_SLACK_S = 3600;
  * would only mark its chunks `deleting` to be tried again `GC_RETRY_S` later.
  */
 export const DELETE_FLOOR_MS = 1000;
+/**
+ * A folder's entries as its state reads them (`Files.stateOf`), in the walk's order, by key:
+ * those it holds itself (`parent = ?`), then those below them (`parent` in `[dir/, dir0)`).
+ */
+export const FOLDER_ENTRIES = Object.freeze([
+  "SELECT parent, name, kind, content_id, mode FROM file_entries WHERE parent = ? " +
+    "ORDER BY name",
+  "SELECT parent, name, kind, content_id, mode FROM file_entries WHERE parent >= ? AND " +
+    "parent < ? ORDER BY parent, name",
+] as const);
+/**
+ * Whether a change after a version, up to the owner's newest, touched anything below a
+ * folder (`Files.stateOf`): the history after the version, by its key (the rowid), the path
+ * matched on each row, never by the path index, which would read every kept version below.
+ * The folder's own row is not asked: its state holds only what is below it, and a rename or
+ * delete of it writes a row for each entry below.
+ */
+export const CHANGED_IN =
+  "SELECT 1 FROM file_history WHERE version > ? AND version <= ? AND +path >= ? AND " +
+  "+path < ? LIMIT 1";
 /**
  * A live path's current version, which retention never lets go: what `keep_versions` keeps
  * while it is off (its range's least, `FILE_SETTINGS`).
@@ -503,6 +525,18 @@ const BOUNDS: readonly Bound[] = Object.freeze([
 
 type Intent = { size: number; chunks: string[]; pending: string[]; writer: string };
 
+/**
+ * One entry of a copy as a stage holds it (`Files.stage`): a directory, a small file's bytes,
+ * or the file an open upload sent, by its intent.
+ */
+export type StagedEntry = { readonly kind: "dir" }
+  | { readonly kind: "file"; readonly mode: number; readonly bytes: Uint8Array }
+  | { readonly kind: "file"; readonly mode: number; readonly intent: string };
+
+/** A staged row as `land` reads it. */
+type StagedRow = { path: string; kind: FileKind; size: number; mode: number;
+                   inline: ArrayBuffer | null; chunks: string; writer: string };
+
 function etag(e: { version: number; kind: string; content_id: string | null; mode: number }):
     string {
   return sha256Hex(`${e.version}:${e.kind}:${e.content_id ?? ""}:${e.mode}`);
@@ -666,6 +700,11 @@ export class Files {
   #pastFigure = false;
   /** What the sync commit in hand says its sync agent counted held back (`heldBackOf`). */
   #heldBack: HeldBack | null = null;
+  /**
+   * Each folder's last state (`stateOf`), the owner's version it stood at and the folder's
+   * entry count, in this instance's memory alone: one a folder read since the object woke.
+   */
+  readonly #states = new Map<string, { seq: number; entries: number; state: string }>();
   /**
    * The housekeeping passes' chunk deletes in flight on this instance (`run`): each one's
    * chunks, from the unit that marks them `deleting`, and its end (their rows removed, or left
@@ -882,6 +921,13 @@ export class Files {
     return found === undefined ? null : shown(found);
   }
 
+  /** `exists` where anything is at `path`: the one refusal of a copy's or a stage's target. */
+  vacant(path: string): void {
+    if (this.#entry(path) !== undefined) {
+      throw new FileFault("exists", `${path} is there already`);
+    }
+  }
+
   #dir(path: string): Entry {
     const found = this.stat(path);
     if (found === null) {
@@ -911,19 +957,21 @@ export class Files {
   }
 
   /**
-   * The workspace's entries in (directory, name) order after the stored path `after` (null
-   * from the start), at most `limit` (a key range of the entries' own key), each file with
-   * its bytes when they are inline; and the next cursor, null at the end.
+   * The entries below the folder `dir`, any depth, in (directory, name) order, so a folder comes
+   * before what it holds, after the stored path `after` (null from the start), at most `limit`
+   * (a key range of the entries' own key), each file with its bytes when they are inline; and
+   * the next cursor, null at the end. Search walks `/workspace`; a published package's read, its
+   * folder (`packages.ts`).
    */
-  scan(after: string | null, limit: number):
+  scan(dir: string, after: string | null, limit: number):
       { entries: (Entry & { inline: Uint8Array | null })[]; next: string | null } {
-    const [parent, name] = after === null ? [WORKSPACE, ""]
+    const [parent, name] = after === null ? [dir, ""]
       : [parentOf(storedPath(after)), nameOf(after)];
     const rows = this.#sql.exec<StoredEntry & { inline: ArrayBuffer | null }>(
       "SELECT e.*, c.inline FROM file_entries e LEFT JOIN file_contents c " +
         "ON c.content_id = e.content_id WHERE (e.parent = ? OR (e.parent >= ? AND " +
         "e.parent < ?)) AND (e.parent, e.name) > (?, ?) ORDER BY e.parent, e.name LIMIT ?",
-      WORKSPACE, `${WORKSPACE}/`, `${WORKSPACE}0`, parent, name, limit + 1).toArray();
+      dir, `${dir}/`, `${dir}0`, parent, name, limit + 1).toArray();
     const page = rows.slice(0, limit);
     return {
       entries: page.map((row) => ({
@@ -1204,6 +1252,44 @@ export class Files {
       cursor: rows.length === most ? rows.at(-1)!.version : space.seq,
       reset: from < space.feed_floor,
     };
+  }
+
+  /**
+   * The state of the folder `dir`: a SHA-256 over each entry below it in the walk's order, its
+   * path relative to `dir`, its kind, content id and mode, and nothing else (no version,
+   * writer or time). It moves only when what the folder holds moves, whatever else the owner
+   * writes, and tells nothing but what the folder holds. The state last read stands while the
+   * history after its version is whole (at or past the feed's floor, as `changes` holds it),
+   * no longer than the folder's entries, and touches nothing below it (`CHANGED_IN`); else
+   * the folder's entries are read again, no bytes (`FOLDER_ENTRIES`). So a call reads at
+   * most twice the folder's size (as many history rows as it has entries, then its entries),
+   * and while nothing below it changes and the owner writes no more times than it has
+   * entries, the owner's writes since the last call, each once. Read before any write of its
+   * unit: a unit undone takes back its versions, never this memory.
+   */
+  stateOf(dir: string): string {
+    const { seq, feed_floor: floor } = this.#space();
+    const last = this.#states.get(dir);
+    if (last !== undefined && last.seq >= floor && seq - last.seq <= last.entries
+        && this.#sql.exec(CHANGED_IN, last.seq, seq, `${dir}/`, `${dir}0`)
+          .toArray().length === 0) {
+      last.seq = seq;
+      return last.state;
+    }
+    const state = sha256Stream();
+    let entries = 0;
+    const [held, below] = FOLDER_ENTRIES;
+    for (const [query, ...range] of [[held, dir], [below, `${dir}/`, `${dir}0`]] as const) {
+      for (const { parent, name, kind, content_id, mode } of
+           this.#sql.exec<StoredEntry>(query, ...range)) {
+        entries += 1;
+        state.update(`${JSON.stringify([`${parent}/${name}`.slice(dir.length + 1), kind,
+                                         content_id, mode])}\n`);
+      }
+    }
+    const read = state.digest("hex");
+    this.#states.set(dir, { seq, entries, state: read });
+    return read;
   }
 
   /**
@@ -1737,7 +1823,8 @@ export class Files {
     }
     if (!Array.isArray(chunks) || chunks.length !== plan.length
         || chunks.some((sha) => typeof sha !== "string" || !HEX64.test(sha))) {
-      throw new Refusal("invalid", "an upload names a 64-hex hash for each 4 MiB of the file");
+      throw new Refusal("invalid", "an upload names a 64-hex hash for each " +
+                        `${CHUNK_BYTES / 2 ** 20} MiB of the file`);
     }
     const wanted = new Map<string, number>();
     (chunks as string[]).forEach((sha256, index) => {
@@ -1849,13 +1936,22 @@ export class Files {
    * else holds become garbage, held by the scope that let them go last.
    */
   #release(intentId: string): void {
-    const sql = this.#sql;
-    const row = sql.exec<{ chunks: string; writer: string }>(
+    const row = this.#sql.exec<{ chunks: string; writer: string }>(
       "DELETE FROM file_intents WHERE intent_id = ? RETURNING chunks, writer", intentId)
       .toArray()[0];
-    for (const sha256 of new Set(hashes(row?.chunks ?? ""))) {
-      this.#chunkRef(row!.writer, sha256, -1);
-      sql.exec("UPDATE file_chunks SET holds = holds - 1 WHERE sha256 = ?", sha256);
+    if (row !== undefined) {
+      this.#letGo(row.chunks, row.writer);
+    }
+  }
+
+  /**
+   * In a unit: what an upload or a staged file held let go, each chunk of `chunks` once: its
+   * writer's scope references, then its hold.
+   */
+  #letGo(chunks: string, writer: string): void {
+    for (const sha256 of new Set(hashes(chunks))) {
+      this.#chunkRef(writer, sha256, -1);
+      this.#sql.exec("UPDATE file_chunks SET holds = holds - 1 WHERE sha256 = ?", sha256);
     }
   }
 
@@ -1908,23 +2004,10 @@ export class Files {
    */
   #fromIntent(intent: Intent): { contentId: string; size: number } {
     const sql = this.#sql;
+    this.#sentAll(intent);
     for (const sha256 of new Set(intent.chunks)) {
-      const row = sql.exec<{ stored: number }>(
-        "SELECT stored FROM file_chunks WHERE sha256 = ?", sha256).toArray()[0];
-      if (row?.stored !== 1) {
-        throw new Refusal("refused",
-                          "a chunk of this commit was never stored; send its bytes first");
-      }
       sql.exec("UPDATE file_chunks SET state = 'live' WHERE sha256 = ? AND state = 'uploading'",
                sha256);
-    }
-    // Each chunk this upload was to send it sent, or its writer's scope holds it now.
-    const own = scopesOf(intent.writer).at(-1)!;
-    const uploading = this.#uploading(own);
-    if (intent.pending.some((sha256) => !this.#possessed(own, sha256, uploading))) {
-      throw new Refusal("refused",
-                        "a chunk of this commit was not sent by its upload; send its bytes " +
-                        "first");
     }
     const contentId = chunkedId(intent.size, intent.chunks);
     if (!this.#known(contentId, intent.size, null, intent.chunks)) {
@@ -1935,6 +2018,28 @@ export class Files {
         contentId, index, sha256));
     }
     return { contentId, size: intent.size };
+  }
+
+  /**
+   * Refused unless an upload sent everything it declared: each chunk stored, and each it was
+   * to send sent, or its writer's scope holds it now.
+   */
+  #sentAll(intent: Intent): void {
+    for (const sha256 of new Set(intent.chunks)) {
+      const row = this.#sql.exec<{ stored: number }>(
+        "SELECT stored FROM file_chunks WHERE sha256 = ?", sha256).toArray()[0];
+      if (row?.stored !== 1) {
+        throw new Refusal("refused",
+                          "a chunk of this commit was never stored; send its bytes first");
+      }
+    }
+    const own = scopesOf(intent.writer).at(-1)!;
+    const uploading = this.#uploading(own);
+    if (intent.pending.some((sha256) => !this.#possessed(own, sha256, uploading))) {
+      throw new Refusal("refused",
+                        "a chunk of this commit was not sent by its upload; send its bytes " +
+                        "first");
+    }
   }
 
   /** Commit an upload as `path`'s next version; the intent ends with it. */
@@ -1968,6 +2073,114 @@ export class Files {
       this.#release(intentId);
       return name(contentId);
     });
+  }
+
+  // -- A STAGE ------------------------------------------------------------------
+
+  /**
+   * In a unit, `entry` staged at `path` under the stage `stage` (a 32-hex id its caller
+   * makes), for `land` to make it a file of the copy (`package-directory-3.md` decision 2): a
+   * directory, a small file's bytes, or the file an upload of `writer`'s sent, every byte it
+   * declared (as its commit refuses otherwise), whose chunks the staged row then holds as the
+   * upload did, the upload ended in the same unit. The row is charged to the file index as an
+   * entry is (`STAGED_BYTES`), so the index's ceiling bounds a stage, and names no content, so
+   * nothing a restore counts; it is never exported. A path staged twice is refused (`invalid`).
+   */
+  stage(stage: string, path: string, writer: string, entry: StagedEntry): void {
+    if (!HEX32.test(stage)) {
+      throw new Error("a stage is named by 32 lowercase hex characters");
+    }
+    const at = storedPath(path);
+    this.#change(writer, (now) => {
+      const sql = this.#sql;
+      if (sql.exec("SELECT 1 FROM file_staged WHERE stage = ? AND path = ?", stage, at)
+            .toArray().length > 0) {
+        throw new Refusal("invalid", `${at} is staged once`);
+      }
+      const row = (kind: FileKind, size: number, mode: number, inline: Uint8Array | null,
+                   chunks: string) => sql.exec(
+        "INSERT INTO file_staged (stage, path, kind, size, mode, inline, chunks, writer) " +
+          "VALUES (?, ?, ?, ?, ?, ?, ?, ?)", stage, at, kind, size, mode,
+        inline === null ? null : buffer(inline), chunks, writer);
+      if (entry.kind === "dir") {
+        row("dir", 0, 0, null, "");
+      } else if ("bytes" in entry) {
+        if (entry.bytes.byteLength > INLINE_BYTES) {
+          throw new Error(`a staged file's bytes are at most ${INLINE_BYTES}: past them, ` +
+                          "its upload's");
+        }
+        row("file", entry.bytes.byteLength, modeOf(entry.mode) ?? 0, entry.bytes, "");
+      } else {
+        const intent = this.#intent(entry.intent, now);
+        if (intent.writer !== writer) {
+          throw new Error("a stage takes its own writer's upload");
+        }
+        this.#sentAll(intent);
+        // The upload's holds and scope references pass to the staged row, unchanged.
+        sql.exec("DELETE FROM file_intents WHERE intent_id = ?", entry.intent);
+        row("file", intent.size, modeOf(entry.mode) ?? 0, null, intent.chunks.join(""));
+      }
+    });
+  }
+
+  /**
+   * The stage `stage` landed at `target`, where nothing is, in one unit: the directory, then
+   * every staged entry below it, a folder before what it holds, each file's content made as an
+   * upload's commit or a small write makes it, written as `writer`'s and held to its quota as
+   * any write; then the stage ends, its holds let go. So a copy lands whole or not at all, and
+   * never over anything (`exists`). A staged entry outside `target`, or missing its folder, is
+   * refused, nothing written.
+   */
+  land(stage: string, target: string, writer: string): Entry {
+    const at = storedPath(target);
+    return this.#change(writer, (now) => {
+      this.vacant(at);
+      const made = this.#mkdir(at, "", false, writer, now);
+      const rows = this.#sql.exec<StagedRow>(
+        "SELECT path, kind, size, mode, inline, chunks, writer FROM file_staged WHERE stage = ? " +
+          "ORDER BY path", stage).toArray();
+      for (const row of rows) {
+        if (row.path === at || !within(row.path, at) || row.writer !== writer) {
+          throw new Error("a stage lands its own writer's entries below its target alone");
+        }
+        if (row.kind === "dir") {
+          this.#mkdir(row.path, "", false, writer, now);
+          continue;
+        }
+        const { contentId } = row.inline !== null
+          ? { contentId: this.#inline(new Uint8Array(row.inline)) }
+          : this.#fromIntent({ size: row.size, chunks: hashes(row.chunks), pending: [], writer });
+        this.#commit(row.path, "", contentId, row.size, row.mode, writer, "write", false, now);
+      }
+      this.#end(stage);
+      return made;
+    });
+  }
+
+  /** The stage `stage` ended unlanded, in a unit; whether it held anything. */
+  unstage(stage: string): { ended: boolean } {
+    return this.#change(null, () => ({ ended: this.#end(stage) > 0 }), true);
+  }
+
+  /**
+   * In the caller's unit: every stage ended, what the object's start does, so a stage an
+   * install of an earlier instance left (none of this instance holds it) holds nothing.
+   */
+  unstageAll(): void {
+    for (const { stage } of this.#sql.exec<{ stage: string }>(
+           "SELECT DISTINCT stage FROM file_staged").toArray()) {
+      this.#end(stage);
+    }
+  }
+
+  /** In a unit: a stage's rows gone, each one's chunks let go; how many it had. */
+  #end(stage: string): number {
+    const rows = this.#sql.exec<{ chunks: string; writer: string }>(
+      "DELETE FROM file_staged WHERE stage = ? RETURNING chunks, writer", stage).toArray();
+    for (const row of rows) {
+      this.#letGo(row.chunks, row.writer);
+    }
+    return rows.length;
   }
 
   /** Make a directory; an existing one is no error unless `expected` says otherwise. */
@@ -2148,9 +2361,7 @@ export class Files {
           throw new Refusal("conflict", `${path} changed as it was copied; copy it again`);
         }
       }
-      if (this.#entry(target) !== undefined) {
-        throw new FileFault("exists", `${target} is there already`);
-      }
+      this.vacant(target);
       const below = this.#below(source).sort((a, b) => pathOf(a) < pathOf(b) ? -1 : 1);
       const paths = below.map((entry) =>
         rebased(target, pathOf(entry).slice(source.length), pastPathBytes));
@@ -2233,14 +2444,15 @@ export class Files {
    * first (a lease is taken only after the runs under a lapsed one were settled), so the
    * leases are never more than the live runs. Its network is marked at `generation`, the
    * egress generation of the network the start that opens it carries (`Launcher.openLease`):
-   * egress opens only while that, or a re-apply's, is the current one (`egress.ts`).
+   * egress opens only while that, or a re-apply's, is the current one (`egress.ts`). Its
+   * `holder` is the object's own name for what holds it (`sandbox`), which no caller gives, so
+   * only its row's CHECK bounds it.
    */
-  leaseAcquire(authority: unknown, holder: unknown, tokens: LeaseTokens,
+  leaseAcquire(authority: unknown, holder: string, tokens: LeaseTokens,
                generation: number): Lease {
     if (typeof authority !== "string" || !AUTHORITY.test(authority)) {
       throw new Refusal("invalid", "a lease's authority is the owner's or one outside client's");
     }
-    printable(holder, 128, "a lease holder");
     const hashes = [tokens.egress, tokens.sync, tokens.runner];
     if (hashes.some((hash) => typeof hash !== "string" || !HEX64.test(hash))
         || new Set(hashes).size !== 3) {
@@ -2544,7 +2756,7 @@ export class Files {
           }
           seen.add(path);
           if (!trees && ownersOnly(path)) {
-            throw new Refusal("refused", AGENTS_OWNER_ONLY);
+            throw new Refusal("refused", agentsOwnerOnly());
           }
           const outcome = this.#syncOp(op, path, epoch, writer, now);
           if (op["op"] !== "remove") {
@@ -2593,7 +2805,8 @@ export class Files {
       const copy = storedPath(`${parentOf(at)}/${conflictName(nameOf(at), epoch, n)}`);
       if (!taken.has(nameOf(copy))) {
         return rebased(copy, rest, () => new Refusal("refused", "the conflict copy's path " +
-          "would pass 4096 bytes; the sandbox keeps this file and reports it each sync"));
+          `would pass ${MAX_PATH_BYTES} bytes; the sandbox keeps this file and reports it ` +
+          "each sync"));
       }
     }
     throw new Refusal("refused", "too many conflict copies of this path in this epoch");
@@ -2616,7 +2829,8 @@ export class Files {
           const bytes = op["inline"];
           if (!(bytes instanceof Uint8Array) || bytes.byteLength > INLINE_BYTES
               || op["intent_id"] !== undefined) {
-            throw new Refusal("invalid", "an inline sync write is at most 4096 bytes");
+            throw new Refusal("invalid",
+                              `an inline sync write is at most ${INLINE_BYTES} bytes`);
           }
           contentId = this.#inline(bytes);
           size = bytes.byteLength;
@@ -2737,7 +2951,7 @@ export class Files {
    * is a unit of the gate of its own, between the calls, never the whole pass. The `files`
    * lane's pass.
    */
-  async run(now: number, until: number): Promise<void> {
+  async run(now: number, until: Deadline): Promise<void> {
     const sql = this.#sql;
     await this.#write(() => this.#change(null, () => {
       this.#reretain();
@@ -2752,7 +2966,7 @@ export class Files {
         this.#prune(now);
       }
     }));
-    if ((until - clock()) * 1000 < DELETE_FLOOR_MS) {
+    if (until.leftMs() < DELETE_FLOOR_MS) {
       return;  // too little of this pass left: the chunks stay due for a later one
     }
     const landing = Promise.withResolvers<void>();
@@ -2770,7 +2984,7 @@ export class Files {
    * The housekeeping pass's chunk delete: the due chunks marked `deleting`, each added to
    * `marked` in the unit that marks it, deleted from `FILES`, and their rows removed.
    */
-  async #deleteDue(now: number, until: number, marked: Set<string>): Promise<void> {
+  async #deleteDue(now: number, until: Deadline, marked: Set<string>): Promise<void> {
     const sql = this.#sql;
     // Read and marked in one unit: a chunk read due outside it could be held again (an
     // upload's begin) before the mark, and its bytes then deleted under a live file.
@@ -2813,7 +3027,7 @@ export class Files {
       // Bounded by the pass's budget: a late delete is tried again, as a failed one is.
       const { ns, key } = await this.space();
       if (await inTime(this.#store.deleteChunks(ns, key, due),
-                       (until - clock()) * 1000) === "late") {
+                       until.leftMs()) === "late") {
         throw new Error("the chunk delete ran past its pass");
       }
     } catch {
@@ -2837,14 +3051,18 @@ export class Files {
   }
 
   /**
-   * In a unit, once a restore has loaded the rows (`restore.ts`): the version allocator past
-   * every version they name, so none is given again, and the change feed's floor there, so
-   * every reader's cursor is behind it and reads again whole.
+   * After restore, reserve every version in the loaded rows and make readers below the
+   * resulting floor rescan. The allocator rejects even an update to its current value.
+   * Open uploads and stages are not exported. Release their chunk holds so
+   * file_chunks_released can collect any chunk no restored content references.
    */
   restored(): void {
-    this.#sql.exec("UPDATE file_space SET seq = max(seq, coalesce((SELECT max(version) FROM " +
-                     "file_entries), 0), coalesce((SELECT max(version) FROM file_history), 0))");
+    this.#sql.exec("UPDATE file_space SET seq = latest FROM (SELECT max(" +
+                   "coalesce((SELECT max(version) FROM file_entries), 0), " +
+                   "coalesce((SELECT max(version) FROM file_history), 0)) AS latest) " +
+                   "WHERE latest > seq");
     this.#sql.exec("UPDATE file_space SET feed_floor = max(feed_floor, seq)");
+    this.#sql.exec("UPDATE file_chunks SET holds = 0 WHERE holds > 0");
   }
 
   /** The owner's namespace, or null when nothing was ever stored. A read. */
@@ -3330,13 +3548,13 @@ export function ownersTree(o: FilesDoorNeeds, binding: Binding, account: Account
   if (account.run !== null) {
     const stamp = account.run.stamp;
     if (stamp !== null && !o.grants.full(stamp.client)) {
-      throw new Refusal("refused", AGENTS_OWNER_ONLY);
+      throw new Refusal("refused", agentsOwnerOnly());
     }
     return;
   }
   if (account.origin !== null) {
     if (account.grant?.mode !== "full") {
-      throw new Refusal("refused", AGENTS_OWNER_ONLY);
+      throw new Refusal("refused", agentsOwnerOnly());
     }
     return;
   }
@@ -3364,7 +3582,7 @@ function searched(o: FilesDoorNeeds, { r }: Call):
     throw new Refusal("invalid", "a query has at least one word");
   }
   const cursor = r["cursor"] === undefined ? null : storedPath(cursorPath(r["cursor"]));
-  const scanned = o.files.scan(cursor, SEARCH_SCAN);
+  const scanned = o.files.scan(WORKSPACE, cursor, SEARCH_SCAN);
   const page = searchPage(scanned.entries, scanned.next !== null, terms, fileUrl);
   const answer = page.resume === null ? { results: [...page.results], next_cursor: null }
     : { results: [...page.results], next_cursor: pathCursor(page.resume),
@@ -3643,7 +3861,8 @@ export const filesDoors = Object.freeze({
       }
       const added = new TextEncoder().encode(content);
       if (added.byteLength > CHUNK_BYTES) {
-        throw new Refusal("invalid", "appended text is at most 4 MiB at once");
+        throw new Refusal("invalid",
+                          `appended text is at most ${CHUNK_BYTES / 2 ** 20} MiB at once`);
       }
       return { account, path: storedPath(r["path"]), added };
     });
@@ -3731,8 +3950,8 @@ export const filesDoors = Object.freeze({
       const given = r["content"];
       const content = typeof given === "string" ? new TextEncoder().encode(given) : given;
       if (!(content instanceof Uint8Array) || content.byteLength > CHUNK_BYTES) {
-        throw new Refusal("invalid", `a written file is bytes or text, at most 4 MiB; ${
-          UPLOAD_LARGER}`);
+        throw new Refusal("invalid", "a written file is bytes or text, at most " +
+                          `${CHUNK_BYTES / 2 ** 20} MiB; ${UPLOAD_LARGER}`);
       }
       return { account, r, content };
     });
@@ -3987,9 +4206,10 @@ export const filesDoors = Object.freeze({
       const first = r["first"];
       const many = r["count"];
       if (typeof first !== "number" || typeof many !== "number" || !Number.isSafeInteger(first)
-          || !Number.isSafeInteger(many) || first < 0 || many < 1 || many > 2
+          || !Number.isSafeInteger(many) || first < 0 || many < 1 || many > GET_READS
           || first + many > chunks.length) {
-        throw new Refusal("invalid", "first and count name 1 or 2 of the version's chunks");
+        throw new Refusal("invalid",
+          `first and count name 1 to ${GET_READS} of the version's chunks`);
       }
       return chunks.slice(first, first + many).map(({ sha256 }) => ({ sha256 }));
     });

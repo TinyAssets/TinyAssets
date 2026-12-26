@@ -207,13 +207,25 @@ export interface OwnerDoors extends Rpc.DurableObjectBranded {
     Promise<DoorAnswer<"fileRestore">>;
   /**
    * Copy a package as a new agent: its folder, whole, to /workspace/agents/<agent>, then change the
-   * copy as files. A package is an agent's folder (agent.json, AGENTS.md, SOUL.md, skills,
-   * mcp.json, hooks.json) with a manifest.json of its description; the owner's main is one. Nothing
-   * is written when an agent of that name exists (exists) or a file of the package does not read
-   * (naming it).
+   * copy as files. With owner, the package is one another owner publishes (package_list), copied
+   * whole as their files stand when it is read. A package is an agent's folder (agent.json,
+   * AGENTS.md, SOUL.md, skills, mcp.json, hooks.json) with a manifest.json of its description; the
+   * owner's main is one. Nothing is written when an agent of that name exists (exists) or a file of
+   * the package does not read (naming it).
    */
   packageCopy(binding: Binding, request: DoorRequest<"packageCopy">):
     Promise<DoorAnswer<"packageCopy">>;
+  /**
+   * List the packages another TinyAssets owner publishes: each by its folder's name and its
+   * manifest's description, and each folder they name that is no package, with why. An owner
+   * publishes a package by naming its folder of /workspace/agents in /workspace/published.json, as
+   * {"packages": ["<folder>"]}.
+   */
+  packageList(binding: Binding, request: DoorRequest<"packageList">):
+    Promise<DoorAnswer<"packageList">>;
+  publishedPackages(binding: Binding): Promise<DoorAnswer<"publishedPackages">>;
+  publishedFiles(binding: Binding, request: DoorRequest<"publishedFiles">):
+    Promise<DoorAnswer<"publishedFiles">>;
   /**
    * Send a message to one of the owner's agents: a run of its engine in a new conversation, or in
    * one of yours by conversation_id. A retry with the same client_send_id is the same run. Waits up
@@ -296,6 +308,8 @@ export interface OwnerDoors extends Rpc.DurableObjectBranded {
   devicePairAnswer(binding: Binding, request: DoorRequest<"devicePairAnswer">):
     Promise<DoorAnswer<"devicePairAnswer">>;
   devicePairClaim(...request: DoorLoose<"devicePairClaim">): Promise<DoorAnswer<"devicePairClaim">>;
+  devicePairCancel(...request: DoorLoose<"devicePairCancel">):
+    Promise<DoorAnswer<"devicePairCancel">>;
   deviceRevoke(binding: Binding, request: DoorRequest<"deviceRevoke">):
     Promise<DoorAnswer<"deviceRevoke">>;
   deviceReport(binding: Binding, request: DoorRequest<"deviceReport">):
@@ -306,6 +320,9 @@ export interface OwnerDoors extends Rpc.DurableObjectBranded {
     Promise<DoorAnswer<"erasureBegin">>;
   erasureOutside(binding: Binding): Promise<DoorAnswer<"erasureOutside">>;
   erasureOutsideDone(binding: Binding): Promise<DoorAnswer<"erasureOutsideDone">>;
+  outboxRead(binding: Binding): Promise<DoorAnswer<"outboxRead">>;
+  outboxAnswer(binding: Binding, ...request: DoorLoose<"outboxAnswer">):
+    Promise<DoorAnswer<"outboxAnswer">>;
   inboundList(binding: Binding): Promise<DoorAnswer<"inboundList">>;
   inboundCreate(binding: Binding, ...request: DoorLoose<"inboundCreate">):
     Promise<DoorAnswer<"inboundCreate">>;
@@ -447,12 +464,12 @@ export interface OwnerDoors extends Rpc.DurableObjectBranded {
 
 /** The doors whose rows leave their parameters to their modules. */
 type Loose =
-    "sandboxBilled" | "sandboxDays" | "exportEnd" | "devicePairClaim" | "inboundCreate"
-      | "inboundSet" | "inboundRevoke" | "connectionPrepare" | "connectionCommit"
-      | "connectionRevoke" | "flowFinish" | "admissionSet" | "wakeEvents" | "signinEvents"
-      | "tierSet" | "egressOpen" | "egressReserve" | "egressBeat" | "egressSettle";
+    "sandboxBilled" | "sandboxDays" | "exportEnd" | "devicePairClaim" | "devicePairCancel"
+      | "outboxAnswer" | "inboundCreate" | "inboundSet" | "inboundRevoke" | "connectionPrepare"
+      | "connectionCommit" | "connectionRevoke" | "flowFinish" | "admissionSet" | "wakeEvents"
+      | "signinEvents" | "tierSet" | "egressOpen" | "egressReserve" | "egressBeat" | "egressSettle";
 /** The doors the doors call no more, which the object still takes, its types with it. */
-type Dropped = "grantForgetRevoked";
+type Dropped = never;
 /** What `DoorTypes` may say of a door, by its row. */
 type Parts<D> = (D extends keyof DoorAnswers ? "answer" : never)
   | (D extends keyof DoorRequests ? "values" | "handed"

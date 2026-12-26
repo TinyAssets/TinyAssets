@@ -72,6 +72,13 @@ export interface Page {
 const URGENT = Object.freeze({ priority: "2", retry: "60", expire: "3600" });
 /** High priority: past quiet hours, once. */
 const HIGH = Object.freeze({ priority: "1" });
+/**
+ * Pushover's lengths, in characters: "Messages are currently limited to 1024 UTF-8 characters
+ * (up to 4 bytes each), with a title of up to 250 characters" (https://pushover.net/api, read
+ * 2026-12-19).
+ */
+const PUSHOVER_TITLE_MAX = 250;
+const PUSHOVER_MESSAGE_MAX = 1024;
 
 /**
  * A page as the pages queue carries it (`contract/services.json` `PAGES`, which the doors send
@@ -95,7 +102,7 @@ export function pageOf(body: unknown): Page {
 /** The page as Pushover's form takes it, its title and message cut to Pushover's lengths. */
 export function pageForm(keys: PagerKeys, page: Page): RequestInit {
   return { method: "POST", body: new URLSearchParams({
-    token: keys.token, user: keys.user, title: page.title.slice(0, 250),
-    message: page.message.slice(0, 1024), ...(page.urgent ? URGENT : HIGH),
+    token: keys.token, user: keys.user, title: page.title.slice(0, PUSHOVER_TITLE_MAX),
+    message: page.message.slice(0, PUSHOVER_MESSAGE_MAX), ...(page.urgent ? URGENT : HIGH),
     ...(page.url === undefined ? {} : { url: page.url }) }) };
 }

@@ -131,15 +131,20 @@ Each mutation was applied with `sed`, run against its tests, and restored with `
 
 ## Owed
 
-- [ ] A device's scratch cleared when its disk is low, by the sandbox's rule: `pruneScratch`,
+- [x] A device's scratch cleared when its disk is low, by the sandbox's rule: `pruneScratch`,
   its index and `scratchCleared` moved into the core, run by the device before each run (least
   recently used first, never a live run's agent, `DeviceRunner#runs`), the owner and agent told
   as `ta.scratch_cleared`; pruning takes the place's `Layout` and names each agent's folder by
   `scratchOf`, never `join(scratch, agent)`; then the `scratch` skill says it is told at both
-  places (`untangle/device-scratch-clear`).
-- [ ] `homeDirs` makes the home's `tmp` by `homeTmp`, so the folder's path is written once,
+  places (`untangle/device-scratch-clear`). Done: `core/scratch.ts`, `scratchCleared` folded
+  into `pruneScratch`, the event naming its place (`device-scratch-clear.md`), its CI-held
+  low-disk device test done in `untangle/device-scratch-disk` (`scratch-disk.test.ts`).
+- [x] ~~`homeDirs` makes the home's `tmp` by `homeTmp`, so the folder's path is written once,
   landing with the image build it needs: a new recipe, the build and the pin
-  (`untangle/home-tmp-image`).
+  (`untangle/home-tmp-image`).~~ `homeDirs` makes it by `homeTmp`, and `engineEnv` tells it
+  to every engine's own command at both places; the new recipe landed with it
+  (`home-tmp-image.md`). The build runs on `main` alone, so the build and the pin are owed
+  there (`land/template-pin-home-tmp`).
 
 ## Sources (read 2026-12-13)
 

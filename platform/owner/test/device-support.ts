@@ -59,28 +59,38 @@ export async function helper(): Promise<Helper> {
   };
 }
 
+/** The hash of a device key's secret as a claim names it: the object keeps none of it. */
+export const SECRET_HASH = sha256Hex("a device key's secret");
+
+/**
+ * `held`'s claim of the pairing of code hash `code`: the hash of its key's secret, and its
+ * proof over both (`claimMessage`).
+ */
+export async function claimOf(held: Helper, code: string, secretHash = SECRET_HASH):
+    Promise<{ secret_hash: string; proof: string }> {
+  return { secret_hash: secretHash, proof: await held.sign(claimMessage(code, secretHash)) };
+}
+
 /** Each device's helper, by its id: the key its reports are signed with (`report`). */
 const helpers = new Map<string, Helper>();
 
 /**
- * A device paired in the object: asked, approved in the owner's session, claimed. By its own
- * helper, unless `app`: its key in the pairing, its proof at the claim, its reports signed.
- * Its id is `key`, a new one unless given.
+ * A device paired in the object: asked, approved in the owner's session, claimed with its
+ * key's proof. By its own helper, unless `app` (then by a key the app made for it): the
+ * helper's key in the pairing, its reports signed. Its id is `key`, a new one unless given.
  */
 export async function paired(r: Gated, name = "Desk", app = false,
                              key = randomHex(8)): Promise<string> {
-  const held = app ? null : await helper();
+  const held = await helper();
   const asked = await r.stub.devicePair(r.bind(), {
-    name, os: "linux", ...held === null ? {} : { helper_key: held.key } });
+    name, os: "linux", key: held.key, ...app ? {} : { helper: true } });
   const code = verifyToken(env.ROUTING_KEYRING, "pair", asked.device_code)!.hash;
   await r.stub.devicePairAnswer(r.bind({ session: (await r.stub.sessionOpen(
     r.bind({ authenticated_at: signedIn() }))).session }),
                                 { user_code: asked.user_code, approve: true });
-  expect(await r.stub.devicePairClaim({
-    code, key_id: key,
-    ...held === null ? {} : { proof: await held.sign(claimMessage(code)) },
-  })).toMatchObject({ state: "paired", device_id: key });
-  if (held !== null) {
+  expect(await r.stub.devicePairClaim({ code, key_id: key, ...await claimOf(held, code) }))
+    .toMatchObject({ state: "paired", device_id: key });
+  if (!app) {
     helpers.set(key, held);
   }
   return key;

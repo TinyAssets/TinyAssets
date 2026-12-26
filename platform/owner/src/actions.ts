@@ -55,7 +55,9 @@
  * Every change runs in one `transactionSync`; a refusal is thrown once what it receipts is
  * written, in the caller's unit, so the card and its receipt stand.
  */
-import { actNamed, COMMAND_KIND, type HookKind, toolPatterns } from "../../contract/src/acts";
+import {
+  actNamed, COMMAND_KIND, hookAlternative, type HookKind, matchesTool, toolPatterns,
+} from "../../contract/src/acts";
 import type { Origin } from "../../contract/src/binding";
 import { canonical } from "../../contract/src/canonical";
 import { actDoors } from "../../contract/src/doors";
@@ -211,7 +213,10 @@ export function ruleNotes(document: PolicyDocument): RuleNote[] {
  * (`main_agent`), nor at an engine with no such layer; at an engine whose CLI runs it where the
  * agent can change what it does (`alterable`, Codex's login shell) it runs all the same, but is
  * not held; and, mid-run, a dispatcher that cannot start lets the call through where the engine
- * `fails` open (`<engine>.fails_open`). Every engine is named, as for a rule.
+ * `fails` open (`<engine>.fails_open`). A hook that runs on, its own `timeout_s` none, is held
+ * on every engine: the dispatcher stops it and holds the call before its engine's cut
+ * (`definition.hooks.cut_s`), which Codex and Gemini CLI would let through. Every engine is
+ * named, as for a rule.
  */
 export function hookNote(): RuleNote {
   const holds: string[] = [];
@@ -353,14 +358,14 @@ export class Actions {
   }
 
   /**
-   * The patterns of the CLI's tool names `hook` matches for the owner's rules, every act a
-   * rule names: none when no rule is on an act its hook sees.
+   * The alternatives of the matcher of `hook` for the owner's rules (`hookAlternative`),
+   * every act a rule names: none when no rule is on an act its hook sees.
    */
   hookTools(hook: Hook): { tools: string[]; generation: number } {
     const { document, generation } = this.#policy();
     const acts = new Set((document.actions ?? []).map((rule) => rule.act));
-    return { tools: [...new Set([...acts].flatMap((act) => actTools(document, act, hook)))].sort(),
-             generation };
+    return { tools: [...new Set([...acts].flatMap((act) => actTools(document, act, hook))
+      .map(hookAlternative))].sort(), generation };
   }
 
   /**
@@ -370,8 +375,8 @@ export class Actions {
    */
   decideTool(actor: Actor, hook: Hook, tool: string, input: unknown, now: number): void {
     const { document } = this.#policy();
-    this.#decideAs(document, (act) => actTools(document, act, hook).some((pattern) =>
-      new RegExp(`^(?:${pattern})$`).test(tool)), actor, { door: tool, request: input }, now);
+    this.#decideAs(document, (act) => matchesTool(actTools(document, act, hook), tool), actor,
+                   { door: tool, request: input }, now);
   }
 
   /**

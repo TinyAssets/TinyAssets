@@ -32,19 +32,23 @@ import type { HookKind } from "../../contract/src/acts";
 import { handedRun, handOffId, randomHex } from "../../contract/src/ids";
 import { sha256Hex } from "../../contract/src/digest";
 import { utf8Bytes, utf8Decoder } from "../../contract/src/text";
-import { LEASE_LIVED, mintToken, sealRoute } from "../../contract/src/routing-mac";
+import { ROW_LIVED, mintToken, sealRoute } from "../../contract/src/routing-mac";
 import {
   type Egressible, runUrls, sandboxEnv, withEgressToken,
 } from "../../contract/src/egress";
 import type { PlacesPolicy, PolicyDocument } from "../../contract/src/policy-document";
-import { LEASE_TTL_S, PLACE_BYTES } from "../../contract/src/limits";
+import { LEASE_TTL_S } from "../../contract/src/lease";
+import { PLACE_BYTES } from "../../contract/src/limits";
 import { slotted } from "../../contract/src/slots";
 import { Refusal, refusalOf } from "../../contract/src/refusal";
-import { modelApi } from "../../contract/src/egress-scope";
-import { bundledSources } from "../../sources/src/catalog";
+import { DECLARED_PROVIDER, modelApi } from "../../contract/src/egress-scope";
+import type { ModelRecord } from "../../contract/src/model-record";
+import {
+  bundledSources, ownerRecordBytes, ownerRecordFits, withOwnerRecords,
+} from "../../sources/src/catalog";
 import { type Ranking, rankingOf, shippedRanking } from "../../sources/src/ranking";
 import { runEnv } from "../../sources/src/run-env";
-import { SourceRecordError } from "../../sources/src/schema";
+import { type SourceRecord, SourceRecordError, type Sources } from "../../sources/src/schema";
 
 import {
   AGENT_FILES, AGENT_UNDEFINED, type AgentFile, agentFile, type AgentHooks, agentHooks,
@@ -60,8 +64,8 @@ import type { OwnerEnv } from "./env";
 import { type Files, type Lease, type SandboxLease } from "./files";
 import { type Delivery, type Ledger, type MailAuthority, mailInput } from "./ledger";
 import { nativeId, type Origin } from "../../contract/src/binding";
-import { RANKING } from "../../contract/src/paths";
-import { clock, inTime } from "./clock";
+import { RANKING, sourceFile } from "../../contract/src/paths";
+import { clock, Deadline, inTime } from "./clock";
 import { agentServers, connectorsOf, networkDocument, throughConnectors } from "./network";
 import { type Notices, SAID_BESIDE, WAITING_ON_HOME } from "./notices";
 import type { Relay } from "./relay";
@@ -81,7 +85,6 @@ import { type Held, LANE_CALL_MS } from "./schedule";
 import type { Starter } from "./starter";
 import type { Signins } from "./signins";
 import type { TierName, Tiers } from "../../contract/src/control";
-import type { RunLimit } from "../../contract/src/owner";
 import {
   type CredentialKind, type NetworkPlan, type RunConfig, SANDBOX_WAITING, type SandboxStart,
   SIGNIN_REQUIRED,
@@ -116,12 +119,14 @@ export const NETWORK_UNCONFIRMED = "network_unconfirmed";
 
 /**
  * What a run is admitted on (`readAgent`): its `agent.json` at its etag, its servers and its
- * hooks.
+ * hooks, and the records its keys run by: the platform's, and the owner's own of each declared
+ * endpoint connected.
  */
 export interface AgentRead {
   readonly file: AgentFile;
   readonly etag: string;
   readonly ranking: Ranking;
+  readonly sources: Sources;
   readonly mcp: AgentMcp;
   readonly hooks: AgentHooks;
 }
@@ -159,6 +164,12 @@ export interface SandboxRun {
  */
 type RunStart = Omit<SandboxStart, "tokens" | "network" | "hosts" | "route">;
 
+/** Only the start goes to the sandbox. A wait keeps mail by reference (ADR-035). */
+interface PendingStart {
+  readonly start: SandboxStart;
+  readonly waitingInput: string;
+}
+
 /** A run as the owner's rules decide its calls (`actions.ts`): its id, agent and conversation. */
 interface DecidedRun {
   readonly id: string;
@@ -194,7 +205,7 @@ export interface LauncherNeeds extends Pick<DoorUnits, "door" | "sync">,
     usable(): readonly Usable[];
     egressible(): readonly Egressible[];
   };
-  readonly egress: Pick<Egress, "end" | "limitOf" | "spent">;
+  readonly egress: Pick<Egress, "end" | "spent">;
   readonly files: Pick<Files, "held" | "leaseAcquire" | "leaseRelease" | "leaseRenew"
     | "leasesLapsed" | "liveLeases" | "networkAnswered" | "networkSent" | "nextEpoch"
     | "openFile" | "range" | "sandboxLease" | "stat" | "syncReported">;
@@ -207,7 +218,8 @@ export interface LauncherNeeds extends Pick<DoorUnits, "door" | "sync">,
   readonly ledger: Pick<Ledger, "agent" | "agents" | "answer" | "callbacks" | "handoffRead"
     | "hold" | "mailDue" | "mailFor" | "misses" | "nextMail" | "post" | "postedAs" | "release"
     | "roomOf" | "settled" | "taken" | "undeliverable" | "withdraw">;
-  readonly notices: Pick<Notices, "add" | "once" | "outdated" | "refused" | "saidGone" | "state">;
+  readonly notices: Pick<Notices, "add" | "once" | "outdated" | "refused" | "state"
+                                | "limitNotice">;
   readonly policy: {
     egressGeneration(): number;
     models(): SpendCaps;
@@ -223,7 +235,7 @@ export interface LauncherNeeds extends Pick<DoorUnits, "door" | "sync">,
 }
 
 /** A run's ask as its caller makes it: what its agent's read adds is left out. */
-type Asked = Omit<Ask, "file" | "ranking" | "connectors" | "hooked">;
+type Asked = Omit<Ask, "file" | "ranking" | "sources" | "connectors" | "hooked">;
 
 export class Launcher implements RunHost {
   readonly #o: LauncherNeeds;
@@ -369,16 +381,8 @@ export class Launcher implements RunHost {
     this.#o.notices.state(type, subject, detail, clock());
   }
 
-  noticeOutdated(type: string, subject: string, current: string): void {
-    this.#o.notices.outdated(type, subject, current);
-  }
-
-  noticeSaidGone(type: string, subject: string, words: string): void {
-    this.#o.notices.saidGone(type, subject, words);
-  }
-
-  limitOf(run: string): RunLimit | null {
-    return this.#o.egress.limitOf(run);
+  noticeVendorLimit(subject: string, detail: string | null, said: string | null): void {
+    this.#o.notices.limitNotice(subject, detail, said, clock());
   }
 
   devices(now: number): readonly DevicePlace[] {
@@ -476,7 +480,7 @@ export class Launcher implements RunHost {
    * over, its lease given back with it, so no lease of a revoked client's sandbox lives on.
    */
   clientRevoked(client: string): void {
-    this.runs.clientRevoked(client);
+    this.runs.clientRevoked(client, clock());
     const signins = this.#o.signins.list().filter((one) => one.authority === client);
     for (const row of signins) {
       this.#o.signins.end(row.id);
@@ -511,7 +515,8 @@ export class Launcher implements RunHost {
   /**
    * What a run of `agent` is admitted on: its `agent.json`, read whole, the etag it was read
    * at, the ranking its `auto` ranks by (the owner's own file, `RANKING`, whole, else the
-   * platform's), its `mcp.json` (none, no servers) and its `hooks.json` (none, no hooks). An
+   * platform's), its `mcp.json` (none, no servers), its `hooks.json` (none, no hooks) and the
+   * owner's own record of each declared endpoint an active key connects (`#ownRecords`). An
    * owner's file that is no ranking
    * refuses the run (`invalid`), never a silent fall back to the platform's; a definition
    * file that does not fit refuses it too (`agent_file_invalid`), never half-read. A door's
@@ -539,10 +544,44 @@ export class Launcher implements RunHost {
     const hooks = await wholeFile(this.#o, agentPath(agent, AGENT_FILES.hooks), hold);
     return { file: agentFile(definitionText(agentPath(agent, AGENT_FILES.agent), read.bytes)),
              etag: read.etag, ranking: await this.#ranking(hold),
+             sources: withOwnerRecords(await this.#ownRecords(hold)),
              mcp: servers === null ? { servers: {} }
                : agentMcp(definitionText(agentPath(agent, AGENT_FILES.mcp), servers.bytes)),
              hooks: agentHooks(hooks === null ? '{"hooks": {}}'
                : definitionText(agentPath(agent, AGENT_FILES.hooks), hooks.bytes)) };
+  }
+
+  /**
+   * The owner's own record (`sourceFile`, the record check `ownerRecordFits` and
+   * `ownerRecordBytes`, as the key door reads it) of each declared endpoint an active key
+   * connects, by source: the engines its key runs on are the file's as it now stands
+   * (Direction 3). A file not there is no record, so its key runs on no engine; one that does
+   * not fit is its refusal (`invalid`, the check's words), which refuses only a run its pick
+   * would place on that key (`Sources.refused`), never one a plan or another key takes.
+   */
+  async #ownRecords(hold: PoolHold): Promise<Map<string, SourceRecord | Refusal>> {
+    const own = new Map<string, SourceRecord | Refusal>();
+    for (const { source, provider } of this.#o.connections.usable()) {
+      if (provider !== DECLARED_PROVIDER || own.has(source)) {
+        continue;
+      }
+      try {
+        const read = await wholeFile(this.#o, sourceFile(source), hold);
+        if (read !== null) {
+          ownerRecordFits(source, read.bytes.length);
+          own.set(source, ownerRecordBytes(source, read.bytes));
+        }
+      } catch (error) {
+        if (error instanceof SourceRecordError) {
+          own.set(source, new Refusal("invalid", error.message));
+        } else if (refusalOf(error)?.transient === false) {
+          own.set(source, refusalOf(error)!);
+        } else {
+          throw error;
+        }
+      }
+    }
+    return own;
   }
 
   async #ranking(hold: PoolHold): Promise<Ranking> {
@@ -627,22 +666,23 @@ export class Launcher implements RunHost {
     return read === null ? NO_CHOICES : this.#o.door(() => {
       const ask = this.runs.waitingAsk(run);
       return ask === null ? NO_CHOICES : this.runs.choices(run, {
-        ...ask, file: read.file, ranking: read.ranking, hooked: carriesHooks(read.hooks),
+        ...ask, file: read.file, ranking: read.ranking, sources: read.sources,
+        hooked: carriesHooks(read.hooks),
       }, clock());
     });
   }
 
   /** `launch`, or a waiting run's turn (`turn`) taken at the owner's word (`move`). */
   async #launched(read: AgentRead, ask: () => Asked, turn: Turn | null): Promise<string> {
-    const start = await this.#admit(read, ask, turn, () => {});
-    if (typeof start === "string") {
+    const pending = await this.#admit(read, ask, turn, () => {});
+    if (typeof pending === "string") {
       // A run written waiting for a sandbox is the lane's from now: its next look is a lease's
       // lapse, which no other door may ring.
       await this.#o.sync();
-      return start;
+      return pending;
     }
-    await this.#start(start);
-    return start.run;
+    await this.#start(pending);
+    return pending.start.run;
   }
 
   /**
@@ -657,11 +697,11 @@ export class Launcher implements RunHost {
    */
   async #laneLaunch(read: AgentRead, ask: () => Asked,
                     turn: Turn | null, taken: (run: string) => void): Promise<void> {
-    const start = await this.#admit(read, ask, turn, taken);
-    if (typeof start === "string") {
+    const pending = await this.#admit(read, ask, turn, taken);
+    if (typeof pending === "string") {
       return;
     }
-    const started = this.#start(start);
+    const started = this.#start(pending);
     if (await inTime(started, LANE_CALL_MS) === "late") {
       started.catch((error: unknown) =>
         console.error("a run's start failed after the lane's pass went on", error));
@@ -675,18 +715,19 @@ export class Launcher implements RunHost {
    */
   async #admit(read: AgentRead, ask: () => Asked,
                turn: Turn | null, taken: (run: string) => void):
-      Promise<string | SandboxStart> {
+      Promise<string | PendingStart> {
     const admission = await this.#o.door(() => {
       const made = ask();
       if (this.#o.files.stat(agentPath(made.agent, AGENT_FILES.agent))?.etag !== read.etag) {
         throw new Refusal("agent_changed", AGENT_CHANGED);
       }
-      const { file, ranking } = read;
+      const { file, ranking, sources } = read;
       // The servers under the policy the run's network is made by, in this same unit, each
       // one an owner's connector is sealed for bound to it, reached through the egress door.
       const kept = agentServers(read.mcp, this.#o.policy.read().document.egress);
       const bound = connectorsOf(kept.servers, this.#o.connections.egressible());
-      const admitted = this.runs.admit({ ...made, file, ranking, hooked: carriesHooks(read.hooks),
+      const admitted = this.runs.admit({ ...made, file, ranking, sources,
+                                         hooked: carriesHooks(read.hooks),
                                          connectors: [...new Set(Object.values(bound))] },
                                        clock(), (chosen) =>
         this.#runConfig({ run: chosen.run, secret: chosen.secret,
@@ -731,16 +772,17 @@ export class Launcher implements RunHost {
         }
         return admitted.run;
       }
-      return { start, tokens: admitted.tokens, network: admitted.network };
+      return { start, tokens: admitted.tokens, network: admitted.network,
+               waitingInput: made.mail === null ? admitted.prompt : "" };
     });
     if (typeof admission === "string") {
       return admission;
     }
-    const { start, tokens, network } = admission;
-    return {
-      ...start, tokens, network, hosts: vendorHosts(start.engine, start.credential),
-      route: await sealRoute(this.#o.env.ROUTING_KEYRING, { owner: this.#o.owner(),
-                                                            authority: start.authority }) };
+    const { start, tokens, network, waitingInput } = admission;
+    const route = await sealRoute(this.#o.env.ROUTING_KEYRING,
+                                  { owner: this.#o.owner(), authority: start.authority });
+    return { waitingInput, start: { ...start, tokens, network, route,
+                                    hosts: vendorHosts(start.engine, start.credential) } };
   }
 
   /**
@@ -758,7 +800,7 @@ export class Launcher implements RunHost {
    * (cancelled while its start was out, or settled lost while it was late), which then
    * settles from its runner's end, or is refused at its first post.
    */
-  async #start(start: SandboxStart): Promise<void> {
+  async #start({ start, waitingInput }: PendingStart): Promise<void> {
     const { run } = start;
     const stands = () => this.runs.grant(run) !== null;
     const answer = await startOutcome("a run", () => this.#o.sandbox.start(start),
@@ -774,7 +816,7 @@ export class Launcher implements RunHost {
         // the lane starts it again when the platform's line rings the owner (`sandboxRung`).
         // The founder's alert reads E2B's own count (owed: `sandbox-probe.md`); this line is
         // the Worker log's record of it.
-        if (this.runs.waitForSandbox(run, start.prompt)) {
+        if (this.runs.waitForSandbox(run, waitingInput)) {
           console.warn(`${SANDBOX_WAITING}: a run waits for a sandbox to free`);
         }
       } else {
@@ -979,7 +1021,8 @@ export class Launcher implements RunHost {
   }
 
   /**
-   * The `runs` lane's pass: runs whose runner was lost settled `unknown`; then each waiting
+   * The `runs` lane's pass: runs whose runner was lost settled `unknown`, and the vendors'
+   * limits whose reset passed ended (`resetsPassed`, ringing a run they held); then each waiting
    * run whose turn came started, oldest first, through the same admission as a door's (one
    * its turn refuses settles `failed`, its refusal its error); then each mail to one of the
    * owner's agents that no run took, oldest first, starting that agent's run (`#deliver`);
@@ -995,7 +1038,7 @@ export class Launcher implements RunHost {
    * it was (the run waits on, the mail is delivered again, the schedule stays due), where
    * `schedule.ts` reads a throw as a bug. Anything else thrown is one.
    */
-  async run(_now: number, until: number): Promise<Held | undefined> {
+  async run(_now: number, until: Deadline): Promise<Held | undefined> {
     try {
       await this.#pass(until);
       return undefined;
@@ -1008,7 +1051,7 @@ export class Launcher implements RunHost {
     }
   }
 
-  async #pass(until: number): Promise<void> {
+  async #pass(until: Deadline): Promise<void> {
     // The lane reads the control record itself (`CONTROL`), so its kept copy, whose tiers and
     // switched-on sign-ins the lane's runs take, moves though the owner makes no door call: a
     // source switched off stops powering a schedule's, a mail's or a waiting run at this pass.
@@ -1016,9 +1059,10 @@ export class Launcher implements RunHost {
     await this.#o.door(() => {
       this.runs.lost(clock());
       this.runs.offerOn(clock());
+      this.runs.resetsPassed(clock());
     });
     await this.reapply();
-    while (clock() < until) {
+    while (!until.passed()) {
       const waiting = await this.#o.door(() => {
         const next = this.#o.admission.unadmitted() !== null ? null
           : this.runs.nextWaiting(clock());
@@ -1050,7 +1094,7 @@ export class Launcher implements RunHost {
         });
       }
     }
-    while (clock() < until) {
+    while (!until.passed()) {
       // A placed body (ADR-035) is read from R2 between the lane's units, as a door's.
       const next = (bodies: ReadonlyMap<string, string>) => {
         if (this.#o.admission.unadmitted() !== null) {
@@ -1074,9 +1118,9 @@ export class Launcher implements RunHost {
     // it fires once: a run admitted claims it; a terminal refusal claims it with the refusal
     // kept; a transient refusal claims nothing, and it stays due for the lane's next pass.
     // (A unit keeps what it wrote before a throw, `gate.ts`: so the claim is the admission's
-    // last write, never its first; its record beside it, before the run's sandbox can
-    // report a hold, `Runs.#hold`, that a later record would clear.)
-    while (clock() < until) {
+    // last write, never its first.) In the same unit, before it: held where only a source at
+    // its vendor's limit would take its run (`Runs.held`), by the rule that would place it.
+    while (!until.passed()) {
       const row = await this.#o.door(() => this.#o.admission.unadmitted() !== null
         ? null : this.runs.due(clock()));
       if (row === null) {
@@ -1089,16 +1133,20 @@ export class Launcher implements RunHost {
       try {
         const read = await this.#laneAgent(row.agent);
         await this.#laneLaunch(read, () => {
-          if (!this.runs.stands(row)) {
-            gone = true;
-            throw new Refusal("no_schedule", NO_SCHEDULE);
-          }
-          return {
+          const asked: Asked = {
             initiator: "schedule", ...scheduleAuthority(row), agent: row.agent,
             conversation: null, request: null,
             tiers: this.#o.admission.numbers(), unattended: true,
             due: row.due_s === null ? null : row.next_at! + row.due_s,
             prompt: row.input, mail: null };
+          if (!this.runs.stands(row) || this.runs.held(row, {
+            ...asked, file: read.file, ranking: read.ranking, sources: read.sources,
+            hooked: carriesHooks(read.hooks),
+          }, clock())) {
+            gone = true;
+            throw new Refusal("no_schedule", NO_SCHEDULE);
+          }
+          return asked;
         }, null, (run) => {
           this.runs.claim(row, clock());
           this.runs.ran(row.id, run, null);
@@ -1109,7 +1157,7 @@ export class Launcher implements RunHost {
           throw error;  // a transient refusal holds the lane: unclaimed, the schedule stays due
         }
         if (gone) {
-          continue;  // cancelled, or claimed, since it was read: nothing of it fires now
+          continue;  // cancelled, claimed or held since it was read: nothing of it fires now
         }
         await this.#o.door(() => {
           // A repeating schedule keeps its refusal as its last error; a one-off one is gone
@@ -1258,7 +1306,7 @@ export class Launcher implements RunHost {
   /**
    * In a unit, as a run's admission finds no live lease of its authority: that sandbox's
    * lease taken, its egress and sync tokens minted (they live while the lease is renewed,
-   * by its heartbeat, with no deadline of their own, `LEASE_LIVED`, so no run meets a fixed
+   * by its heartbeat, with no deadline of their own, `ROW_LIVED`, so no run meets a fixed
    * one) and the runner's own secret, and the owner's network made with the egress token in
    * its transform. A lease that lapsed is replaced: its streams and tokens end with it.
    *
@@ -1275,8 +1323,8 @@ export class Launcher implements RunHost {
    */
   openLease(now: number, authority: string):
       { lease: Lease; tokens: OpenedTokens; network: NetworkPlan } {
-    const egress = mintToken(this.#o.env.ROUTING_KEYRING, "egress", this.#o.owner(), LEASE_LIVED);
-    const sync = mintToken(this.#o.env.ROUTING_KEYRING, "sync", this.#o.owner(), LEASE_LIVED);
+    const egress = mintToken(this.#o.env.ROUTING_KEYRING, "egress", this.#o.owner(), ROW_LIVED);
+    const sync = mintToken(this.#o.env.ROUTING_KEYRING, "sync", this.#o.owner(), ROW_LIVED);
     const runner = randomHex(32);
     const generation = this.#o.policy.egressGeneration();
     const lease = this.#o.files.leaseAcquire(authority, "sandbox", {
@@ -1442,22 +1490,24 @@ export class Launcher implements RunHost {
   }
 
   /**
-   * The API of the model an API-key run is given (`EngineRun.api`), whose base it is handed:
-   * the one its connection lists it on, as its admission chose it in this unit. Null on the
-   * vendor's own sign-in, and for a model its connection does not list on an API it is sealed
-   * for: an API-key run given none `sandboxEnv` refuses.
+   * The model an API-key run is given, as its connection lists it, as its admission chose it in
+   * this unit: its record (`EngineRun.model_record`, which a run on a declared endpoint is
+   * handed whole) and the API whose base it is handed (`EngineRun.api`), the one its connection
+   * lists it on. Both null on the vendor's own sign-in; the API null for a model its connection
+   * does not list on an API it is sealed for: an API-key run given none `sandboxEnv` refuses.
    */
-  #runApi(run: SandboxRun): string | null {
+  #runModel(run: SandboxRun): { api: string | null; record: ModelRecord | null } {
     if (run.connection === undefined) {
-      return null;
+      return { api: null, record: null };
     }
     const egress = this.#o.connections.egressible()
       .find((entry) => entry.connection === run.connection)?.egress;
     const model = this.#o.connections.usable()
       .find((entry) => entry.connection === run.connection)?.models
       .find((entry) => entry.id === run.model);
-    return egress === undefined || "kind" in egress || model === undefined ? null
-      : modelApi(egress, model)?.api ?? null;
+    return { api: egress === undefined || "kind" in egress || model === undefined ? null
+               : modelApi(egress, model)?.api ?? null,
+             record: model ?? null };
   }
 
   /**
@@ -1472,10 +1522,12 @@ export class Launcher implements RunHost {
     } catch (error) {
       throw error instanceof SourceRecordError ? new Refusal("run_config_invalid", error.message) : error;
     }
+    const model = this.#runModel(run);
     const keyed = sandboxEnv(this.#o.connections.egressible(),
                              () => randomHex(16),
                              { ...engine, run: run.run, secret: run.secret,
-                               connection: run.connection ?? null, api: this.#runApi(run) });
+                               connection: run.connection ?? null, api: model.api,
+                               model_record: model.record });
     // The record's own variables are never shaped like a key's, so the two never meet.
     const shared = Object.keys(keyed).find((name) => Object.hasOwn(engine.env, name));
     if (shared !== undefined) {

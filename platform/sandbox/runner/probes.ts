@@ -32,16 +32,15 @@ import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer as createHttpServer, type IncomingMessage } from "node:http";
 import { dirname, join } from "node:path";
-import { createInterface } from "node:readline";
 
-import type { ModelScope, Upstream } from "../../contract/src/egress-scope";
+import { DECLARED_PROVIDER, type ModelScope, type Upstream } from "../../contract/src/egress-scope";
 import { ALL_TRAFFIC, closedNetwork, DNS_SERVERS, egressBaseUrl, runUrls, sandboxEnv,
          sealedBase } from "../../contract/src/egress";
 import { EGRESS_BODY_MAX } from "../../contract/src/limits";
-import { FRAME_UNITS_MAX, readEvent } from "../../contract/src/run-events";
+import { answerAfter, FRAME_UNITS_MAX, NO_ANSWER, readEvent } from "../../contract/src/run-events";
 import type { NetworkDocument } from "../../contract/src/sandbox";
 import { type Catalog, builtinCatalog, modelInfos } from "../../gateway/src/catalog";
-import { bundledSources } from "../../sources/src/catalog";
+import { bundledSources, ownerRecord } from "../../sources/src/catalog";
 import { newerFirst, pickable, shippedRanking } from "../../sources/src/ranking";
 import type { SourceRecord } from "../../sources/src/schema";
 import { runEnv } from "../../sources/src/run-env";
@@ -50,6 +49,7 @@ import { SIGNIN_REFUSALS, signinShape } from "../../sources/src/signin";
 
 import { invocation, isKept, keptPaths } from "./core/engine";
 import { relocated } from "./core/forwarder";
+import { exitDrained } from "./core/exit";
 import { lineEvent } from "./core/frames";
 import { sendWith } from "./send";
 import { DOOR_NETWORK, doorProbe } from "./door-probe";
@@ -61,6 +61,7 @@ import { type Layout, scratchOf } from "./core/layout";
 import { agentFolder, skillsOf } from "./core/project";
 import { engineEnv } from "./core/engine-env";
 import { homeOf, record, sortedWalk, storeDir, systemOf } from "./core/session";
+import { spawnFollowed, stdoutOf } from "./core/follow";
 import { spawnBounded } from "./core/spawn";
 import { COMMAND_MS, EXIT, RUNNERS, type StartDoc, STATE_DIR } from "./protocol";
 import { type Captured, mcpLeg, mcpReply, outsideConnects, PROBE_TOOL, reply, type Reply,
@@ -132,8 +133,36 @@ const STRACE = "(command -v strace || (apt-get -qq update && apt-get -qq install
 /** A gateway record, its upstream named. */
 type Sealing = SourceRecord & { readonly upstream: Upstream };
 
-/** The gateway record that seals `provider`'s key for `engine`. */
+/**
+ * The declared endpoint a probe of a declared key's route (`DECLARED_PROVIDER`) is sealed by,
+ * as an owner declares one (`ownerRecord`, the key door's check): on the one API every engine
+ * that runs a declared key speaks, with one model of its own, which `engine` runs. No request
+ * reaches its origin: the probe's door answers in its place.
+ */
+function declaredEndpoint(engine: string): Sealing {
+  const origin = "https://llm.example.com";
+  return ownerRecord("probe-endpoint", {
+    id: "probe-endpoint", display_name: "Probe endpoint", connect: ["api_key"],
+    curated: false, provider: DECLARED_PROVIDER,
+    apis: [{ api: "openai-completions", base_url: `${origin}/v1` }],
+    auth: { header: "authorization", scheme: "Bearer" }, verify_url: `${origin}/v1/models`,
+    endpoints: [{ origin, paths: ["/v1/chat/completions"], methods: ["POST"] },
+                { origin, paths: ["/v1/models"], methods: ["GET"] }],
+    engines: [engine],
+    models: [{ id: "probe-model", name: "Probe model", reasoning: false, input: ["text"],
+               contextWindow: 128000, maxTokens: 8192,
+               cost: { input: 1, output: 2, cacheRead: 0, cacheWrite: 0 } }],
+  }) as Sealing;
+}
+
+/**
+ * The gateway record that seals `provider`'s key for `engine`: a declared key's, the probe's
+ * own declared endpoint (`declaredEndpoint`).
+ */
 function sealing(provider: string, engine: string): Sealing {
+  if (provider === DECLARED_PROVIDER) {
+    return declaredEndpoint(engine);
+  }
   const sources = bundledSources();
   const found = [...sources.ids()].sort().map((id) => sources.get(id)!).find((record) =>
     record.upstream?.provider === provider && record.connect.includes("api_key")
@@ -306,7 +335,7 @@ function doorCall(rec: Served): ToolCall {
 
 /**
  * One probe turn's outcome: its working folder, its exit, the session it named, whether it
- * gave its final text.
+ * gave its final text, as a run reads its answer: its engine saying it finished.
  */
 interface ProbeTurn {
   readonly cwd: string;
@@ -390,8 +419,11 @@ async function probeRoute(rec: Served, provider: string, api: string, model: str
   // first turn's history (a CLI that silently starts afresh fails).
   const nonce = `probe${hex(8)}`;
   const engine = runEnv(bundledSources(), rec.id, "api_key");
+  // Its model's record, as the launcher hands a run on a key the one its connection lists.
+  const record = modelInfos(builtinCatalog(), sealing(provider, rec.id).upstream)
+    .find((one) => one.id === model) ?? null;
   const keyed = sandboxEnv([{ connection, provider, egress }], () => hex(16),
-                           { ...engine, run, secret, connection, api });
+                           { ...engine, run, secret, connection, api, model_record: record });
   const placeholder = Object.values(keyed).find((value) => value.startsWith("ta_ph_"))!;
   const names = cli.api_key_env![provider]!;
   const inPath = engine.secret_header === undefined ? secret : undefined;
@@ -456,15 +488,23 @@ async function probeRoute(rec: Served, provider: string, api: string, model: str
         }
         giveTree(call.cwd, as);
         const argv = [call.argv[0]!, ...extra, ...call.argv.slice(1)];
-        const probe = spawnBounded(["strace", "-f", "-qq", "-e", "trace=connect", "-o", trace,
-                                    "--", ...asUser(as, [shared()], argv)], {
-          cwd: call.cwd, env: call.env,
-          stdio: [call.stdin === null ? "ignore" : "pipe", "pipe", "pipe"] }, ROUTE_PROBE_MS);
-        const { child } = probe;
         let session: string | null = null;
-        let answered = false;
-        let text = "";
+        let said = false;
+        let answer = NO_ANSWER;
         let stderr = "";
+        const probe = spawnFollowed(["strace", "-f", "-qq", "-e", "trace=connect", "-o", trace,
+                                     "--", ...asUser(as, [shared()], argv)], {
+          cwd: call.cwd, env: call.env, stdin: call.stdin === null ? "ignore" : "pipe" },
+        ROUTE_PROBE_MS, stdoutOf(SANDBOX, name), (line) => {
+          if (line.trim() === "") {
+            return;
+          }
+          const read = readEvent(cli.engine.events, lineEvent(line));
+          session = read.session_id ?? session;
+          answer = answerAfter(answer, read);
+          said ||= answer.text?.includes("OK") === true;
+        });
+        const { child } = probe;
         child.stderr!.on("data", (data: Buffer) => {
           stderr = (stderr + data.toString("utf8")).slice(-STDERR_TAIL);
         });
@@ -472,21 +512,9 @@ async function probeRoute(rec: Served, provider: string, api: string, model: str
           child.stdin!.on("error", () => undefined);
           child.stdin!.end(call.stdin);
         }
-        createInterface({ input: child.stdout! }).on("line", (line) => {
-          if (line.trim() === "") {
-            return;
-          }
-          const read = readEvent(cli.engine.events, lineEvent(line));
-          session = read.session_id ?? session;
-          if (read.text !== null) {
-            // Its final text, as the run reads it: deltas accumulated where the record says.
-            text = read.text.accumulate ? text + read.text.value : read.text.value;
-            answered ||= text.includes("OK");
-          }
-        });
         const exit = await probe.exit;
-        return { cwd: call.cwd, stderr, exit, session_id: session, answered,
-                 resumed: call.resumed,
+        return { cwd: call.cwd, stderr, exit, session_id: session,
+                 answered: said && !answer.unfinished, resumed: call.resumed,
                  connects: outsideConnects(existsSync(trace) ? readFileSync(trace, "utf8") : "",
                                            resolvers) };
       });
@@ -515,7 +543,7 @@ async function probeRoute(rec: Served, provider: string, api: string, model: str
     turns.push(one);
     if (one.exit !== 0 || !one.answered) {
       throw new Error(`the first turn did not complete (exit ${one.exit}${one.answered ? ""
-        : ", no final text"})`);
+        : ", no finished final text"})`);
     }
     if (one.session_id === null) {
       throw new Error("the first turn named no session to resume");
@@ -527,7 +555,7 @@ async function probeRoute(rec: Served, provider: string, api: string, model: str
     turns.push(two);
     if (two.exit !== 0 || !two.answered) {
       throw new Error(`the resumed turn did not complete (exit ${two.exit}${two.answered ? ""
-        : ", no final text"})`);
+        : ", no finished final text"})`);
     }
     history = requests.slice(before).some((request) => request.body.includes(nonce));
     if (!history) {
@@ -552,7 +580,7 @@ async function probeRoute(rec: Served, provider: string, api: string, model: str
     }
     if (three.exit !== 0 || !three.answered) {
       throw new Error(`the turn at another place did not complete (exit ${three.exit}${
-        three.answered ? "" : ", no final text"})`);
+        three.answered ? "" : ", no finished final text"})`);
     }
     history = requests.slice(beforeMove).some((request) => request.body.includes(nonce));
     if (!history) {
@@ -669,7 +697,7 @@ export async function main(argv: readonly string[]): Promise<number> {
   return routeProbe(engine!, provider!, api!, model, resolvers);
 }
 
-main(process.argv.slice(2)).then((code) => process.exit(code), (error: unknown) => {
+main(process.argv.slice(2)).then(exitDrained, (error: unknown) => {
   process.stderr.write(`probes: ${String(error)}\n`);
-  process.exit(1);
+  exitDrained(1);
 });

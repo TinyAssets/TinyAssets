@@ -16,9 +16,10 @@ import { actNamed, TOOL_MATCHER } from "./acts.ts";
 import { canonical } from "./canonical.ts";
 import { keyed, object, whole } from "./checks.ts";
 import { sha256Hex } from "./digest.ts";
+import { DNS_LABEL } from "./egress-scope.ts";
 import { actDoors, toolNames } from "./doors.ts";
 import { type FileDefaults, KEEP_CEILING } from "./file-defaults.ts";
-import { CHUNK_BYTES, MAX_INTENT_CHUNKS } from "./limits.ts";
+import { CHUNK_BYTES, HOST_MAX, MAX_INTENT_CHUNKS } from "./limits.ts";
 import { Refusal } from "./refusal.ts";
 import { CONNECTION_ID } from "./ids.ts";
 import { checkPlaces, type OrderName, ORDERS, type PlaceKind } from "./placement.ts";
@@ -32,8 +33,6 @@ import { AGENT_ID, codePoints, SOURCE_ID } from "./text.ts";
  */
 export const EGRESS_IP_LITERAL = "egress_ip_literal: an egress destination is a DNS name, " +
   "never an IP literal";
-/** A destination's DNS label: underscores allowed, hyphens interior. */
-const LABEL = /^[a-z0-9_](?:[a-z0-9_-]{0,61}[a-z0-9_])?$/;
 /** A host the URL parser turned into an IPv4 address. */
 const IPV4 = /^[0-9]+[.][0-9]+[.][0-9]+[.][0-9]+$/;
 
@@ -56,7 +55,7 @@ export function checkDestination(entry: unknown): void {
   if (host.includes(":") || host.startsWith("[")) {
     throw new Refusal("egress_ip_literal", EGRESS_IP_LITERAL);
   }
-  if (!host || host.length > 253 || !host.split(".").every((label) => LABEL.test(label))) {
+  if (!host || host.length > HOST_MAX || !host.split(".").every((label) => DNS_LABEL.test(label))) {
     throw new Refusal("invalid", "invalid egress destination");
   }
   // The host as a URL reads it: any spelling of an IPv4 address (decimal, hex, octal,
@@ -175,7 +174,7 @@ function checkActions(actions: unknown): void {
  * never the platform's own bookkeeping (indexes, receipts, counters). It is the tier's storage
  * (the control record's, `admission.ts`), never a number of ours, which the owner may set
  * lower and no higher (`fileLimits`). A file is at most `max_file_bytes`,
- * off at `MAX_INTENT_CHUNKS` chunks (40 GiB), the most one upload intent holds.
+ * off at `MAX_INTENT_CHUNKS` chunks (40,000 MiB), the most one upload intent holds.
  *
  * Retention, each setting off until the owner sets it, and each binding alone as set:
  * `keep_versions` is how many of a live path's newest versions are always kept (off: its

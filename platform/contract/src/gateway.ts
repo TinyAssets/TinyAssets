@@ -26,7 +26,7 @@ import type {
 } from "./egress-scope.ts";
 import { KID, parseBlob } from "./envelope.ts";
 import {
-  CONNECTION_BLOB_MAX, METERED_COST_MAX, RESET_LATEST_S, RUN_FALLBACKS,
+  CONNECTION_BLOB_MAX, METERED_COST_MAX, RESET_LATEST_S,
 } from "./limits.ts";
 import type { ModelRecord } from "./model-record.ts";
 import { Refusal } from "./refusal.ts";
@@ -126,7 +126,7 @@ export function metering(value: unknown): Metering {
       || !named(value["model"]) || (value["tier"] !== null && !named(value["tier"]))
       || (value["routed"] !== undefined && typeof value["routed"] !== "boolean")
       || (value["fallbacks"] !== undefined && !(Array.isArray(value["fallbacks"])
-        && value["fallbacks"].length <= RUN_FALLBACKS && value["fallbacks"].every(named)))) {
+        && value["fallbacks"].every(named)))) {
     throw new Refusal("internal");
   }
   // `routed` and `fallbacks` are handed `always` (`handed.json`): an owner's version before
@@ -284,8 +284,13 @@ export interface RingRequest {
   readonly event_id: string;
 }
 
+/**
+ * The room a ring's wake id (`webhook-id`) is given, above the 37 characters the owner's object
+ * mints (`wake_` and 32 hex, `owner/src/ledger.ts`): the platform's own value, no user's.
+ */
+const EVENT_ID_CHARS = 128;
 /** A wake's own id, as a ring sends it (`webhook-id`). */
-export const EVENT_ID = /^[A-Za-z0-9_-]{1,128}$/;
+export const EVENT_ID = new RegExp(`^[A-Za-z0-9_-]{1,${EVENT_ID_CHARS}}$`);
 
 /**
  * A ring's request, checked (`invalid_request`): text headers, none of them the auth's,

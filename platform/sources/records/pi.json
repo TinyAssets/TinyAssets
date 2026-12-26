@@ -76,6 +76,15 @@
         "base_url": null,
         "api_key": "OPENROUTER_API_KEY",
         "base": "sealed"
+      },
+      "custom": {
+        "base_url": null,
+        "api_key": "CUSTOM_API_KEY",
+        "base": "sealed",
+        "files": {
+          "{home}/.pi/agent/models.json":
+"{\"providers\":{\"{provider}\":{\"apiKey\":\"$CUSTOM_API_KEY\",\"models\":[\"{model_record}\"]}}}"
+        }
       }
     },
     "unattended": {
@@ -138,6 +147,38 @@
               "message.role": "assistant"
             },
             "path": "message.content"
+          }
+        ],
+        "finished": [
+          {
+            "match": {
+              "type": "message_end",
+              "message.role": "assistant",
+              "message.stopReason": "stop"
+            },
+            "path": ""
+          },
+          {
+            "match": {
+              "type": "message_end",
+              "message.role": "assistant",
+              "message.stopReason": "toolUse"
+            },
+            "path": ""
+          }
+        ],
+        "request": [
+          {
+            "match": {
+              "type": "turn_start"
+            },
+            "path": ""
+          },
+          {
+            "match": {
+              "type": "compaction_start"
+            },
+            "path": ""
           }
         ],
         "error": [

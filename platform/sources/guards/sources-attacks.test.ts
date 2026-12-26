@@ -19,9 +19,12 @@ import { describe, expect, it } from "vitest";
 
 import { PLATFORM } from "../../ci/paths";
 import { URL_MAX } from "../../contract/src/egress-scope";
+import { NAME_UNITS } from "../../contract/src/model-record";
 import { SOURCE_ID_CHARS } from "../../contract/src/text";
 import { ownerRecord, SOURCE_RECORD_MAX } from "../src/catalog";
-import { sourceRecord } from "../src/check";
+import {
+  MODEL_PATTERNS_MAX, ROUTERS_MAX, sourceRecord, STATUSES_MAX, TEXT_MAX,
+} from "../src/check";
 import { SourceRecordError } from "../src/schema";
 
 type Json = Record<string, unknown>;
@@ -329,7 +332,7 @@ describe("an owner's record's fields the seal does not carry", () => {
     id: "my-llm", display_name: "My LLM", connect: ["api_key"], curated: false,
     provider: "custom", apis: [{ api: "openai-completions", base_url: `${origin}/v1` }],
     auth: { header: "authorization", scheme: "Bearer" }, verify_url: `${origin}/v1/models`,
-    endpoints: [{ origin, paths: ["/v1/*"], methods: ["POST", "GET"] }], engines: [],
+    endpoints: [{ origin, paths: ["/v1/*"], methods: ["POST", "GET"] }], engines: ["pi"],
     models: [{ id: "m1", name: "M1", reasoning: false, input: ["text"], contextWindow: 128000,
                maxTokens: 8192, cost: { input: 1, output: 2, cacheRead: 0, cacheWrite: 0 } }],
     ...extra });
@@ -347,38 +350,34 @@ describe("an owner's record's fields the seal does not carry", () => {
     }
   };
 
-  // Every field the seal does not carry at the most the check takes, written as wide as compact
-  // JSON writes it. A model pattern (`MODEL_ID`, 200) and a limit value (64) are printable
-  // ASCII, so the widest are of `"` and a backslash, two characters each, made distinct by
-  // writing the index in binary in the two. The name is of lone surrogates, which `TEXT` admits
-  // and `JSON.stringify` writes as six (`\ud800`). A number is at most 25 characters as
-  // `Number::toString` writes it: 17 digits under `0.00000`. A canonical URL is ASCII and
-  // percent-encodes `"`, so it never escapes; a path key is plain. The longest fallbacks path
-  // an API lists (`contract/src/api-rules.ts`) is Anthropic Messages' `fallbacks`, so the record
-  // speaks it. The tests below hold each count and length as the check's most: one more is
-  // refused.
-  const PATTERN = 200;
-  const VALUE = 64;
+  // Every field the seal does not carry that an owner's record may hold, at the most the check
+  // takes, its widths and counts the check's own constants, written as wide as compact JSON
+  // writes it. A model pattern (`MODEL_ID`, `NAME_UNITS`) is printable ASCII, so the widest
+  // are of `"` and a backslash, two characters each, made distinct by writing the index in
+  // binary in the two. The name (`TEXT_MAX`) is of lone surrogates, which it admits and
+  // `JSON.stringify` writes as six (`\ud800`). A canonical URL is ASCII and percent-encodes
+  // `"`, so it never escapes. `engines` is the one engine record that runs a declared key. The
+  // tests below hold each count and length as the check's most: one more is refused.
+  const PATTERN = NAME_UNITS;
   const escaped = (count: number, chars: number, from = 0) => Array.from({ length: count },
     (_, at) => (from + at).toString(2).padStart(chars, "0").replaceAll("0", '"')
       .replaceAll("1", "\\"));
-  const keys = (count = 8, chars = 64) => Array.from({ length: count }, () => "k".repeat(chars));
-  const AT_MOST = -0.0000012345678901234567;
-  const test = { path: keys(), at_most: AT_MOST };
-  const router = { models: escaped(16, PATTERN), to: escaped(16, PATTERN), alone: false,
-                   cite: url(URL_MAX) };
   const fields = {
-    id: "m".repeat(SOURCE_ID_CHARS), display_name: "\uD800".repeat(128), suggested: true,
-    help_url: url(URL_MAX), not_interactive: escaped(16, PATTERN),
-    credit: { url: url(URL_MAX), refused: [400, 401, 402, 403, 404, 429, 500, 503],
-              none_when: Array.from({ length: 8 }, () => test), free: escaped(16, PATTERN),
-              cite: url(URL_MAX) },
-    listing: { url: url(URL_MAX), rows: keys(), id: keys(), score: keys(), cite: url(URL_MAX) },
-    routers: Array.from({ length: 8 }, () => router),
-    fallbacks: { path: ["fallbacks"], most: 7, cite: url(URL_MAX) },
-    limit_reset: { header: "h".repeat(64), path: keys(), unit: "ms", cite: url(URL_MAX) },
-    limit_class: { path: keys(), account: escaped(8, VALUE), upstream: escaped(8, VALUE, 8),
-                   cite: url(URL_MAX) },
+    id: "m".repeat(SOURCE_ID_CHARS), display_name: "\uD800".repeat(TEXT_MAX), suggested: true,
+    help_url: url(URL_MAX), not_interactive: escaped(MODEL_PATTERNS_MAX, PATTERN),
+  };
+  // The fields only the platform's records carry (`catalog.ts` `PLATFORM_ONLY`, `VENDOR_KEYS`),
+  // each as a platform record may hold it: an owner's record carrying any is refused.
+  const keys = (count = 8, chars = 64) => Array.from({ length: count }, () => "k".repeat(chars));
+  const platformOnly = {
+    credit: { url: url(URL_MAX), refused: [402], none_when: [{ path: keys(1), at_most: 0 }],
+              free: ["m1"], cite: url(URL_MAX) },
+    listing: { url: url(URL_MAX), rows: keys(1), id: keys(1), cite: url(URL_MAX) },
+    routers: [{ models: ["m1"], to: ["m2"], alone: false, cite: url(URL_MAX) }],
+    fallbacks: { path: ["fallbacks"], most: 7, said: "its vendor takes seven",
+                 cite: url(URL_MAX), read: "2026-12-19" },
+    limit_reset: { header: "retry-after", unit: "s", cite: url(URL_MAX) },
+    limit_class: { path: keys(1), account: ["a"], upstream: ["u"], cite: url(URL_MAX) },
   };
   const rate = { input: 123.4567, output: 234.5678, cacheRead: 12.34567, cacheWrite: 23.45678 };
   const sealed = {
@@ -394,82 +393,54 @@ describe("an owner's record's fields the seal does not carry", () => {
 
   it("holds the widest record under SOURCE_RECORD_MAX written compact: every field not sealed " +
      "at the check's most, escaped, beside models that fill the seal's blob", () => {
-    expect(JSON.stringify(AT_MOST)).toHaveLength(25);
     expect(refusal(widest)).toBeNull();
     const bytes = new TextEncoder().encode(JSON.stringify(widest)).byteLength;
-    expect(bytes).toBeGreaterThan(200_000);
+    expect(bytes).toBe(57_471);
     expect(bytes).toBeLessThanOrEqual(SOURCE_RECORD_MAX);
   });
 
-  const { credit, listing, limit_reset: reset, limit_class: limits } = fields;
   it.each<[string, Json, string]>([
     ["a longer id", { id: "m".repeat(SOURCE_ID_CHARS + 1) }, "holds no record of its id"],
-    ["a longer name", { display_name: "\uD800".repeat(129) }, "display_name is invalid"],
+    ["a longer name", { display_name: "\uD800".repeat(TEXT_MAX + 1) },
+     `display_name is 1 to ${TEXT_MAX} characters`],
     ["a longer help_url", { help_url: url(URL_MAX + 1) }, "help_url is a canonical"],
-    ["one more pattern not run interactively", { not_interactive: escaped(17, PATTERN) },
-     "not_interactive is a list of at most 16"],
-    ["longer patterns not run interactively", { not_interactive: escaped(16, PATTERN + 1) },
-     "not_interactive is a list of at most 16"],
-    ["a longer credit url", { credit: { ...credit, url: url(URL_MAX + 1) } },
-     "credit's url and none_when are refused"],
-    ["one more refused status", { credit: { ...credit, refused: [...credit.refused, 504] } },
-     "credit.refused lists"],
-    ["one more credit test", { credit: { ...credit, none_when: [...credit.none_when, test] } },
-     "credit's url and none_when are refused"],
-    ["a credit test's longer path",
-     { credit: { ...credit, none_when: [{ ...test, path: keys(9) }] } },
-     "credit's url and none_when are refused"],
-    ["a credit test's longer key",
-     { credit: { ...credit, none_when: [{ ...test, path: keys(8, 65) }] } },
-     "credit's url and none_when are refused"],
-    ["one more free pattern", { credit: { ...credit, free: escaped(17, PATTERN) } },
-     "credit.free is a list of at most 16"],
-    ["longer free patterns", { credit: { ...credit, free: escaped(16, PATTERN + 1) } },
-     "credit.free is a list of at most 16"],
-    ["a longer credit cite", { credit: { ...credit, cite: url(URL_MAX + 1) } }, "credit.cite is"],
-    ["a longer listing url", { listing: { ...listing, url: url(URL_MAX + 1) } },
-     "listing's url and paths are refused"],
-    ...["rows", "id", "score"].flatMap((key): [string, Json, string][] => [
-      [`a listing's longer ${key}`, { listing: { ...listing, [key]: keys(9) } },
-       "listing's url and paths are refused"],
-      [`a listing's longer ${key} key`, { listing: { ...listing, [key]: keys(8, 65) } },
-       "listing's url and paths are refused"]]),
-    ["a longer listing cite", { listing: { ...listing, cite: url(URL_MAX + 1) } },
-     "listing.cite is"],
-    ["one more router", { routers: [...fields.routers, router] }, "routers lists routers"],
-    ...["models", "to"].flatMap((key): [string, Json, string][] => [
-      [`one more router ${key} pattern`,
-       { routers: [{ ...router, [key]: escaped(17, PATTERN) }] },
-       `routers[0].${key} is a list of at most 16`],
-      [`longer router ${key} patterns`,
-       { routers: [{ ...router, [key]: escaped(16, PATTERN + 1) }] },
-       `routers[0].${key} is a list of at most 16`]]),
-    ["a longer router cite", { routers: [{ ...router, cite: url(URL_MAX + 1) }] },
-     "routers[0].cite is"],
-    ["one more fallback", { fallbacks: { ...fields.fallbacks, most: 8 } },
-     "fallbacks.most is a whole number"],
-    ["a longer fallbacks cite", { fallbacks: { ...fields.fallbacks, cite: url(URL_MAX + 1) } },
-     "fallbacks.cite is"],
-    ["a longer limit header", { limit_reset: { ...reset, header: "h".repeat(65) } },
-     "limit_reset.header is invalid"],
-    ["a limit reset's longer path", { limit_reset: { ...reset, path: keys(9) } },
-     "limit_reset.path is refused"],
-    ["a limit reset's longer key", { limit_reset: { ...reset, path: keys(8, 65) } },
-     "limit_reset.path is refused"],
-    ["a longer limit reset cite", { limit_reset: { ...reset, cite: url(URL_MAX + 1) } },
-     "limit_reset.cite is"],
-    ["a limit class's longer path", { limit_class: { ...limits, path: keys(9) } },
-     "limit_class.path is refused"],
-    ["a limit class's longer key", { limit_class: { ...limits, path: keys(8, 65) } },
-     "limit_class.path is refused"],
-    ...["account", "upstream"].flatMap((key): [string, Json, string][] => [
-      [`one more ${key} value`, { limit_class: { ...limits, [key]: escaped(9, VALUE, 16) } },
-       `limit_class.${key} is a list of at most 8`],
-      [`longer ${key} values`, { limit_class: { ...limits, [key]: escaped(8, VALUE + 1, 16) } },
-       `limit_class.${key} is a list of at most 8`]]),
-    ["a longer limit class cite", { limit_class: { ...limits, cite: url(URL_MAX + 1) } },
-     "limit_class.cite is"],
+    ["one more pattern not run interactively",
+     { not_interactive: escaped(MODEL_PATTERNS_MAX + 1, PATTERN) },
+     `not_interactive is a list of at most ${MODEL_PATTERNS_MAX}`],
+    ["longer patterns not run interactively",
+     { not_interactive: escaped(MODEL_PATTERNS_MAX, PATTERN + 1) },
+     `not_interactive is a list of at most ${MODEL_PATTERNS_MAX}`],
   ])("refuses it with %s", (_what, change, why) => {
     expect(refusal(own({ ...fields, ...sealed, ...change }))).toContain(why);
+  });
+
+  it("holds its engines by the catalog's rule, not a count: each a CLI record running a key " +
+     "of its provider, once", () => {
+    const more = ["pi", ...Array.from({ length: 16 }, (_, at) => `engine-${at}`)];
+    expect(refusal(own({ ...fields, ...sealed, engines: more })))
+      .toContain('engine "engine-0" is a CLI record that runs on an API key of provider');
+    expect(refusal(own({ ...fields, ...sealed, engines: ["pi", "pi"] })))
+      .toContain("engines names each CLI record once");
+  });
+
+  it.each(Object.entries(platformOnly))("refuses its %s, which only the platform's records carry",
+                                  (key, value) => {
+    expect(refusal(own({ ...fields, ...sealed, [key]: value })))
+      .toContain(`an owner's record carries no ${key}, which only the platform's ` +
+                 "records carry");
+  });
+
+  // A platform record's counts the check holds it to, each refusal naming its constant.
+  const { credit, routers } = platformOnly;
+  it.each<[string, Json, string]>([
+    ["one more refused status",
+     { credit: { ...credit,
+                 refused: Array.from({ length: STATUSES_MAX + 1 }, (_, at) => 400 + at) } },
+     `credit.refused lists 1 to ${STATUSES_MAX} HTTP error statuses`],
+    ["one more router", { routers: Array.from({ length: ROUTERS_MAX + 1 }, () => routers[0]) },
+     `routers lists 1 to ${ROUTERS_MAX} routers`],
+  ])("holds a platform record's %s to its named count", (_what, change, why) => {
+    expect(() => sourceRecord(own({ ...fields, ...sealed, ...platformOnly, ...change })))
+      .toThrow(why);
   });
 });

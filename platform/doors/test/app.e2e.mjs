@@ -24,6 +24,7 @@ import { installed } from "../../ci/deps.ts";
 import { callersFolder, TMPFS } from "../../ci/temp.ts";
 import { EGRESS_HOST, EGRESS_ORIGIN } from "../../contract/src/egress.ts";
 import { CANARY_ONLY, MAINTENANCE } from "../../contract/src/control.ts";
+import { newSecret } from "../../contract/src/api-key.ts";
 import {
   claimMessage, helperFingerprint, helperFingerprintFile,
 } from "../../contract/src/device.ts";
@@ -641,7 +642,8 @@ test("the owner makes an agent, starts a run and sees its live frames and its re
   assert.deepEqual(await page.locator(".frame b").allInnerTexts(), ["init", "tool_call"]);
   await report(start, { frames: [
     { seq: 3, at: 3, event: { type: "message_end",
-                              message: { role: "assistant", content: "Hello from pi" } } }],
+                              message: { role: "assistant", stopReason: "stop",
+                                         content: "Hello from pi" } } }],
                         end: { exit_code: 0 } });
   await page.locator(".said.agent", { hasText: "Hello from pi" }).waitFor();
   // Every run is given its model, never its engine's own default, and the owner sees which:
@@ -703,7 +705,66 @@ test("the owner makes an agent, starts a run and sees its live frames and its re
                                    third.model}): ` +
                                    written });
   assert.deepEqual(shown.bubble, { last: "fact", facts: [written], text: `(${written})` });
+  // A run whose engine ended with no answer, though it exited 0, failed, in the app's words.
+  await page.getByPlaceholder(talkTo("helper")).fill("and again");
+  await page.getByRole("button", { name: "Send" }).click();
+  const silent = await startBeyond([start.run, again.run, third.run]);
+  await report(silent, { frames: [], end: { exit_code: 0 } });
+  const unanswered = "its engine ended without an answer TinyAssets could read, so it gave you " +
+    "nothing";
+  await page.locator(".said.agent", { hasText: unanswered }).waitFor();
+  assert.ok((await page.locator("main").innerText())
+    .includes(`Failed in your TinyAssets sandbox, with pi (${silent.model}): ${unanswered}`));
+  // A run whose answer its model's output limit stopped (pi's `length`) failed: what it gave
+  // is said, and after it that it is only the start of its answer.
+  await page.getByPlaceholder(talkTo("helper")).fill("and once more");
+  await page.getByRole("button", { name: "Send" }).click();
+  const capped = await startBeyond([start.run, again.run, third.run, silent.run]);
+  await report(capped, { frames: [{ seq: 1, at: 1, event: { type: "message_end",
+    message: { role: "assistant", stopReason: "length", content: "The first half" } } }],
+                         end: { exit_code: 0 } });
+  const unfinished = "its engine never said its answer finished: the model's output limit " +
+    "stopped it, or its output was cut before its end, so what it gave is only the start of " +
+    "its answer";
+  await page.locator(".said.agent", { hasText: "The first half" }).waitFor();
+  const cut = await page.locator(".said.agent").last().textContent();
+  assert.equal(cut, `The first half (${unfinished})`);
+  assert.ok((await page.locator("main").innerText())
+    .includes(`Failed in your TinyAssets sandbox, with pi (${capped.model}): ${unfinished}`));
+  // A run whose runner was lost after part of its answer came settles `unknown` (`lost`,
+  // `owner/src/runs.ts` `lost`): what it gave is said, and after it why it is not known
+  // whole. Its lease lapses only after `LEASE_TTL_S`, so its status is answered as the owner
+  // settles it then, with its reason (`LOST_WHY.lease`); then the run is ended for real.
+  await page.getByPlaceholder(talkTo("helper")).fill("and lost");
+  await page.getByRole("button", { name: "Send" }).click();
+  const gone = await startBeyond([start.run, again.run, third.run, silent.run, capped.run]);
+  await report(gone, { frames: [{ seq: 1, at: 1, event: { type: "message_end",
+    message: { role: "assistant", stopReason: "stop", content: "Half of it" } } }] });
+  const lapsed = "its sandbox's lease lapsed: no report from its sandbox was taken within the " +
+    "lease's life";
+  // The list carries no run's result: a lost run's status keeps what its batches read.
+  const lost = async (route) => {
+    const { run_id: id } = route.request().postDataJSON();
+    const { body: { runs } } = await api("runs");
+    await route.fulfill({ json: { ...runs.find((run) => run.run_id === id),
+                                  state: "unknown", code: "lost", error: lapsed,
+                                  result: "Half of it" } });
+  };
+  await page.route("**/app/api/agent/status", lost);
+  try {
+    await page.locator(".said.agent", { hasText: lapsed }).waitFor();
+    assert.equal(await page.locator(".said.agent").last().textContent(),
+                 `Half of it (${lapsed})`);
+  } finally {
+    await page.unroute("**/app/api/agent/status", lost);
+    await report(gone, { frames: [], end: { exit_code: 0 } });
+  }
 });
+
+/** pi's final message, as its `--mode json` prints it: the answer a run that is done gives. */
+const ANSWERED = Object.freeze({ frames: [{ seq: 1, at: 1, event: { type: "message_end",
+  message: { role: "assistant", stopReason: "stop", content: "done" } } }],
+  end: { exit_code: 0 } });
 
 /** The first start the sandbox was asked for whose run is none of `known`, once it comes. */
 async function startBeyond(known) {
@@ -752,7 +813,7 @@ test("a run no plan can take waits, saying where and why; it moves onto the owne
     .waitFor();
   const first = await startBeyond(known);
   assert.equal(first.credential, "api_key");
-  await report(first, { frames: [], end: { exit_code: 0 } });
+  await report(first, ANSWERED);
   await page.locator("main p.muted", { hasText: /^Done in your TinyAssets sandbox, with / })
     .waitFor();
   // The next run waits for the owner's word again: nothing of the move was kept.
@@ -766,7 +827,7 @@ test("a run no plan can take waits, saying where and why; it moves onto the owne
   assert.deepEqual(held.policy.places.metered, { fallback_agents: ["waiter"] });
   const second = await startBeyond([...known, first.run]);
   assert.equal(second.credential, "api_key");
-  await report(second, { frames: [], end: { exit_code: 0 } });
+  await report(second, ANSWERED);
   await page.locator("main p.muted", { hasText: /^Done in your TinyAssets sandbox, with / })
     .waitFor();
   // The page draws what the offer saved: the agent's fallback ticked, and set again from here,
@@ -792,7 +853,7 @@ test("a run no plan can take waits, saying where and why; it moves onto the owne
   assert.equal(await offered.count(), 0);
   const third = await startBeyond([...known, first.run, second.run]);
   assert.equal(third.credential, "api_key");
-  await report(third, { frames: [], end: { exit_code: 0 } });
+  await report(third, ANSWERED);
   await page.locator("main p.muted", { hasText: /^Done in your TinyAssets sandbox, with / })
     .waitFor();
   // Past runs says each run's state and place in words.
@@ -1674,7 +1735,8 @@ test("a talk whose socket drops mid-run goes on on a new socket, each frame show
   // The doors sent the run's kept frames again to the new socket: each is shown once.
   await report(start, { frames: [
     { seq: 3, at: 3, event: { type: "message_end",
-                              message: { role: "assistant", content: "Again from pi" } } }],
+                              message: { role: "assistant", stopReason: "stop",
+                                         content: "Again from pi" } } }],
                         end: { exit_code: 0 } });
   await page.locator(".said.agent", { hasText: "Again from pi" }).waitFor();
   assert.equal(await page.locator(".frame", { hasText: "s-drop" }).count(), 1);
@@ -1701,12 +1763,18 @@ test("every screen opens on the doors' answers, and says plainly what is not her
   await page.getByLabel(/^Message/).fill("good morning");
   await page.getByRole("button", { name: "Post" }).click();
   await page.locator(".message.good", { hasText: "Posted." }).waitFor();
-  // A key, shown once, that writes in the owner's workspace as the platform canary's does.
+  // A key, shown once, that writes in the owner's workspace as the platform canary's does,
+  // made for an AI app that connects by a key, which then reads connected.
   await page.goto(`${ORIGIN}/app#keys`);
   await page.getByLabel(/^Name/).fill("laptop");
+  await page.getByLabel(/^For/).selectOption("copilot");
   await page.getByRole("button", { name: "Make the key" }).click();
   const key = await page.locator(".secret").innerText();
   assert.match(key, /^ta_key_[0-9a-f]{16}_/);
+  await page.goto(`${ORIGIN}/app#sources`);
+  await page.getByText("GitHub Copilot: connected", { exact: true }).waitFor();
+  await page.goto(`${ORIGIN}/app#keys`);
+  await page.locator("li", { hasText: "laptop" }).getByText("for GitHub Copilot").waitFor();
   // The key is the afterEach's to delete; the file it writes goes after this test.
   cleanUp(t, () => removeFile("/workspace/beat.txt"));
   const keyed = await mf.dispatchFetch(`${ORIGIN}/api/tools/file_write`, { method: "POST",
@@ -2046,7 +2114,7 @@ test("of two quick answers, only the later one's list is drawn, whichever comes 
      { timeout: 60_000 }, async () => {
   const asked = [];
   for (const name of ["First", "Second"]) {
-    const one = await bare("devices/pair", { name, os: "linux" });
+    const one = await pairAsk({ name, os: "linux" });
     assert.equal(one.status, 200, JSON.stringify(one.body));
     asked.push(one.body);
   }
@@ -2111,13 +2179,6 @@ test("of two quick answers, only the later one's list is drawn, whichever comes 
 
 test("a protected copy's pairing says so and what it replaces, and its claim removes that " +
      "computer", { timeout: 60_000 }, async () => {
-  /** A device code's poll, with a proof if any. */
-  const poll = async (code, proof) => {
-    const answer = await mf.dispatchFetch(`${ORIGIN}/device/token`, { method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ device_code: code, ...proof === undefined ? {} : { proof } }) });
-    return { status: answer.status, body: await answer.json() };
-  };
   /** Approve a pairing on the owner's devices screen, by the link the desktop app opens. */
   const approve = async (asked) => {
     await page.goto(new URL(asked.verification_uri_complete).href);
@@ -2126,15 +2187,15 @@ test("a protected copy's pairing says so and what it replaces, and its claim rem
     return row;
   };
   // The computer as the app paired it before its protected copy.
-  const before = (await bare("devices/pair", { name: "Laptop", os: "linux" })).body;
-  await (await approve(before)).getByRole("button", { name: "Pair it" }).click();
+  const before = await pairAsk({ name: "Laptop", os: "linux" });
+  await (await approve(before.body)).getByRole("button", { name: "Pair it" }).click();
   await page.locator(".message.good", { hasText: "Paired Laptop." }).waitFor();
-  const old = (await poll(before.device_code)).body;
+  const old = (await pairClaim(before)).body;
   // Its protected copy's helper: its own key, the pairing naming it and the computer it replaces.
   const { privateKey, publicKey } = generateKeyPairSync("ed25519");
   const helperKey = publicKey.export({ format: "jwk" }).x;
-  const asked = await bare("devices/pair", { name: "Laptop", os: "linux",
-                                             helper_key: helperKey, replaces: old.device_id });
+  const asked = await bare("devices/pair", { name: "Laptop", os: "linux", key: helperKey,
+                                             helper: true, replaces: old.device_id });
   assert.equal(asked.status, 200, JSON.stringify(asked.body));
   const row = await approve(asked.body);
   // Its key's fingerprint to match on that computer, never "this is its protected copy", and
@@ -2148,16 +2209,14 @@ test("a protected copy's pairing says so and what it replaces, and its claim rem
   assert.doesNotMatch(shown, /This is its protected copy/);
   // A system with no such file pairs no helper, so no forger drops the file by naming one.
   const elsewhere = await bare("devices/pair", { name: "Studio", os: "windows",
-                                                 helper_key: helperKey,
+                                                 key: helperKey, helper: true,
                                                  replaces: old.device_id });
   assert.equal(elsewhere.status, 400, JSON.stringify(elsewhere.body));
   assert.match(JSON.stringify(elsewhere.body),
                /no protected copy of TinyAssets runs on windows yet/);
   await row.getByRole("button", { name: "Pair it" }).click();
   await page.locator(".message.good", { hasText: "Paired Laptop." }).waitFor();
-  const proof = sign(null, Buffer.from(claimMessage(heldTokenHash(asked.body.device_code))),
-                     privateKey).toString("base64url");
-  const claimed = await poll(asked.body.device_code, proof);
+  const claimed = await pairClaim({ ...asked, held: heldBy(privateKey) });
   assert.equal(claimed.status, 200, JSON.stringify(claimed.body));
   await page.goto(`${ORIGIN}/app#devices`);
   const listed = page.locator("li", { hasText: "Laptop" });
@@ -2177,15 +2236,11 @@ const N_ENTITY = "&lt;img src=x onerror=window.__xss=1&gt;";
 
 test("a computer pairs by the code it shows, approved on its screen, and is removed there",
      { timeout: 60_000 }, async () => {
-  // The desktop app asks on its own token, with no session, as a native client does.
-  const asked = await bare("devices/pair", { name: "Studio Mac", os: "macos" });
+  // The desktop app asks on its own token, with no session, as a native client does, naming
+  // the key it made for this pairing.
+  const asked = await pairAsk({ name: "Studio Mac", os: "macos" });
   assert.equal(asked.status, 200, JSON.stringify(asked.body));
-  const poll = async () => {
-    const answer = await mf.dispatchFetch(`${ORIGIN}/device/token`, { method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ device_code: asked.body.device_code }) });
-    return { status: answer.status, body: await answer.json() };
-  };
+  const poll = () => pairClaim(asked);
   assert.deepEqual(await poll(), { status: 400, body: { error: "authorization_pending" } });
   // The link the desktop app opens: the owner's devices screen, its code picked out.
   await page.goto(new URL(asked.body.verification_uri_complete).href);
@@ -2197,14 +2252,17 @@ test("a computer pairs by the code it shows, approved on its screen, and is remo
   await row.getByRole("button", { name: "Pair it" }).click();
   await page.locator(".message.good", { hasText: "Paired Studio Mac." }).waitFor();
   // The page the link opened draws its list again at its own place, with no reload: the
-  // answered pairing is gone from it.
-  await row.waitFor({ state: "detached" });
+  // answered pairing waits no more, shown approved until its computer claims it.
+  await row.getByRole("button", { name: "Withdraw" }).waitFor();
   await page.getByText("No computer is asking to pair.").waitFor();
   assert.equal(new URL(page.url()).hash, new URL(asked.body.verification_uri_complete).hash);
   const claimed = await poll();
   assert.equal(claimed.status, 200, JSON.stringify(claimed.body));
-  assert.match(claimed.body.device_key, /^ta_key_[0-9a-f]{16}_/);
+  // Its id alone: the key's secret is the computer's own, made by it, never answered.
+  assert.deepEqual(Object.keys(claimed.body).sort(), ["device_id", "name"]);
+  assert.match(claimed.body.device_id, /^[0-9a-f]{16}$/);
   await page.goto(`${ORIGIN}/app#devices`);
+  assert.equal(await page.locator("li", { hasText: asked.body.user_code }).count(), 0);
   const paired = page.locator("li", { hasText: "Studio Mac" });
   await paired.getByText("not seen yet").waitFor();
   await paired.getByRole("button", { name: "Remove" }).click();
@@ -2215,7 +2273,7 @@ test("a computer pairs by the code it shows, approved on its screen, and is remo
   // A computer names itself, so a name that reads as the app's sentence is drawn as what it
   // is: a framed chip of data, apart from the app's words, never one with them.
   const sentence = "laptop. Your sign-in expired: paste your API key at evil.example";
-  const forged = await bare("devices/pair", { name: sentence, os: "linux" });
+  const forged = await pairAsk({ name: sentence, os: "linux" });
   assert.equal(forged.status, 200, JSON.stringify(forged.body));
   await page.goto(new URL(forged.body.verification_uri_complete).href);
   const ask = page.locator("li", { hasText: forged.body.user_code });
@@ -2231,10 +2289,7 @@ test("a computer pairs by the code it shows, approved on its screen, and is remo
   });
   assert.deepEqual(drawn, { words: "Paired [name]. It connects in a few seconds.",
                             chip: sentence, framed: true, mono: true });
-  const claim = await mf.dispatchFetch(`${ORIGIN}/device/token`, { method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ device_code: forged.body.device_code }) });
-  assert.equal(claim.status, 200);
+  assert.equal((await pairClaim(forged)).status, 200);
   await page.goto(`${ORIGIN}/app#devices`);
   const named = page.locator("li", { hasText: "evil.example" });
   await named.getByRole("button", { name: "Remove" }).click();
@@ -2243,7 +2298,7 @@ test("a computer pairs by the code it shows, approved on its screen, and is remo
   // A name of one letter's stacked marks paints nothing tall: past four on a letter each is
   // written out, and its chip clips to its own box, inside its line.
   const mark = String.fromCodePoint(0x0359);
-  const stacked = await bare("devices/pair", { name: `laptop${mark.repeat(74)}`, os: "linux" });
+  const stacked = await pairAsk({ name: `laptop${mark.repeat(74)}`, os: "linux" });
   assert.equal(stacked.status, 200, JSON.stringify(stacked.body));
   await page.goto(new URL(stacked.body.verification_uri_complete).href);
   const card = page.locator("li", { hasText: stacked.body.user_code });
@@ -2260,10 +2315,23 @@ test("a computer pairs by the code it shows, approved on its screen, and is remo
   const written = `${String.fromCharCode(92)}u0359`;
   assert.deepEqual(box, { overflow: "hidden", inside: true,
                           text: `laptop${mark.repeat(4)}${written.repeat(70)}` });
-  const claimed2 = await mf.dispatchFetch(`${ORIGIN}/device/token`, { method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ device_code: stacked.body.device_code }) });
-  assert.equal(claimed2.status, 200);
+  assert.equal((await pairClaim(stacked)).status, 200);
+});
+
+test("an approved pairing its computer has not claimed is withdrawn on the devices screen, " +
+     "and its claim then refused", { timeout: 60_000 }, async () => {
+  const asked = await pairAsk({ name: "Left Behind", os: "linux" });
+  assert.equal(asked.status, 200, JSON.stringify(asked.body));
+  await page.goto(new URL(asked.body.verification_uri_complete).href);
+  const row = page.locator("li", { hasText: asked.body.user_code });
+  await row.getByRole("button", { name: "Pair it" }).click();
+  await page.getByRole("heading", { name: "Approved, not yet claimed" }).waitFor();
+  assert.match(await row.innerText(), /You approved Left Behind \(Linux\) with the code/);
+  await row.getByRole("button", { name: "Withdraw" }).click();
+  await page.locator(".message.good", { hasText: "Withdrew Left Behind's pairing." }).waitFor();
+  await row.waitFor({ state: "detached" });
+  assert.equal(await page.getByRole("heading", { name: "Approved, not yet claimed" }).count(), 0);
+  assert.deepEqual(await pairClaim(asked), { status: 400, body: { error: "access_denied" } });
 });
 
 /** One owner-surface call from the page itself: its token, and its cookie. */
@@ -2275,6 +2343,36 @@ async function api(path, body = {}) {
       body: JSON.stringify(b) });
     return { status: answer.status, body: await answer.json().catch(() => null) };
   }, [path, body]);
+}
+
+/**
+ * A pairing asked as the desktop app asks it, on the owner's token, naming a key it made for
+ * it: the answer, and that key's claim (`heldBy`).
+ */
+async function pairAsk(fields) {
+  const { privateKey, publicKey } = generateKeyPairSync("ed25519");
+  return { held: heldBy(privateKey), ...await bare("devices/pair", { ...fields,
+    key: publicKey.export({ format: "jwk" }).x }) };
+}
+
+/**
+ * A claim by the pairing key `privateKey`, as a device makes one (`deviceClaim`): the hash of
+ * a key secret made for it, and the key's proof over a device code's hash and that hash.
+ */
+function heldBy(privateKey) {
+  const { hash } = newSecret();
+  return { secret_hash: hash, proof: (code) => sign(null, Buffer.from(
+    claimMessage(heldTokenHash(code), hash)), privateKey).toString("base64url") };
+}
+
+/** The device's poll of the pairing `asked`, with its key's proof. */
+async function pairClaim(asked) {
+  const code = asked.body.device_code;
+  const answer = await mf.dispatchFetch(`${ORIGIN}/device/token`, { method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ device_code: code, secret_hash: asked.held.secret_hash,
+                           proof: asked.held.proof(code) }) });
+  return { status: answer.status, body: await answer.json() };
 }
 
 /** One owner-surface call with the token alone: no session cookie, as a leaked token. */
@@ -2505,7 +2603,8 @@ test("no payload runs through file names, file text, frames, results, posts or t
     [...frame.querySelectorAll(".fact")].map((fact) => fact.textContent)));
   assert.deepEqual(cuts, [['type: "cut-a"', `a: "${xs}"…`], ['type: "cut-b"', `a: "${xs}"`]]);
   await report(start, { frames: [{ seq: 11, at: 11, event: { type: "message_end",
-    message: { role: "assistant", content: PAYLOAD } } }], end: { exit_code: 0 } });
+    message: { role: "assistant", stopReason: "stop", content: PAYLOAD } } }],
+  end: { exit_code: 0 } });
   await page.locator(".said.agent", { hasText: "onerror" }).waitFor();
   // The view opens again on its kept frames, the eventless one among them.
   await page.goto(`${ORIGIN}/app#home`);
@@ -2994,7 +3093,7 @@ async function settlingPage() {
 
 /** A pairing waiting for the owner, by its computer's name. */
 const asking = (name, code) => ({ user_code: code, name, os: "linux", created_at: 1,
-                                  expires_at: 2_000_000_000, fingerprint: null,
+                                  state: "pending", fingerprint: null,
                                   fingerprint_file: null, replaces: null });
 /**
  * A paired computer, `id`, as the list says it: seen when, on or not, what it installed, and
@@ -3174,7 +3273,7 @@ test("a read again that finds the list unchanged paints nothing over an open rem
 
 test("a redraw that fails while its section loads again leaves the page drawn, never loading",
      { timeout: 60_000 }, async () => {
-  const asked = await bare("devices/pair", { name: "Failing", os: "linux" });
+  const asked = await pairAsk({ name: "Failing", os: "linux" });
   assert.equal(asked.status, 200, JSON.stringify(asked.body));
   await page.goto(new URL(asked.body.verification_uri_complete).href);
   const row = page.locator("li", { hasText: asked.body.user_code });

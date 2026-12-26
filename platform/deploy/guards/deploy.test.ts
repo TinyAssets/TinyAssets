@@ -60,7 +60,8 @@ import {
   E2B_HOOK, egressRefusal, heldHook, hookSetsSecret, type Io, keyring, keyringActivate,
   keyringAdd, keyringNew, keyringRetire, keyringStage,
   lifecycleHook, lockCounts, type Mode, MODES, parse,
-  holding, perform, PUBLIC_INPUTS, registerRedirect, type Rolled, rolloutOf, type RolloutRecord, routedConfig,
+  holding, perform, PUBLIC_INPUTS, registerRedirect, type Rolled, rollbackAt, rolloutOf,
+  type RolloutRecord, routedConfig,
   type RouteRecord, secretPlan, upstreamFrom, versionFlags, versionOf, wranglerFor,
 } from "../deploy";
 import {
@@ -68,10 +69,12 @@ import {
 } from "../../sandbox/template/pair";
 import {
   boundBy, BUCKET_LOCKS, BUCKETS, CONFIGS, DOORS, EDGE_RULES, type EdgeRule, edgeRules,
-  FILES_BUCKET, FORWARD, forwardCounts,
+  FILES_BUCKET, FORWARD, forwardCounts, IDENTITY,
   IMPORT_NAMES,
   KEYRINGS, MADE, MIGRATES, NAMES, NAMESPACES, OPERATOR_NAMES, OPTIONAL, QUEUES, RETIRED,
-  retiredWorkers, ROUTES, SECRET_INPUTS, SECRETS, STAGES, stagesOf, WORKERS, workerNames,
+  retiredWorkers, ROUTES, SECRET_INPUTS, SECRETS, STAGES, stagesOf,
+  WORKERS,
+  workerNames,
 } from "../facts";
 import { INPUTS as CANARY_INPUTS } from "../canary";
 import { BACK_INPUTS, RESTORE_KEY } from "../offsite";
@@ -214,6 +217,8 @@ const LIVE: readonly Route[] = [
 interface WorldOptions {
   /** Everything a dark run makes is there already. */
   readonly held?: boolean;
+  /** The Workers, by folder, a held account holds no version of yet: the run makes them. */
+  readonly unheld?: readonly string[];
   /** E2B holds the pair's tag. */
   readonly paired?: boolean;
   /** This tree's image, as `image.ts` computes it: the pin by default. */
@@ -336,6 +341,11 @@ const BEFORE = "b".repeat(12);
  * A held account's deployments: each Worker serving one version an earlier run tagged, with
  * the locks' counts the checked-in locks pin, so a rollback takes it back there.
  */
+/** The Workers after `worker` in the deploy order, its callers, as a rollback takes them back. */
+function callersOf(worker: string): string[] {
+  return WORKERS.slice(WORKERS.indexOf(worker) + 1).reverse().map((each) => NAMES[each]!);
+}
+
 const HELD_SERVING: Readonly<Record<string, readonly Served[]>> = Object.fromEntries(
   WORKERS.map((worker) => {
     const counts = Object.keys(PINNED[worker] ?? {}).sort().map((path) =>
@@ -413,8 +423,12 @@ function world(options: WorldOptions = {}) {
     : []);
   const secrets = new Map<string, string[]>(held ? Object.entries(SECRETS).map(([worker, names]) =>
     [NAMES[worker]!, names.filter((name) => !(options.lacking ?? []).includes(name))]) : []);
-  if (held) {
-    secrets.set(NAMES["codemode"]!, []);
+  // A held Worker that holds no secret is listed too (codemode, the postmaster).
+  for (const worker of held ? WORKERS.filter((each) => !(each in SECRETS)) : []) {
+    secrets.set(NAMES[worker]!, []);
+  }
+  for (const worker of options.unheld ?? []) {
+    secrets.delete(NAMES[worker]!);
   }
   if (options.windowOpen === true) {
     secrets.get(NAMES["doors"]!)!.push(IMPORT_KEY);
@@ -473,7 +487,9 @@ function world(options: WorldOptions = {}) {
   const versions = new Map<string, { script: string; tag: string | null; trigger?: string }>();
   /** Each Worker's active deployment, by script: a held account's one version before. */
   const deployments = new Deployed(() => clock);
-  for (const [script, serving] of Object.entries(options.serving ?? (held ? HELD_SERVING : {}))) {
+  const unheld = new Set((options.unheld ?? []).map((worker) => NAMES[worker]!));
+  for (const [script, serving] of Object.entries(options.serving ?? (held ? HELD_SERVING : {}))
+    .filter(([script]) => !unheld.has(script))) {
     deployments.set(script, serving.map(({ version, percentage }) => ({ version, percentage })));
     for (const { version, tag } of serving) {
       versions.set(version, { script, tag });
@@ -511,6 +527,10 @@ function world(options: WorldOptions = {}) {
     }
     const deploying = /^\/accounts\/a+\/workers\/scripts\/([a-z-]+)\/deployments(\?per_page=100)?$/
       .exec(path);
+    if (deploying !== null && method === "GET" && !secrets.has(deploying[1]!)) {
+      // A script the account does not hold: Cloudflare's "This Worker does not exist".
+      return json({ success: false, errors: [{ code: 10007 }] }, 404);
+    }
     if (deploying !== null && method === "GET") {
       // The latest alone on the default page, as the kit reads it, or while it lags the one
       // before; every one on the long page.
@@ -944,6 +964,8 @@ function world(options: WorldOptions = {}) {
       const tagged = argv.indexOf("--tag") < 0 ? null : argv[argv.indexOf("--tag") + 1]!;
       let stdout = "";
       if (script !== undefined && (args[0] === "deploy" || args[1] === "upload")) {
+        // Its first version makes the script, which the account then lists.
+        secrets.set(script, secrets.get(script) ?? []);
         const id = version(script, tagged);
         stdout = `${args[0] === "deploy" ? "Current" : "Worker"} Version ID: ${id}\n`;
         if (args[0] === "deploy" && !inert.has("deploy")) {
@@ -1113,7 +1135,8 @@ describe("the deploy kit's facts", () => {
   it("deploys every Worker the platform holds, each after every Worker it binds", () => {
     // The Workers the production deploy takes, pinned on purpose: a folder with a config of
     // its own joins the deploy only once this list is changed in a reviewed change.
-    expect(workerFolders()).toEqual(["codemode", "doors", "files", "gateway", "owner", "sandbox"]);
+    expect(workerFolders()).toEqual(["codemode", "doors", "files", "gateway", "owner",
+                                     "postmaster", "sandbox"]);
     expect([...WORKERS].sort()).toEqual(workerFolders());
     for (const worker of WORKERS) {
       for (const bound of boundBy(worker)) {
@@ -1761,7 +1784,8 @@ describe("a dark run", () => {
         `wrangler versions upload --config ${worker}/wrangler.json ${tagged("c0ffee111111")}`),
       `wrangler versions upload --config sandbox/wrangler.json ${tagged("c0ffee111111-m2.1")}`,
       `wrangler deploy --config owner/wrangler.json ${tagged("c0ffee111111-m3")}`,
-      `wrangler versions upload --config doors/wrangler.json ${tagged("c0ffee111111")}`]);
+      ...["doors", "postmaster"].map((worker) =>
+        `wrangler versions upload --config ${worker}/wrangler.json ${tagged("c0ffee111111")}`)]);
     // Nothing held is made again, and the control record is left alone: the one write is the
     // run's rollout record.
     expect(w.events.filter((event) => /create|cf PUT|secret put/.test(event))).toEqual([
@@ -1827,7 +1851,8 @@ describe("a dark run", () => {
       consumers: { queue: string; dead_letter_queue?: string }[] }).consumers
       .find((each) => each.queue === QUEUE_NAMES.PAGES)!).dead_letter_queue;
     expect(QUEUES).toEqual([QUEUE_NAMES.RING, QUEUE_NAMES.PAGES, QUEUE_NAMES.ERASURES,
-                            QUEUE_NAMES.IMPORTS, QUEUE_NAMES.OPERATOR, pagerDeadLetters,
+                            QUEUE_NAMES.POSTMASTER, QUEUE_NAMES.IMPORTS, QUEUE_NAMES.OPERATOR,
+                            pagerDeadLetters,
                             IMPORT_NAMES.dead_letter_queue, OPERATOR_NAMES.dead_letter_queue]);
     const fresh = world();
     await runMode(fresh, "dark", ["--yes"]);
@@ -3146,7 +3171,8 @@ describe("the rollout record and mode rollback", () => {
     w.events.splice(0);
     const again = await runMode(w, "rollback", ["--yes", "--record", "7001"], RUN);
     expect(deployed(w)).toEqual([]);
-    expect(again.plan.at(-1)).toBe("every Worker serves its version before the run already");
+    expect(again.plan.at(-1)).toBe("no Worker to take back: every Worker serves what it served " +
+                                   "before the run already");
   });
 
   it("refuses, before any change, a rollback to a version no later plan could read",
@@ -3158,8 +3184,10 @@ describe("the rollout record and mode rollback", () => {
     await runMode(w, "dark", ["--yes"], RUN);
     const ran = serving(w);
     before["platform/contract/handed.json"] = null;
-    const why = `${NAMES["doors"]}'s version before run 7001 is before-doors, tagged ${
-      HELD_SERVING[NAMES["doors"]!]![0]!.tag}, ${BEFORE} holds no platform/contract/handed.json: ` +
+    // The rollback reads the last Worker in the deploy order first.
+    const first = WORKERS.at(-1)!;
+    const why = `${NAMES[first]}'s version before run 7001 is before-${first}, tagged ${
+      HELD_SERVING[NAMES[first]!]![0]!.tag}, ${BEFORE} holds no platform/contract/handed.json: ` +
       "what it hands and takes is unknown; every plan after a rollback to it would stop there, " +
       "so nothing is rolled back";
     w.events.splice(0);
@@ -3228,14 +3256,15 @@ describe("the rollout record and mode rollback", () => {
 
   it("stops at the first Worker the run made forward-only, and with none to take back changes " +
      "nothing", async () => {
-    // The owner's version adds a migration: the doors go back, the owner and its callees stay.
+    // The owner's version adds a migration: its callers go back, callers first, and the owner
+    // and its callees stay.
     const bumped = world({ held: true, pinned: BUMPED });
     await runMode(bumped, "dark", ["--yes"], RUN);
     const counts = (pinned: Readonly<Record<string, readonly string[]>>) => Object.keys(pinned)
       .sort().map((path) => pinned[path]!.length).join(".");
     bumped.events.splice(0);
     const work = await runMode(bumped, "rollback", ["--yes", "--record", "7001"], RUN);
-    expect(deployed(bumped)).toEqual([NAMES["doors"]]);
+    expect(deployed(bumped)).toEqual(callersOf("owner"));
     expect(work.plan).toContainEqual(expect.stringMatching(new RegExp(
       `^leave ${NAMES["owner"]} on 0f7e3a3c-\\S+ \\(${OURS}-m${counts(BUMPED.owner)}\\) at 100%: ` +
       `the run's version pins -m${counts(BUMPED.owner)} and its version before -m${
@@ -3258,18 +3287,55 @@ describe("the rollout record and mode rollback", () => {
         .toThrow(`the record ${ROLLOUT} holds ${NAMES["owner"]} as before `);
       expect(bumped.events.filter((event) => CHANGE.test(event))).toEqual([]);
     }
-    // The routing keyring set on the doors and the owner: the doors stay, so nothing goes back.
+    // The routing keyring set on the doors and the owner: the doors stay, so only their
+    // callers go back, and every Worker before them stays.
     const rotated = world({ held: true });
     await runMode(rotated, "dark", ["--yes", "--rotate", "ROUTING_KEYRING"],
                   { ...RUN, ROUTING_KEYRING: ROTATED });
     rotated.events.splice(0);
-    await expect(runMode(rotated, "rollback", ["--yes", "--record", "7001"], RUN)).rejects
-      .toThrow(`nothing can be rolled back: ${NAMES["doors"]} stays on run 7001's version (the ` +
-               "run set ROUTING_KEYRING on it, which its version before holds otherwise " +
-               "(Cloudflare refuses that rollback, and the kit never forces one)). Roll forward " +
-               "with a fix, or close the control record's gates (--mode control); nothing is " +
-               "changed");
-    expect(rotated.events.filter((event) => CHANGE.test(event))).toEqual([]);
+    const kept = await runMode(rotated, "rollback", ["--yes", "--record", "7001"], RUN);
+    expect(deployed(rotated)).toEqual(callersOf("doors"));
+    expect(kept.plan).toContainEqual(expect.stringMatching(new RegExp(
+      `^leave ${NAMES["doors"]} on .*: the run set ROUTING_KEYRING on it, which its version ` +
+      "before holds otherwise \\(Cloudflare refuses that rollback, and the kit never forces " +
+      "one\\)$")));
+  });
+
+  it("stops at a Worker the run made first, holding each before it, the postmaster, which the " +
+     "owner's ring reaches, among them", async () => {
+    // The postmaster made by the run: the owner rings it, so it stops there, first.
+    const made = world({ held: true, unheld: ["postmaster"] });
+    // The plan says what the rollback does, from the same rule (`rollbackAt`).
+    expect((await runMode(made, "dark", ["--yes"], RUN)).plan).toContain(
+      `${NAMES["postmaster"]}: deployed by this run first, so a rollback stops at it`);
+    made.events.splice(0);
+    await expect(runMode(made, "rollback", ["--yes", "--record", "7001"], RUN)).rejects.toThrow(
+      `nothing can be rolled back: ${NAMES["postmaster"]} stays on run 7001's version (the run ` +
+      "deployed it first: no version comes before it)");
+    expect(deployed(made)).toEqual([]);
+    // The gateway made by the run: the owner and the sandbox bind it, so it stops there.
+    const bound = world({ held: true, unheld: ["gateway"] });
+    expect((await runMode(bound, "dark", ["--yes"], RUN)).plan).toContain(
+      `${NAMES["gateway"]}: deployed by this run first, so a rollback stops at it`);
+    bound.events.splice(0);
+    const stopped = await runMode(bound, "rollback", ["--yes", "--record", "7001"], RUN);
+    expect(deployed(bound)).toEqual(callersOf("gateway"));
+    expect(stopped.plan).toContainEqual(expect.stringMatching(new RegExp(
+      `^leave ${NAMES["gateway"]} on .*: the run deployed it first: no version comes before ` +
+      "it$")));
+    // One a rollback cannot take back stops there and holds each before it, the postmaster
+    // too.
+    const rolled = (name: string): Rolled => ({ name, before: { version: "v", tag: null },
+      counts: {}, whole: true, secrets: [], forward: 0 });
+    const whole = forwardOnly(rolled("w"))!;
+    for (const worker of ["gateway", "postmaster"]) {
+      expect(rollbackAt(rolled(NAMES[worker]!), null)).toEqual(
+        { leave: whole, stop: { name: NAMES[worker], reason: whole } });
+    }
+    const stop = { name: "x", reason: "r" };
+    expect(rollbackAt(rolled(NAMES["owner"]!), stop)).toEqual({ leave: "it comes before x in " +
+      "the deploy order, and x stays on the run's version", stop });
+    expect(rollbackAt(rolled(NAMES["owner"]!), stop, true)).toEqual({ leave: null, stop });
   });
 
   it("names why each Worker is forward-only, from the record's facts alone", () => {
@@ -3421,10 +3487,10 @@ describe("the rollout record and mode rollback", () => {
       .toThrow(`the record ${ROLLOUT} holds ${sandbox} as before ${
         HELD_SERVING[sandbox]![0]!.tag}, counts `);
     expect(w.events.filter((event) => CHANGE.test(event))).toEqual([]);
-    // The doors and the owner, its callers, go back; it and its callees stay.
+    // Its callers go back, callers first; it and its callees stay.
     w.kv.set(`${CONTROL_NS}/${ROLLOUT}`, JSON.stringify(held));
     const back = await runMode(w, "rollback", ["--yes", "--record", "7001"], RUN, kit);
-    expect(deployed(w)).toEqual([DOORS, NAMES["owner"]]);
+    expect(deployed(w)).toEqual(callersOf("sandbox"));
     expect(back.plan).toContain(`leave ${sandbox} on ${ours} (${tag}) at 100%: ${cannot}`);
     for (const worker of WORKERS.slice(0, WORKERS.indexOf("sandbox"))) {
       expect(back.plan).toContainEqual(expect.stringMatching(new RegExp(
@@ -3435,10 +3501,12 @@ describe("the rollout record and mode rollback", () => {
 
   it("stops loudly when Cloudflare refuses a deployment, or one reads back otherwise, naming " +
      "the Workers taken back and those left", async () => {
+    // The rollback takes the Workers back in the reverse of the deploy order.
+    const [first, next, ...rest] = [...WORKERS].reverse() as [string, string, ...string[]];
     const refused = world({ held: true, refusingDeploy: 10220 });
     await runMode(refused, "dark", ["--yes"], RUN);
     await expect(runMode(refused, "rollback", ["--yes", "--record", "7001"], RUN)).rejects
-      .toThrow(`deploying before-doors of ${NAMES["doors"]} failed (400, [10220])`);
+      .toThrow(`deploying before-${first} of ${NAMES[first]} failed (400, [10220])`);
     // Refused at the second Worker: the first taken back, the rest left, each named.
     const second = world({ held: true });
     await runMode(second, "dark", ["--yes"], RUN);
@@ -3449,25 +3517,24 @@ describe("the rollout record and mode rollback", () => {
         ? Response.json({ success: false, errors: [{ code: 10220 }] }, { status: 400 })
         : fetch(url, init) });
     await expect(runMode(second, "rollback", ["--yes", "--record", "7001"], RUN)).rejects
-      .toThrow(`deploying before-owner of ${NAMES["owner"]} failed (400, [10220]): the ` +
-               `rollback of run 7001 took back ${DOORS} and stopped at ${NAMES["owner"]}, ` +
-               `leaving ${["sandbox", "gateway", "files", "codemode"].map((worker) =>
-                 NAMES[worker]).join(", ")} where they stand: --mode rollback --record 7001 ` +
-               "takes the rest back");
-    expect(serving(second)[DOORS]).toBe("before-doors@100");
+      .toThrow(`deploying before-${next} of ${NAMES[next]} failed (400, [10220]): the ` +
+               `rollback of run 7001 took back ${NAMES[first]} and stopped at ${NAMES[next]}, ` +
+               `leaving ${rest.map((worker) => NAMES[worker]).join(", ")} where they stand: ` +
+               "--mode rollback --record 7001 takes the rest back");
+    expect(serving(second)[NAMES[first]!]).toBe(`before-${first}@100`);
     const inert = world({ held: true });
     await runMode(inert, "dark", ["--yes"], RUN);
     inert.inert.add("deploy");
     inert.events.splice(0);
     await expect(runMode(inert, "rollback", ["--yes", "--record", "7001"], RUN)).rejects
-      .toThrow(new RegExp(`^${NAMES["doors"]}'s deployment read back as 0f7e3a3c-\\S+ at 100%, ` +
-                          "not before-doors at 100%, 60 s after it was made: the rollback of run " +
-                          `7001 took back none and stopped at ${NAMES["doors"]}, leaving ${
-                            NAMES["owner"]}, .* where they stand: --mode rollback --record 7001 ` +
+      .toThrow(new RegExp(`^${NAMES[first]}'s deployment read back as 0f7e3a3c-\\S+ at 100%, ` +
+                          `not before-${first} at 100%, 60 s after it was made: the rollback of ` +
+                          `run 7001 took back none and stopped at ${NAMES[first]}, leaving ${
+                            NAMES[next]}, .* where they stand: --mode rollback --record 7001 ` +
                           "takes the rest back$"));
-    expect(deployed(inert)).toEqual([NAMES["doors"]]);
+    expect(deployed(inert)).toEqual([NAMES[first]]);
     // Re-read, never redeployed, until the bound.
-    expect(readsOf(inert, NAMES["doors"]!)).toBe(31);
+    expect(readsOf(inert, NAMES[first]!)).toBe(31);
   });
 
   it("reads each deployment back until Cloudflare lists it, deploying nothing again",
@@ -3731,8 +3798,9 @@ describe("the rollout record and mode rollback", () => {
       expect(serving(migrating)[NAMES["owner"]!]).toBe(
         `${owner}@${SPLITS[0]},before-owner@${100 - SPLITS[0]!}`);
       expect(deployed(migrating)).toEqual([]);
-      // The doors failing after it: the doors go back, and the owner and every Worker before
-      // it stay on the run's versions, each named.
+      // The doors failing after it: the doors go back, the owner and every Worker before it
+      // stay on the run's versions, each named, and the Workers after the doors were never
+      // deployed.
       const doors = MADE_ID(DOORS_AT + 1);
       const after = world({ held: true, pinned: BUMPED, logged: fine({ [doors]: [150, 30] }) });
       waited(after);
@@ -3743,8 +3811,26 @@ describe("the rollout record and mode rollback", () => {
       expect(left).toContain(`leave ${NAMES["codemode"]} on ${MADE_ID(1)} (${OURS}) at 100%: it ` +
         `comes before ${NAMES["owner"]} in the deploy order`);
       expect(deployed(after)).toEqual([DOORS]);
-      expect(serving(after)).toEqual({ ...Object.fromEntries(WORKERS.map((worker, at) =>
-        [NAMES[worker]!, `${MADE_ID(at + 1)}@100`])), [DOORS]: "before-doors@100" });
+      expect(serving(after)).toEqual(Object.fromEntries(WORKERS.map((worker, at) =>
+        [NAMES[worker]!, at < DOORS_AT ? `${MADE_ID(at + 1)}@100` : `before-${worker}@100`])));
+    });
+
+    it("takes back the Workers a run touched when a gate fails before it makes one, naming the " +
+       "one it never made", async () => {
+      // The postmaster comes after the doors, so a failed doors gate stops the run before it
+      // makes the postmaster, whose script the account then does not hold.
+      const doors = MADE_ID(DOORS_AT + 1);
+      const w = world({ held: true, unheld: ["postmaster"], logged: fine({ [doors]: [150, 30] }) });
+      waited(w);
+      const stopped = await stopOf(runMode(w, "dark", ["--yes"], RUN));
+      expect(stopped).toContain(`${DOORS} at ${SPLITS[0]}%: ${doors} failed 30 of 180`);
+      expect(stopped).toContain(`${NAMES["postmaster"]} serves nothing, as before the run, so ` +
+                                "there is nothing to take back");
+      expect(stopped).toContain(`roll ${DOORS} back to before-doors (${BEFORE}) at 100%`);
+      const touched = WORKERS.filter((worker) => worker !== "postmaster");
+      expect(deployed(w)).toEqual([...touched].reverse().map((worker) => NAMES[worker]));
+      expect(serving(w)).toEqual(Object.fromEntries(touched.map((worker) =>
+        [NAMES[worker]!, `before-${worker}@100`])));
     });
 
     it("names the gate's failure and the rollback's when the rollback itself stops, and which " +
@@ -6683,8 +6769,8 @@ const DARK_FRESH = [
       OPTIONAL.includes(name) ? " if the run is given it: it is" : ""}`)),
   holdLine("none serves yet"),
   RECORDED,
-  ...WORKERS.map((worker) => `${NAMES[worker]}: deployed by this run first, so a rollback stops ` +
-    "at it"),
+  ...WORKERS.map((worker) => `${NAMES[worker]}: deployed by this run first, so a rollback ` +
+    "stops at it"),
   ...WORKERS.flatMap((worker, at) => [onceLine(worker, FIRST, true),
                                        readBack(worker, [MADE_ID(at + 1), 100])]),
   "write the control record closed (outside off, canary none, inbound off, the founder's " +

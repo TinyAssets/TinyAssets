@@ -21,11 +21,13 @@
  * - `owner`, the owner id as the binder names the owner's object (`getByName`), base64url:
  *   it tells nothing but which object, as every binding's owner does;
  * - `expires`, in Unix seconds (decimal), past which the door refuses the token without
- *   reaching any object: a socket ticket's 30 s. `0` for a sandbox lease's egress and sync
- *   tokens, which have no deadline of their own: they live while their lease is renewed,
- *   which the owner's object checks (its heartbeat; `files.ts`'s `LIVE_LEASE`);
+ *   reaching any object: a socket ticket's 30 s. `0` (`ROW_LIVED`) for a token with no
+ *   deadline of its own, which lives while its row at the owner's object stands, as the object
+ *   checks: a sandbox lease's egress and sync tokens, while their lease is renewed (its
+ *   heartbeat; `files.ts`'s `LIVE_LEASE`), and a device's pairing code, while its pairing is
+ *   in flight (`owner/src/devices.ts`);
  * - `secret`, 256 random bits, base64url, whose SHA-256 alone the owner's object keeps, on
- *   its lease;
+ *   its row;
  * - `kid`, the ring's kid its MAC is under;
  * - `mac`, HMAC-SHA-256 under that kid's key over the token's kind, kid, owner, expiry and
  *   secret, base64url.
@@ -42,11 +44,15 @@ import { sha256Hex } from "./digest.ts";
 import {
   blobMax, type Domain, openBlob, parseRing, type Ring, sealBlob,
 } from "./envelope.ts";
-import { AUTHORITY } from "./ids.ts";
+import { AUTHORITY, SHA256_HEX } from "./ids.ts";
+import { PRINCIPAL_CHARS } from "./limits.ts";
 import { principal, utf8Text } from "./text.ts";
 
-/** A lease's egress or sync token's expiry: none of its own, its lease's (renewed). */
-export const LEASE_LIVED = 0;
+/**
+ * The expiry of a token with none of its own: a lease's egress or sync token, live while its
+ * lease is renewed, and a pairing's code, live while its pairing's row stands.
+ */
+export const ROW_LIVED = 0;
 
 /** The Worker secret both Workers hold. */
 export const ROUTING_KEYRING = "ROUTING_KEYRING";
@@ -57,9 +63,22 @@ export const ROUTING_KEYRING = "ROUTING_KEYRING";
  */
 export type TokenKind = "egress" | "sync" | "socket" | "pair";
 
+/**
+ * A token's routing part at its widest: the owner's principal, at most `PRINCIPAL_CHARS` code
+ * points of up to 4 UTF-8 bytes each, in base64url: 4 characters for each 3 bytes begun.
+ */
+const ROUTING_BYTES = 4 * PRINCIPAL_CHARS;
+const ROUTING_CHARS = 4 * (ROUTING_BYTES + 2 - (ROUTING_BYTES + 2) % 3) / 3;
+/**
+ * A token's expiry, but `ROW_LIVED`: whole Unix seconds, of 10 digits (from 2001) or 11, as
+ * `mintToken` holds it; the MAC covers it, so a token read back holds what was minted.
+ */
+const EXPIRY_DIGITS_LEAST = 10;
+const EXPIRY_DIGITS_MOST = 11;
 /** A token's parts; its kid is one only when the ring holds it (`verifyToken`). */
-const TOKEN =
-  /^([A-Za-z0-9_-]{1,2732})\.(0|[1-9][0-9]{9,10})\.([A-Za-z0-9_-]{43})\.([A-Za-z0-9_-]+)\.([A-Za-z0-9_-]{43})$/;
+const ROUTING = `([A-Za-z0-9_-]{1,${ROUTING_CHARS}})`;
+const MAC = "([A-Za-z0-9_-]{43})";
+const TOKEN = new RegExp(`^${ROUTING}\\.(0|[1-9][0-9]*)\\.${MAC}\\.([A-Za-z0-9_-]+)\\.${MAC}$`);
 const DOMAIN = "ta-sandbox-token-v3";
 
 /** The routing ring, or a loud failure: a Worker deployed without its secret. */
@@ -94,15 +113,17 @@ export function heldTokenHash(token: string): string | null {
 
 /**
  * A fresh `kind` token for `owner` under the ring's active kid, good until `expires` (Unix
- * seconds; `LEASE_LIVED` for a lease's token, which its lease's life bounds), and the hash
- * of its secret, the only part of it the owner's object keeps.
+ * seconds; `ROW_LIVED` for a lease's token or a pairing's code, which its row's life bounds),
+ * and the hash of its secret, the only part of it the owner's object keeps.
  */
 export function mintToken(keyring: unknown, kind: TokenKind, owner: string, expires: number):
     { readonly token: string; readonly hash: string } {
   const ring = routingRing(keyring);
-  if (!Number.isSafeInteger(expires) || !/^(0|[1-9][0-9]{9,10})$/.test(String(expires))
-      || (expires === LEASE_LIVED && (kind === "socket" || kind === "pair"))) {
-    throw new Error("a sandbox token's expiry is whole Unix seconds, or its lease's");
+  const digits = String(expires).length;
+  if (!Number.isSafeInteger(expires) || (expires !== ROW_LIVED && (expires < 0
+      || digits < EXPIRY_DIGITS_LEAST || digits > EXPIRY_DIGITS_MOST))
+      || (expires === ROW_LIVED && kind === "socket")) {
+    throw new Error("a token's expiry is whole Unix seconds, or its row's");
   }
   const routing = Buffer.from(principal(owner), "utf8").toString("base64url");
   const secret = randomBytes(32).toString("base64url");
@@ -153,10 +174,11 @@ export interface SandboxRoute {
 
 /**
  * A sealed route's most characters: an envelope blob over the longest route, an owner
- * principal's 512 code points of up to 4 bytes each and a client's 64-hex authority, as JSON.
+ * principal at its widest in bytes (`ROUTING_BYTES`) and a client's authority
+ * (a SHA-256 as hex, `SHA256_HEX`), as JSON.
  */
 function routeMax(): number {
-  return blobMax(512 * 4 + 64 + JSON.stringify(["", ""]).length);
+  return blobMax(ROUTING_BYTES + SHA256_HEX + JSON.stringify(["", ""]).length);
 }
 
 /** The route's use of the ring: its own HKDF info and context, apart from every other use. */

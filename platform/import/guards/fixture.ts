@@ -82,6 +82,38 @@ export function deletionJob(owner: string, completed: readonly string[]): [strin
 export const sha = (text: string | Uint8Array) => createHash("sha256").update(text).digest("hex");
 export const keyOf = (principal: string) => sha(principal).slice(0, 16);
 
+/** The old stack's published versions table (`branch_versions.py` `BRANCH_VERSIONS_SCHEMA`). */
+export const BRANCH_VERSIONS = "CREATE TABLE branch_versions (" +
+  "branch_version_id TEXT PRIMARY KEY, branch_def_id TEXT NOT NULL, " +
+  "content_hash TEXT NOT NULL, snapshot_json TEXT NOT NULL, notes TEXT NOT NULL DEFAULT '', " +
+  "publisher TEXT NOT NULL, published_at TEXT NOT NULL, parent_version_id TEXT, " +
+  "status TEXT NOT NULL DEFAULT 'active', rolled_back_at TEXT, rolled_back_by TEXT, " +
+  "rolled_back_reason TEXT, watch_window_seconds INTEGER NOT NULL DEFAULT 86400, " +
+  "public INTEGER NOT NULL DEFAULT 0);";
+
+/** A public version `id` of `branch` its `publisher` published, as the owner-box move copied. */
+export function branchVersion(id: string, publisher: string, branch = `bd-${id}`): unknown[] {
+  return [id, branch, sha(id), `{"name": "${id}"}`, "", publisher, "2026-09-01T00:00:00Z",
+          null, "active", null, null, null, 86400, 1];
+}
+
+/**
+ * The old stack's record that `universe` is `owner`'s (`universe_owner.py`), written into the
+ * main store in `dir` (an image root or a center) as the owner-box move carried it, bound at
+ * `at` (an ISO time).
+ */
+export function bindUniverse(dir: string, universe: string, owner: string, at: string,
+                             source = "creation"): void {
+  mkdirSync(dir, { recursive: true });
+  const db = new DatabaseSync(join(dir, ".tinyassets.db"));
+  db.exec("CREATE TABLE IF NOT EXISTS universe_owner (universe_id TEXT PRIMARY KEY, " +
+          "owner_id TEXT NOT NULL, bound_at REAL NOT NULL, source TEXT NOT NULL " +
+          "CHECK (source IN ('creation', 'founder_home')))");
+  db.prepare("INSERT INTO universe_owner VALUES (?, ?, ?, ?)")
+    .run(universe, owner, Date.parse(at) / 1000, source);
+  db.close();
+}
+
 /** A store made at `path` from DDL and rows. */
 export function makeStore(path: string, sql: string,
                           rows: Readonly<Record<string, readonly unknown[][]>> = {},
@@ -313,10 +345,16 @@ export function fixture(): Fixture {
   makeStore(join(a, ".tinyassets.db"),
             "CREATE TABLE branch_definitions (branch_def_id TEXT PRIMARY KEY, author TEXT, " +
             "body TEXT);" +
-            "CREATE TABLE universes (id TEXT PRIMARY KEY);" +
+            "CREATE TABLE universes (universe_id TEXT PRIMARY KEY);" +
+            // An archived table whose definition names a dropped one, as the old stack's
+            // (`storage/universes_schema.py`): the archive leaves `universes` out.
+            "CREATE TABLE universe_rules (universe_id TEXT PRIMARY KEY, " +
+            "public_read INTEGER NOT NULL DEFAULT 1, updated_at REAL NOT NULL, " +
+            "FOREIGN KEY(universe_id) REFERENCES universes(universe_id) ON DELETE CASCADE);" +
             "CREATE TABLE deleted_principals (digest TEXT PRIMARY KEY);", {
               branch_definitions: [["bd1", ALICE, "my workflow"]],
               universes: [["novel"]],
+              universe_rules: [["novel", 1, 1.0]],
               // A tombstone in an owner's own store (`account_deletion.py`) names another.
               deleted_principals: [[sha(ERASING.image_deleted_principals)]],
             }, true);

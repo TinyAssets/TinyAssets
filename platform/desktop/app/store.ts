@@ -69,7 +69,6 @@ export interface ProtectedKey {
 export interface Claimable {
   readonly device_code: string;
   readonly interval: number;
-  readonly expires_in: number;
 }
 
 /** Where the device is kept, and who holds its link. */
@@ -77,7 +76,14 @@ export interface DeviceStore {
   /** Whether this computer can keep a device here at all. */
   can(): Promise<boolean>;
   open(): Promise<Opened>;
+  /**
+   * The device kept, and whether it was: a pairing holds its device only once it is
+   * (`pairing.ts` `pair`). The keychain's keeps and forgets run one at a time in the order asked
+   * (`keychain.ts` `Kept`); the helper's keep writes nothing.
+   */
   keep(device: Device): Promise<boolean>;
+  /** What the window says when `keep` answers false, in this store's own words. */
+  readonly notKept: string;
   forget(): Promise<void>;
   link(device: Device): LinkView;
   /** Where the protected install stands, as the device's report will say it. */
@@ -94,9 +100,11 @@ export interface DeviceStore {
   helperKey(): string | null;
   /**
    * A pairing asked with `helperKey`, claimed by the helper itself, which keeps its key: the
-   * device without it, or why not. The keychain's store claims nothing: the app polls.
+   * device without it, or the doors' `error` (as the app's own poll hears it), or why the
+   * helper did not claim it (`said`). The keychain's store claims nothing: the app polls.
    */
-  claim?(asked: Claimable): Promise<Device | { readonly said: string }>;
+  claim?(asked: Claimable): Promise<Device | { readonly error: string }
+    | { readonly said: string }>;
   /** The claim under way ended, its pairing polled no more (`claim`'s store alone). */
   cancelClaim?(): Promise<void>;
   /** The protected copy's key's fingerprint and its file; null where there is none. */
@@ -105,6 +113,10 @@ export interface DeviceStore {
 
 /** The keychain's store: the app keeps the key and holds the link. */
 export class KeychainStore implements DeviceStore {
+  /** Its seal refused, or its file's write or rename failed: `Kept.keep` answers false for both. */
+  readonly notKept = "This computer did not keep its key, so it was not paired: its keychain " +
+    "may be locked or its prompt refused, or its disk refused the write. Pair again once it " +
+    "can keep it.";
   readonly #kept: Kept;
 
   constructor(file: string) {
@@ -301,6 +313,8 @@ export class HelperStore extends EventEmitter<{ changed: [] }>
   implements DeviceStore, EngineHost {
   /** The protected install holds its own engines: the window installs none here. */
   readonly installs = false;
+  readonly notKept = "The protected copy did not keep this computer's pairing, so it was not " +
+    "paired. Pair again.";
   readonly #system: InstallSystem;
   readonly #path: string;
   readonly #capacity: RunsAtOnce;
@@ -596,13 +610,13 @@ export class HelperStore extends EventEmitter<{ changed: [] }>
     return (await this.#status()).paired !== null;
   }
 
-  async claim(asked: Claimable): Promise<Device | { said: string }> {
+  async claim(asked: Claimable): Promise<Device | { error: string } | { said: string }> {
     const answer = await this.ask("claim", { device_code: asked.device_code,
-                                             interval: asked.interval,
-                                             expires_in: asked.expires_in });
+                                             interval: asked.interval });
     const paired = answer["paired"] as Omit<Device, "device_key"> | undefined;
     return answer["ok"] === true && paired !== undefined ? { ...paired, device_key: "" }
-      : { said: typeof answer["said"] === "string" ? answer["said"] : "the helper refused it" };
+      : typeof answer["error"] === "string" ? { error: answer["error"] }
+        : { said: typeof answer["said"] === "string" ? answer["said"] : "the helper refused it" };
   }
 
   helperKey(): string | null {

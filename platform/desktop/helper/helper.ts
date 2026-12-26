@@ -7,7 +7,7 @@
  *   (`<state>/identity.pem`, 0600), its public half and its fingerprint answered in `status`,
  *   the fingerprint also in a root-owned file anyone can read (`<state>/helper.fingerprint`).
  *   The app's pairing names it; the helper claims the pairing itself with its proof
- *   (`claimMessage`), and signs each report it sends
+ *   (`deviceClaim`), and signs each report it sends
  *   (`reportMessage`), so the owner trusts `install` and `parent_tier` from it alone, never
  *   from a key some earlier process of the user's could have copied.
  * - **It holds each user's device key**, claimed by itself, in a root-only file under its
@@ -57,14 +57,13 @@ import { join } from "node:path";
 import type { Duplex } from "node:stream";
 
 import {
-  claimMessage, DEVICE_REPORT_PATH, DEVICE_TOKEN_PATH, devicePoll, helperFingerprint,
-  grantedFolders, type InstallState, PAIR_STATES, REPORT_SIGNATURE_HEADER, reportMessage, runCount,
+  DEVICE_REPORT_PATH, DEVICE_TOKEN_PATH, deviceClaim, devicePoll, helperFingerprint,
+  grantedFolders, type InstallState, REPORT_SIGNATURE_HEADER, reportMessage, runCount,
   runsAtOnce,
 } from "../../contract/src/device.ts";
 import { sha256Hex } from "../../contract/src/digest.ts";
 import { EGRESS_ORIGIN, egressDoor } from "../../contract/src/egress.ts";
 import { ORIGIN } from "../../contract/src/identity.ts";
-import { heldTokenHash } from "../../contract/src/routing-mac.ts";
 import { type Served, served, servedRecord } from "../../sources/src/served.ts";
 import { engineBin } from "../../sandbox/runner/core/layout.ts";
 
@@ -95,7 +94,7 @@ type SigninAsk = Extract<Down, { type: "login" | "code" | "cancel-login" | "logo
 type EngineRows = Extract<Up, { type: "engines" }>["engines"];
 type SigninReport = Omit<Extract<Up, { type: "signin" }>, "type">;
 
-/** A device as the app was handed it at pairing (`app/pairing.ts` `Device`). */
+/** A device as its claim was answered at pairing (`app/pairing.ts` `Device`). */
 export interface HeldDevice {
   readonly device_key: string;
   readonly device_id: string;
@@ -179,7 +178,6 @@ interface Ask {
   readonly op?: unknown;
   readonly device_code?: unknown;
   readonly interval?: unknown;
-  readonly expires_in?: unknown;
   readonly capacity?: unknown;
   readonly folders?: unknown;
   readonly engine?: unknown;
@@ -459,25 +457,30 @@ export class Helper {
 
   /**
    * The pairing of `ask.device_code`, which the app asked with this helper's key, claimed by
-   * the helper itself: polled at the app's `interval` and `expires_in` (`devicePoll`), each poll
-   * with its proof over the pairing's code hash, until it is answered. Its key is kept here
-   * alone; the client is told the device, or why not.
+   * the helper itself: polled at the app's `interval` (`devicePoll`), each poll with its proof
+   * over the pairing's code hash and its key secret's hash (`deviceClaim`), until it is
+   * answered. Its key is kept here alone; the client
+   * is told the device, or the doors' `error` (RFC 8628's state, or their refusal), or why the
+   * helper itself did not claim it (`said`).
    *
    * One at a time: a new claim, or a `cancel`, ends the one under way before its next poll, so
    * the pairing it was polling is polled no more, and an approval of it that comes later
    * claims nothing (only this helper's proof claims it). A poll already sent is answered as it
-   * comes: a pairing claimed by then is this computer's, not lost.
+   * comes: a pairing claimed by then is kept here, and the app, which waits for this answer
+   * after its cancel, drops it in Unpair's order reversed, this helper forgetting it before
+   * the owner revokes it, so its link never says it was removed (`pairing.ts`
+   * `#dropped`).
    */
   async #claim(user: User, ask: Ask): Promise<Record<string, unknown>> {
-    const code = typeof ask.device_code === "string" ? ask.device_code : "";
-    const hash = heldTokenHash(code);
-    if (hash === null) {
+    const made = deviceClaim(typeof ask.device_code === "string" ? ask.device_code : "",
+                             (message) => this.#sign(message));
+    if (made === null) {
       return { ok: false, said: "a claim names its pairing's device code" };
     }
     user.claim?.abort();
     const claim = new AbortController();
     user.claim = claim;
-    const body = JSON.stringify({ device_code: code, proof: this.#sign(claimMessage(hash)) });
+    const body = made.body;
     let answer: Record<string, unknown>;
     try {
       answer = await devicePoll(`user ${user.account.uid}'s`, ask, async () => {
@@ -493,9 +496,10 @@ export class Helper {
         user.claim = null;
       }
     }
-    const { device_key: key, device_id: id, name, error } = answer;
-    if (typeof key === "string" && typeof id === "string" && typeof name === "string") {
-      const device = { device_key: key, device_id: id, name, claimed_at: Date.now() };
+    const paired = made.paired(answer);
+    if (paired !== null) {
+      const { device_id: id, name } = paired;
+      const device = { ...paired, claimed_at: Date.now() };
       this.#keep(user.account, device);
       if (user.session !== null) {
         void this.#stop(user);
@@ -503,9 +507,10 @@ export class Helper {
       }
       return { ok: true, paired: { device_id: id, name, claimed_at: device.claimed_at } };
     }
-    return { ok: false, said: error === PAIR_STATES.expired
-      ? "the code lapsed before it was approved"
-      : typeof error === "string" ? error : "the claim was refused" };
+    // The doors' own word, which the app says as it says its own poll's (`pairing.ts`).
+    const { error } = answer;
+    return typeof error === "string" ? { ok: false, error }
+      : { ok: false, said: "the claim was refused" };
   }
 
   /**

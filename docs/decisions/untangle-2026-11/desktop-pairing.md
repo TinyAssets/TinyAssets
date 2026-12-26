@@ -68,8 +68,9 @@ the key's end (its entry deleted by a revoke or an erasure).
 
 So: wait `interval` before each poll; `slow_down` adds `SLOW_DOWN_S` (the contract's 5) for
 good; a poll that gets no answer doubles the interval; `authorization_pending` polls again;
-anything else stops with words (`access_denied`, `expired_token`, `invalid_grant`, a `5xx`);
-the code's own `expires_in` ends the wait locally too, so a computer with no network stops.
+anything else stops with words (`access_denied`, `expired_token`, `invalid_grant`, a `5xx`).
+The poll ends only by an answer or the owner's cancel: a pairing has no `expires_in`, living
+as its row (`pairing-life.md`), and the interval, however grown, is held at `LINK_PING_S`.
 Nothing restarts on its own: the owner presses "Pair this computer" again.
 
 ### 4. Keeping a link open
@@ -100,7 +101,9 @@ Nothing restarts on its own: the owner presses "Pair this computer" again.
   message alone. The sign-in (`account.ts`) and the pairing (`pairing.ts`) each hold one.
   - Answers: the device key needs exactly the sign-in's keeping (the brief: "the same
     unreadable-seal and locked-keychain handling #5876 settled"), which lived inside `Owner`;
-    a second copy would be a hidden link.
+    a second copy would be a hidden link. Corrected by `pairing-seal-refused.md`: the file's
+    keeping is still this one module, but what a refused seal means is each caller's. The
+    sign-in holds its secret in memory; the pairing fails in its store's words (`notKept`).
 - **No keychain, no pairing.** Where `keychain()` is false (Linux with no secret store), the
   window says the computer cannot be paired. A sign-in in memory costs the owner one sign-in at
   the next start; a device key in memory would leave a paired computer in "Your computers" at
@@ -108,7 +111,10 @@ Nothing restarts on its own: the owner presses "Pair this computer" again.
 - **A key the keychain refuses to seal** (locked, its prompt refused) is held for this run and
   the link opens; the window says it is not kept yet, and it is sealed again at each attach
   until it holds. Quit before then, and the next start is unpaired, its row left for the owner
-  to remove.
+  to remove. Corrected by `pairing-seal-refused.md`: a row no app can use was a stray, so the
+  device is kept before it is held and its link opens, and a seal refused fails the pairing
+  (in the keychain store's words, `notKept`), its device dropped, as a computer with no
+  keychain cannot be paired.
 - **The pairing** (`pairing.ts` `pair`): the computer's name is `os.hostname()` (at most
   `KEY_NAME_MAX`), its system Node's platform named as `DEVICE_OSES` names it. The page to
   approve on is opened only if it is on the doors' origin (`onDoors`, the security guard's
@@ -139,7 +145,10 @@ Nothing restarts on its own: the owner presses "Pair this computer" again.
   (review 6102731936).
 - **A seal finishing after an Unpair** (a keychain prompt left open) puts the file back to
   what is held now, so no forgotten key outlives its Unpair in the keychain (review
-  6102731936).
+  6102731936). Corrected by `pairing-store-order.md`: the put-back came after Unpair had
+  ended and the window said unpaired, the key on disk meanwhile; a kept file's writes now run
+  one at a time in the order asked, so Unpair's forget runs after the seal, and Unpair and the
+  window wait for it.
 - **Unpair revokes at the doors first** (`devices/revoke`, a `caller: owner` door the desktop
   app's first-party token opens), then forgets the key. Forgetting alone would leave a key that
   still opens the link if copied, a row the owner's app shows as paired, and, once PL5 places
@@ -271,9 +280,11 @@ Left, with reasons:
   30 to 60 s of real time per assertion, and the test's fake clock does not reach Electron's
   main process. The doors' side of presence is `device.test.ts`'s; a real computer's sleep and
   wake is owed live below.
-- A claim answered once and lost on the way (the network failing mid-answer) leaves a paired
-  row the device never got a key for, as a quit before a locked keychain seals does: rare,
-  visible in "Your computers" as never seen, and removed there.
+- A claim answered once and lost on the way (the network failing mid-answer) left a paired
+  row the device never got a key for. Corrected by `pairing-claim-retry.md`: the claim is
+  answered again at the next poll, and the app's cancel of a claim whose device it never held
+  revokes that device. The one case it left, a device held but never sealed straying at a
+  quit, is corrected by `pairing-seal-refused.md`: the device is kept before it is held.
 
 ## Owed
 

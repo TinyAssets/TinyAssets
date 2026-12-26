@@ -16,6 +16,10 @@
  *   taken only when its `client_name` names a `dcr` app and every one of its `redirect_uris`
  *   is that app's: an approval under a vendor's name sends codes only to that
  *   vendor. A `dcr` app with no redirects recorded has dynamic registration off.
+ * - **Key** (`registration: "key"`): an app whose client never signs in and reaches the door
+ *   by an API key the owner makes for it; the mint names the app (`keyMint`'s `app`), which
+ *   files the key's grant under it (`owner/src/grants.ts` `apps`). Nothing of it is matched at
+ *   a sign-in, so its `match` is empty.
  * - **Connect** (`connectUrl`): the app's anchor on the connect page (`identity.ts`
  *   `APPS_PAGE`), which the doors build from this file and serve on their own host
  *   (`doors/src/pages.ts` `appsPage`), so it shows that host's MCP door and the current steps;
@@ -58,7 +62,7 @@ export interface App {
   readonly id: string;
   readonly name: string;
   readonly surfaces: readonly string[];
-  readonly registration: "cimd" | "dcr";
+  readonly registration: Registration;
   readonly match: { readonly hosts: readonly string[]; readonly names: readonly string[];
                      readonly redirects: readonly string[] };
   readonly connect: AppConnect;
@@ -67,6 +71,11 @@ export interface App {
   /** Its surfaces' documented cuts of a server's instructions; none where none is. */
   readonly cuts: readonly InstructionsCut[];
 }
+
+/** How an app's client reaches the door: a sign-in by CIMD or by DCR, or a key. */
+export type Registration = "cimd" | "dcr" | "key";
+
+const REGISTRATIONS: readonly Registration[] = Object.freeze(["cimd", "dcr", "key"]);
 
 export interface Apps {
   readonly apps: readonly App[];
@@ -78,12 +87,22 @@ export interface Vendor {
   readonly verified: boolean;
 }
 
-const ID = /^[a-z][a-z0-9-]{0,31}$/;
+/** An app's id, and a name a client's own matches it by: the platform's own file's. */
+const APP_ID_CHARS = 32;
+const MATCH_NAME_CHARS = 32;
+const ID = new RegExp(`^(?=.{1,${APP_ID_CHARS}}$)[a-z][a-z0-9-]*$`);
 const HOST = /^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
-const NAME = /^[A-Za-z0-9][A-Za-z0-9 .-]{0,31}$/;
+const NAME = new RegExp(`^(?=.{1,${MATCH_NAME_CHARS}}$)[A-Za-z0-9][A-Za-z0-9 .-]*$`);
 
-function text(value: unknown, what: string, max = 1024): string {
+/** The text of a connect step, in UTF-16 units: the platform's own file's (`operator`). */
+const APP_TEXT_MAX = 1024;
+/** A vendor's page or link, in characters. */
+const APP_URL_MAX = 2048;
+/** An app's name, and a surface's. */
+const APP_NAME_MAX = 80;
+
+function text(value: unknown, what: string, max = APP_TEXT_MAX): string {
   if (typeof value !== "string" || value.trim() === "" || value.length > max) {
     throw new Error(`apps.json: ${what} is text of at most ${max} characters`);
   }
@@ -107,7 +126,7 @@ function withDoor(value: string, inLink: boolean): string {
 }
 
 function https(value: unknown, what: string): string {
-  const url = new URL(text(value, what, 2048));
+  const url = new URL(text(value, what, APP_URL_MAX));
   if (url.protocol !== "https:") {
     throw new Error(`apps.json: ${what} is an https URL`);
   }
@@ -183,7 +202,7 @@ function cutsOf(value: unknown, id: string, surfaces: readonly string[]):
     if (!keyed(cut, ["surface", "characters", "cite", "read"])) {
       throw new Error(`apps.json: ${what}[${at}] has exactly surface, characters, cite and read`);
     }
-    const surface = text(cut["surface"], `${what}[${at}].surface`, 80);
+    const surface = text(cut["surface"], `${what}[${at}].surface`, APP_NAME_MAX);
     if (!surfaces.includes(surface)) {
       throw new Error(`apps.json: ${what}[${at}].surface is one of ${id}'s surfaces`);
     }
@@ -191,7 +210,7 @@ function cutsOf(value: unknown, id: string, surfaces: readonly string[]):
     if (typeof characters !== "number" || !Number.isSafeInteger(characters) || characters < 1) {
       throw new Error(`apps.json: ${what}[${at}].characters is a whole number from 1`);
     }
-    if (!DATE.test(text(cut["read"], `${what}[${at}].read`, 10))) {
+    if (!DATE.test(text(cut["read"], `${what}[${at}].read`))) {
       throw new Error(`apps.json: ${what}[${at}].read is a YYYY-MM-DD date`);
     }
     return Object.freeze({ surface, characters, cite: https(cut["cite"], `${what}[${at}].cite`),
@@ -215,12 +234,13 @@ export function checkedApps(value: unknown = raw): Apps {
       throw new Error(`apps.json: ${where} has exactly id, name, surfaces, registration, ` +
                       "match, connect, source and checked, and may have cuts");
     }
-    const id = text(app["id"], `${where}.id`, 32);
+    const id = text(app["id"], `${where}.id`);
     if (!ID.test(id)) {
       throw new Error(`apps.json: ${where}.id is lower-case letters, digits and -`);
     }
-    if (app["registration"] !== "cimd" && app["registration"] !== "dcr") {
-      throw new Error(`apps.json: ${id}.registration is cimd or dcr`);
+    const registration = app["registration"] as Registration;
+    if (!REGISTRATIONS.includes(registration)) {
+      throw new Error(`apps.json: ${id}.registration is ${REGISTRATIONS.join(", ")}`);
     }
     const match = app["match"];
     if (!keyed(match, ["hosts", "names", "redirects"])) {
@@ -230,10 +250,10 @@ export function checkedApps(value: unknown = raw): Apps {
     if (!keyed(connect, [], ["link", "say", "steps", "code"])) {
       throw new Error(`apps.json: ${id}.connect has link, say, steps and code only`);
     }
-    if (!DATE.test(text(app["checked"], `${id}.checked`, 10))) {
+    if (!DATE.test(text(app["checked"], `${id}.checked`))) {
       throw new Error(`apps.json: ${id}.checked is a YYYY-MM-DD date`);
     }
-    const sources = text(app["source"], `${id}.source`, 2048);
+    const sources = text(app["source"], `${id}.source`, APP_URL_MAX);
     if (!/^https:\/\//.test(sources)) {
       throw new Error(`apps.json: ${id}.source names the vendor page its steps were read from`);
     }
@@ -243,13 +263,17 @@ export function checkedApps(value: unknown = raw): Apps {
       throw new Error(`apps.json: ${id}.connect.steps names at least one step`);
     }
     const surfaces = texts(app["surfaces"], `${id}.surfaces`);
+    const matched = Object.freeze({ hosts: texts(match["hosts"], `${id}.match.hosts`, HOST),
+                                    names: texts(match["names"], `${id}.match.names`, NAME),
+                                    redirects: redirectPatterns(match["redirects"], id) });
+    if (registration === "key" && Object.values(matched).some((list) => list.length > 0)) {
+      throw new Error(`apps.json: ${id}.match is empty: a key app never signs in`);
+    }
     return Object.freeze({
-      id, name: text(app["name"], `${id}.name`, 80),
+      id, name: text(app["name"], `${id}.name`, APP_NAME_MAX),
       surfaces,
-      registration: app["registration"],
-      match: Object.freeze({ hosts: texts(match["hosts"], `${id}.match.hosts`, HOST),
-                             names: texts(match["names"], `${id}.match.names`, NAME),
-                             redirects: redirectPatterns(match["redirects"], id) }),
+      registration,
+      match: matched,
       connect: Object.freeze({
         ...(connect["link"] === undefined ? {}
           : { link: withDoor(https(connect["link"], `${id}.link`), true) }),

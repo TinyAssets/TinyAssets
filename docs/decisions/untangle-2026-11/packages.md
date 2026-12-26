@@ -143,6 +143,26 @@ one, and installing it copies it. The format and install by copy come before the
   through the postmaster, once it lands (`tasks.md` Step 5, call 16, `untangle/postmaster`),
   on branch `untangle/package-directory`.~~ The postmaster's rule landed (call 16, `untangle/postmaster`);
   its Worker did not, so the directory's wait moves to the line below.
-- [ ] A package directory: one owner's published package found and installed by another,
+- [x] ~~A package directory: one owner's published package found and installed by another,
   through the postmaster's Worker, which lands with its first sender (`postmaster.md`'s Owed
-  line, `untangle/postmaster-worker`), on branch `untangle/package-directory`.
+  line, `untangle/postmaster-worker`), on branch `untangle/package-directory`.~~ The Worker
+  landed (`untangle/postmaster-worker`, `postmaster-worker.md`); the directory is owed anew below.
+- [x] ~~A package directory: one owner's published package found and installed by another,
+  through the postmaster's Worker (`postmaster-worker.md`): its doors on the publisher's
+  object, each at a step whose caller takes the `visitor` kind; the sender's half, unless
+  another sender lands it first (`postmaster-worker.md`'s Owed line); and how a package's bytes
+  cross owners, researched first; on branch `untangle/package-directory`.~~ Split by
+  `untangle/package-directory` (`package-directory.md`): researched; the publisher's half
+  landed, `published.json` and its two doors at a `visitor` step, a package's bytes crossing
+  as their paged answers; the sender's half and the install are owed below.
+- [x] ~~One owner's published package installed by another: the sender's half
+  (`postmaster-worker.md`'s Owed line, a queue ring, never a service binding), and the
+  installer's listing of another owner's packages and `package_copy` of one through it, the
+  copy landing whole, verbatim and the installer's own; on branch
+  `untangle/package-directory-2`.~~ Split by `untangle/package-directory-2`
+  (`package-directory-2.md`): the sender's half and the listing (`package_list`) landed; the
+  copy is owed below.
+- [x] One owner's published package installed by another: `package_copy` from another owner
+  through the outbox, the copy landing whole, verbatim and the installer's own, its staging of
+  a page's bytes researched first (`package-directory-2.md`, Found 4); on branch
+  `untangle/package-directory-3`. Done: `package-directory-3.md`.

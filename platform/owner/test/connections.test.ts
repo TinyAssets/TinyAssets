@@ -17,7 +17,7 @@ import { supportedApis } from "../../contract/src/api-rules";
 import type { EgressScope, Source } from "../../contract/src/egress-scope";
 import { PLATFORM_ONLY } from "../src/admission";
 import { CONNECTION_LIMITS } from "../src/connections";
-import { MODEL_RECORD_MAX } from "../../contract/src/limits";
+import { CONNECTION_NAME_CHARS, MODEL_RECORD_MAX } from "../../contract/src/limits";
 import type { ModelRecord } from "../../contract/src/model-record";
 import type { EgressOpened, EgressRefusal } from "../../contract/src/owner";
 import type { Resealed } from "../../contract/src/gateway";
@@ -205,6 +205,20 @@ describe("connecting a pasted key", () => {
     }
     expect((await failure(() => r.stub.connectionPrepare(r.session(), request))).message)
       .toBe("the owner's connections are at their limit");
+  });
+
+  it("names a connection in as many characters as its row keeps, and refuses one more",
+     async () => {
+    const r = await gated();
+    const prepare = (display_name: string) => r.stub.connectionPrepare(r.session(), {
+      source: "anthropic", kind: "api_key", display_name, provider: "anthropic",
+      revocable: false });
+    // Characters, as the row counts them: a pair of UTF-16 units is one.
+    const widest = `${"\u{1F511}".repeat(CONNECTION_NAME_CHARS - 1)}k`;
+    await prepare(widest);
+    expect(await r.sql("SELECT display_name FROM connections")).toEqual([{ display_name: widest }]);
+    expect((await failure(() => prepare(`${widest}k`))).message)
+      .toBe(`display_name is 1 to ${CONNECTION_NAME_CHARS} printable characters`);
   });
 
   it("sweeps a pending connection never committed", async () => {
@@ -1270,19 +1284,25 @@ describe("what a key can pay for", () => {
 });
 
 describe("the platform's probe of a run", () => {
-  it("names the limit its vendor refused the run's calls for, as their settles stated it: " +
-     "none until one is refused, the account's over an upstream provider's", async () => {
+  it("names the limit its vendor refused the run's model calls for, as their settles stated " +
+     "it: none until one is refused, the account's over an upstream provider's", async () => {
     const r = await gated();
     const connection = await r.connect("sk-good");
+    const [model] = await catalog(ANTHROPIC);
     const binding = await sandboxOf(r);
     const probed = async () => (await r.stub.probeState({ owner: r.name,
                                                           caller: PLATFORM_CALLER,
                                                           origin: null }, { run_id: RUN })).run;
+    // A model call, reserved as the gateway's parse reserves one: only its refusal says whose.
     const settled = async (spend: Record<string, unknown>) => {
-      const answer = await r.stub.egressOpen(binding, listing(connection));
+      const answer = await r.stub.egressOpen(binding, { run: RUN, connection, method: "POST",
+                                                        path: "/v1/messages", bytes_hint: 120 });
       if (!answer.ok) {
         throw new Error(`refused ${answer.code}`);
       }
+      expect(await r.stub.egressReserve(binding, { reservation: answer.reservation,
+                                                   model: model!.id, tier: null,
+                                                   fallbacks: [] })).toMatchObject({ ok: true });
       await r.stub.egressSettle(binding, { reservation: answer.reservation, outcome: "complete",
                                            status: 429, bytes: 1, spend });
     };

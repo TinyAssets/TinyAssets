@@ -50,16 +50,58 @@ describe("the runner's events, in the app's words", () => {
                    "one beside it is; your files keep both. Rename one to have both here." });
   });
 
-  it("names what scratch went and that the owner's storage is unaffected, never an upgrade",
-     () => {
-    const shown = eventShown({ type: "ta.scratch_cleared", evicted: ["builder"],
-                               freed_bytes: 3_100_000_000, free_bytes: 4_000_000_000,
-                               total_bytes: 15_000_000_000 });
-    expect(shown).toEqual({ facts: { type: "ta.scratch_cleared", evicted: ["builder"] },
-      words: "The sandbox's working disk was running low, so old scratch was cleared (the " +
-        "agents in evicted; 3.1 GB freed; 4.0 GB of 15.0 GB free now). Scratch is a temporary " +
-        "cache: a cleared repository is cloned again when needed. Your storage is unaffected." });
-    expect(shown.words!.toLowerCase()).not.toContain("upgrade");
+  it("says the paths the sync tried to remove where the run ran and may not", () => {
+    const paths = ["/workspace/x", "/workspace/docs/a/f.md"];
+    expect(eventShown({ type: "ta.sync_unremoved", count: 2, paths }))
+      .toEqual({ facts: { type: "ta.sync_unremoved", count: 2, paths },
+                 words: "Where this run ran, the sync tried to remove these paths and may not: " +
+                   "each holds something it may not remove, such as a folder a run made " +
+                   "read-only (Go's module cache makes its folders so), and it never changes a " +
+                   "mode to force it. Each stays there as it was and the run went on. A " +
+                   "conversation resumed from one goes on from it while neither your files nor " +
+                   "another copy of it on that computer holds a newer version; once one does, " +
+                   "its resume fails, saying so, until that folder is writable. To let one go, " +
+                   "make it writable and delete it there." });
+  });
+
+  it("says the paths the sync tried to write where the run ran and may not", () => {
+    const paths = ["/workspace/docs/a/f.md", "/workspace/agents/main/.agents/skills/s"];
+    expect(eventShown({ type: "ta.sync_unwritten", count: 2, paths }))
+      .toEqual({ facts: { type: "ta.sync_unwritten", count: 2, paths },
+                 words: "Where this run ran, the sync tried to write these paths and may not: " +
+                   "a folder on the way is one it may not write, such as a folder a run made " +
+                   "read-only (Go's module cache makes its folders so), and it never changes a " +
+                   "mode to force it. What is there stays as it was and the run went on; it is " +
+                   "never sent over your newer version, and a change made to it there goes to " +
+                   "your files beside yours. Once that folder is writable, a later sync puts " +
+                   "your files there." });
+  });
+
+  it("names what scratch went, on which disk, and that the owner's storage is unaffected, " +
+     "never an upgrade", () => {
+    const cleared = (place: string, evicted: string[], uncleared: string[]) =>
+      eventShown({ type: "ta.scratch_cleared", place, evicted, uncleared,
+                   freed_bytes: evicted.length === 0 ? 0 : 3_100_000_000,
+                   free_bytes: 4_000_000_000, total_bytes: 15_000_000_000 });
+    const facts = { type: "ta.scratch_cleared", evicted: ["builder"], uncleared: [] };
+    const went = " was running low, so old scratch was cleared (the agents in evicted; 3.1 GB " +
+      "freed; 4.0 GB of 15.0 GB free now). Scratch is a temporary cache: a cleared repository " +
+      "is cloned again when needed.";
+    const stuck = " The scratch of the agents in uncleared could not be cleared: it holds " +
+      "files the runner may not remove, such as a folder another user owns, so it stays until " +
+      "they are removed.";
+    const kept = " Your storage is unaffected.";
+    expect([cleared("sandbox", ["builder"], []), cleared("device", ["builder"], [])]).toEqual([
+      { facts, words: `The sandbox's working disk${went}${kept}` },
+      { facts, words: `This computer's disk${went}${kept}` }]);
+    expect(cleared("device", ["builder"], ["sudo"])).toEqual({
+      facts: { ...facts, uncleared: ["sudo"] },
+      words: `This computer's disk${went}${stuck}${kept}` });
+    expect(cleared("device", [], ["sudo"])).toEqual({
+      facts: { ...facts, evicted: [], uncleared: ["sudo"] },
+      words: `This computer's disk is running low (4.0 GB of 15.0 GB free now).${stuck}${kept}` });
+    expect(cleared("device", ["builder"], ["sudo"]).words!.toLowerCase())
+      .not.toContain("upgrade");
   });
 
   it("names the disk still low and the sessions left on it, never an upgrade", () => {
@@ -140,6 +182,12 @@ describe("the runner's events, in the app's words", () => {
                          { type: "ta.sync_unnamed", count: 0, paths: ["/workspace/a"] },
                          { type: "ta.sync_unnamed", count: 3, paths: [] },
                          { type: "ta.scratch_cleared", evicted: "builder" },
+                         { type: "ta.scratch_cleared", place: "toString", evicted: ["builder"],
+                           uncleared: [], freed_bytes: 1, free_bytes: 1, total_bytes: 1 },
+                         { type: "ta.scratch_cleared", place: "device", evicted: ["builder"],
+                           freed_bytes: 1, free_bytes: 1, total_bytes: 1 },
+                         { type: "ta.scratch_cleared", place: "device", evicted: [],
+                           uncleared: [], freed_bytes: 0, free_bytes: 1, total_bytes: 1 },
                          { type: "ta.disk_low", store_bytes: "9" },
                          { type: "ta.sync_refused", code: "secret_bytes" },
                          { type: "ta.sync_refused", code: "secret_bytes", path: ["/a"] },
@@ -157,7 +205,17 @@ describe("the runner's events, in the app's words", () => {
                          { type: "ta.sync_collided", count: 1, collided: [{ path: "/a" }] },
                          { type: "ta.sync_collided", count: 1,
                            collided: [{ path: 7, kept: "/A" }] },
-                         { type: "ta.sync_collided", count: 1, collided: "/a" }]) {
+                         { type: "ta.sync_collided", count: 1, collided: "/a" },
+                         { type: "ta.sync_unremoved", count: 0, paths: [] },
+                         { type: "ta.sync_unremoved", count: 1, paths: [] },
+                         { type: "ta.sync_unremoved", count: "1", paths: ["/a"] },
+                         { type: "ta.sync_unremoved", count: 1, paths: [7] },
+                         { type: "ta.sync_unremoved", count: 1, paths: "/a" },
+                         { type: "ta.sync_unwritten", count: 0, paths: [] },
+                         { type: "ta.sync_unwritten", count: 1, paths: [] },
+                         { type: "ta.sync_unwritten", count: "1", paths: ["/a"] },
+                         { type: "ta.sync_unwritten", count: 1, paths: [7] },
+                         { type: "ta.sync_unwritten", count: 1, paths: "/a" }]) {
       const shown = eventShown(event);
       expect(shown.words).toBeNull();
       expect(shown.facts).toBe(event);
@@ -178,10 +236,12 @@ describe("the runner's events, in the app's words", () => {
         "not sync to your files; the paths name 5 of them. Rename them to sync them." });
     const words = [
       unnamed.words,
-      eventShown({ type: "ta.scratch_cleared", evicted: [forged], freed_bytes: 1,
-                   free_bytes: 1, total_bytes: 1 }).words,
+      eventShown({ type: "ta.scratch_cleared", place: "device", evicted: [forged],
+                   uncleared: [forged], freed_bytes: 1, free_bytes: 1, total_bytes: 1 }).words,
       eventShown({ type: "ta.sync_skipped", files: 1, skipped: [{ path: forged, code: "gone" }] })
         .words,
+      eventShown({ type: "ta.sync_unremoved", count: 1, paths: [forged] }).words,
+      eventShown({ type: "ta.sync_unwritten", count: 1, paths: [forged] }).words,
       eventShown({ type: "ta.cli_refused", text: forged, code: "runner_type" }).words,
       ...[{ code: "project_env_refused", path: forged, helper: forged },
           { code: "project_env_refused", path: forged, sets: forged },

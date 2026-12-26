@@ -40,10 +40,13 @@ export interface Slowest {
   readonly measured: string;
 }
 
-/** The calibration (`reading`) on the runners the budgets were measured on. */
+/**
+ * The calibration (`reading`) on the runners the budgets were measured on, and where and when
+ * each set of reports it read was measured.
+ */
 export interface Reference {
   readonly calibration_ms: number;
-  readonly measured: string;
+  readonly measured: readonly string[];
 }
 
 export interface Budgets {

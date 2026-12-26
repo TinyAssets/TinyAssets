@@ -139,7 +139,7 @@ import type {
 import { resealAnswer } from "../../contract/src/owner";
 import { isGatewayCode, orRefused, Refusal, refusalOf } from "../../contract/src/refusal";
 import {
-  CONNECTION_BLOB_MAX, EGRESS_JSON_MAX, MODEL_RECORD_MAX, REDIRECT_URI_MAX,
+  CONNECTION_BLOB_MAX, CONNECTION_NAME_CHARS, EGRESS_JSON_MAX, MODEL_RECORD_MAX, REDIRECT_URI_MAX,
 } from "../../contract/src/limits";
 import type { OwnerStorage, Write } from "./gate";
 import type { Notices } from "./notices";
@@ -149,7 +149,7 @@ import type { Call, Door, DoorUnits } from "./door";
 import type { Egress } from "./egress";
 import type { Runs } from "./runs";
 import type { Doorbell } from "./wakes";
-import { clock, clockMs, inTime } from "./clock";
+import { clock, clockMs, Deadline, inTime } from "./clock";
 import type { Usable } from "./auto";
 import { placeHeldRung } from "./runs";
 
@@ -785,7 +785,7 @@ export class Connections {
                         "an OAuth connection begins its flow at a redirect URI; a key has none");
     }
     const redirect = kind === "oauth2" ? redirectUri(r["redirect_uri"]) : null;
-    const name = printable(r["display_name"], 128, "display_name");
+    const name = printable(r["display_name"], CONNECTION_NAME_CHARS, "display_name");
     const live = this.#sql.exec<{ n: number }>(
       "SELECT COUNT(*) AS n FROM connections WHERE status != 'revoked'").one().n;
     if (live >= CONNECTION_LIMITS.maxConnections) {
@@ -1113,6 +1113,15 @@ export class Connections {
              provider: row.provider, models: this.#runnable(row).map(([model]) => model) };
   }
 
+  /**
+   * The engines connection `id`'s source feeds (its record's `engines`), whose vendors' limits
+   * on a key its revoke ends (`Runs.keyRevoked`); none for no such connection or source.
+   */
+  enginesOf(id: string): readonly string[] {
+    const row = this.#row(id);
+    return row === undefined ? [] : bundledSources().get(row.source)?.engines ?? [];
+  }
+
   /** The active connections the sandbox may reach, oldest first, each with its scope. */
   egressible(): readonly { readonly connection: string; readonly provider: string;
                           readonly egress: EgressScope }[] {
@@ -1388,10 +1397,10 @@ export class Connections {
    * models and then credit (`#reads`), so a blob a models read brought forward is the one its
    * credit is read with.
    */
-  async run(_now: number, until: number): Promise<void> {
+  async run(_now: number, until: Deadline): Promise<void> {
     await this.#write(() => this.#sweep(clock()));
     for (const id of this.#dueRevokes(clock())) {
-      if (clock() >= until) {
+      if (until.passed()) {
         break;
       }
       const owed = await this.#write(() => this.#owed(id, clock()));
@@ -1421,9 +1430,9 @@ export class Connections {
    * Each due `read`, each bounded by `readMs`, its outcome kept in its connection's row
    * (`LaneRead.kept`) while the connection is still active at the version read.
    */
-  async #reads<R, A>(read: LaneRead<R, A>, until: number): Promise<void> {
+  async #reads<R, A>(read: LaneRead<R, A>, until: Deadline): Promise<void> {
     for (const id of await this.#write(() => this.#dueReads(read.table, clock()))) {
-      if (clock() >= until) {
+      if (until.passed()) {
         break;
       }
       const owed = await this.#write(() => this.#readOwed(read, id, clock()));
@@ -1819,9 +1828,9 @@ export class Connections {
 export interface ConnectionsDoorNeeds extends Pick<DoorUnits, "door" | "synced"> {
   readonly connections: Connections;
   readonly notices: Pick<Notices, "types">;
-  readonly egress: Pick<Egress, "end" | "limitOf" | "refusedOf">;
+  readonly egress: Pick<Egress, "end" | "refusedOf">;
   readonly doorbell: Pick<Doorbell, "reseal">;
-  readonly runs: Pick<Runs, "resetOf">;
+  readonly runs: Pick<Runs, "limitOf" | "resetOf" | "keyRevoked">;
 }
 //
 // Each door is the owner's own, in its live session: an outside client's call carries
@@ -1845,8 +1854,14 @@ export const connectionsDoors = Object.freeze({
    */
   async connectionRevoke(o: ConnectionsDoorNeeds, door: Door<ConnectionRequest>):
       Promise<{ connection: string; revoked: boolean; provider_revoke: boolean }> {
-    const revoked = await o.synced(() => door.within(() =>
-      o.connections.revoke(door.request, clock())));
+    // In its unit, the vendors' limits on the key its revoke ends, their notices with them.
+    const revoked = await o.synced(() => door.within(() => {
+      const ended = o.connections.revoke(door.request, clock());
+      if (ended.revoked) {
+        o.runs.keyRevoked(o.connections.enginesOf(ended.connection), clock());
+      }
+      return ended;
+    }));
     await o.door(() => o.egress.end("connection",
                                             (live) => live.connection === revoked.connection));
     return revoked;
@@ -1866,7 +1881,7 @@ export const connectionsDoors = Object.freeze({
    * which asks it only for an owner the control record names a canary owner): its notices'
    * types, its active connections' (`Connections.probe`), and the run it names: how its
    * vendor refused its calls (`Egress.refusedOf`), the reset it stated (`Runs.resetOf`) and
-   * whose limit it refused them for (`Egress.limitOf`), so every failed full run names its
+   * whose limit it refused them for (`Runs.limitOf`), so every failed full run names its
    * owner's state (`deploy/canary.ts` `stateLine`). A read in one unit, so it changes nothing.
    */
   async probeState(o: ConnectionsDoorNeeds, door: Door<unknown>): Promise<ProbeStateAnswer> {
@@ -1876,7 +1891,7 @@ export const connectionsDoors = Object.freeze({
       return { at: clock(), notices: o.notices.types(), connections: o.connections.probe(),
                run: named === undefined || reset === undefined ? null
                  : { refused: o.egress.refusedOf(named), reset,
-                     limit: o.egress.limitOf(named) } };
+                     limit: o.runs.limitOf(named) ?? null } };
     });
   },
   /** Every connection, newest first, never its blob. */

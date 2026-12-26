@@ -222,3 +222,63 @@ and the probes, not the image, so the tag stays `sf3784618f138a34a` and a new pa
 `hold` and `held`, and all twelve route probes, each with `mcp: "answered"`: the pair
 `tinyassets-sandbox:sf3784618f138a34a-r5051925e9c4ad9e3-p9aa6a4409e08819d`. `passed.json` is
 that run's `passed-json` artifact byte for byte. The pin and `forward.changes` do not move.
+
+## The pin to s3f36f8dae01ad1cd (2026-12-19)
+
+`homeDirs` makes a home's temporary folder by `homeTmp` alone, and `engineEnv` tells every
+engine's own command (sign-in, sign-out, status check, the install's check of its CLI) that
+folder as `TMPDIR`, over the runner's own (#6142, `home-tmp-image.md`). Both are in the
+image's install bundle, so the image's tag moved. `sandbox-template.yml mode=build` on main
+805c57979 (run 50537846663) built `tinyassets-sandbox:s3f36f8dae01ad1cd` and passed every
+standing check: `door-probe` (665 ms, its forwarded leg 199 ms), three logins, the `egress`
+sandbox's `edge`, `hold` and `held` (`held_ms` 408), and all thirteen route probes (pi on an
+owner's declared endpoint, #6120, the thirteenth), each ok with `mcp: "answered"`. The pair is
+`tinyassets-sandbox:s3f36f8dae01ad1cd-r403b366539410f9d-p13adfb2dd8b0e23d`. `passed.json` is
+that run's `passed-json` artifact byte for byte; `sandbox/wrangler.jsonc` pins the tag;
+`platform.json` `forward.changes` gains its eighth entry, the sixth naming the sandbox (`-f6`).
+
+- [x] live: the next stage deploy runs its pair check on s3f36f8dae01ad1cd and deploys the
+  sandbox at 100% at once, marked `-f6`; the canary's full run then ends `completed`. Done
+  (run 50550759829 on main 39382b672: the pair passed its standing checks, the sandbox served
+  at 100% at once as `-f6`, and the canary's full run 50552208881 passed).
+
+## The pin to s5b3331b3841fc566 (2026-12-20)
+
+`fsafe.ts` `commit` lets its temp file go where its close or rename is refused, so the sync's
+own `committed` went (#6149, `fsafe-commit-temp.md`), and the contract's frozen widths are
+named as frozen bounds, their code caps removed (#6150, `limits-literals-frozen.md`). Both are
+in the image's install bundle, so the image's tag moved. `sandbox-template.yml mode=build` on
+main 303d1606f (run 50562968932) built `tinyassets-sandbox:s5b3331b3841fc566` and passed every
+standing check: `door-probe` (485 ms, its forwarded leg 295 ms), three logins, the `egress`
+sandbox's `edge`, `hold` and `held` (`held_ms` 505), and all thirteen route probes, each ok
+with `mcp: "answered"`. The pair is
+`tinyassets-sandbox:s5b3331b3841fc566-r16c189b37246ca15-pc733b5fecdd89240`. `passed.json` is
+that run's `passed-json` artifact byte for byte; `sandbox/wrangler.jsonc` pins the tag;
+`platform.json` `forward.changes` gains its ninth entry, the seventh naming the sandbox
+(`-f7`).
+
+- [x] live: the next stage deploy runs its pair check on s5b3331b3841fc566 and deploys the
+  sandbox at 100% at once, marked `-f7`; the canary's full run then ends `completed`. Done
+  (run 50565799182 on main 5c619ec26: the pair passed its standing checks, the sandbox served
+  at 100% at once as `-f7`, and the canary's full run 50568786081 passed).
+
+## The pin to s5a015cb6e45fe005 (2026-12-20)
+
+The contract's literal caps are named or removed, each with its row or its Not caps kind
+(#6153, `limits-literals-rest.md`, slice 1). The contract is in the image's install bundle,
+so the image's tag moved. `sandbox-template.yml mode=build` on main 33580e163 (run
+50580121913) built `tinyassets-sandbox:s5a015cb6e45fe005` and passed every standing check:
+`door-probe` (440 ms, its forwarded leg 269 ms), three logins, the `egress` sandbox's `edge`,
+`hold` and `held` (`held_ms` 765), and all thirteen route probes, each ok with
+`mcp: "answered"`. The pair is
+`tinyassets-sandbox:s5a015cb6e45fe005-rea28b46e7ff4f5bc-p3bbeebb1ea8a95d7`. `passed.json` is
+that run's `passed-json` artifact byte for byte; `sandbox/wrangler.jsonc` pins the tag;
+`platform.json` `forward.changes` gains its eleventh entry, the eighth naming the sandbox
+(`-f8`).
+
+- [x] live: the next stage deploy runs its pair check on s5a015cb6e45fe005 and deploys the
+  sandbox at 100% at once, marked `-f8`; the canary's full run then ends `completed`. Done
+  (run 50588253237 on main 1adc1be5b: the pair
+  `tinyassets-sandbox:s5a015cb6e45fe005-r84790c460cfde88e-p584d2f81833db988`, its runner
+  and probes both moved since the pin's pair, passed its standing checks; the sandbox served
+  at 100% at once as `-f8`, and the canary's full run 50591739866 passed).
