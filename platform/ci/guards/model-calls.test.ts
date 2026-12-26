@@ -23,7 +23,8 @@
  *   the members its objects have; MCP's sampling request), found by name and kept only where
  *   the compiler resolves it to that package's own declaration, so `rules.stream` or the
  *   redaction's `stream` is none; the sampling request's method spelled; and in a file that
- *   reaches one of those packages, a member of such a name read on a receiver the compiler
+ *   reaches one of those packages by its loads, a type import too (what the compiler follows,
+ *   `reachesCalls`), a member of such a name read on a receiver the compiler
  *   cannot resolve (`any`, an unresolved import), which no table allows. A call the guard
  *   allows hands pi-ai a `fetch` of ours, so it reaches no network.
  * - **The network**, by the compiler's types. A reach is an expression (a name, a member or

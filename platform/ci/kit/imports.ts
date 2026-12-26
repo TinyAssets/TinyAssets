@@ -755,20 +755,20 @@ export function mainOf(where: string, manifest: Manifest): string | undefined {
 
 /**
  * Where `specifier`, from `from`, lands where it names a path (a relative one, or one that
- * names a workspace by its package): on the file a run loads, by the runtime's rule alone.
- * That is the file it names, where `has` holds it or it is a Worker's build output
- * (`isBuilt`), whatever its extension; else, for a JavaScript name, its TypeScript file
- * (`WRITTEN_FOR`); else the stem with each of `STEM`'s extensions; else, as a folder, the
- * entry its `package.json`'s `main` names (`mainOf`; read from disk, as a bundler reads it)
- * by the same rule, then its `index` by `STEM`. A specifier that names a folder alone, or a
- * workspace's package name alone (npm links the folder), takes the folder's rule only. A declaration lands only where a specifier or a `main` names it:
- * no extension tried is one. A specifier with a query or a fragment (`./x.wasm?module`)
- * names no file, and nothing that leaves the repository, by any spelling, is read or landed
- * on, so each lands on no file. `root` is the folder,
- * from the repository root, its caller keys files from (`""`, the root itself, or
- * `"platform"`): `from`, each path `has` is asked and the answer. Null for any other
- * specifier (a package, a runtime's module); undefined for a path that lands on no file,
- * which the edge check and `loadsOf` refuse.
+ * names a workspace by its package): on the file a run loads, by the runtime's rule alone. That
+ * is the file it names, where `has` holds it or it is a Worker's build output (`isBuilt`),
+ * whatever its extension; else, for a JavaScript name, its TypeScript file (`WRITTEN_FOR`);
+ * else the stem with each of `STEM`'s extensions; else, as a folder, the entry its
+ * `package.json`'s `main` names (`mainOf`; read from disk, as a bundler reads it) by the same
+ * rule, then its `index` by `STEM`. A specifier that names a folder alone, or a workspace's
+ * package name alone (npm links the folder), takes the folder's rule only. A declaration lands
+ * only where a specifier or a `main` names it: no extension tried is one. A specifier with a
+ * query or a fragment (`./x.wasm?module`) names no file, and nothing that leaves the
+ * repository, by any spelling, is read or landed on, so each lands on no file. `root` is the
+ * folder, from the repository root, its caller keys files from (`""`, the root itself, or
+ * `"platform"`): `from`, each path `has` is asked and the answer. Null for any other specifier
+ * (a package, a runtime's module); undefined for a path that lands on no file, which the edge
+ * check and `loadsOf` refuse.
  */
 export function pathOf(from: string, specifier: string, has: (path: string) => boolean,
                        root: string): string | null | undefined {

@@ -35,9 +35,10 @@ its own step, and replaced (decision 2).
     18 `.css` files by a relative path (`WebSite/design-system/src/components/Button/
     Button.tsx`' `import "./Button.css"`), which land only by the exact path (decision 2;
     review 6184g): on 75a7ea3ac they would have been refused. Over the whole repository on
-    this head (`probe.mts`), every load lands, none refused: under `platform/` and `.github/`
-    4,771 on `.ts`, 91 on `.json`, 33 on `.mjs`, 1 on `.js`; outside them 46 on `.tsx`, 27
-    on `.ts`, 18 on `.css`, 10 on `.js`, 6 on `.json`, 1 on `.mjs`. `treeFiles` holds text
+    8d1703eed (`probe-land.mts`, every specifier a type's too), all 5,024 path loads land,
+    none refused and none on a declaration: under `platform/` and `.github/` 4,799 on `.ts`,
+    83 on `.json`, 33 on `.mjs`, 1 on `.js`; outside them 46 on `.tsx`, 27 on `.ts`, 18 on
+    `.css`, 10 on `.js`, 6 on `.json`, 1 on `.mjs`. `treeFiles` holds text
     files alone (one with a NUL byte is left out), so a caller whose `has` is its texts
     refuses a load of a binary file.
   - The release-signing guard's `loaded` reads the files under `platform/`, keyed from there.
@@ -89,7 +90,7 @@ its own step, and replaced (decision 2).
     and its config imports as data) unresolved until it is built;
   - costs about 0.03 ms a resolution; the layer table over the tree's 809 scripts ran in
     1.4 to 3.4 s with it and 1.2 to 2.8 s with `landing` on this host, within its noise.
-  Decision 2 takes it.
+  Decision 2 took it until review 6184j and drops it now ("What runs a load").
 - **What runs a load** (review 6184j). esbuild, which bundles the Workers (through wrangler) and
   the memory legs, tries the named file, then, for a JavaScript name that is no file, its
   TypeScript one (`.js` and `.jsx` as `.ts`, `.tsx`; `.mjs` as `.mts`; `.cjs` as `.cts`), then a
@@ -103,10 +104,11 @@ its own step, and replaced (decision 2).
   only the name written in an ES module; an extensionless load in a Node script fails when it
   runs. None of them loads a declaration it was not named. The manifests that name an entry:
   `platform/desktop` and `desktop-app` (`main` alone) and `WebSite/design-system` (`main`,
-  `module`, `exports`, `types`). Over the whole repository (`probe-land.mts`, 4,982 path loads,
-  the tracked files as `has`), decision 2's rule lands every load on the same file as 6184i's
-  resolver rule did, and refuses none (`land-before.jsonl`, `land-after.jsonl`); merged with
-  main, 5,024 path loads, none refused and none on a declaration (`land-after-merge.jsonl`).
+  `module`, `exports`, `types`). Over the whole repository (`probe-land.mts`, the tracked
+  files as `has`), on 4f5219ac2, before main's merge, decision 2's rule lands each of 4,982 path
+  loads on the same file as cc7a60f35's resolver rule did, and refuses none
+  (`land-before.jsonl`, `land-after.jsonl`); on 8d1703eed, merged with main, 5,024, none
+  refused and none on a declaration (`land-k.jsonl`).
 - **Other copies of the relative test** (review 6184a): `packagesOf` and `specifiers`'
   `/// <reference types>` filter each tested `startsWith(".")`, which disagrees with Node on
   a specifier such as `.x`, and so did the closure walk's (#6181's `pathImports` and
@@ -140,21 +142,25 @@ its own step, and replaced (decision 2).
 
 ## Decisions
 
-1. **One reader, `loadsOf(from, source, has, root)`**, in place of `relativeLoads`: every
-   specifier `specifiers` reads (imports, re-exports, type imports, `import()` and
-   `require()` of a literal, `/// <reference path>`), split as the layer table splits them
-   (`parted`): the paths `pathOf` lands, the packages named, and `<computed in <file>>` for
-   a file that computes one, as `packagesOf` names it. `root` is the folder the caller keys
-   from (`""` or `"platform"`), and `pathOf` alone, the per-specifier form `loadsOf` and the
-   walk's `resolved` are built on, moves `from`, `has`'s questions and its answers between
-   the caller's keys and the root: the exits guard and the dry run `""`, the model-calls and
-   release-signing guards and the walk `"platform"`, the layer table `""`. A load of types
-   alone (`typeLoads`: `import type`, `export type`, a type's `import x = require()` and
-   `import("…")`, `/// <reference>`) is no load: no run reads it, so `loadsOf` leaves it out
-   (review 6184j), and a declaration needs no landing of its own. Its readers ask what runs
-   (the exits, model-calls and release-signing guards) or what a kept file loads (the dry
-   run); a type import of a gone file fails `npm run typecheck`. The layer table still holds
-   every specifier, a type's too, as an edge, landed by the same rule.
+1. **One reader, `loadsOf(from, source, has, root, asks)`**, in place of `relativeLoads`:
+   what a module loads, as its reader asks it (`asks`, a `LoadQuestion`, which every reader
+   states; review 6184k), split as the layer table splits them (`parted`): the paths `pathOf`
+   lands, the packages named, and `<computed in <file>>` for a file that computes one, as
+   `packagesOf` names it. `"compiles"` asks what the compiler follows: every specifier
+   `specifiers` reads (imports, re-exports, type imports, `import()` and `require()` of a
+   literal, `/// <reference path>`). `"runs"` asks what a run loads, so a load of types alone is
+   none (`typeLoads`: `import type`, `export type`, a type's `import x = require()` and
+   `import("…")`, `/// <reference>`; review 6184j). The exits guard (what loads `exitDrained`)
+   and the release-signing walk (what a shipped script runs) ask `"runs"`; the model-calls guard
+   asks `"compiles"`, since a type import is how the compiler resolves a member to pi-ai (review
+   6184k), and so does the dry run, since a kept file's type import of a deleted one breaks its
+   build. Both are landed by the same `pathOf`, so a load of types alone of a lone declaration
+   names it (`./t.d.ts`) or is refused. The layer table holds every specifier, a type's too, as
+   an edge. `root` is the folder the caller keys from (`""` or `"platform"`), and `pathOf`
+   alone, the per-specifier form `loadsOf` and the walk's `resolved` are built on, moves `from`,
+   `has`'s questions and its answers between the caller's keys and the root: the exits guard and
+   the dry run `""`, the model-calls and release-signing guards and the walk `"platform"`, the
+   layer table `""`.
 2. **A path load lands on the file a run loads, by the runtime's rule alone** (`pathOf`,
    reviews 6184f to 6184j): the file the specifier names, where the caller's `has` holds it or
    it is a Worker's build output (`isBuilt`, decision 4), whatever its extension; else, for a
@@ -162,30 +168,32 @@ its own step, and replaced (decision 2).
    default extensions in its order (`STEM`); else, as a folder, the entry its `package.json`'s
    `main` names (`mainOf`, the manifest read from disk as a bundler reads it), by the same rule,
    then the folder's `index` by `STEM`. A specifier that names a folder alone (`FOLDER_ONLY`:
-   `.`, `..`, a trailing `/`) takes the folder's rule only. A declaration lands only where a
-   specifier or a `main` names it; no extension tried is one, so a value load whose only file is
-   a declaration lands on none. A manifest with `exports`, `module` or `browser` fails
-   (`mainOf`, and `packageNames` for every workspace): a bundler takes those before `main`, by
-   its platform; its types (`types`, `typings`, `typesVersions`) are never read. A specifier
-   with a query or a fragment (wrangler's `./x.wasm?module`) names no file, and nothing out of
-   the repository, by a relative or a package-named spelling (both joined, so normalized), is
-   read or landed on: each lands on no file (decision 3). TypeScript's resolver is dropped for
-   path loads (review 6184j): it answers where a module's types are, and four reviews found it
-   taking a declaration over the code by four spellings (`x.wasm.d.ts`, `x.d.mts`, an
-   extensionless or folder `x.d.ts`, a manifest's `types`). The guard takes esbuild's order for
-   every script, a Node one's too: it names the file a load lands on, and a Node script's
-   extensionless load fails loudly when it runs. What names a path is one test each:
-   `isRelative` (`/^\.\.?(?:\/|$)/`, which `packagesOf`, the reference filter and the closure
-   walk's `pathImports` read too) or `isWorkspaceNamed`; any other is a package. The ci
+   `.`, `..`, a trailing `/`), or a workspace's package name alone (`@tinyassets/desktop`, which
+   npm links to the folder; review 6184k), takes the folder's rule only. A declaration lands
+   only where a specifier or a `main` names it; no extension tried is one, so a value load whose
+   only file is a declaration lands on none. A manifest with `exports`, `module` or `browser`
+   fails (`mainOf`, and `packageNames` for every workspace): a bundler takes those before
+   `main`, by its platform; its types (`types`, `typings`, `typesVersions`) are never read. A
+   specifier with a query or a fragment (wrangler's `./x.wasm?module`) names no file, and
+   nothing out of the repository, by a relative or a package-named spelling (both joined, so
+   normalized), is read or landed on: each lands on no file (decision 3). TypeScript's resolver
+   is dropped for path loads (review 6184j): it answers where a module's types are, and four
+   reviews found it taking a declaration over the code by four spellings (`x.wasm.d.ts`,
+   `x.d.mts`, an extensionless or folder `x.d.ts`, a manifest's `types`). The guard takes
+   esbuild's order for every script, a Node one's too: it names the file a load lands on, and a
+   Node script's extensionless load fails loudly when it runs. What names a path is one test
+   each: `isRelative` (`/^\.\.?(?:\/|$)/`, which `packagesOf`, the reference filter and the
+   closure walk's `pathImports` read too) or `isWorkspaceNamed`; any other is a package. The ci
    isolation guard's spellings table holds the rule in both roots: a named file beside its
    declaration, by path and by package; `.mjs`, `.cjs` and `.js` beside `.d.mts`, `.d.cts` and
    `.d.ts`; extensionless, by path and by package; a folder's `index.js` beside `index.d.ts`, by
-   name and by a trailing `/`; a `.js` written for `.ts`; a dotted name; a package's `main`; an
-   unbuilt build output; and, landing on none, a value load beside a lone `.d.ts`, a named
-   `.mjs` beside a lone `.d.mts`, `?module`, a trailing `/` after a file, a path out of the
-   repository by a relative and a package-named spelling, a named file not held. `mainOf`'s case
-   holds a manifest's `main` beside its `types`, `typings` and `typesVersions`, and refuses
-   `module`, `browser` and `exports`, as a folder load of `WebSite/design-system` is refused.
+   name and by a trailing `/`; a `.js` written for `.ts`; a dotted name; a package's `main`,
+   beside a file of its name too; an unbuilt build output; and, landing on none, a value load
+   beside a lone `.d.ts`, a named `.mjs` beside a lone `.d.mts`, `?module`, a trailing `/` after
+   a file, a path out of the repository by a relative and a package-named spelling, a named file
+   not held. `mainOf`'s case holds a manifest's `main` beside its `types`, `typings` and
+   `typesVersions`, and refuses `module`, `browser` and `exports`, as a folder load of
+   `WebSite/design-system` is refused.
 3. **A path that lands on no file is refused by every reader but the closure walk's
    relative loads (owed) and the ban, which bans files** (review 6184g). `pathOf` returns
    undefined for it: the edge check reports `<from> imports <specifier>, which lands on no
@@ -250,14 +258,18 @@ and unlanded rows again, were run on its fix by `mutate-j.py` and `mutate-i2.py`
 isolation guard's table "land a path load on the file a run loads, by the runtime's rule
 alone, in each root's keys: …", by its row; "entry" its "take a folder's entry from its
 `main` alone, never its types, …"; "types" its "leave a load of types alone out of what a
-module loads, …".
+run loads, keep it in what the compiler follows, …". Review 6184k's rows were run on its fix by
+`mutate-k.py` (`mutate-k.log`), each killed by the cases named; "pi-ai by a type" is the
+model-calls guard's "finds a call on a receiver it cannot resolve where the module reaches
+pi-ai by a path, …, by a load of types alone too, and only there".
 "Loads", "main", "refuse", "names" and "release" are the ci isolation guard's "land each
 path, a workspace's package's too, by the caller's files, in its keys", "land a folder on its
 package.json's main: by its workspace's package, and by `..`", "refuse a load that lands on
 no file the caller holds", "checks the names taken of a limited module wherever its import
 lands it: …" and the release-signing guard's "follows the checker's load of the desktop's
 build by its workspace's package, a folder's load to its index alone, reaches a binary file
-of the tree, and refuses a computed one"; "exits" and "model-calls" are those guards'
+of the tree, not a load of types alone, and refuses a computed one"; "exits" and
+"model-calls" are those guards'
 package-named cases.
 
 | Mutation | Result |
@@ -295,7 +307,12 @@ package-named cases.
 | the named file asked of a specifier naming a folder alone (review 6184i) | names, loads; spellings: "a trailing slash after a file" |
 | a path out of the repository held (reviews 6184i, 6184j) | spellings: out of the repository, both |
 | a package-named specifier joined, not normalized (review 6184j) | spellings: "a path out of the repository, by a package" |
-| `loadsOf` keeps a load of types alone (review 6184j) | types |
+| `loadsOf` keeps a load of types alone whatever it is asked (review 6184j) | types; exits: "sees a module that loads `exitDrained` …, and not one that loads its types alone"; release |
+| `loadsOf` leaves a load of types alone out whatever it is asked (review 6184k) | types; model-calls: "pi-ai by a type" |
+| the model-calls guard asks what runs (review 6184k) | model-calls: "pi-ai by a type" |
+| the exits guard asks what the compiler follows | exits: "… and not one that loads its types alone" |
+| the release-signing walk asks what the compiler follows | release |
+| a workspace's package name alone tried as a file first (review 6184k) | spellings: "a package's main, a file beside its folder" |
 | `resolved` keys a landed path from the repository root (root `""`) | ci isolation: "land, in a Worker's closure, a data file in a workspace's `src/` by its package"; gateway: "walks a module named by its workspace's package as the path it lands on" |
 | the model-calls guard's files the text files alone (`treeFiles`, not `treePaths`; since review 6184g the kit's `platformFiles`) | model-calls: "follows a module's loads past a data file of the tree (`.json`, a binary `.png`), …"; release |
 | the exits guard's `has` the texts it reads alone (`all.has`; review 6184g) | exits: "sees a module that loads `exitDrained` by a path, …, past a load of a binary file" |
