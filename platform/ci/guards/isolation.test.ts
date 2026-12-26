@@ -7,11 +7,12 @@
  * holds (`ci/kit/owed.ts`).
  */
 import { existsSync, readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, posix } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-import { closure, inlineImports, layerProblems, layersOf, repoLinks, repoScripts }
+import { closure, inlineImports, layerProblems, layersOf, loadsOf, mainOf, packageNames,
+         pathOf, repoLinks, repoScripts }
   from "../kit/imports";
 import { INLINE, type Layer, LAYERS, type WorkerAlso } from "../kit/layers";
 import { type Owed, owedLists, ratchet, unheld } from "../kit/owed";
@@ -231,12 +232,12 @@ describe("the import layers", () => {
       `platform/owner/src/launch.ts imports ${OWNER_DO}`]],
     ["the contract reaching a Worker, the source records, a package and Node's file system", {
       "platform/contract/src/probe.ts": [
-        'import { x } from "../../owner/src/text";',
+        'import { x } from "../../owner/src/ledger";',
         'import { c } from "../../sources/src/catalog";',
         'import { DurableObject } from "cloudflare:workers";',
         'import { readFileSync } from "node:fs";',
       ].join("\n") },
-     ["platform/contract/src/probe.ts imports platform/owner/src/text",
+     ["platform/contract/src/probe.ts imports platform/owner/src/ledger.ts",
       "platform/contract/src/probe.ts imports platform/sources/src/catalog.ts",
       "platform/contract/src/probe.ts imports cloudflare:workers",
       "platform/contract/src/probe.ts imports node:fs"]],
@@ -258,10 +259,10 @@ describe("the import layers", () => {
      ["platform/import/probe.ts imports recordBytes from platform/owner/src/manifest.ts",
       "platform/import/probe.ts imports INDEX_FULL from platform/owner/src/files.ts"]],
     ["the ci kit reaching a Worker's source, and its guards one", {
-      "platform/ci/probe.ts": 'import { x } from "../owner/src/text";',
-      "platform/ci/guards/probe.test.ts": 'import { x } from "../../owner/src/text";' },
-     ["platform/ci/probe.ts imports platform/owner/src/text",
-      "platform/ci/guards/probe.test.ts imports platform/owner/src/text"]],
+      "platform/ci/probe.ts": 'import { x } from "../owner/src/ledger";',
+      "platform/ci/guards/probe.test.ts": 'import { x } from "../../owner/src/ledger";' },
+     ["platform/ci/probe.ts imports platform/owner/src/ledger.ts",
+      "platform/ci/guards/probe.test.ts imports platform/owner/src/ledger.ts"]],
     ["the repository's scripts reaching the platform", {
       "scripts/probes/probe/heap.ts": 'import { x } from "../../../platform/contract/src/text";' },
      ["scripts/probes/probe/heap.ts imports platform/contract/src/text.ts"]],
@@ -374,12 +375,13 @@ describe("the import layers", () => {
      [".github/workflows/probe.yml imports platform/ci/paths.ts"]],
     ["an inline import after a cd", workflow(
       "cd platform\nnode -e \"import './deploy/deploy.ts'\""),
-     [".github/workflows/probe.yml imports deploy/deploy.ts"]],
+     [".github/workflows/probe.yml imports ./deploy/deploy.ts, which lands on no file"]],
     ["an inline module by another flag, and a computed one", workflow(
       "node --eval=\"import('./a.ts')\"\nnode -pe \"require('./b.ts')\"\n"
       + "deno eval \"import './c.ts'\"\nnode -e 'import(process.env.X)'"),
-     [".github/workflows/probe.yml imports a.ts", ".github/workflows/probe.yml imports b.ts",
-      ".github/workflows/probe.yml imports c.ts",
+     [".github/workflows/probe.yml imports ./a.ts, which lands on no file",
+      ".github/workflows/probe.yml imports ./b.ts, which lands on no file",
+      ".github/workflows/probe.yml imports ./c.ts, which lands on no file",
       ".github/workflows/probe.yml imports a computed module"].sort()],
     ["a module on a step's standard input, and one written to a file", workflow(
       "node --input-type=module <<'EOF'\nimport { x } from './deploy/deploy.ts';\nEOF\n"
@@ -421,7 +423,7 @@ describe("the import layers", () => {
   });
 
   it("allows a step the repository's scripts, and a shell command of an import's words", () => {
-    expect(found({}, { ".github/workflows/probe.yml": [
+    expect(found({ "scripts/probes/probe/step.js": "" }, { ".github/workflows/probe.yml": [
       "on: push", "jobs:", "  probe:", "    runs-on: ubuntu-latest", "    steps:",
       "      - uses: actions/github-script@v7", "        with:", "          script: |",
       "            const root = process.env.GITHUB_WORKSPACE;",
@@ -555,6 +557,28 @@ describe("the import layers", () => {
       ["source may import platform/contract/src/text.ts, which none of its files imports"], []]);
   });
 
+  it("checks the names taken of a limited module wherever its import lands it: a folder's " +
+     "index by `.` or `../`, never the file beside it, and by its workspace's package", () => {
+    const layers: Layer[] = [{
+      name: "probe", files: ["platform/doors/**"], packages: [],
+      may: ["platform/doors/**", "platform/sandbox/runner/protocol.ts"],
+      names: { "platform/doors/x/index.ts": ["A"],
+               "platform/sandbox/runner/protocol.ts": ["COMMAND"] },
+    }];
+    const files = new Map([
+      ["platform/doors/x.ts", "export const A = 1, B = 2;"],
+      ["platform/doors/x/index.ts", "export const A = 1, B = 2;"],
+      ["platform/doors/x/a.ts", 'import { A, B } from ".";'],
+      ["platform/doors/x/c/d.ts", 'export { A, B } from "../";'],
+      ["platform/doors/b.ts",
+       'import { COMMAND, EXIT } from "@tinyassets/sandbox/runner/protocol.ts";']]);
+    expect(layerProblems({ files, layers, workers: WORKERS }).violations
+      .map((each) => each.what)).toEqual([
+      "platform/doors/x/a.ts imports B from platform/doors/x/index.ts",
+      "platform/doors/x/c/d.ts imports B from platform/doors/x/index.ts",
+      "platform/doors/b.ts imports EXIT from platform/sandbox/runner/protocol.ts"]);
+  });
+
   it("sees a file two layers hold, and the last pattern decides", () => {
     const layers: Layer[] = [{ name: "a", files: ["platform/doors/**", "!platform/doors/x/**",
                                                   "platform/doors/x/y.ts"], may: [], packages: [] },
@@ -609,5 +633,147 @@ describe("the banned names' closure", () => {
       ["contract/src/refusal.ts", "export class Refusal {}"]]);
     expect([...closure("doors", sources).keys()]).toEqual(["doors/src/probe.ts",
       "ci/guards/fixtures/helper.ts", "contract/src/refusal.ts"]);
+  });
+});
+
+describe("the loads the exits, model-calls and release guards and the dry run read", () => {
+  const has = (keys: readonly string[]) => (path: string) => keys.includes(path);
+
+  it("land each path, a workspace's package's too, by the caller's files, in its keys", () => {
+    const text = ['import "./probe-x";', 'import ".";', 'import "@tinyassets/ci/probe-x";',
+                  'import "@tinyassets/contract/src/ids.ts";', 'import "vitest";',
+                  "await import(name);"].join("\n");
+    expect(loadsOf("platform/ci/a.ts", text, has(["platform/ci/probe-x.ts", "platform/ci.ts",
+                                                  "platform/ci/index.ts",
+                                                  "platform/contract/src/ids.ts"]), "", "runs"))
+      .toEqual({ paths: ["platform/ci/probe-x.ts", "platform/ci/index.ts",
+                         "platform/ci/probe-x.ts", "platform/contract/src/ids.ts"],
+                 packages: ["vitest", "<computed in platform/ci/a.ts>"] });
+    expect(loadsOf("ci/a.ts", text, has(["ci/probe-x.ts", "ci/index.ts", "contract/src/ids.ts"]),
+                   "platform", "runs"))
+      .toEqual({ paths: ["ci/probe-x.ts", "ci/index.ts", "ci/probe-x.ts", "contract/src/ids.ts"],
+                 packages: ["vitest", "<computed in ci/a.ts>"] });
+  });
+
+  it("land a folder on its package.json's main: by its workspace's package, and by `..`", () => {
+    const main = ["platform/desktop/app/main.ts"];
+    expect(loadsOf("platform/ci/a.ts", 'import "@tinyassets/desktop";', has(main), "", "runs")
+      .paths)
+      .toEqual(main);
+    expect(loadsOf("platform/desktop/app/x.ts", 'import "..";', has(main), "", "runs").paths)
+      .toEqual(main);
+  });
+
+  // The sandbox's runner, as its build writes it, spelled so no reader of a build's output
+  // takes this file for one (the sandbox's "the bundles' names" guard).
+  const output = `${["..", "dist", "runner"].join("/")}.mjs`;
+  const app = (...names: string[]) => names.map((name) => `desktop/app/${name}`);
+  // Each spelling of a path load: from, specifier, the files the caller holds (from
+  // `platform/`), and where it lands, or null where it lands on no file.
+  const spellings: readonly (readonly [string, string, string, string[], string | null])[] = [
+    ["a named file beside its declaration", "desktop/app/a.ts", "./x.wasm",
+     app("x.wasm", "x.wasm.d.ts"), "desktop/app/x.wasm"],
+    ["a named file by its package", "desktop/app/a.ts", "@tinyassets/desktop/app/n.txt",
+     app("n.txt", "n.txt.d.ts"), "desktop/app/n.txt"],
+    ["`.mjs` beside `.d.mts`", "desktop/app/a.ts", "./x.mjs", app("x.mjs", "x.d.mts"),
+     "desktop/app/x.mjs"],
+    ["`.mjs` beside `.d.mts`, by its package", "desktop/app/a.ts",
+     "@tinyassets/desktop/app/x.mjs", app("x.mjs", "x.d.mts"), "desktop/app/x.mjs"],
+    ["`.cjs` beside `.d.cts`", "desktop/app/a.ts", "./x.cjs", app("x.cjs", "x.d.cts"),
+     "desktop/app/x.cjs"],
+    ["`.js` beside `.d.ts`", "desktop/app/a.ts", "./x.js", app("x.js", "x.d.ts"),
+     "desktop/app/x.js"],
+    ["extensionless, `.js` beside `.d.ts`", "desktop/app/a.ts", "./x", app("x.js", "x.d.ts"),
+     "desktop/app/x.js"],
+    ["extensionless, by its package", "desktop/app/a.ts", "@tinyassets/desktop/app/x",
+     app("x.js", "x.d.ts"), "desktop/app/x.js"],
+    ["a folder, `index.js` beside `index.d.ts`", "desktop/app/a.ts", "./f",
+     app("f/index.js", "f/index.d.ts"), "desktop/app/f/index.js"],
+    ["a folder by a trailing slash", "desktop/app/a.ts", "./f/",
+     app("f/index.js", "f/index.d.ts"), "desktop/app/f/index.js"],
+    ["a `.js` written for `.ts`", "desktop/app/a.ts", "./y.js", app("y.ts"), "desktop/app/y.ts"],
+    ["a dotted name of a script", "desktop/app/a.ts", "./x.config", app("x.config.ts"),
+     "desktop/app/x.config.ts"],
+    ["a package's main", "ci/a.ts", "@tinyassets/desktop", app("main.ts"), "desktop/app/main.ts"],
+    ["a package's main, a file beside its folder", "ci/a.ts", "@tinyassets/desktop",
+     [...app("main.ts"), "desktop.ts"], "desktop/app/main.ts"],
+    ["a value load beside a lone declaration", "desktop/app/a.ts", "./t", app("t.d.ts"), null],
+    ["`.mjs` named, beside a lone `.d.mts`", "desktop/app/a.ts", "./gen.mjs", app("gen.d.mts"),
+     null],
+    ["a query (`?module`)", "desktop/app/a.ts", "./x.wasm?module", app("x.wasm"), null],
+    ["a Worker's build output, unbuilt", "sandbox/src/a.ts", output, [],
+     `sandbox/${output.slice("../".length)}`],
+    ["a trailing slash after a file", "desktop/app/a.ts", "./x.ts/", app("x.ts"), null],
+    ["a path out of the repository", "ci/a.ts", "../../../scripts/x.ts", ["../scripts/x.ts"],
+     null],
+    ["a path out of the repository, by a package", "ci/a.ts",
+     "@tinyassets/ci/../../../scripts/x.ts", ["../scripts/x.ts"], null],
+    ["a named file the caller does not hold", "desktop/app/a.ts", "./x.wasm", [], null],
+  ];
+
+  it.each(spellings)("land a path load on the file a run loads, by the runtime's rule alone, " +
+                     "in each root's keys: %s", (_what, from, specifier, held, lands) => {
+    const repo = (path: string) => posix.join("platform", path);
+    expect(pathOf(from, specifier, has(held), "platform")).toBe(lands ?? undefined);
+    expect(pathOf(repo(from), specifier, has(held.map(repo)), ""))
+      .toBe(lands === null ? undefined : repo(lands));
+  });
+
+  it("refuse a load that lands on no file the caller holds", () => {
+    expect(() => loadsOf("platform/ci/a.ts", 'import "./nope";\nimport "@tinyassets/ci/b";',
+                         has([]), "", "runs"))
+      .toThrow("platform/ci/a.ts loads ./nope, which lands on no file; platform/ci/a.ts loads " +
+               "@tinyassets/ci/b, which lands on no file");
+  });
+
+  it("name each workspace by its package, and refuse one whose `exports` remaps its name", () => {
+    expect(packageNames(new Map([["owner", { name: "@tinyassets/owner" }], ["docs", {}]])))
+      .toEqual(new Map([["@tinyassets/owner", "platform/owner"]]));
+    expect(() => packageNames(new Map([["desktop", { name: "@tinyassets/desktop",
+                                                     exports: "./app/main.ts" }]])))
+      .toThrow("platform/desktop/package.json has exports, which the kit's landing");
+  });
+
+  it("take a folder's entry from its `main` alone, never its types, and refuse an entry a " +
+     "bundler reads first (`module`, `browser`, `exports`)", () => {
+    const main = { main: "lib/run.js", types: "index.d.ts", typings: "x.d.ts",
+                   typesVersions: { "*": { "*": ["y.d.ts"] } } };
+    expect(mainOf("f/package.json", main)).toBe("lib/run.js");
+    expect(mainOf("f/package.json", { types: "index.d.ts" })).toBeUndefined();
+    for (const field of ["module", "browser", "exports"]) {
+      expect(() => mainOf("f/package.json", { main: "lib/run.js", [field]: "x.js" }))
+        .toThrow(`f/package.json has ${field}, which the kit's landing`);
+    }
+    // The design system's manifest names `module` and `exports` beside `main`: a folder load
+    // of it fails loudly.
+    expect(() => pathOf("WebSite/x.ts", "./design-system", () => false, ""))
+      .toThrow("WebSite/design-system/package.json has exports");
+  });
+
+  it("leave a load of types alone out of what a run loads, keep it in what the compiler " +
+     "follows, and refuse a value load of a lone declaration", () => {
+    const text = ['/// <reference path="./w.d.ts" />', 'import type { T } from "./t.d.ts";',
+                  'export type { U } from "./u";', 'type V = import("./v").V;',
+                  'import type W = require("./w2");'].join("\n");
+    const held = has(app("t.d.ts", "u.ts", "v.ts", "w2.ts", "w.d.ts"));
+    expect(loadsOf("desktop/app/a.ts", text, held, "platform", "runs"))
+      .toEqual({ paths: [], packages: [] });
+    expect(loadsOf("desktop/app/a.ts", text, held, "platform", "compiles").paths.sort())
+      .toEqual(app("t.d.ts", "u.ts", "v.ts", "w.d.ts", "w2.ts"));
+    expect(() => loadsOf("desktop/app/a.ts", 'import "./t";', held, "platform", "runs"))
+      .toThrow("desktop/app/a.ts loads ./t, which lands on no file");
+  });
+
+  it("refuse, in a Worker's closure, a load by its workspace's package that lands on no file",
+     () => {
+    expect(() => closure("gateway", new Map([
+      ["gateway/src/probe.ts", "import { y } from '@tinyassets/contract/src/nope';"]])))
+      .toThrow("gateway/src/probe.ts loads @tinyassets/contract/src/nope, which lands on no file");
+  });
+
+  it("land, in a Worker's closure, a data file in a workspace's `src/` by its package", () => {
+    expect([...closure("gateway", new Map([["gateway/src/probe.ts",
+      "import r from '@tinyassets/sources/src/model-ranking.json' with { type: 'json' };"]]))
+      .keys()]).toEqual(["gateway/src/probe.ts"]);
   });
 });

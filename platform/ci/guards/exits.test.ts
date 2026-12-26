@@ -23,10 +23,10 @@ import { extname } from "node:path";
 import ts from "typescript";
 import { describe, expect, it } from "vitest";
 
-import { relativeLoads } from "../kit/imports";
+import { loadsOf } from "../kit/imports";
 import { DRAINED_EXIT } from "../kit/layers";
 import { type Hit, type Site, siteProblems } from "../kit/sites";
-import { KINDS, parse, treeFiles } from "../kit/sources";
+import { KINDS, parse, treeFiles, treePaths } from "../kit/sources";
 
 /** The folders and files read, from `platform/`, as git's pathspecs. */
 const GUARDED: readonly string[] = Object.freeze([
@@ -112,6 +112,22 @@ function exits(files: ReadonlyMap<string, string>): Hit[] {
   return hits;
 }
 
+/**
+ * Each module of `all` (texts, from the repository root) that loads `exitDrained`, from
+ * `platform/`, its loads landing on the files `files` lists (a binary one too).
+ */
+const drainers = (all: ReadonlyMap<string, string>, files: ReadonlySet<string>): string[] =>
+  [...all].filter(([path, text]) => extname(path) in KINDS
+                  && loadsOf(path, text, (each) => files.has(each), "", "runs").paths
+                    .includes(DRAINED_EXIT))
+    .map(([path]) => path.slice("platform/".length));
+
+/** Of `drainers(all, files)`, each that `sources()` does not read and that is no test. */
+function unread(all: ReadonlyMap<string, string>, files: ReadonlySet<string>): string[] {
+  const read = sources();
+  return drainers(all, files).filter((path) => !read.has(path) && !NOT_SOURCE.test(path));
+}
+
 describe("the exits guard", () => {
   it("finds an exit no table allows only where `EXITS` allows it", () => {
     expect(siteProblems(exits(sources()), EXITS, "EXITS", "exits")).toEqual([]);
@@ -119,12 +135,30 @@ describe("the exits guard", () => {
 
   it("reads every module that ends by `exitDrained`", () => {
     const all = treeFiles(["platform"]);
-    const drained = [...all].filter(([path, text]) => extname(path) in KINDS
-      && relativeLoads(path, text, (each) => all.has(each)).includes(DRAINED_EXIT))
-      .map(([path]) => path.slice("platform/".length));
-    expect(drained.length).toBeGreaterThan(0);
-    const read = sources();
-    expect(drained.filter((path) => !read.has(path) && !NOT_SOURCE.test(path))).toEqual([]);
+    const files = new Set(treePaths(["platform"]));
+    expect(drainers(all, files).length).toBeGreaterThan(0);
+    expect(unread(all, files)).toEqual([]);
+  });
+
+  it("sees a module that loads `exitDrained` by a path, its workspace's package's too, past " +
+     "a load of a binary file, and not one that loads its types alone", () => {
+    const owner = (name: string, from: string) =>
+      [`platform/owner/src/${name}.ts`, `import { exitDrained } from "${from}";`] as const;
+    const of = (all: ReadonlyMap<string, string>) => unread(all, new Set(all.keys()));
+    expect(of(new Map([
+      [DRAINED_EXIT, ""],
+      owner("relative", "../../sandbox/runner/core/exit"),
+      owner("named", "@tinyassets/sandbox/runner/core/exit.ts"),
+      owner("named-bare", "@tinyassets/sandbox/runner/core/exit"),
+      ["platform/owner/src/typed.ts",
+       'import type { exitDrained } from "../../sandbox/runner/core/exit";']]))).toEqual([
+      "owner/src/relative.ts", "owner/src/named.ts", "owner/src/named-bare.ts"]);
+    expect(() => of(new Map([owner("elsewhere", "@tinyassets/sandbox/runner/core/exit-not")])))
+      .toThrow("lands on no file");
+    const [path, text] = owner("binary", "../../sandbox/runner/core/exit");
+    expect(unread(new Map([[DRAINED_EXIT, ""], [path, `import "./icon.png";\n${text}`]]),
+                  new Set([DRAINED_EXIT, path, "platform/owner/src/icon.png"])))
+      .toEqual(["owner/src/binary.ts"]);
   });
 
   it("finds an exit by each way it is spelled, and nothing else", () => {

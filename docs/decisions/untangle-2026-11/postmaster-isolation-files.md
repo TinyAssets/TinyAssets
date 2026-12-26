@@ -119,10 +119,16 @@ Each run once on the built tree with `npx vitest run` on the files named, and re
 
 ## Owed
 
-- [ ] `untangle/loads-workspace-named`: `relativeLoads` (`ci/kit/imports.ts`; the exits
+- [x] ~~`untangle/loads-workspace-named`: `relativeLoads` (`ci/kit/imports.ts`; the exits
   guard, the model-calls guard's `reachesCalls` and `ci/dry-run.ts`) reads a load that names
   a workspace by its package as the path it lands on, as the closure walk now does
-  (decision 4), in each caller's own keys.
+  (decision 4), in each caller's own keys.~~ #6184: `loadsOf(from, source, has, root)`
+  replaces it, landing each path on the file a run loads, by the runtime's rule alone
+  (`pathOf`: the file it names, else esbuild's extensions, else a folder's `main`, then its
+  index, never a declaration it does not name), in the caller's keys, leaving out a load of
+  types alone, and refusing one that lands on no file; `resolved` lands a package-named specifier
+  by `pathOf` too, `pathImports` takes it by `isWorkspaceNamed`, and `relativeImports` is
+  gone (`loads-workspace-named.md`).
 
 ## Sources
 

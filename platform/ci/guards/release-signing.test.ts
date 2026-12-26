@@ -33,12 +33,14 @@
  *   bundles), signs only by a kind with no secret, may only read, and uploads and publishes
  *   nothing.
  */
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join, matchesGlob, resolve } from "node:path";
+import { join, matchesGlob } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
+import { loadsOf } from "../kit/imports";
+import { platformFiles, treeFiles } from "../kit/sources";
 import { PLATFORM } from "../paths";
 import { type Data, workflow, workflowNames, WORKFLOWS } from "../workflows";
 
@@ -67,40 +69,45 @@ const OLD_KEY = ["TA", "RELEASE", "SIGNING", "KEY"].join("_");
 /** The version one above the last `desktop-v` release, as the workflow's shell finds it. */
 const NEXT = "$(( ${latest:-0} + 1 ))";
 
-/**
- * A module's imports: `import … from`, `export … from`, a bare `import`, `import()` and
- * `require()`.
- */
-const IMPORTS = new RegExp(String.raw`^\s*(?:import|export)\b[^;]*?\bfrom\s+["']([^"']+)["']` +
-  String.raw`|^\s*import\s+["']([^"']+)["']|\b(?:import|require)\(\s*["']([^"']+)["']\s*\)`,
-                           "gm");
+/** The repository's files under `platform/`, by path from there, read once. */
+let TREE: ReadonlyMap<string, string> | undefined;
+const tree = (): ReadonlyMap<string, string> => TREE ??= new Map([...treeFiles(["platform"])]
+  .map(([path, text]) => [path.slice("platform/".length), text] as const));
 
 /**
- * Every module `entry` (a path from `platform/`) loads, by its path from `platform/`, and every
- * package it names: its own imports and theirs, followed through the repository's files.
+ * Every file `entry` (a path from `platform/`) loads, by its path from `platform/`, and every
+ * package it names: its own loads and theirs (`loadsOf`), followed through the texts of
+ * `files`. A load lands on any file of `files` or under `platform/` (`platformFiles`, a binary
+ * one too), which is reached and, with no text, not followed; one that lands on neither fails.
  */
-function loaded(entry: string): { files: string[]; packages: string[] } {
-  const files = new Set<string>();
+function loaded(entry: string, files: ReadonlyMap<string, string>):
+    { files: string[]; packages: string[] } {
+  const reached = new Set<string>();
   const packages = new Set<string>();
-  const visit = (named: string) => {
-    // An import may leave `.ts` off, as TypeScript and esbuild let it.
-    const file = existsSync(join(PLATFORM, named)) ? named : `${named}.ts`;
-    if (files.has(file)) {
-      return;
+  const queue = [entry];
+  while (queue.length > 0) {
+    const file = queue.pop()!;
+    const text = files.get(file);
+    if (text === undefined && !platformFiles().has(file)) {
+      throw new Error(`${entry} loads ${file}, which is no file`);
     }
-    files.add(file);
-    const text = readFileSync(join(PLATFORM, file), "utf8");
-    for (const [, from, bare, called] of text.matchAll(IMPORTS)) {
-      const named = from ?? bare ?? called!;
-      if (named.startsWith(".")) {
-        visit(resolve("/", dirname(file), named).slice(1));
-      } else {
-        packages.add(named);
-      }
+    if (reached.has(file)) {
+      continue;
     }
-  };
-  visit(entry);
-  return { files: [...files].sort(), packages: [...packages].sort() };
+    reached.add(file);
+    if (text === undefined) {
+      continue;
+    }
+    const loads = loadsOf(file, text,
+                          (path) => files.has(path) || platformFiles().has(path), "platform",
+                          "runs");
+    if (loads.packages.some((name) => name.startsWith("<computed in "))) {
+      throw new Error(`${file} loads a computed module, which no walk can follow`);
+    }
+    loads.packages.forEach((name) => packages.add(name));
+    queue.push(...loads.paths);
+  }
+  return { files: [...reached].sort(), packages: [...packages].sort() };
 }
 
 /** Every job of `data`, by its id. */
@@ -181,17 +188,39 @@ describe("the desktop's attested release", () => {
       ["actions/checkout", "actions/setup-node", "actions/download-artifact", "actions/attest",
        "actions/upload-artifact"]);
     expect(running(publishing.job, /\b(?:npm|npx|node)\b/)).toEqual([]);
-    const { files, packages } = loaded(CHECKER);
+    const { files, packages } = loaded(CHECKER, tree());
     expect(files).toContain("desktop/install/release.ts");
     expect(files.filter((file) => file.startsWith("desktop/build/")
       || file === "desktop/install/verify.ts")).toEqual([]);
     expect(packages.every((name) => name.startsWith("node:"))).toBe(true);
     // The builder does reach esbuild, through the desktop's build, and the verifier Sigstore's
     // verifier: the walk finds both.
-    const built = loaded(BUILDER);
+    const built = loaded(BUILDER, tree());
     expect(built.files).toContain("desktop/build/runner.mjs");
     expect(built.packages).toContain("esbuild");
-    expect(loaded(VERIFIER).packages).toContain("@sigstore/verify");
+    expect(loaded(VERIFIER, tree()).packages).toContain("@sigstore/verify");
+  });
+
+  it("follows the checker's load of the desktop's build by its workspace's package, a " +
+     "folder's load to its index alone, reaches a binary file of the tree, not a load of " +
+     "types alone, and refuses a computed one", () => {
+    const files = new Map([...tree(),
+      [CHECKER, `import "@tinyassets/desktop/build/runner.mjs";\nimport "./probe/";\n` +
+                tree().get(CHECKER)],
+      ["desktop/install/probe.ts", 'import "esbuild";'],
+      ["desktop/install/probe/index.ts",
+       'import "node:fs";\nimport "../../app/tray/trayTemplate.png";\n' +
+       'import type { T } from "../probe-types";'],
+      ["desktop/install/probe-types.ts", "export type T = 1;"]]);
+    const reached = loaded(CHECKER, files);
+    expect(reached.files.filter((file) => file.startsWith("desktop/build/") ||
+                                          file.includes("probe") || file.endsWith(".png")))
+      .toEqual(["desktop/app/tray/trayTemplate.png", "desktop/build/node.mjs",
+                "desktop/build/runner.mjs", "desktop/install/probe/index.ts"]);
+    expect(reached.packages).toContain("esbuild");
+    expect(() => loaded(CHECKER, new Map([...tree(),
+      [CHECKER, `await import(process.env.X);\n${tree().get(CHECKER)}`]])))
+      .toThrow(`${CHECKER} loads a computed module`);
   });
 
   it("takes no version from whoever dispatches it: one above the last desktop-v release, " +
@@ -272,7 +301,7 @@ describe("the desktop's attested release", () => {
     const opened = String(running(checking.job, /ditto -x -k/)[0]?.run);
     expect(APP_SYSTEMS.map((system) => opened.match(/\/(TinyAssets-\$SYSTEM\.zip)"/)?.[1]
       ?.replace("$SYSTEM", system))).toEqual(APP_SYSTEMS.map(appFile));
-    const { files, packages } = loaded(SIGNER);
+    const { files, packages } = loaded(SIGNER, tree());
     expect(files).toContain("desktop/install/release.ts");
     expect(packages.filter((name) => !name.startsWith("node:"))).toEqual([]);
     // The notes fetch each system's zip by `uname -m`, `x86_64` read as `x64`.
@@ -341,7 +370,7 @@ describe("the desktop's attested release", () => {
       [...String(step.run ?? "").matchAll(/\bnode (\S+)/g)].map(([, script]) => script!)));
     expect(scripts).toContain(PACKAGER);
     const files = [
-      ...[...inputs, ...scripts.flatMap((script) => loaded(script).files), "package.json",
+      ...[...inputs, ...scripts.flatMap((script) => loaded(script, tree()).files), "package.json",
           "package-lock.json"].map((file) => `platform/${file}`),
       ICON, `.github/workflows/${PACKAGE_CHECK}`];
     const paths = data.on.pull_request.paths as string[];
