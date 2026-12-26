@@ -96,7 +96,7 @@ never signing ad hoc. The research came first (Fact 14), read from `main` at `d7
   the Account Holder as the Application one is [A13]. A `.p12` may hold both identities, and
   each tool picks its own by name.
 
-### 5. Who may start the app's binary [E1][E2][E3][L1][L2][L3] (read 2026-12-26)
+### 5. Who may start the app's binary [E1]-[E5][L1][L2][L3] (read 2026-12-26)
 
 - A packaged Electron binary given `--type=utility` starts as a utility process, not the app:
   its `main.ts` never loads, so a refusal in the app's own code never sees the start. Any
@@ -105,16 +105,81 @@ never signing ad hoc. The research came first (Fact 14), read from `main` at `d7
   --type=utility …`, launchd its parent), and have it run a script of the caller's, while the
   helper, checking the signature alone, takes it as the app (reviews of #6182 at `b49077e41`
   and `4066f81a6`). No fuse covers `--type`.
-- Electron's own main for the app's binary (`shell/app/electron_main_mac.cc` at v45.3.2, the
-  version pinned here [E1]) reopens closed standard streams, starts Node if the `RunAsNode`
-  fuse and `ELECTRON_RUN_AS_NODE` say so, and otherwise calls `ElectronMain(argc, argv)`,
-  which the framework exports with C linkage (`electron_library_main.h` [E1]); the binary is
-  linked against `Electron Framework` with `-rpath @executable_path/../Frameworks` (`BUILD.gn`
-  `electron_app` [E1]). `ElectronMain` picks the process by `--type=`
-  (`electron_library_main.mm` [E1]). So a main of the app's own that refuses any argument and
-  otherwise calls `ElectronMain` decides before Electron reads one. Electron's fuses are in
-  the framework's binary, not the main's (`@electron/fuses` 2.1.3 `pathToFuseFile` [E2]), so
-  they stay as flipped.
+- Electron's own `main` for the app's binary, quoted whole below from
+  `shell/app/electron_main_mac.cc` at v45.3.2, the version pinned here [E1], reopens closed
+  standard streams (`FixStdioStreams`), starts Node if the `RunAsNode` fuse and
+  `ELECTRON_RUN_AS_NODE` say so, and otherwise calls `ElectronMain(argc, argv)`; its
+  `HELPER_EXECUTABLE` steps (the `--type` check and the seatbelt sandbox) are the helper apps'
+  binaries', compiled out of the app's. `ElectronMain` is exported by the framework with C
+  linkage (`electron_library_main.h` [E1]), and picks the process by `--type=`
+  (`electron_library_main.mm` [E1]); the binary is linked against `Electron Framework` with
+  `-rpath @executable_path/../Frameworks` (`BUILD.gn` `electron_app` [E1]). So a main of the
+  app's own that refuses any argument and otherwise calls `ElectronMain` decides before
+  Electron reads one. Electron's fuses are in the framework's binary, not the main's
+  (`@electron/fuses` 2.1.3 `pathToFuseFile` [E2]), so they stay as flipped.
+- Its `main` makes no early malloc zone registration
+  (`partition_alloc::EarlyMallocZoneRegistration`, which Chromium's own `chrome_exe_main_mac.cc`
+  makes first at the Chromium Electron pins, 156.0.8078.100 [E4]). Electron made that call up
+  to v27 and removed it in v28 (electron/electron#40128 [E5]): it was a no-op, PartitionAlloc
+  being off as malloc in Electron, and it needs the app's code loaded by `dlopen` after the
+  call, while Electron's binaries link the framework, so the zone could not be registered
+  before the framework loads. The app's main links the framework the same way, so it makes
+  no such call either. `app-main.c` names each departure from the quoted `main`, call by call:
+  `FixStdioStreams` made as its own `reopened` (by `open`, not `freopen`), the start as Node
+  not made, and one step added before `ElectronMain`, the refusal of any argument.
+  `guards/app-main.test.ts` reads the quote below and holds `app-main.c` to it: each of its
+  calls made in its order or named not made, and the quote's version the Electron pinned in
+  `desktop/package.json`, so a new Electron fails until its `main` is quoted again.
+
+  Electron's own `main` at v45.3.2, quoted whole
+  (https://raw.githubusercontent.com/electron/electron/v45.3.2/shell/app/electron_main_mac.cc,
+  SHA-256 `5df0c8f20f4b10c433bbd334f973cbd689ff5bfa7a1077463b3f8c20075b1cb1`, read 2026-12-26):
+
+  ```cpp
+  int main(int argc, char* argv[]) {
+    FixStdioStreams();
+
+    if (electron::fuses::IsRunAsNodeEnabled() && IsEnvSet(electron::kRunAsNode)) {
+      return ElectronInitializeICUandStartNode(argc, argv);
+    }
+
+  #if defined(HELPER_EXECUTABLE)
+    if (!HasProcessType(argc, argv)) {
+      std::cerr << "This is a helper executable and cannot be launched directly; "
+                   "it requires a --type argument from the browser process."
+                << std::endl;
+      return EX_USAGE;
+    }
+  #endif
+
+  #if defined(HELPER_EXECUTABLE) && !IS_MAS_BUILD()
+    uint32_t exec_path_size = 0;
+    int rv = _NSGetExecutablePath(nullptr, &exec_path_size);
+    if (rv != -1) {
+      FatalError("_NSGetExecutablePath: get length failed.");
+    }
+
+    auto exec_path = std::make_unique<char[]>(exec_path_size);
+    rv = _NSGetExecutablePath(exec_path.get(), &exec_path_size);
+    if (rv != 0) {
+      FatalError("_NSGetExecutablePath: get path failed.");
+    }
+    sandbox::SeatbeltExecServer::CreateFromArgumentsResult seatbelt =
+        sandbox::SeatbeltExecServer::CreateFromArguments(exec_path.get(), argc,
+                                                         argv);
+    if (seatbelt.sandbox_required) {
+      if (!seatbelt.server) {
+        FatalError("Failed to create seatbelt sandbox server.");
+      }
+      if (!seatbelt.server->InitializeSandbox()) {
+        FatalError("Failed to initialize sandbox.");
+      }
+    }
+  #endif  // defined(HELPER_EXECUTABLE) && !IS_MAS_BUILD
+
+    return ElectronMain(argc, argv);
+  }
+  ```
 - Chromium starts its children from the helper apps' binaries (`TinyAssets Helper (…).app`),
   each a bundle of its own, never the app's main; nothing of the app's starts the main with an
   argument (no relaunch, login item, protocol or file handler; a second launch only shows the
@@ -205,7 +270,8 @@ by its Developer ID signature against the Team ID the attested manifest names.
    command-line argument: it is a main of the app's own (`build/app-main.c`, compiled by
    `app-main.mjs` as `service.mjs` compiles the tool, placed by `package.mjs`), which, given
    any argument, says why and exits 1 before Electron reads one, and otherwise hands off to
-   Electron's framework as Electron's own main does (research §5). That refuses a caller's
+   Electron's framework as Electron's own `main` does, less its start as Node, each departure
+   named in `app-main.c` (research §5). That refuses a caller's
    switch (`--remote-debugging-port`, `--renderer-cmd-prefix`, `--js-flags` …, none of which a
    fuse covers) and a start as one of Chromium's children (`--type=utility`), whose script
    would never reach the app's code, from any parent, launchd's by `open --args` among them:
@@ -326,6 +392,14 @@ floor, which nothing enforced; the app's and the service's oldest macOS is `MAC_
 named in both `Info.plist`s. The JavaScript refusal (`arguments.ts`) is gone, the main being
 the one refusal; `launch` refuses to run while the app is open. Nothing of it is owed.
 
+Review of #6182 at `d0970a0dc` (blocked): the main was said to be Electron's own less its
+start as Node, with nothing of the early malloc zone registration Chromium's `main` makes. At
+v45.3.2 Electron's `main` makes none, removed in v28 (research §5, quoted whole with its
+source and SHA-256); `app-main.c` now names each departure from it call by call, and
+`app-main.test.ts` holds the two together and to the pinned Electron (F12 to F14). The release
+notes give the package's own `gh attestation verify` beside the installer's, and the release
+workflow's header says the package check builds the installer package unsigned.
+
 Found in building: Node stops reading a socket it hands a child as a `stdio` stream, and
 attaching a listener does not start it again, so the helper resumes the socket once the check
 passes and its listener is on (`helper.ts`); without it a checked client is never answered
@@ -400,6 +474,9 @@ against `system.test.ts`; M is `sign-app.mjs` or `sign-install.mjs` against
 | F9 a run from this tree refused too | `security.test.ts` "is refused with …", each case (run at `b49077e41`; `arguments.ts` is gone, the app's main refusing) |
 | F10 any signal said as the deadline | `helper.test.ts` "refuses a client whose check crashes, saying the signal it ended by" |
 | F11 the app's binary passing arguments on to Electron (`argc < 1`) | `app-main.test.ts` "refuses … any argument, before Electron reads it", 7 of its 8 cases |
+| F12 the quoted `main` calling `EarlyMallocZoneRegistration` first | `app-main.test.ts` "makes each call of Electron's `main` in its order, or names it not made" |
+| F13 `app-main.c` no longer naming `FixStdioStreams` | the same |
+| F14 the quote of v45.3.1, not the pinned v45.3.2 | `app-main.test.ts` "is compared with Electron's own `main` at the version pinned" |
 
 ## Owed
 
@@ -451,6 +528,11 @@ against `system.test.ts`; M is `sign-app.mjs` or `sign-install.mjs` against
   https://github.com/electron/fuses/blob/v2.1.3/src/index.ts
 - [E3] emacs-devel, October 2013, "-psn_* is no longer passed … under OSX 10.9":
   https://mail.gnu.org/archive/html/emacs-devel/2013-10/msg00498.html
+- [E4] Chromium 156.0.8078.100, `chrome/app/chrome_exe_main_mac.cc` and
+  `base/allocator/early_zone_registration_apple.h`:
+  https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.100/chrome/app/chrome_exe_main_mac.cc
+- [E5] electron/electron#40128, "fix: remove EarlyMallocZoneRegistration call":
+  https://github.com/electron/electron/pull/40128
 - [L1] Apple, "Defining launch environment and library constraints":
   https://developer.apple.com/documentation/security/defining-launch-environment-and-library-constraints
 - [L2] Csaba Fitzl, "Launch constraints deep dive":

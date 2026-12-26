@@ -78,9 +78,9 @@ name: Platform desktop release (manual, founder-approved)
 #
 # The root trials run the same builder, checker and verifier on every pull request, attested by
 # a stand-in Sigstore, and upload nothing (platform/desktop/test/root-trials.ts); the package
-# check packages the app as this file does, signs it and the installer package ad hoc, as a pull
-# request holds no secret, and checks them as `check-app` does and more
-# (platform-desktop-package.yml).
+# check packages the app as this file does, signs it ad hoc and builds the installer package
+# unsigned (the ad-hoc kind's `installer: null`, build/mac.mjs), as a pull request holds no
+# secret, and checks them as `check-app` does and more (platform-desktop-package.yml).
 
 on:
   workflow_dispatch:
@@ -511,7 +511,8 @@ jobs:
             echo "The protected install: on a Mac, download \`TinyAssets-Install.pkg\` and open"
             echo "it, then allow TinyAssets in System Settings > General > Login Items. On Linux,"
             echo "download \`tinyassets-install\` and run it with \`sudo sh tinyassets-install\`."
-            echo "To check a download first:"
+            echo "To check a download first, the package on a Mac or the installer on Linux:"
+            echo "\`gh attestation verify TinyAssets-Install.pkg -R $GITHUB_REPOSITORY\` or"
             echo "\`gh attestation verify tinyassets-install -R $GITHUB_REPOSITORY\`."
             echo
             echo "Each file's SHA-256 is below, the installer's first. That catches a download"
