@@ -270,7 +270,8 @@ the built tree, and restored after:
   with a function's result read, the migrations `frozen-bounds`'; a held pattern or query read.
   The copies written from their constants, the caps named (`SEGMENT_LINES`, `PURGE_FENCES`,
   `HOLDERS_SHOWN`, `DAYS_READ`) or removed (`ledger.ts`' `LIMIT 2`). agentsAt's 4 is not
-  reached by `LIMIT ?` alone: it stays on `untangle/limits-guard-values`.
+  reached by `LIMIT ?` alone: it stays on `untangle/limits-guard-values`. Done,
+  `limits-guard-values.md`: the 4 is found through both reads.
 - [x] ~~`untangle/limits-guard-values`: the limits guard's net reading a value given after its
   declaration or through a function value, each read or decided with its reason: a literal
   compared with, or clamped beside, a name holding no measure it reads (a parameter, a `let`,

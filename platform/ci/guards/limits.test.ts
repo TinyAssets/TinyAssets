@@ -269,14 +269,20 @@ class Modules {
     return initializer === undefined ? null : [origin![0], initializer];
   }
 
-  /** Where `name`, a constant or a class, as `file` sees it, is defined: its module and name. */
-  origin(file: string, name: string, depth = 0): readonly [string, string] | null {
-    const module = depth > 32 ? null : this.module(file);
+  /**
+   * Where `name`, a constant or a class, as `file` sees it, is defined: its module and name;
+   * none where its imports lead back to one already followed (`within`), a cycle.
+   */
+  origin(file: string, name: string, within: ReadonlySet<string> = new Set()):
+      readonly [string, string] | null {
+    const here = `${file}#${name}`;
+    const module = within.has(here) ? null : this.module(file);
     if (module === null || module.constants.has(name) || module.classes.has(name)) {
       return module === null ? null : [file, name];
     }
     const imported = module.imports.get(name);
-    return imported === undefined ? null : this.origin(imported[0], imported[1], depth + 1);
+    return imported === undefined ? null
+      : this.origin(imported[0], imported[1], new Set([...within, here]));
   }
 
   /** The constant `expression` in `file` only renames (`SEGMENT_MIN_BYTES`, `SLICE.ms`). */
@@ -290,30 +296,35 @@ class Modules {
       : [origin[0], field === null ? origin[1] : `${origin[1]}.${field}`];
   }
 
-  /** The number `expression` in `file` is, or undefined where it is none the guard can read. */
-  value(file: string, expression: ts.Expression, depth = 0): number | undefined {
+  /**
+   * The number `expression` in `file` is, or undefined where it is none the guard can read: a
+   * name read to its definition, none where that leads back to one already read (`within`).
+   */
+  value(file: string, expression: ts.Expression, within: ReadonlySet<ts.Node> = new Set()):
+      number | undefined {
     const at = bare(expression);
-    if (depth > 64) {
+    if (within.has(at)) {
       return undefined;
     }
+    const next = new Set([...within, at]);
     if (ts.isNumericLiteral(at)) {
       return Number(at.text.replaceAll("_", ""));
     }
     if (ts.isPrefixUnaryExpression(at)) {
-      const operand = this.value(file, at.operand, depth + 1);
+      const operand = this.value(file, at.operand, next);
       return operand === undefined ? undefined
         : at.operator === ts.SyntaxKind.MinusToken ? -operand
         : at.operator === ts.SyntaxKind.PlusToken ? operand : undefined;
     }
     if (ts.isBinaryExpression(at)) {
-      const left = this.value(file, at.left, depth + 1);
-      const right = this.value(file, at.right, depth + 1);
+      const left = this.value(file, at.left, next);
+      const right = this.value(file, at.right, next);
       return left === undefined || right === undefined ? undefined
         : arithmetic(at.operatorToken.kind, left, right);
     }
     if (ts.isIdentifier(at)) {
       const found = this.defined(file, at.text);
-      return found === null ? undefined : this.value(found[0], found[1], depth + 1);
+      return found === null ? undefined : this.value(found[0], found[1], next);
     }
     if (ts.isPropertyAccessExpression(at) && ts.isIdentifier(at.expression)) {
       if (at.expression.text === "Number" && at.name.text === "MAX_SAFE_INTEGER") {
@@ -321,16 +332,16 @@ class Modules {
       }
       const own = this.defined(file, `${at.expression.text}.${at.name.text}`);
       if (own !== null) {
-        return this.value(own[0], own[1], depth + 1);
+        return this.value(own[0], own[1], next);
       }
       const found = this.defined(file, at.expression.text);
       const field = found === null ? undefined : fieldsOf(found[1]).get(at.name.text);
-      return field === undefined ? undefined : this.value(found![0], field, depth + 1);
+      return field === undefined ? undefined : this.value(found![0], field, next);
     }
     if (ts.isCallExpression(at) && ts.isPropertyAccessExpression(at.expression)
         && ts.isIdentifier(at.expression.expression) && at.expression.expression.text === "Math"
         && Object.hasOwn(MATH, at.expression.name.text)) {
-      const values = at.arguments.map((each) => this.value(file, each, depth + 1));
+      const values = at.arguments.map((each) => this.value(file, each, next));
       return values.every((each) => each !== undefined)
         ? MATH[at.expression.name.text]!(...values) : undefined;
     }
@@ -444,54 +455,77 @@ const DELEGATES = new WeakMap<Modules, Map<string, Delegates>>();
 /**
  * The functions `file` refuses through (`Delegates`): each it declares (a function, or a
  * constant holding one) that hands a parameter to a refusal's text, directly or through another
- * such function, and each it imports that its own module declares so.
+ * such function, and each it imports that its own module declares so. Read over the file's
+ * import closure, each module once (a work list keyed by file), every module's delegates
+ * growing together until none grows: an import cycle reads each side's whole answer.
  */
-function delegatesOf(modules: Modules, file: string, depth = 0): Delegates {
+function delegatesOf(modules: Modules, file: string): Delegates {
   const cache = DELEGATES.get(modules) ?? new Map<string, Delegates>();
   DELEGATES.set(modules, cache);
-  const module = depth > 32 ? null : modules.module(file);
-  if (cache.has(file) || module === null) {
-    return cache.get(file) ?? new Map();
+  if (cache.has(file)) {
+    return cache.get(file)!;
   }
-  const found = new Map<string, Set<number>>();
-  cache.set(file, found);
-  for (const [local, [from, own]] of module.imports) {
-    const held = delegatesOf(modules, from, depth + 1).get(own);
-    if (held !== undefined) {
-      found.set(local, new Set(held));
+  const closure = new Map<string, Module>();
+  const reach = [file];
+  for (let each = reach.pop(); each !== undefined; each = reach.pop()) {
+    const module = cache.has(each) || closure.has(each) ? null : modules.module(each);
+    if (module !== null) {
+      closure.set(each, module);
+      reach.push(...[...module.imports.values()].map(([from]) => from));
     }
   }
-  const functions: ts.SignatureDeclaration[] = [];
-  const collect = (node: ts.Node): void => {
-    if (ts.isFunctionLike(node) && calledBy(node) !== null) {
-      functions.push(node);
+  const found = new Map([...closure.keys()].map((each) =>
+    [each, new Map<string, Set<number>>()] as const));
+  /** Add `i` to the function `name`'s delegated parameters in `delegates`: whether it grew. */
+  const add = (delegates: Map<string, Set<number>>, name: string, i: number): boolean => {
+    if (delegates.get(name)?.has(i) ?? false) {
+      return false;
     }
-    ts.forEachChild(node, collect);
+    delegates.set(name, new Set([...delegates.get(name) ?? [], i]));
+    return true;
   };
-  collect(module.source);
+  const functions = new Map([...closure].map(([each, module]) => {
+    const declared: ts.SignatureDeclaration[] = [];
+    const collect = (node: ts.Node): void => {
+      if (ts.isFunctionLike(node) && calledBy(node) !== null) {
+        declared.push(node);
+      }
+      ts.forEachChild(node, collect);
+    };
+    collect(module.source);
+    return [each, declared] as const;
+  }));
   for (let grown = true; grown;) {
     grown = false;
-    for (const at of functions) {
-      const name = calledBy(at)!;
-      const indexes = new Map(at.parameters.flatMap((parameter, i) =>
-        ts.isIdentifier(parameter.name) ? [[parameter.name.text, i] as const] : []));
-      const visit = (node: ts.Node): void => {
-        for (const each of refusing(node, found)) {
-          for (const piece of pieces(each)) {
-            const i = typeof piece === "string" || !ts.isIdentifier(bare(piece)) ? undefined
-              : indexes.get((bare(piece) as ts.Identifier).text);
-            if (i !== undefined && !(found.get(name)?.has(i) ?? false)) {
-              found.set(name, new Set([...found.get(name) ?? [], i]));
-              grown = true;
+    for (const [each, module] of closure) {
+      const own = found.get(each)!;
+      for (const [local, [from, name]] of module.imports) {
+        for (const i of (cache.get(from) ?? found.get(from))?.get(name) ?? []) {
+          grown = add(own, local, i) || grown;
+        }
+      }
+      for (const at of functions.get(each)!) {
+        const name = calledBy(at)!;
+        const indexes = new Map(at.parameters.flatMap((parameter, i) =>
+          ts.isIdentifier(parameter.name) ? [[parameter.name.text, i] as const] : []));
+        const visit = (node: ts.Node): void => {
+          for (const refused of refusing(node, own)) {
+            for (const piece of pieces(refused)) {
+              const i = typeof piece === "string" || !ts.isIdentifier(bare(piece)) ? undefined
+                : indexes.get((bare(piece) as ts.Identifier).text);
+              if (i !== undefined) {
+                grown = add(own, name, i) || grown;
+              }
             }
           }
-        }
-        ts.forEachChild(node, visit);
-      };
-      ts.forEachChild(at, visit);
+          ts.forEachChild(node, visit);
+        };
+        ts.forEachChild(at, visit);
+      }
     }
   }
-  return found;
+  found.forEach((delegates, each) => cache.set(each, delegates));
+  return cache.get(file) ?? new Map();
 }
 
 /** The name a function is called by: its declaration's, or the constant's it is the value of. */
@@ -963,6 +997,15 @@ function nameOf(at: ts.SignatureDeclaration): string {
 }
 
 /**
+ * The most steps the net may take for each node of the source it reads (`literalCaps`'
+ * `step`): each walk that may meet itself ends by construction, read once a round (`settled`)
+ * or each node once (a work list), so the net's steps are linear in the source; a walk that
+ * fails to end, or ends after exponential work, crosses this and fails. Measured on the tree
+ * (`limits-guard-values.md`), with room for its own growth.
+ */
+const STEPS_PER_NODE = 8;
+
+/**
  * The net over `files` (by path from `platform/`, Worker and runner source), as a read: each
  * call reads the places in the files it is handed that no call read yet, in path order, and
  * gives every literal cap in `files` the places read so far bound, with each pattern's
@@ -1065,38 +1108,92 @@ function literalCaps(files: ReadonlyMap<string, string>):
     typeof answer === "boolean" ? Number(answer)
     : Array.isArray(answer) ? answer.length
     : Object.values(answer as object).reduce((sum: number, each) => sum + size(each), 0);
-  /** The searches `settled` has open, outermost first: each its memo, key and answer so far. */
-  const searching: { readonly memo: Map<ts.Node, unknown>; readonly key: ts.Node;
-                     answer: unknown; met: boolean }[] = [];
-  /** The outermost open search the search in progress met again (`searching`'s index). */
-  let reopened = Infinity;
+  /** The nodes of `files`, the measure the net's steps are bounded by (`STEPS_PER_NODE`). */
+  let nodes = 0;
+  const count = (node: ts.Node): void => {
+    nodes += 1;
+    ts.forEachChild(node, count);
+  };
+  sources.forEach(([, source]) => count(source));
+  /** The steps the net has taken: each search asked for, each place a work list takes. */
+  let steps = 0;
   /**
-   * The answer of a recursive search, `search` for `key`, kept in `memo` (each of the net's
-   * searches that may meet itself: `fieldsAt`, `heirs`, `changes`, `callers`, `measured`). A
-   * search met again within its own read answers what it has found so far there (`none` at
-   * first), and is read again with that answer while it grows: a least fixpoint, each answer
-   * only ever growing (more calls, fields, members, heirs or measures, never fewer). An answer
-   * is kept only where the search met no search still open below it; a partial answer, reached
-   * through one, is never kept, so no answer depends on the order of the reads (Fact 8).
+   * Take a step: past `STEPS_PER_NODE` a node, a search or a work list does not end in time
+   * linear in the source, and the net fails saying so rather than run on (Fact 8).
+   */
+  const step = (): void => {
+    steps += 1;
+    if (steps > STEPS_PER_NODE * nodes) {
+      throw new Error(`the limits guard's net took ${steps} steps over ${nodes} nodes, past ` +
+                      `${STEPS_PER_NODE} a node: a search or a work list that does not end in ` +
+                      "linear time (limits-guard-values.md)");
+    }
+  };
+  /** An answer reached through an open search: what it rests on, outermost (`low`). */
+  type Partial = { readonly answer: unknown; readonly low: number };
+  /**
+   * The searches `settled` has open, outermost first: each its memo, key, answer so far,
+   * whether a search below met it again, and the partial answers that rest on it innermost.
+   */
+  const searching: { readonly memo: Map<ts.Node, unknown>; readonly key: ts.Node;
+                     answer: unknown; met: boolean;
+                     readonly partial: Map<Map<ts.Node, unknown>, Map<ts.Node, Partial>> }[] = [];
+  /** The outermost and the innermost open search the search in progress rests on. */
+  let low = Infinity;
+  let high = -1;
+  /**
+   * The search in progress rests on the open searches from `from` to `to` (`searching`'s
+   * indexes); on itself alone, nothing. Where it rests on itself and one below, the one just
+   * below it stands for the innermost, so a partial answer is never kept past what it rests on.
+   */
+  const rest = (from: number, to: number): void => {
+    const top = searching.length - 1;
+    if (from < top) {
+      low = Math.min(low, from);
+      high = Math.max(high, to < top ? to : top - 1);
+    }
+  };
+  /**
+   * The answer of a search that may meet itself, `search` for `key`, kept in `memo`: every
+   * such search of the net (`fieldsAt`, `heirs`, `changes`, `recordsOf`, `callers`,
+   * `measured`). A search met again within its own read answers what it has found so far
+   * there (`none` at first), and is read again with that answer while it grows: a least
+   * fixpoint, each answer only ever growing (more calls, fields, members, records, heirs or
+   * measures, never fewer). An answer reached through an open search is partial: it is never
+   * kept in `memo` while that search is open, but held beside the innermost open search it
+   * rests on, read again from there while that search reads on, dropped when it is read again,
+   * and kept with it once the outermost search of the cycle is kept, as Tarjan's components
+   * are: each search of a cycle is read once a round, not once a path. So no answer depends
+   * on the order of the reads, and a cycle costs its size (Fact 8).
    */
   const settled = <T>(memo: Map<ts.Node, T>, key: ts.Node, none: T, search: () => T): T => {
+    step();
     if (memo.has(key)) {
       return memo.get(key)!;
     }
-    const at = searching.findIndex((each) => each.memo === memo && each.key === key);
-    if (at >= 0) {
-      reopened = Math.min(reopened, at);
-      searching[at]!.met = true;
-      return searching[at]!.answer as T;
+    for (let at = searching.length - 1; at >= 0; at -= 1) {
+      const open = searching[at]!;
+      if (open.memo === memo && open.key === key) {
+        open.met = true;
+        rest(at, at);
+        return open.answer as T;
+      }
+      const partial = open.partial.get(memo)?.get(key);
+      if (partial !== undefined) {
+        rest(partial.low, at);
+        return partial.answer as T;
+      }
     }
-    const outer = reopened;
+    const outer = [low, high] as const;
     const entry = { memo: memo as Map<ts.Node, unknown>, key, answer: none as unknown,
-                    met: false };
+                    met: false, partial: new Map<Map<ts.Node, unknown>, Map<ts.Node, Partial>>() };
     searching.push(entry);
     let answer: T;
     for (;;) {
-      reopened = Infinity;
+      low = Infinity;
+      high = -1;
       entry.met = false;
+      entry.partial.clear();
       answer = search();
       if (!entry.met || size(answer) <= size(entry.answer)) {
         break;
@@ -1104,10 +1201,21 @@ function literalCaps(files: ReadonlyMap<string, string>):
       entry.answer = answer;
     }
     searching.pop();
-    if (reopened >= searching.length) {
+    const [from, to] = [low, high];
+    [low, high] = outer;
+    if (to < 0) {
       memo.set(key, answer);
+      entry.partial.forEach((keys, held) => keys.forEach((each, at) => held.set(at, each.answer)));
+      return answer;
     }
-    reopened = Math.min(outer, reopened >= searching.length ? Infinity : reopened);
+    const holder = searching[to]!.partial;
+    const hold = (held: Map<ts.Node, unknown>, at: ts.Node, each: Partial): void => {
+      holder.set(held, (holder.get(held) ?? new Map()).set(at, each));
+    };
+    hold(entry.memo, key, { answer, low: from });
+    entry.partial.forEach((keys, held) => keys.forEach((each, at) =>
+      hold(held, at, { answer: each.answer, low: Math.min(each.low, from) })));
+    rest(from, to);
     return answer;
   };
   /** Each index's fields and elements, as `fieldsAt` finds them once. */
@@ -1497,18 +1605,23 @@ function literalCaps(files: ReadonlyMap<string, string>):
   const returns = (at: ts.SignatureDeclaration, counted: boolean): void => {
     const body = (at as ts.FunctionLikeDeclaration).body;
     const returned: ts.Expression[] = [];
-    const branches = (each: ts.Expression, depth = 0): void => {
+    /** The local constants followed, each once: what they return is read already. */
+    const followed = new Set<ts.Node>();
+    const branches = (each: ts.Expression): void => {
       const at = bare(each);
-      const held = ts.isIdentifier(at) && body !== undefined && depth < 8
+      const held = ts.isIdentifier(at) && body !== undefined
         ? checker.getSymbolAtLocation(at)?.valueDeclaration : undefined;
       if (ts.isConditionalExpression(at)) {
-        branches(at.whenTrue, depth);
-        branches(at.whenFalse, depth);
+        branches(at.whenTrue);
+        branches(at.whenFalse);
+      } else if (held !== undefined && followed.has(held)) {
+        return;
       } else if (held !== undefined && ts.isVariableDeclaration(held)
                  && (ts.getCombinedNodeFlags(held) & ts.NodeFlags.Const) !== 0
                  && held.initializer !== undefined && held.pos >= body!.pos
                  && held.end <= body!.end) {
-        branches(held.initializer, depth + 1);
+        followed.add(held);
+        branches(held.initializer);
       } else {
         returned.push(each);
       }
@@ -1529,22 +1642,26 @@ function literalCaps(files: ReadonlyMap<string, string>):
       || ts.isEnumMember(at) ? at.initializer
     : ts.isExportAssignment(at) ? at.expression
     : undefined;
+  /** Each declaration's lists and records, as `recordsOf` finds them once. */
+  const recorded = new Map<ts.Node, readonly (ts.ArrayLiteralExpression
+    | ts.ObjectLiteralExpression)[]>();
   /**
    * The lists and records `at` may hold, read at a key (`fieldsAt`): each value it holds
    * (`heldBy`), or a parameter's default and each argument its callers pass it (`passed`),
-   * each name read through to the declaration it names.
+   * each name read through to the declaration it names, each declaration once (`settled`).
    */
-  const recordsOf = (at: ts.Node, depth = 0):
-      (ts.ArrayLiteralExpression | ts.ObjectLiteralExpression)[] =>
-    (ts.isParameter(at) ? [at.initializer, ...passed(at)] : heldBy(at)).flatMap((each) => {
+  const recordsOf = (at: ts.Node):
+      readonly (ts.ArrayLiteralExpression | ts.ObjectLiteralExpression)[] =>
+    settled(recorded, at, [], () => [...new Set((ts.isParameter(at)
+      ? [at.initializer, ...passed(at)] : heldBy(at)).flatMap((each) => {
       const record = each !== undefined && ts.isExpression(each) ? bare(each) : undefined;
-      const held = record !== undefined && depth < 8
+      const held = record !== undefined
         && (ts.isIdentifier(record) || ts.isPropertyAccessExpression(record))
         ? named(record) : undefined;
       return record !== undefined && (ts.isArrayLiteralExpression(record)
                                       || ts.isObjectLiteralExpression(record)) ? [record]
-        : held !== undefined ? recordsOf(held, depth + 1) : [];
-    });
+        : held !== undefined ? recordsOf(held) : [];
+    }))]);
   /** Each declaration's changed members, as `changes` finds them once. */
   const changed = new Map<ts.Node, readonly ts.Node[]>();
   /** Each call that changes a list or a record, with its target, by the name that ends in. */
@@ -1621,7 +1738,10 @@ function literalCaps(files: ReadonlyMap<string, string>):
   };
   /** Each declaration `typed` has read, by whether it counted: each read once a way. */
   const typings = new Map<ts.Node, boolean>();
-  /** Each argument `passed` reads, by the parameter it binds first: what a finding names. */
+  /**
+   * Each argument `passed` reads, by the first parameter in the source it binds (its file's
+   * path, then its place): what a finding names, whichever was read first.
+   */
   const binds = new Map<ts.Expression, ts.ParameterDeclaration>();
   /**
    * What a reference, a field or an element holds: the declaration a shorthand field
@@ -1704,6 +1824,8 @@ function literalCaps(files: ReadonlyMap<string, string>):
       & ts.ModifierFlags.Default) !== 0 ? "default" : undefined]);
     const fresh: ts.Node[] = [];
     const places: (readonly [ts.Node, readonly ts.Expression[]])[] = [];
+    /** Each place a value of `at` stands, each placed once, by its node (`.bind`'s too). */
+    const placed = new Set<ts.Node>();
     const found = new Map<ts.Node, readonly (ts.Expression | undefined)[]>();
     const backs: Back[] = [];
     const hold = (each: ts.Node, before: readonly ts.Expression[]): void => {
@@ -1713,11 +1835,17 @@ function literalCaps(files: ReadonlyMap<string, string>):
         fresh.push(each);
       }
     };
+    const reach = (node: ts.Node, before: readonly ts.Expression[]): void => {
+      if (!placed.has(node)) {
+        placed.add(node);
+        places.push([node, before]);
+      }
+    };
     /** Each read of the record `member` sits in by a key that reads it and hands it on. */
     const keyedAt = (member: ts.Node, before: readonly ts.Expression[]): void => {
       for (const ref of keyedBy(recordOf(member))) {
         if (fieldsAt(ref).includes(member)) {
-          places.push([ref, before]);
+          reach(ref, before);
         }
       }
     };
@@ -1747,7 +1875,7 @@ function literalCaps(files: ReadonlyMap<string, string>):
         const call = parent.parent;
         const list = call.arguments[1] === undefined ? undefined : bare(call.arguments[1]);
         if (parent.name.text === "bind") {
-          places.push([call, [...before, ...call.arguments.slice(1)]]);
+          reach(call, [...before, ...call.arguments.slice(1)]);
         } else if (parent.name.text === "call") {
           found.set(call, [...before, ...call.arguments.slice(1)]);
         } else if (list !== undefined && ts.isArrayLiteralExpression(list)) {
@@ -1777,16 +1905,17 @@ function literalCaps(files: ReadonlyMap<string, string>):
           returner = returner.parent;
         }
         callers(returner as ts.SignatureDeclaration).calls
-          .forEach(([call]) => places.push([call, before]));
+          .forEach(([call]) => reach(call, before));
       }
     };
     hold(own, []);
     (ts.isConstructorDeclaration(at) ? heirs(own).filter(ts.isClassLike) : [])
       .forEach((each) => hold(each, []));
     if (ts.isExpression(own)) {
-      places.push([own, []]);
+      reach(own, []);
     }
     while (fresh.length > 0 || places.length > 0) {
+      step();
       const each = fresh.pop();
       if (each === undefined) {
         const [node, before] = places.pop()!;
@@ -1811,7 +1940,7 @@ function literalCaps(files: ReadonlyMap<string, string>):
         if ((scope === undefined || (ref.pos >= scope.pos && ref.end <= scope.end
                                      && ref.getSourceFile() === scope.getSourceFile()))
             && holding(ref) === each) {
-          places.push([ref, before]);
+          reach(ref, before);
         }
       }
       if (ts.isObjectLiteralExpression(each.parent)) {
@@ -1834,9 +1963,14 @@ function literalCaps(files: ReadonlyMap<string, string>):
     }
     return { calls: [...found], calledBack: backs };
   });
+  /** Whether `one` stands before `other` in the source: by its file's path, then its place. */
+  const first = (one: ts.Node, other: ts.Node): boolean => {
+    const [mine, theirs] = [one.getSourceFile().fileName, other.getSourceFile().fileName];
+    return mine < theirs || (mine === theirs && one.pos < other.pos);
+  };
   /**
    * Each argument the calls in `files` pass `parameter` (`callers`), no spread before it, each
-   * bound to the parameter it binds first (`binds`).
+   * bound to the first parameter in the source it binds (`binds`).
    */
   const passed = (parameter: ts.ParameterDeclaration): ts.Expression[] => {
     const index = parameter.parent.parameters.indexOf(parameter);
@@ -1847,7 +1981,8 @@ function literalCaps(files: ReadonlyMap<string, string>):
           one !== undefined && ts.isSpreadElement(one))) {
           return [];
         }
-        if (!binds.has(each)) {
+        const prior = binds.get(each);
+        if (prior === undefined || first(parameter, prior)) {
           binds.set(each, parameter);
         }
         return [each];
@@ -1940,7 +2075,7 @@ function literalCaps(files: ReadonlyMap<string, string>):
     }
   };
   /** Whether `expression` is a measure: a size, a call's result, or a name holding one. */
-  const measure = (expression: ts.Expression, depth = 0): boolean => {
+  const measure = (expression: ts.Expression): boolean => {
     const at = bare(expression);
     if (ts.isPropertyAccessExpression(at)) {
       return MEASURES.has(at.name.text);
@@ -1950,11 +2085,11 @@ function literalCaps(files: ReadonlyMap<string, string>):
     }
     const operands = carried(at);
     if (operands.length > 0) {
-      return operands.some((operand) => measure(operand as ts.Expression, depth + 1));
+      return operands.some((operand) => measure(operand as ts.Expression));
     }
     const held = ts.isIdentifier(at) ? checker.getSymbolAtLocation(at)?.valueDeclaration
       : undefined;
-    return held !== undefined && depth < 8 && measured(held);
+    return held !== undefined && measured(held);
   };
   /** Whether each declaration holds a measure, as `measured` finds it once. */
   const measuring = new Map<ts.Node, boolean>();
@@ -2004,11 +2139,12 @@ function literalCaps(files: ReadonlyMap<string, string>):
    * place: a pattern or a query built apart from where it is used (`new RegExp(SOURCE)`,
    * `${newest}` in a query, `exec(changedSql(where), ...)`).
    */
-  const spelled = (source: ts.Expression, depth = 0): (readonly [string | ts.Expression,
-                                                                  ts.Node])[] =>
+  const spelled = (source: ts.Expression, within: ReadonlySet<ts.Node> = new Set()):
+      (readonly [string | ts.Expression, ts.Node])[] =>
     parts(source).flatMap((part) => {
-      const text = typeof part[0] === "string" || depth >= 8 ? undefined : held(bare(part[0]));
-      return text === undefined ? [part] : spelled(text, depth + 1);
+      const text = typeof part[0] === "string" ? undefined : held(bare(part[0]));
+      return text === undefined || within.has(text) ? [part]
+        : spelled(text, new Set([...within, text]));
     });
   /** Each argument bound to a query's `LIMIT ?`, or joined in as its count: how it bounds. */
   const limited = new Set<ts.Node>();
@@ -2664,9 +2800,10 @@ function problems(found: readonly Finding[], audit: Audit, modules: Modules,
     .map(([name, kind]) => `NONE_IN_SOURCE's ${name} fixes the class "${kind.cls}", none of ` +
          "the audit's classes: name it as the audit does");
   /** The constants `each` renames, in turn (`maxRequest: CARD_REQUEST_MAX`). */
-  const renamed = (each: Finding, depth = 0): Finding[] => {
-    const next = each.of === undefined || depth > 32 ? undefined : byKey.get(key(...each.of));
-    return next === undefined ? [] : [next, ...renamed(next, depth + 1)];
+  const renamed = (each: Finding, within: ReadonlySet<Finding> = new Set([each])): Finding[] => {
+    const next = each.of === undefined ? undefined : byKey.get(key(...each.of));
+    return next === undefined || within.has(next) ? []
+      : [next, ...renamed(next, new Set([...within, next]))];
   };
   /**
    * What `name` in `file` resolves to: the findings it names, from where they are defined, and
@@ -2844,10 +2981,12 @@ function problems(found: readonly Finding[], audit: Audit, modules: Modules,
     }
   }
   /** Whether `each` is tied or listed, or only renames a constant that is. */
-  const settled = (each: Finding | undefined, depth = 0): boolean =>
-    each !== undefined && depth < 32 && (tied.has(key(each.file, each.name))
+  const settled = (each: Finding | undefined,
+                   within: ReadonlySet<Finding> = new Set()): boolean =>
+    each !== undefined && !within.has(each) && (tied.has(key(each.file, each.name))
       || listed.has(key(each.file, each.name))
-      || (each.of !== undefined && settled(byKey.get(key(...each.of)), depth + 1)));
+      || (each.of !== undefined
+          && settled(byKey.get(key(...each.of)), new Set([...within, each]))));
   for (const each of found) {
     if (!settled(each)) {
       out.push(each.value === null
@@ -3469,7 +3608,8 @@ describe("the limits guard", () => {
 
   it("finds the same literal caps whichever place it reads first: a search met again within " +
      "its own read keeps no partial answer, a record's field read by a key (`fieldsAt`), a " +
-     "returned function's calls (`callers`) or a field `Object.assign` copies (`changes`)", () => {
+     "returned function's calls (`callers`) or a field `Object.assign` copies (`changes`), " +
+     "and saying the same, a parameter it binds named by its place in the source", () => {
     /** Each case: a function in one file, its call in another, and what both orders find. */
     const cases: readonly (readonly [readonly string[], readonly string[], readonly string[]])[] = [
       [[
@@ -3500,6 +3640,15 @@ describe("the limits guard", () => {
         "check({ a: check }, 'a', '', 384);",
       ], ["w/src/k.ts:3 382 binds check's bound most",
           "w/src/l.ts:2 384 binds check's bound most"]],
+      [[
+        "export interface Fits { fits(v: string, max: number): boolean }",
+        "class A implements Fits { fits(v: string, max: number) { return v.length > max; } }",
+        "export const check = (f: Fits) => f.fits('', 386); export const a = new A();",
+      ], [
+        "import type { Fits } from './k';",
+        "class B implements Fits { fits(v: string, most: number) { return v.length > most; } }",
+        "export const b = new B(); check(b);",
+      ], ["w/src/k.ts:3 386 binds fits's bound max"]],
     ];
     for (const [defined, called, all] of cases) {
       const files = new Map([
@@ -3513,6 +3662,64 @@ describe("the limits guard", () => {
       };
       expect(found(["w/src/k.ts", "w/src/l.ts"])).toEqual(all);
       expect(found(["w/src/l.ts", "w/src/k.ts"])).toEqual(all);
+    }
+  });
+
+  it("ends every walk that may meet itself in steps linear in the source, past which the net " +
+     "fails: a function returning its own call or another's that returns it, a record passed " +
+     "on through recursive calls or through many parameters, a cycle of many functions", () => {
+    const fits = "Record<string, (v: string, max: number) => boolean>";
+    const made = "(v: string, max: number) => boolean";
+    const shapes: readonly (readonly [string, readonly string[]])[] = [
+      [[
+        `export const make = (n: number): (${made}) =>`,
+        "  n > 0 ? make(n - 1) : (v, max) => v.length > max;",
+        "make(1)('', 390);",
+      ].join("\n"), ["w/src/a.ts:3 390 binds a function's bound max"]],
+      [[
+        `export function make(n: number): ${made} {`,
+        "  if (n > 0) { return make(n - 1); } return (v, max) => v.length > max; }",
+        "make(1)('', 390);",
+      ].join("\n"), ["w/src/a.ts:3 390 binds a function's bound max"]],
+      [[
+        `export const ping = (n: number): (${made}) =>`,
+        "  n > 0 ? pong(n - 1) : (v, max) => v.length > max;",
+        `const pong = (n: number): (${made}) => ping(n);`,
+        "pong(1)('', 390);",
+      ].join("\n"), ["w/src/a.ts:4 390 binds a function's bound max"]],
+      [[
+        `export const walk = (on: ${fits}, k: string, v: string): boolean =>`,
+        `  on[k]!(v, 392) || ${Array.from({ length: 8 }, () => "walk(on, k, v)").join(" || ")};`,
+        "walk({ a: (v, max) => v.length > max }, 'a', '');",
+      ].join("\n"), ["w/src/a.ts:2 392 binds a's bound max"]],
+      [[
+        `type Fits = ${fits};`,
+        "export const p0 = (r: Fits, v: string) => r['a']!(v, 394);",
+        ...Array.from({ length: 11 }, (_, i) =>
+          `const p${i + 1} = (r: Fits, v: string) => p${i}(r, v);`),
+        "p11({ a: (v, max) => v.length > max }, '');",
+      ].join("\n"), ["w/src/a.ts:2 394 binds a's bound max"]],
+      [[
+        ...Array.from({ length: 10 }, (_, i) => `export const f${i} = (n: number): boolean => ` +
+          `${i === 0 ? "n > 396 || " : ""}${Array.from({ length: 10 }, (_, j) => j)
+            .filter((j) => j !== i).map((j) => `f${j}(n - 1)`).join(" || ")};`),
+        "f0('x'.length);",
+      ].join("\n"), ["w/src/a.ts:1 396 is compared with n"]],
+      [[
+        ...Array.from({ length: 10 }, (_, i) => `export const g${i} = (n: number): boolean => ` +
+          `${i === 0 ? "n > 398 || " : ""}${Array.from({ length: 10 }, (_, j) => j)
+            .filter((j) => j !== i).map((j) => `g${j}(n - 1)`).join(" || ")};`),
+      ].join("\n"), []],
+      [[
+        ...Array.from({ length: 10 }, (_, i) => `export const h${i} = (n: number): boolean => ` +
+          `n > 398 || ${Array.from({ length: 10 }, (_, j) => j)
+            .filter((j) => j !== i).map((j) => `h${j}(n - 1)`).join(" || ")};`),
+      ].join("\n"), []],
+    ];
+    for (const [source, found] of shapes) {
+      const files = new Map([["w/src/a.ts", source]]);
+      expect(literalCaps(files)(new Set(files.keys())).map((each) =>
+        `${each.file}:${each.line} ${each.figure} ${each.how}`)).toEqual(found);
     }
   });
 

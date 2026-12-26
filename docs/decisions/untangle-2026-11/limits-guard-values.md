@@ -67,7 +67,7 @@ the compiler probed on TypeScript 6.0.3, the ci workspace's:
 | beside a callback's index (`owner/src/files.ts`' `index < 16`) | read | `INDEXES`: a parameter the library names `index` or `currentIndex` at the callback's place in the call's resolved signature (`calledBack`), the callback written in place or handed by name (`tags.filter(firstTags)`) |
 | beside a counter (`i < 306`, `attempt < 3`) | decided: no cap | a position, given figures and its own steps (`limits-literals-guard.md` decision 1) |
 | an argument of a call through a parameter's function (`run(fn)` calling `fn(128)`) | read | `callers`: each call through the parameter its value is passed to |
-| through a returned function (`maker()('', 8)`, `const made = maker()`) | read | `callers`: each call of the function that returns it, and its holders |
+| through a returned function (`maker()('', 8)`, `const made = maker()`) | read | `callers`: each call of the function that returns it, and its holders, each place once, so a function returning its own call (`make(n - 1)`) or another's that returns it ends (review 6185c) |
 | through an interface's or a type's method or function-typed field (`o.agentsAt(epoch, 4)`) | read | `givenAs`: the member an object literal's field or a class's member is given as |
 | through `.call`, `.apply`, `.bind` | read | `.call`'s arguments after the first, `.apply`'s list literal, `.bind`'s bound first |
 | through a tagged template | read | the tag's arguments after its strings, each template span |
@@ -76,7 +76,7 @@ the compiler probed on TypeScript 6.0.3, the ci workspace's:
 | an element's `=` (`slots[0] = 344`) | read | `given`'s members: the list its name holds |
 | a value a method changes (`caps.push`, `Object.assign`) | read | `changes`: `ADDS`' methods and `Object.assign`'s fields |
 | a record or list a parameter takes from its callers, read at a key | read | `recordsOf`: its default and each caller's argument, names followed |
-| a search that meets itself (`check`'s callers resting on its record's key, `kinds[kind]`) | read | `settled`: a partial answer is never kept, and a search met again is read again while its answer grows (review 6185b) |
+| a search that meets itself (`check`'s callers resting on its record's key, `kinds[kind]`; a record passed on through a recursive call) | read | `settled`: a partial answer is never kept in its memo, and a search met again is read again while its answer grows (review 6185b); `recordsOf` among them, no depth (review 6185c) |
 | a running value's step (`first += 2`, `left = left - 8`) | read | `given`'s steps: read where the running value is read as a bound, whatever declares it: a `let`, a running parameter (`at = 0`), a binding element (`let { at } = o`) |
 | a running value's start | decided: no cap | `limits-guard-bounds.md` decision 4, unchanged |
 
@@ -97,13 +97,28 @@ the compiler probed on TypeScript 6.0.3, the ci workspace's:
   finds the function handed to (`calledBack`), so a callback handed by name is read as one
   written in place. A declaration met again within its own read holds what was found so far
   there (`settled`).
-- **`settled`** (review 6185b): the one memo of every search that may meet itself
-  (`fieldsAt`, `heirs`, `changes`, `callers` and `measured`). A search met again within its
-  own read answers what it has found so far, none at first; an answer is kept only where its
-  search met no search still open below it, so a partial answer is never kept; and a search
-  met again is read again with its answer while that answer grows: a least fixpoint. The
+- **`settled`** (reviews 6185b and 6185c): the one memo of every search that may meet
+  itself (`fieldsAt`, `heirs`, `recordsOf`, `changes`, `callers` and `measured`). A search
+  met again within its own read answers what it has found so far, none at first, and is
+  read again with its answer while that answer grows: a least fixpoint. An answer reached
+  through an open search is partial: never kept in its memo while that search is open, but
+  held beside the innermost open search it rests on, read from there again while that search
+  reads on, dropped when it is read again, and kept with the outermost search of its cycle
+  once that one is kept, as Tarjan's components are: each search of a cycle is read once a
+  round, not once a path (ten functions calling each other: 154 steps, not a million). The
   library calls a function is handed to (`calledBack`) are part of `callers`' answer, no
   table beside it, and `measured` keeps no open list of its own.
+- **Every walk ends by construction** (review 6185c): a search through `settled`, or a work
+  list keyed by node, each node once (`callers`' places, by the node, `.bind`'s too; a
+  module's import closure); a walk along one path stops at a node already on it. No depth
+  cut-off is left (decision 8). The net counts its steps, each search asked for and each
+  place its work lists take, and fails past `STEPS_PER_NODE` (8) a node of the source it
+  reads: a walk that never ends, or ends after exponential work, fails saying so, not by a
+  job's kill. The tree takes 0.03 a node (13,932 steps over 479,084 nodes), the densest
+  fixture 0.64.
+- **A finding names the first parameter in the source** an argument binds (its file's
+  path, then its place), not the first read, so a finding's text is the same in any order
+  (review 6185c: `fits`' `max` in `k.ts`, not `most` in `l.ts` read first).
 - **`given`**, in place of `assigned`: what code gives a declaration after it, found once: each
   later `=`'s value (a constructor's too, an assignment pattern's at its place), each element
   an element's `=` gives the list, each step, and whether it is running. `heldBy` reads the
@@ -151,7 +166,11 @@ the compiler probed on TypeScript 6.0.3, the ci workspace's:
   (calibration 26.9 ms, load 1.5 to 3.5): the first workspace's test 2.8 to 3.2 s, the
   contract's 2.4 to 2.5 s, the owner's 1.8 to 1.9 s, the rest under 0.3 s, the whole 0.05 s,
   each under a third of the 17.2 s the medium class gives here; the first is about 2.5 s on
-  the budget's runner, 19% of its 13.6 s.
+  the budget's runner, 19% of its 13.6 s. With every walk ending by construction (review
+  6185c), at 864acfce9's merge on this host (calibration 25.0 to 26.3 ms, load 0.9): the first
+  workspace's test 2.7 to 2.8 s, the contract's 1.6 to 1.7 s, the owner's 1.6 to 1.7 s, the
+  rest under 0.3 s, the whole 0.04 s, against a third (5.4 s) of the 16.3 s the medium class
+  gives here; the first is about 2.3 s on the budget's runner, 17% of its 13.6 s.
 
 ## Caps found
 
@@ -207,21 +226,42 @@ main's net's 90 in the same files: the four in `owner/src/files.ts` above, which
    page, `BATCH_BYTES` worth of chunks, and is that division now.
 5. **The methods are the library's adds and `Object.assign`**. A `Map`'s `set` is no record
    read by a key: its `get` is a call, a measure, so no figure beside it is read.
-6. **A search through a cycle is a least fixpoint** (reviews 6185 and 6185b). A search met
-   again within its own read answers what it has found so far; that answer is partial, so an
-   answer reached below it is kept only once nothing it rests on is still open, and the search
-   is read again with its answer while that answer grows. A kept guess made findings depend on
-   the order of the reads (`f2`'s and `g2`'s 368 unfound when `f2` was read first; `check`'s
-   370 unfound when `v.length > most` was read before the record's function): a guard must
-   never miss silently (Fact 8). One memo, `settled`, holds the rule for every search that may
-   meet itself, so no cache can forget it; `heirs` goes through it too, though a class is
-   never its own heir.
+6. **A search through a cycle is a least fixpoint** (reviews 6185, 6185b and 6185c). A search
+   met again within its own read answers what it has found so far; that answer is partial,
+   so an answer reached below it is kept only once nothing it rests on is still open, and the
+   search is read again with its answer while that answer grows. A kept guess made findings
+   depend on the order of the reads (`f2`'s and `g2`'s 368 unfound when `f2` was read first;
+   `check`'s 370 unfound when `v.length > most` was read before the record's function): a
+   guard must never miss silently (Fact 8). One memo, `settled`, holds the rule for every
+   search that may meet itself, `recordsOf` among them, so no cache can forget it; `heirs`
+   goes through it too, though a class is never its own heir. A cycle's partial answers are
+   held beside the search they rest on and kept with its outermost, so a cycle is read once
+   a round, linear, not once a path.
 7. **The tree read in parts, not a lighter net** (review 6185, the skill's time rule). The
    profile has no read to index once as `handed` is: the cost is the checker's type work,
    spread over the places. A workspace a test splits it with the read unchanged; a net per
    Worker would not be the same net (a callers' read from one Worker reaches a caller in
    another), so it is one net read in parts. A test reads its own part, so `-t` on any one
    still passes or fails on its own; only the whole test judges a stale excuse.
+8. **Every walk ends by construction, none by depth** (review 6185c). A depth cut-off ends
+   a cycle by giving up, so past it a cap is silently missed (`recordsOf`' 8) or a figure
+   unread; and a work list with no seen-check never ends (`callers`' places on `make(n -
+   1)`), a hang that names no file. Each walk of the guard and how it ends:
+
+   | Walk | Ends |
+   |---|---|
+   | `fieldsAt`, `heirs`, `recordsOf`, `changes`, `callers`, `measured` | `settled`: each search once a round; a round again only while its answer grows, which the source bounds |
+   | `callers`' holders (`fresh`) and places (`places`) | each holder once (`known`), each place once by its node (`placed`) |
+   | `value`, `declaration` (the read) | each node once a way (`reached`), each parameter once (`parameters`), each typed field once (`typings`) |
+   | `returns`' branches through local constants | each constant once (`followed`) |
+   | `spelled`: a text through what holds it | a holder already on the path is not read again (`within`) |
+   | `measure` | its operands, a tree; a name through `measured` |
+   | `Modules.origin`: an import chain | a file's name already on the path is none, a cycle (`within`) |
+   | `Modules.value`: a constant to its definition | an expression already on the path is none, a cycle (`within`); operands, a tree |
+   | `delegatesOf`: a module's import closure | a work list keyed by file, each module once; the delegates grow together until none grows |
+   | `renamed`, `settled` (a finding's rename chain) | a finding already on the path ends it (`within`) |
+   | the climbs to a parent (`carries`, `chosen`, `wraps`, `joins`, a returner, a scope, `assignment`) and the descents (`bare`, an element access) | the source file's root, or a leaf |
+   | the net as a whole | past `STEPS_PER_NODE` steps a node it fails, saying so |
 
 ## Untangle check
 
@@ -246,6 +286,10 @@ main's net's 90 in the same files: the four in `owner/src/files.ts` above, which
   in `owner/src/files.ts`, its 19 in `sources/src/check.ts`, the sync's step), so none is left
   once they land. Built work the reads change: `text.ts`, `encoded.ts`, `sync-ignore.ts` and
   `bodies.ts`, here.
+- Special cases removed (review 6185c): the depth cut-offs (`recordsOf`' and `measure`'s 8,
+  `returns`' 8, `spelled`'s 8, `Modules.origin`'s 32 and `value`'s 64, `delegatesOf`'s 32,
+  the findings' 32 twice), each a cycle ended by giving up; each walk ends by what it has
+  read (decision 8).
 - The diff adds no shim, alias, copy of a value, one-caller parameter, test-only hook or
   optional binding.
 
@@ -293,6 +337,13 @@ that it does not expect. Each mutation was run once on the built tree, and resto
 | `settled` keeps a partial `changes` answer | fails: the order test, `Object.assign`'s 378 unfound when `k.ts` is read first |
 | `settled` keeps a partial `measured` answer | fails: the fixture, 368 unfound |
 | `settled` keeps a partial `heirs` answer | passes: equivalent, a class is never its own heir and `heirs` meets no other search |
+| `settled` keeps a partial `recordsOf` answer (review 6185c) | fails: the order test, `Object.assign`'s 378 unfound when `k.ts` is read first |
+| `settled` keeps every partial answer as final | fails: the fixture's 368 and the order test |
+| no seen-check in `callers`' places (as e14955559) | fails, not hangs: the walk test, `the limits guard's net took 425 steps over 53 nodes, past 8 a node` on `make(n - 1)` |
+| `recordsOf` by depth, as before | fails: the walk test, 897 steps over 112 nodes on the walker's eight recursive calls |
+| a cycle's partial answers not read again (no Tarjan holding) | fails: the walk test, 6,593 steps over 824 nodes on the ten-function cycle |
+| a kept cycle's members not kept with its outermost | passes: the same caps; each member's own read walks the cycle again, 655 steps against 160 over 872 nodes, within the ceiling at ten functions (quadratic, not exponential) |
+| a finding names the first parameter read | fails: the order test, `binds fits's bound most` when `l.ts` is read first |
 | `settled` reads a search met again once, not while its answer grows | fails: the order test, the recursive `fns[k]!(fns, k, v, 382)`'s 382 unfound |
 | a read reads every file, not those handed it | fails: the read in parts, `a.ts`' cap given by a read of `b.ts` |
 | a read keeps every number literal, not the caps | fails: the fixture |
