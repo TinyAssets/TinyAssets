@@ -90,7 +90,7 @@
       },
       {
         "workers": ["sandbox"],
-        "why": "the image moves to tinyassets-sandbox:s164a77ef7646403d (the sandbox's literal caps named or removed and a chunk read's most taken from the files plane, untangle-2026-11/limits-literals-sandbox.md): a sandbox created from it holds engines installed from that bundle, and a sandbox Worker from before would resume it with its older runner and engine records"
+        "why": "the image moves to tinyassets-sandbox:s164a77ef7646403d (the install's literal caps named or removed, untangle-2026-11/limits-literals-sandbox.md, and the install taking only what it reads of the contract, untangle-2026-11/image-limits-link.md): a sandbox created from it holds engines installed from that bundle, and a sandbox Worker from before would resume it with its older runner and engine records"
       }
     ]
   },

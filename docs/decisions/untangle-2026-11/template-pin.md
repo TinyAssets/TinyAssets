@@ -285,10 +285,9 @@ that run's `passed-json` artifact byte for byte; `sandbox/wrangler.jsonc` pins t
 
 ## The pin to s164a77ef7646403d (2026-12-26)
 
-The sandbox's literal caps are named or removed, and a chunk read's most is the files plane's
-`GET_READS` (#6169, `limits-literals-sandbox.md`); the image's install takes only what it reads
-of the contract (#6167, `image-limits-link`). Both move the image's install bundle, so its tag
-moved; the stage deploy on main aee3cf818 (run 52011939336) stopped before deploying anything,
+The install's literal caps are named or removed (#6169, `limits-literals-sandbox.md`), and the
+image's install takes only what it reads of the contract (#6167, `image-limits-link.md`). Both
+move the image's install bundle, so its tag moved; the stage deploy on main aee3cf818 (run 52011939336) stopped before deploying anything,
 its pinned template not this tree's image. `sandbox-template.yml mode=build` on main aee3cf818
 (run 52011888511) built `tinyassets-sandbox:s164a77ef7646403d` and passed every standing check:
 `door-probe` (1071 ms, its forwarded leg 429 ms), three logins, the `egress` sandbox's `edge`,
