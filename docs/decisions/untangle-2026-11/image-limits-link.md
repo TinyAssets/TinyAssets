@@ -354,7 +354,8 @@ Each applied alone, its test run, then restored from git (the index, or the name
 
 ## Owed
 
-- [x] ~~Its image built and pinned: the install's bundle moves, so `RECIPE` moves (to `2076ea02…`).
+- [x] ~~Its image built and pinned: the install's bundle moves, so `RECIPE` moves (to
+  `2076ea02…`).
   `limits-literals-rest.md`'s build (run 50580121913) built the recipe before this change, and #6165
   pins that one, so this change needs its own build on `main` once it merges, or the build of a
   later recipe change on `main`, which takes its tag; then its `passed-json` artifact, the pin in
