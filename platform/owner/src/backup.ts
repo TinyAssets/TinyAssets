@@ -647,7 +647,7 @@ export class Backups {
       // Nothing new begins once the pass has ended: tonight's generation is the next pass's.
       if (writing === undefined && due !== null && now >= due && !currentAt(newest, now)
           && !until.passed()) {
-        const gen = await this.#write(() => this.#open(now));
+        const gen = await this.#write(() => this.#open(clock()));
         writing = this.#rows().find((row) => row.gen === gen);
       }
       if (writing !== undefined && !await this.#carry(writing, until)) {

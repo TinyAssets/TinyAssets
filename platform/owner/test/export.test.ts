@@ -717,6 +717,32 @@ describe("an open export", () => {
 });
 
 describe("the nightly manifest", () => {
+  it("exports the start of a nightly capture after its sweep", async () => {
+    const o = await owner();
+    await drainDue(o.stub);
+    const passStarted = Date.now();
+    const captureStarted = passStarted + 5_000;
+    vi.useFakeTimers({ toFake: ["Date"], now: passStarted });
+    await sqlIn(o.stub, LAST_YEARS);
+    await sqlIn(o.stub, "UPDATE owner_backups SET changed_at = ?", clock());
+    await sqlIn(o.stub, "UPDATE owner_backup_state SET sweep = 1");
+    const gen = await runInDurableObject(o.stub, async (_, state) => {
+      const { backups } = storesOn(state, through({
+        sweepManifests: async (...args) => {
+          const page = await env.FILES.sweepManifests(...args);
+          vi.setSystemTime(captureStarted);
+          return page;
+        },
+      }));
+      await backups.run(clock(), Deadline.afterMs(PASS_MS));
+      return backups.manifests().at(-1)?.gen;
+    });
+    expect(gen).toBeDefined();
+    expect(gen).not.toBe("ffffffffffffffff");
+    const { lines } = await exportFrom(o, null);
+    expect(lines[0]).toMatchObject({ t: "header", gen, at: captureStarted });
+  });
+
   it("is written by the owner's own schedule, under its key, and the older one let go",
      async () => {
     const o = await owner();
