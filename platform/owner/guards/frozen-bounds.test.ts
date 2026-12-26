@@ -207,6 +207,15 @@ export const SPELLED: Readonly<Record<string, readonly Place[]>> = Object.freeze
   POST_REQUEST_BYTES: [["ALTER TABLE outbox ADD COLUMN request", 1,
                         (n) => `length(CAST(request AS BLOB)) <= ${n})`]],
   AUTHORITY_CHARS: TABLE("ledger_messages", (n) => `length(authority) <= ${n} `),
+  // A run's model (its table made four times), an open model call's (migration 1's, which
+  // migration 26 drops: frozen text), the model that served a call, and a kept model record's.
+  MODEL_NAME_CHARS: [
+    ...MADE("runs", 4, (n) => `length(model) BETWEEN 1 AND ${n} AND model NOT GLOB`),
+    ...TABLE("model_reservations", (n) => `CHECK (length(model) <= ${n})`),
+    ...TABLE("egress_reservations",
+             (n) => `length(served) BETWEEN 1 AND ${n} AND served NOT GLOB`),
+    ...TABLE("connection_records", (n) => `CHECK (length(model) BETWEEN 1 AND ${n}),`),
+  ],
   RESULT_BYTES: MADE("runs", 4, (n) => `length(CAST(result AS BLOB)) <= ${n})`),
   ERROR_BYTES: MADE("runs", 4, (n) => `length(CAST(error AS BLOB)) <= ${n})`),
   CONVERSATIONS_KEPT: TRIGGER("conversations_full", (n) => `FROM conversations) >= ${n} BEGIN`,
@@ -270,13 +279,11 @@ export const SPELLED: Readonly<Record<string, readonly Place[]>> = Object.freeze
  * - 4096 the manifest's page and 64 a hash's or a content id's length, in every charge; an
  *   outside client's id, a family's, and a client's authority (a lease's, a sign-in's, a
  *   span's) are hashes too, `contract/src/ids.ts` `SHA256_HEX`, which the hash fixes;
- * - 256 the checks on a model's (a run's, made four times, and an open model call's), a
- *   served model's, a kept model's (`connection_records`, its id within `MODEL_ID`) and an
- *   origin's (three tables); a model's and a served model's are `contract/src/gateway.ts`
- *   `MODEL_NAME`'s, owed a frozen bound (`untangle-2026-11/limits-literals-frozen.md`);
+ * - 256 the checks on an origin's (three tables);
  * - 128 a lease's holder, the object's own name (`sandbox`), which no code bounds but its
- *   column; an E2B sandbox's id (`sandbox_live`), owed a frozen bound with `MODEL_NAME`'s; and a
- *   segment's members, 128 hex exactly: a shape;
+ *   column; an E2B sandbox's id (`sandbox_live`), owed a frozen bound
+ *   (`untangle-2026-11/limits-literals.md`, `untangle/limits-literals-doors`, #6166);
+ *   and a segment's members, 128 hex exactly: a shape;
  * - 1024 a stamp's (three tables), an inbound binding's profile (its table made twice, by
  *   migrations 1 and 53) and the tier record, the same;
  * A number inside a name (`sha256`) is no number: only one standing alone is counted.
@@ -303,7 +310,7 @@ export const SPELLED: Readonly<Record<string, readonly Place[]>> = Object.freeze
  * - 512 a run grant's scopes (`run_grants`), the JSON of the run capabilities the object's
  *   own launch writes (`runs.ts`), which no caller gives.
  */
-const SHARED: Values = Object.freeze({ 16: 16, 35: 1, 36: 13, 64: 315, 128: 3, 256: 10, 512: 1,
+const SHARED: Values = Object.freeze({ 16: 16, 35: 1, 36: 13, 64: 315, 128: 3, 256: 3, 512: 1,
                                        1000: 8, 1024: 9, 2048: 1, 4096: 364 });
 
 /**
@@ -540,7 +547,7 @@ describe("the owner's frozen bounds", () => {
       }
     }
     // Every place of every bound, the products of two counted with each.
-    expect(places).toBe(908);
+    expect(places).toBe(915);
   });
 
   it("see a bound changed without its SQL, a place more or less, or a number left over", () => {

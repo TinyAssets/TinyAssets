@@ -1927,8 +1927,7 @@ const LITERAL_HEAD = /^a literal, owed its name: /;
  * last line is ticked.
  */
 const LITERALS: readonly string[] = Object.freeze([
-  "untangle/limits-literals-rest", "untangle/limits-literals-doors",
-  "untangle/limits-literals-owner"]);
+  "untangle/limits-literals-doors", "untangle/limits-literals-owner"]);
 
 /** A code span that is a path: a file a row's names are in. */
 const PATH = /^[\w.{},-]+(?:\/[\w.{},-]+)*\.(?:[cm]?[jt]sx?|jsonc?|toml|py|md)$/;
@@ -2870,6 +2869,7 @@ describe("the limits guard", () => {
     const sourced = new Set(files.keys());
     const owing = (lines: readonly string[]) => owedBranches([lines.join("\n")]);
     // The first branch names `w/src/a.ts`, which holds a cap; each names a file that is no source.
+    const first = LITERALS[0]!;
     const all = LITERALS.map((branch, at) =>
       `- [ ] ${branch}: ${at === 0 ? "\`w/src/a.ts\`, " : ""}\`w/guards/g.ts\``);
     expect(unnamedCaps(found, owing(all), sourced, LITERALS)).toEqual([
@@ -2879,10 +2879,10 @@ describe("the limits guard", () => {
     ]);
     // A source file a line names for another reason (where widths should go) excuses nothing:
     // it holds no cap, so the line is stale, and a cap written there later would fail.
-    expect(unnamedCaps(found, owing([...all, "- [ ] untangle/limits-literals-rest: name " +
-                                               "them in `w/src/limits.ts`"]), sourced, LITERALS))
+    expect(unnamedCaps(found, owing([...all, `- [ ] ${first}: name them in ` +
+                                               "`w/src/limits.ts`"]), sourced, LITERALS))
       .toEqual([
-        "platform/w/src/limits.ts: an open owed line of untangle/limits-literals-rest names " +
+        `platform/w/src/limits.ts: an open owed line of ${first} names ` +
           "it, but it holds no literal cap: take it off the line, or write the line so no " +
           "code span names it",
         expect.stringMatching(/^platform\/w\/src\/b\.ts:1: 64 ends a cut \(slice\): /),
@@ -2895,7 +2895,7 @@ describe("the limits guard", () => {
         "on one, and name it on the others without a code span",
     ]);
     // A ticked line, or another branch's, owes nothing; a branch no line owes is stale.
-    expect(unnamedCaps(found, owing(["- [x] untangle/limits-literals-rest: `w/src/a.ts`",
+    expect(unnamedCaps(found, owing([`- [x] ${first}: ` + "`w/src/a.ts`",
                                      "- [ ] untangle/other: `w/src/b.ts`"]), sourced,
                        LITERALS)).toEqual([
       ...LITERALS.map((branch) => `LITERALS names ${branch}, which no unticked owed line ` +
@@ -3254,8 +3254,7 @@ describe("the limits guard", () => {
       row("none in source (measured, on a template): a disk", "14 GiB", "vendor limit"),
       row("a literal, owed its name: `owner/src/gone.ts` in `fitted`", "64"),
     ], []);
-    const owed = new Map([["untangle/limits-literals-rest",
-                           new Set(["owner/src/m.ts", "owner/src/gone.ts"])]]);
+    const owed = new Map([[LITERALS[0]!, new Set(["owner/src/m.ts", "owner/src/gone.ts"])]]);
     const at = (line: number) => `${AUDIT_PATH}:${line}`;
     const tiesNone = (line: number) => `${at(line)}: ties no number: name its constant or key ` +
       "path, or declare \"a literal, owed its name: \" (its file on an owed line of a " +

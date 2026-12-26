@@ -49,8 +49,14 @@ export type SigninRefusal = keyof typeof SIGNIN_REFUSALS;
  * suffixed or prefixed one too: `refresh_token_x`, `x_api_key`).
  */
 const CREDENTIAL_PARAM = /token|secret|passw|api_?key|credential|session/i;
+/**
+ * The least characters past which a base64url part reads as a JSON Web Token's: a threshold,
+ * so a short dotted word is never taken for a credential.
+ */
+const JWT_PART_LEAST = 8;
 /** A JSON Web Token: three base64url segments, the first a JSON object's (`eyJ`). */
-const JWT = /eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/;
+const JWT_PART = `[A-Za-z0-9_-]{${JWT_PART_LEAST},}`;
+const JWT = new RegExp(`eyJ${JWT_PART}\\.${JWT_PART}\\.${JWT_PART}`);
 
 /**
  * Whether `value` looks like a credential: a JSON Web Token, or, as a URL, a parameter or
@@ -72,8 +78,11 @@ export function credentialLike(value: string): boolean {
     .some((key) => CREDENTIAL_PARAM.test(key));
 }
 
-/** A free parameter's value: RFC 3986 section 2.3's unreserved characters, so never a URL. */
-const UNRESERVED = /^[A-Za-z0-9._~-]{1,128}$/;
+/**
+ * A free parameter's value: RFC 3986 section 2.3's unreserved characters, so never a URL; as
+ * many as the URL's own width (`SIGNIN_URL_MAX`) holds, so a vendor's signed state is one.
+ */
+const UNRESERVED = /^[A-Za-z0-9._~-]+$/;
 
 /**
  * Why a sign-in's prompt is not the record's own shape (a `SigninRefusal`), or null. The URL:
