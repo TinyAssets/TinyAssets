@@ -29,9 +29,17 @@ its own step, and replaced (decision 2).
     (`resolveJsonModule`); the guard's `has` did not hold it.
   - Over every tracked script under `platform/` and `.github/`, with the tracked files as
     `has`, every load lands: 4,773 on `.ts`, 91 on `.json`, 33 on `.mjs`, 1 on `.js`, none
-    refused (a scratch probe on 75a7ea3ac). No script loads a `.wasm`, `.txt`, `.sql` or
-    other data file by a path. `treeFiles` holds text files alone (one with a NUL byte is
-    left out), so a caller whose `has` is its texts refuses a load of a binary file.
+    refused (a scratch probe on 75a7ea3ac, of those two folders alone). No script there
+    loads a `.wasm`, `.txt`, `.sql` or other data file by a path. The dry run reads the
+    whole repository (`treeFiles(["."])`): outside those folders, the WebSite's scripts load
+    18 `.css` files by a relative path (`WebSite/design-system/src/components/Button/
+    Button.tsx`' `import "./Button.css"`), which land only by the exact path (decision 2;
+    review 6184g): on 75a7ea3ac they would have been refused. Over the whole repository on
+    this head (`probe.mts`), every load lands, none refused: under `platform/` and `.github/`
+    4,771 on `.ts`, 91 on `.json`, 33 on `.mjs`, 1 on `.js`; outside them 46 on `.tsx`, 27
+    on `.ts`, 18 on `.css`, 10 on `.js`, 6 on `.json`, 1 on `.mjs`. `treeFiles` holds text
+    files alone (one with a NUL byte is left out), so a caller whose `has` is its texts
+    refuses a load of a binary file.
   - The release-signing guard's `loaded` reads the files under `platform/`, keyed from there.
 - **The hand-written resolution, and its holes.** `pathOf` (the layer table's edge check)
   turned a relative specifier into a path by `landing` (its own extension tries, by the
@@ -59,9 +67,11 @@ its own step, and replaced (decision 2).
     `./node.mjs` and `../contract/services.json` (with `allowJs`, `resolveJsonModule`);
   - leaves a missing file unresolved, so "lands on no file" is its answer, not a guess;
   - never lands a specifier on a file it compiles no module of (`./x.wasm`, `./schema.sql`,
-    `./page.html`): it tries `x.wasm.ts` and the like, never `x.wasm` itself, which a bundler
-    (wrangler's default module rules) loads as it is, and which main's `landing` tried first
-    (review 6184f);
+    `./page.html`): it tries `x.wasm.ts`, `x.wasm.d.ts` and the like, never `x.wasm` itself,
+    which a bundler (wrangler's default module rules) loads as it is, and which main's
+    `landing` tried first (review 6184f); so where a declaration of it exists (the per-file
+    pattern of typed CSS modules and wasm typings), it lands on the declaration (review
+    6184g);
   - reaches a workspace by its package either through npm's link (`node_modules`, then
     `realpath`: the disk alone answers, so a caller's overlay is never asked) or through
     `paths` mapping each workspace's name to its folder: then the caller's `has` answers,
@@ -95,7 +105,8 @@ its own step, and replaced (decision 2).
 - **Each caller's `has`, after review 6184d** (every `loadsOf`, `pathOf` and `resolved`
   caller): the layer table's is its files or the disk; the ban's (`isolationProblems`) the
   disk; the exits and release-signing guards' every text file under `platform/`
-  (`treeFiles`), so a binary one is refused loudly; the dry run's every tracked file. Two
+  (`treeFiles`), so a binary one was refused loudly (until review 6184g: decision 6); the
+  dry run's every tracked file. Two
   held less than a load may land on: the model-calls guard's (`sources()`, code alone) and
   the closure walk's package-named one (`onDisk`, which never reads a `<folder>/src/` file,
   so `@tinyassets/sources/src/model-ranking.json` was refused while `./model-ranking.json`
@@ -123,14 +134,19 @@ its own step, and replaced (decision 2).
    the reference filter and the closure walk's `pathImports` read too) or `isWorkspaceNamed`;
    any other is a package. A workspace with `exports` fails (`packageNames`, the pure part of
    `workspacePackages`, so a fixture `package.json` checks it), since `paths` would not read
-   it. Where the resolver leaves a path unresolved, the path lands on the very file it
-   names if `has` holds it (review 6184f): one it compiles no module of (`.wasm`, `.txt`),
-   which a bundler loads as it is, as main's `landing` tried the path itself first. No
-   reader of wrangler's module rules: the exact path covers every extension they bundle.
-3. **A path that lands on no file is refused by every reader.** `pathOf` returns undefined
-   for it: the edge check reports `<from> imports <specifier>, which lands on no file`,
-   `loadsOf` throws, and the name check checks only what lands. Workflow fixtures whose
-   inline import named no file now say so.
+   it. A path whose extension is none TypeScript resolves (`ts.Extension`: `.wasm`, `.txt`,
+   `.css`) lands first on the very file it names if `has` holds it, before the resolver
+   (reviews 6184f, 6184g), as a bundler loads it and as main's `landing` tried the path
+   itself first, so a declaration beside it (`x.wasm.d.ts`) never wins; one that names no
+   such file (`./x.config` for `x.config.ts`) goes on to the resolver. No reader of
+   wrangler's module rules: the exact path covers every extension they bundle.
+3. **A path that lands on no file is refused by every reader but the closure walk's
+   relative loads (owed) and the ban, which bans files** (review 6184g). `pathOf` returns
+   undefined for it: the edge check reports `<from> imports <specifier>, which lands on no
+   file`, `loadsOf` throws, the name check checks only what lands, and the walk refuses a
+   package-named one (decision 9). The walk joins a relative one as text and follows
+   nothing for it (`untangle/walk-path-loads`), and the ban matches it to no module.
+   Workflow fixtures whose inline import named no file now say so.
 4. **A Worker's build output lands where it names** (`isBuilt`): each Worker config's
    `rules` `Data` globs (the sandbox's `dist/runner.mjs`), which its build writes before
    wrangler bundles it, so `sandbox/src/runner-bytes.ts`' import is one load, built or not.
@@ -139,21 +155,22 @@ its own step, and replaced (decision 2).
    `pathOf` lands, the edge check's own, so a package-named import of a limited module, and
    one by `.`, is name-checked.
 6. **A caller's `has` is the files that exist, not the texts it reads.** The model-calls
-   guard reads code (`sources()` and a fixture's overlay) but asks `has` of those and every
-   file under `platform/` (`platformFiles`), so a load of a data file lands and is not
-   followed as code, a binary one too (`treePaths`, the names `treeFiles` reads, binary
-   ones kept); the closure walk asks its files or any file on disk (`isFile`), as its
-   data-file branch does; the layer table, the ban and the dry run already asked every
-   file. The exits and release-signing guards ask the text files they read (`treeFiles`),
-   so a binary load there is refused loudly ("lands on no file"); none exists. Decision 3's
-   refusal is what showed the gap: before it, the unlanded load was returned, unread, and
-   silently left out.
+   and release-signing guards read code (`sources()`, `tree()` and a fixture's overlay) but
+   ask `has` of those and every file under `platform/` (the kit's `platformFiles`, one
+   `Set` of the names `treePaths` lists, binary ones kept, keyed from there), so a load of
+   a data file lands and is not followed as code, a binary one too; the exits guard asks
+   the names `treePaths` lists under `platform/` (keyed from the root), its fixture the
+   texts it is given and the binary file it names (review 6184g); the closure walk asks its
+   files or any file on disk (`isFile`), as its data-file branch does; the layer table, the
+   ban and the dry run already asked every file. Decision 3's refusal is what showed the
+   gap: before it, the unlanded load was returned, unread, and silently left out.
 7. **The exits guard's check is a function** (`drainers`, `unread`), so its fixture runs the
    tree's check.
 8. **The release-signing guard's `loaded` walks through `loadsOf`** (`root` `"platform"`,
-   `has` by the files it is given, the files under `platform/` read once, `tree()`), and its
-   regex is gone. A computed load fails it (no walk can follow one), as does a load of a file
-   it does not hold.
+   its texts the files it is given, the files under `platform/` read once, `tree()`, its
+   `has` those and `platformFiles` (decision 6)), and its regex is gone. A file with no text
+   (a binary one) is reached and not followed. A computed load fails it (no walk can follow
+   one), as does a load of no file.
 9. **The closure walk lands a package-named specifier through `pathOf`** (after #6181
    merged): `pathImports` takes a path by `isRelative` or `isWorkspaceNamed`, `resolved`
    lands a package-named one by `pathOf` over the caller's `has` (the walk's files or disk,
@@ -170,14 +187,18 @@ release-signing guards, and restored, by `mutate.py` (the first fifteen rows), a
 postmaster and gateway isolation guards too by `mutate-merge.py`, `mutate-data.py` and
 `mutate-f.py` (`/home/user/ta-work/loads-workspace-named/` on the build host, each with its
 log). Every row was run again on the head after review 6184f moved the keying into
-`pathOf` (`mutations-rerun.log` and the others), each killed by the cases named.
+`pathOf` (`mutations-rerun.log` and the others), each killed by the cases named. Review
+6184g's rows (the exact path, the exits and release-signing guards' `has`) were run on its
+fix by `mutate-g.py` (`/home/user/ta-work/6184/`, with `mutate-g.log`), and the
+model-calls `treeFiles` row again, on the kit's `platformFiles`.
 "Loads", "main", "refuse", "names" and "release" are the ci isolation guard's "land each
 path, a workspace's package's too, by the caller's files, in its keys", "land a folder on its
 package.json's main: by its workspace's package, and by `..`", "refuse a load that lands on
 no file the caller holds", "checks the names taken of a limited module wherever its import
 lands it: …" and the release-signing guard's "follows the checker's load of the desktop's
-build by its workspace's package, a folder's load to its index alone, and refuses a computed
-one"; "exits" and "model-calls" are those guards' package-named cases.
+build by its workspace's package, a folder's load to its index alone, reaches a binary file
+of the tree, and refuses a computed one"; "exits" and "model-calls" are those guards'
+package-named cases.
 
 | Mutation | Result |
 |---|---|
@@ -202,10 +223,15 @@ one"; "exits" and "model-calls" are those guards' package-named cases.
 | `resolved` lands a package-named specifier on disk alone, not the walk's `has` | gateway: "walks a module named by its workspace's package as the path it lands on" |
 | the walk passes a package-named load that lands on no file | ci isolation: "refuse, in a Worker's closure, a load by its workspace's package that lands on no file" |
 | the closure walk's `has` by `onDisk` (no file in a `src/` folder; `mutate-data.py`) | ci isolation: "land, in a Worker's closure, a data file in a workspace's `src/` by its package" |
-| no exact path where the resolver leaves a path unresolved (review 6184f; `mutate-f.py`) | ci isolation: "land a file TypeScript compiles no module of (`.wasm`, `.txt`) on itself, …" |
+| no exact path before the resolver (reviews 6184f, 6184g; `mutate-g.py`) | ci isolation: "land a file TypeScript compiles no module of (`.wasm`, `.txt`) on itself, …" |
 | the exact path keyed from the repository root, whatever `root` | the same |
+| the exact path tried only after the resolver (as on 18547cffd; review 6184g) | the same: its case beside a declaration (`x.wasm.d.ts`) |
+| a path of an extension TypeScript does not resolve never reaches the resolver | the same: its dotted name (`./x.config`) |
 | `resolved` keys a landed path from the repository root (root `""`) | ci isolation: "land, in a Worker's closure, a data file in a workspace's `src/` by its package"; gateway: "walks a module named by its workspace's package as the path it lands on" |
-| the model-calls guard's files the text files alone (`treeFiles`, not `treePaths`) | model-calls: "follows a module's loads past a data file of the tree (`.json`, a binary `.png`), …" |
+| the model-calls guard's files the text files alone (`treeFiles`, not `treePaths`; since review 6184g the kit's `platformFiles`) | model-calls: "follows a module's loads past a data file of the tree (`.json`, a binary `.png`), …"; release |
+| the exits guard's `has` the texts it reads alone (`all.has`; review 6184g) | exits: "sees a module that loads `exitDrained` by a path, …, past a load of a binary file" |
+| the release-signing guard's `has` the texts it reads alone (`files.has`; review 6184g) | release |
+| the release-signing walk refuses a reached file with no text | release |
 | the model-calls guard's `has` as the code it reads alone (`mutate-data.py`) | model-calls: "follows a module's loads past a data file of the tree (`.json`, a binary `.png`), …" (one in `contract/`, one beside its module); on the tree, its `test:sizes` case "finds a model call, …" (as CI on 9e0ff0790) |
 
 The dry run's call (`root` `""`, `has` the tracked files) is the loads case's first half; its

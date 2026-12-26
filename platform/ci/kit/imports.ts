@@ -194,7 +194,8 @@ const EXTENSION = /\.(?:[cm]?[jt]s|tsx|jsx)$/;
  * `specifier` from the source at `path`, as a path from `platform/` without its extension: a
  * relative one from `path`, and one that names a workspace by its package where `pathOf`
  * lands it over the files `has` holds (from `platform/`), as the layer table lands it.
- * Undefined for one of those that lands on no file, which the walk refuses.
+ * Undefined for a package-named one that lands on no file, which the walk refuses; a relative
+ * one is joined as text, a file or not.
  */
 export function resolved(path: string, specifier: string,
                          has: (path: string) => boolean): string | undefined {
@@ -733,16 +734,20 @@ function isBuilt(path: string): boolean {
   return OUTPUTS.some((output) => output.test(path));
 }
 
+/** The extensions TypeScript resolves a module of (`ts.Extension`). */
+const COMPILED: readonly string[] = Object.values(ts.Extension);
+
 /**
  * Where `specifier`, from `from`, lands where it names a path: a relative one, or one that
- * names a workspace by its package, resolved by TypeScript's own resolver (the tree's
- * `moduleResolution`: extensions, a `.js` written for `.ts`, a folder's `package.json` `main`
- * or `types`, then its index) over the files `has` holds and the Workers' build outputs, or
- * else on the very file it names where `has` holds it: one TypeScript compiles no module of
- * (`.wasm`, `.txt`), which a bundler loads as it is. `root` is the folder, from the
- * repository root, its caller keys files from (`""`, the root itself, or `"platform"`):
- * `from`, each path `has` is asked and the answer. Null for any other specifier (a package, a
- * runtime's module); undefined for a path that lands on no file, which each reader refuses.
+ * names a workspace by its package. One of an extension TypeScript compiles no module of
+ * (`.wasm`, `.txt`, `.css`) lands on the very file it names where `has` holds it, as a bundler
+ * loads it, even beside a declaration of it (`x.wasm.d.ts`); any other by TypeScript's own
+ * resolver (the tree's `moduleResolution`: extensions, a `.js` written for `.ts`, a folder's
+ * `package.json` `main` or `types`, then its index) over the files `has` holds and the
+ * Workers' build outputs. `root` is the folder, from the repository root, its caller keys
+ * files from (`""`, the root itself, or `"platform"`): `from`, each path `has` is asked and
+ * the answer. Null for any other specifier (a package, a runtime's module); undefined for a
+ * path that lands on no file, which the edge check and `loadsOf` refuse.
  */
 export function pathOf(from: string, specifier: string, has: (path: string) => boolean,
                        root: string): string | null | undefined {
@@ -753,6 +758,14 @@ export function pathOf(from: string, specifier: string, has: (path: string) => b
   const fromRepo = (path: string) => relative(REPO, path).split(sep).join("/");
   const ours = (path: string) => !path.split(sep).includes("node_modules");
   const at = posix.join(root, from);
+  const named = [...workspacePackages()].find(([name]) =>
+    specifier === name || specifier.startsWith(`${name}/`));
+  const written = keyed(named === undefined ? posix.join(posix.dirname(at), specifier)
+    : `${named[1]}${specifier.slice(named[0].length)}`);
+  const extension = posix.extname(written);
+  if (extension !== "" && !COMPILED.includes(extension) && has(written)) {
+    return written;
+  }
   const landed = ts.resolveModuleName(specifier, join(REPO, at), resolving(), {
     // A folder's `package.json` is read from disk, as the bundler reads it, whatever `has` is.
     fileExists: (path) => ours(path)
@@ -762,14 +775,7 @@ export function pathOf(from: string, specifier: string, has: (path: string) => b
     directoryExists: ours,
     getCurrentDirectory: () => REPO,
   }).resolvedModule;
-  if (landed !== undefined) {
-    return keyed(fromRepo(landed.resolvedFileName));
-  }
-  const named = [...workspacePackages()].find(([name]) =>
-    specifier === name || specifier.startsWith(`${name}/`));
-  const written = named === undefined ? posix.join(posix.dirname(at), specifier)
-    : `${named[1]}${specifier.slice(named[0].length)}`;
-  return has(keyed(written)) ? keyed(written) : undefined;
+  return landed === undefined ? undefined : keyed(fromRepo(landed.resolvedFileName));
 }
 
 /**

@@ -664,14 +664,20 @@ describe("the loads the exits, model-calls and release guards and the dry run re
   });
 
   it("land a file TypeScript compiles no module of (`.wasm`, `.txt`) on itself, as a bundler " +
-     "loads it, by a path and by its workspace's package, in each root's keys", () => {
+     "loads it, beside its declaration too, by a path and by its workspace's package, in each " +
+     "root's keys; a script by a dotted name on the script", () => {
     const text = 'import "./x.wasm";\nimport "@tinyassets/sandbox/runner/n.txt";';
-    expect(loadsOf("platform/sandbox/runner/a.ts", text,
-                   has(["platform/sandbox/runner/x.wasm", "platform/sandbox/runner/n.txt"]), "")
-      .paths).toEqual(["platform/sandbox/runner/x.wasm", "platform/sandbox/runner/n.txt"]);
-    expect(loadsOf("sandbox/runner/a.ts", text,
-                   has(["sandbox/runner/x.wasm", "sandbox/runner/n.txt"]), "platform").paths)
-      .toEqual(["sandbox/runner/x.wasm", "sandbox/runner/n.txt"]);
+    const files = ["sandbox/runner/x.wasm", "sandbox/runner/n.txt"];
+    const declared = [...files, "sandbox/runner/x.wasm.d.ts", "sandbox/runner/n.txt.d.ts"];
+    for (const held of [files, declared]) {
+      expect(loadsOf("platform/sandbox/runner/a.ts", text,
+                     has(held.map((file) => `platform/${file}`)), "").paths)
+        .toEqual(files.map((file) => `platform/${file}`));
+      expect(loadsOf("sandbox/runner/a.ts", text, has(held), "platform").paths).toEqual(files);
+    }
+    expect(loadsOf("sandbox/runner/a.ts", 'import "./x.config";',
+                   has(["sandbox/runner/x.config.ts"]), "platform").paths)
+      .toEqual(["sandbox/runner/x.config.ts"]);
     expect(() => loadsOf("sandbox/runner/a.ts", text, has([]), "platform"))
       .toThrow("sandbox/runner/a.ts loads ./x.wasm, which lands on no file");
   });

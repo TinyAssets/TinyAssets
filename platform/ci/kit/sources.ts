@@ -145,6 +145,17 @@ export function treePaths(roots: readonly string[] = TREE): string[] {
     statSync(join(REPO, path), { throwIfNoEntry: false })?.isFile() === true);
 }
 
+/**
+ * Every file under `platform/` (`treePaths`, a binary one too), by path from there, listed
+ * once: what a load may land on, a data file (`.json`, `.png`) the code a guard reads never
+ * holds.
+ */
+let PLATFORM_FILES: ReadonlySet<string> | undefined;
+export function platformFiles(): ReadonlySet<string> {
+  return PLATFORM_FILES ??= new Set(treePaths(["platform"])
+    .map((path) => path.slice("platform/".length)));
+}
+
 /** Every text file of `treePaths(roots)` (one with no NUL byte), with its text. */
 export function treeFiles(roots: readonly string[] = TREE): Map<string, string> {
   return new Map(treePaths(roots).flatMap((path) => {

@@ -40,7 +40,7 @@ import { join, matchesGlob } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import { loadsOf } from "../kit/imports";
-import { treeFiles } from "../kit/sources";
+import { platformFiles, treeFiles } from "../kit/sources";
 import { PLATFORM } from "../paths";
 import { type Data, workflow, workflowNames, WORKFLOWS } from "../workflows";
 
@@ -75,9 +75,10 @@ const tree = (): ReadonlyMap<string, string> => TREE ??= new Map([...treeFiles([
   .map(([path, text]) => [path.slice("platform/".length), text] as const));
 
 /**
- * Every module `entry` (a path from `platform/`) loads, by its path from `platform/`, and every
- * package it names: its own loads and theirs (`loadsOf`), followed through `files`. A load that
- * lands on no file of `files` fails.
+ * Every file `entry` (a path from `platform/`) loads, by its path from `platform/`, and every
+ * package it names: its own loads and theirs (`loadsOf`), followed through the texts of
+ * `files`. A load lands on any file of `files` or under `platform/` (`platformFiles`, a binary
+ * one too), which is reached and, with no text, not followed; one that lands on neither fails.
  */
 function loaded(entry: string, files: ReadonlyMap<string, string>):
     { files: string[]; packages: string[] } {
@@ -87,18 +88,23 @@ function loaded(entry: string, files: ReadonlyMap<string, string>):
   while (queue.length > 0) {
     const file = queue.pop()!;
     const text = files.get(file);
-    if (text === undefined) {
+    if (text === undefined && !platformFiles().has(file)) {
       throw new Error(`${entry} loads ${file}, which is no file`);
     }
-    if (!reached.has(file)) {
-      reached.add(file);
-      const loads = loadsOf(file, text, (path) => files.has(path), "platform");
-      if (loads.packages.some((name) => name.startsWith("<computed in "))) {
-        throw new Error(`${file} loads a computed module, which no walk can follow`);
-      }
-      loads.packages.forEach((name) => packages.add(name));
-      queue.push(...loads.paths);
+    if (reached.has(file)) {
+      continue;
     }
+    reached.add(file);
+    if (text === undefined) {
+      continue;
+    }
+    const loads = loadsOf(file, text,
+                          (path) => files.has(path) || platformFiles().has(path), "platform");
+    if (loads.packages.some((name) => name.startsWith("<computed in "))) {
+      throw new Error(`${file} loads a computed module, which no walk can follow`);
+    }
+    loads.packages.forEach((name) => packages.add(name));
+    queue.push(...loads.paths);
   }
   return { files: [...reached].sort(), packages: [...packages].sort() };
 }
@@ -195,16 +201,19 @@ describe("the desktop's attested release", () => {
   });
 
   it("follows the checker's load of the desktop's build by its workspace's package, a " +
-     "folder's load to its index alone, and refuses a computed one", () => {
+     "folder's load to its index alone, reaches a binary file of the tree, and refuses a " +
+     "computed one", () => {
     const files = new Map([...tree(),
       [CHECKER, `import "@tinyassets/desktop/build/runner.mjs";\nimport "./probe/";\n` +
                 tree().get(CHECKER)],
       ["desktop/install/probe.ts", 'import "esbuild";'],
-      ["desktop/install/probe/index.ts", 'import "node:fs";']]);
+      ["desktop/install/probe/index.ts",
+       'import "node:fs";\nimport "../../app/tray/trayTemplate.png";']]);
     const reached = loaded(CHECKER, files);
     expect(reached.files.filter((file) => file.startsWith("desktop/build/") ||
-                                          file.includes("probe"))).toEqual([
-      "desktop/build/node.mjs", "desktop/build/runner.mjs", "desktop/install/probe/index.ts"]);
+                                          file.includes("probe") || file.endsWith(".png")))
+      .toEqual(["desktop/app/tray/trayTemplate.png", "desktop/build/node.mjs",
+                "desktop/build/runner.mjs", "desktop/install/probe/index.ts"]);
     expect(reached.packages).toContain("esbuild");
     expect(() => loaded(CHECKER, new Map([...tree(),
       [CHECKER, `await import(process.env.X);\n${tree().get(CHECKER)}`]])))

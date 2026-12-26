@@ -144,7 +144,7 @@ import {
   closure, loadsOf, unwrapped, walk, wrapper,
 } from "../kit/imports";
 import { type Hit, type Site, siteProblems, where } from "../kit/sites";
-import { KINDS, parse, platformConfigs, treeFiles, treePaths, workerSources }
+import { KINDS, parse, platformConfigs, platformFiles, treeFiles, workerSources }
   from "../kit/sources";
 import { workerFolders } from "../wrangler";
 
@@ -369,15 +369,6 @@ function sources(): ReadonlyMap<string, string> {
     SOURCES = new Map([...bundles(), ...reached]);
   }
   return SOURCES;
-}
-
-/**
- * Every file under `platform/`, by path from there: what a load may land on, a data file
- * (`.json`, `.wasm`) too, which `sources()` never reads as code.
- */
-let FILES: ReadonlySet<string> | null = null;
-function platformFiles(): ReadonlySet<string> {
-  return FILES ??= new Set(treePaths(["platform"]).map((path) => path.slice("platform/".length)));
 }
 
 /**
