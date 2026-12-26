@@ -717,6 +717,7 @@ added later too, so a record is listed by name only where every field it may hol
 | `contract/src/sync-ignore.ts` | `SLASH` | layout |
 | `contract/src/sync-ignore.ts` | `SLICED_LEAST` | tuning |
 | `contract/src/text.ts` | `COUNTED_UNITS`, `WINDOW_BYTES` | tuning |
+| `contract/src/text.ts` | `UTF8_BYTES` | protocol |
 | `contract/src/wake-records.ts` | `ID_CHARS`, `HEADER_CHARS`, `EVENT_NAME_CHARS` | operator |
 | `contract/src/wake-records.ts` | `BODY_LEAST_BYTES` | operator |
 | `contract/wake-kinds.json` | `verify_error_code`, `token_dead` | protocol |

@@ -34,7 +34,7 @@ import type { Files } from "./files";
 import { streamChunks } from "./segments";
 import { type OwnerStorage, slottedNow, type Write } from "./gate";
 import { bodyUnits, ownerSlots, WINDOW_UNITS } from "./holds";
-import { BODY_BYTES_MAX, CHUNK_BYTES, PLACE_BYTES } from "../../contract/src/limits";
+import { BATCH_BYTES, BODY_BYTES_MAX, CHUNK_BYTES, PLACE_BYTES } from "../../contract/src/limits";
 import { slotted } from "../../contract/src/slots";
 import { OWNER } from "./authority";
 import type { Shown, Wants } from "./pages";
@@ -235,15 +235,16 @@ export class Bodies {
     return { intent_id: intentId, chunks, bytes: bytes.byteLength, data: bytes, missing };
   }
 
-  /** Outside a unit: a begun body's bytes to R2 (`FILES`), two chunks a call. */
+  /** Outside a unit: a begun body's bytes to R2 (`FILES`), `BATCH_BYTES` a call. */
   async send(placing: Placing): Promise<Placed> {
     const place: Placed = { intent_id: placing.intent_id, chunks: placing.chunks,
                             bytes: placing.bytes };
     try {
       const wanted = new Set(placing.missing);
       const puts = chunked(placing.data).filter((chunk) => wanted.delete(chunk.sha256));
-      for (let at = 0; at < puts.length; at += 2) {
-        await this.#files.upload(placing.intent_id, puts.slice(at, at + 2));
+      const each = BATCH_BYTES / CHUNK_BYTES;
+      for (let at = 0; at < puts.length; at += each) {
+        await this.#files.upload(placing.intent_id, puts.slice(at, at + each));
       }
     } catch (error) {
       await this.release(place);

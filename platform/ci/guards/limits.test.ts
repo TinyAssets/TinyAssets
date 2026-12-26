@@ -36,9 +36,11 @@
  *   bounds: the value there is read down through what carries it (`carries`: `room - 1`,
  *   `wide ? max : 8`, `Math.floor(max / 2)`), and each name or field in it to its declaration
  *   as the checker resolves it, wherever that sits (`l.name`, `this.#caps[0]`, an import), to
- *   the value it holds, its default, or a parameter's callers' arguments; by every key an
- *   index's type admits (`caps[i]`, `check[kind](v, 8)`), to what a call returns, and to each
- *   object's field a type's field is given (`{ max: 64 }` for `o: { max: number }`); a
+ *   each value it holds (later `=`s and a method's additions too), its default, or a
+ *   parameter's callers' arguments, a function's callers found through each value it is handed
+ *   on as (`run(fn)`, `o.agentsAt(epoch, 4)`); by every key an index's type admits (`caps[i]`,
+ *   `check[kind](v, 8)`), to what a call returns, and to each object's field a type's field is
+ *   given (`{ max: 64 }` for `o: { max: number }`); a running value's step (`first += 2`); a
  *   declaration at a module's top is the audit's (`audits`). Never
  *   0 or 1, a hex, octal or binary spelling, an offset or a ratio
  *   of another value (`v.length - 3`), an equality, an exact quantifier, or a comparison with a
@@ -659,6 +661,22 @@ const MEASURES: ReadonlySet<string> = new Set(["length", "size", "byteLength"]);
 const CUTS: ReadonlySet<string> = new Set(["slice", "substring", "subarray"]);
 /** The calls that clamp a value to their other arguments. */
 const CLAMPS: ReadonlySet<string> = new Set(["Math.min", "Math.max"]);
+/** The methods that call a function they are called on (`f.call(null, v, 8)`) or bind it. */
+const FORWARDS: ReadonlySet<string> = new Set(["call", "apply", "bind"]);
+/**
+ * The library's names for the position a list method calls a function back with
+ * (`filter((_, index) => ...)`, `reduce`'s `currentIndex`): a count of the list's elements
+ * before the one it is called with.
+ */
+const INDEXES: ReadonlySet<string> = new Set(["index", "currentIndex"]);
+/**
+ * The assignments that step a running value by their right side (`first += 2`), as `+` or `-`
+ * does in an `=` of the value itself (`x = x + 2`): a step bounds where the running value does.
+ */
+const STEPS: ReadonlySet<ts.SyntaxKind> = new Set([ts.SyntaxKind.PlusEqualsToken,
+                                                   ts.SyntaxKind.MinusEqualsToken]);
+/** The list methods that add their arguments, from the one given, to the list they change. */
+const ADDS: Readonly<Record<string, number>> = Object.freeze({ push: 0, unshift: 0, splice: 2 });
 /**
  * The arithmetic a value carries through, changed: `room - 1` bounds where `room` would, and
  * `2 ** 20` or `1 << 20` spells a size in figures.
@@ -804,6 +822,15 @@ const wraps = (parent: ts.Node, child: ts.Node): boolean => ts.isExpression(pare
   && ts.isExpression(child) && parent !== child && bare(parent) === bare(child);
 
 /**
+ * Whether `parent` hands on `child`'s value as it is, one of the values it may be: a wrapper
+ * (`wraps`), a conditional's branch, a side of `??`, `||` or `&&`: which function a call is
+ * handed (`run(w ? f : g)`).
+ */
+const chosen = (parent: ts.Node, child: ts.Node): boolean => wraps(parent, child)
+  || (ts.isConditionalExpression(parent) && parent.condition !== child)
+  || (ts.isBinaryExpression(parent) && FALLBACKS.has(parent.operatorToken.kind));
+
+/**
  * The node that holds the record `node` stands in, climbed through the records, fields and
  * wrappers around it: `caps`' declaration for `[128]`'s element, `Top.R`'s for
  * `{ most: 77 }`'s field.
@@ -936,13 +963,19 @@ function nameOf(at: ts.SignatureDeclaration): string {
 }
 
 /**
- * Every literal cap in `files` (by path from `platform/`, Worker and runner source): a number
+ * The net over `files` (by path from `platform/`, Worker and runner source), as a read: each
+ * call reads the places in the files it is handed that no call read yet, in path order, and
+ * gives every literal cap in `files` the places read so far bound, with each pattern's
+ * quantifier bound (the tree test reads a workspace a test, each under a third of its budget,
+ * `limits-guard-values.md`). A literal cap: a number
  * literal of 2 or more, written in decimal, whose value bounds a measure of what it is set
  * against. The net reads backwards from each place a value bounds (`limits-literals-guard.md`,
  * its research of review 6140f): an order (`<`, `<=`, `>`, `>=`) with a measure (a `.length`,
- * `.size` or `.byteLength`, a call's result, or a constant holding one) on its other side; a
- * cut's end (`.slice(0, 80)`); a clamp (`Math.min`) of a measure; a range quantifier a
- * template or a `+` joins a value into (`{1,${max}}`); and a query's `LIMIT` and the figure it
+ * `.size` or `.byteLength`, a call's result, or a name holding one: a `let` given one, a
+ * parameter whose default or caller's argument is one, a list method's index, `measured`) on
+ * its other side; a cut's end (`.slice(0, 80)`); a clamp (`Math.min`) of a measure; a range
+ * quantifier a template or a `+` joins a value into (`{1,${max}}`); a running value's step
+ * (`first += 2`) where the running value bounds; and a query's `LIMIT` and the figure it
  * orders with a function's result or a subquery (`query`), a query's or a pattern's text read
  * through a constant or a call that holds it (`spelled`), a `LIMIT ?` read to the value bound
  * to it. A migration's SQL is no query read so: `frozen-bounds` holds every number in it.
@@ -954,11 +987,16 @@ function nameOf(at: ts.SignatureDeclaration): string {
  * element or field an index's type admits (`o["most"]`, `caps[i]`, `o[kind]`), what a call
  * or a getter returns (`returns`), each object's field the checker types by a type's or a
  * class's field (`typed`: `{ max: 64 }` given to `o: { max: number }`), and each heir's field
- * read through a base or an interface (`l.name` of `L`); the logs list every expression kind
- * and every way a call names a function, followed or owed (`limits-literals-guard.md`, review
- * 6140g; `limits-guard-bounds.md`). A declaration
- * the audit reads or module-state refuses (`audits`), or one assigned again (`assigned`),
- * ends the read. An order with no measure bounds a parameter it reads (`max > 0`), never a
+ * read through a base or an interface (`l.name` of `L`); each value a later `=` or a
+ * constructor gives a name or a field, and each member a method adds (`caps.push(128)`,
+ * `Object.assign`); a record a parameter takes from its callers, read at a key; and the calls
+ * of a function given as a value (`callers`: `run(fn)` calling `fn(128)`, a returned function,
+ * a type's method or function-typed field, `.call`, `.apply`, `.bind`, a tagged template). The
+ * logs list every expression kind and every way a call names a function, followed or owed
+ * (`limits-literals-guard.md`, review 6140g; `limits-guard-bounds.md`;
+ * `limits-guard-values.md`). A declaration the audit reads or module-state refuses
+ * (`audits`) ends the read, and a running value's start is none (`given`). An order with no
+ * measure bounds a parameter it reads (`max > 0`), never a
  * literal, as `status >= 400` is no cap. Never one: 0 and 1, every range's ends; a hex, octal
  * or binary spelling (`0o600`, `0xd800`), bits, a mode or a code unit; an equality
  * (`=== 64`), a code or an exact shape; an exact quantifier (`{64}`), a shape; an offset or a
@@ -966,10 +1004,18 @@ function nameOf(at: ts.SignatureDeclaration): string {
  * cut's end and a clamp, the library's own parameter (a radix, a buffer's size, a timer).
  * And a range quantifier's bound spelled in a pattern (`{1,128}`, `{8,}`).
  */
-function literalCaps(files: ReadonlyMap<string, string>): Literal[] {
+function literalCaps(files: ReadonlyMap<string, string>):
+    (read: ReadonlySet<string>) => Literal[] {
   const program = programOf(files);
   const checker = program.getTypeChecker();
-  const ours = (source: ts.SourceFile) => files.has(posix.relative(PLATFORM, source.fileName));
+  /** Whether each source file the checker reaches is one of `files`, as `ours` finds it once. */
+  const owned = new Map<ts.SourceFile, boolean>();
+  const ours = (source: ts.SourceFile): boolean => {
+    if (!owned.has(source)) {
+      owned.set(source, files.has(posix.relative(PLATFORM, source.fileName)));
+    }
+    return owned.get(source)!;
+  };
   const sources = [...files.keys()].sort().map((file) =>
     [file, program.getSourceFile(posix.join(PLATFORM, file))!] as const);
   /** Each call's function, as `declared` resolves it once. */
@@ -1014,36 +1060,89 @@ function literalCaps(files: ReadonlyMap<string, string>): Literal[] {
     const at = field?.valueDeclaration ?? field?.declarations?.[0];
     return at !== undefined && ours(at.getSourceFile()) ? at : undefined;
   };
+  /** How much a search's answer holds: a measure 1, none 0, each list its length, summed. */
+  const size = (answer: unknown): number =>
+    typeof answer === "boolean" ? Number(answer)
+    : Array.isArray(answer) ? answer.length
+    : Object.values(answer as object).reduce((sum: number, each) => sum + size(each), 0);
+  /** The searches `settled` has open, outermost first: each its memo, key and answer so far. */
+  const searching: { readonly memo: Map<ts.Node, unknown>; readonly key: ts.Node;
+                     answer: unknown; met: boolean }[] = [];
+  /** The outermost open search the search in progress met again (`searching`'s index). */
+  let reopened = Infinity;
+  /**
+   * The answer of a recursive search, `search` for `key`, kept in `memo` (each of the net's
+   * searches that may meet itself: `fieldsAt`, `heirs`, `changes`, `callers`, `measured`). A
+   * search met again within its own read answers what it has found so far there (`none` at
+   * first), and is read again with that answer while it grows: a least fixpoint, each answer
+   * only ever growing (more calls, fields, members, heirs or measures, never fewer). An answer
+   * is kept only where the search met no search still open below it; a partial answer, reached
+   * through one, is never kept, so no answer depends on the order of the reads (Fact 8).
+   */
+  const settled = <T>(memo: Map<ts.Node, T>, key: ts.Node, none: T, search: () => T): T => {
+    if (memo.has(key)) {
+      return memo.get(key)!;
+    }
+    const at = searching.findIndex((each) => each.memo === memo && each.key === key);
+    if (at >= 0) {
+      reopened = Math.min(reopened, at);
+      searching[at]!.met = true;
+      return searching[at]!.answer as T;
+    }
+    const outer = reopened;
+    const entry = { memo: memo as Map<ts.Node, unknown>, key, answer: none as unknown,
+                    met: false };
+    searching.push(entry);
+    let answer: T;
+    for (;;) {
+      reopened = Infinity;
+      entry.met = false;
+      answer = search();
+      if (!entry.met || size(answer) <= size(entry.answer)) {
+        break;
+      }
+      entry.answer = answer;
+    }
+    searching.pop();
+    if (reopened >= searching.length) {
+      memo.set(key, answer);
+    }
+    reopened = Math.min(outer, reopened >= searching.length ? Infinity : reopened);
+    return answer;
+  };
   /** Each index's fields and elements, as `fieldsAt` finds them once. */
-  const indexed = new Map<ts.ElementAccessExpression, readonly ts.Node[]>();
+  const indexed = new Map<ts.Node, readonly ts.Node[]>();
   /**
    * What an index reads, by the keys its type admits as the checker reads it: for a literal's
    * (`"most"`, `0`, a `const` holding one) or each member of a union of literals
    * (`kind: "strings" | "lines"`), the field it names on the object's type, else the element
    * of the list the object holds; for any wider (`string`, `number`), every element or field
-   * of the list or record the object holds (`caps[i]`, a `Record<string, ...>`'s literal). A
-   * field is its declaration, an element its expression.
+   * of the list or record the object holds (`caps[i]`, a `Record<string, ...>`'s literal). The
+   * lists and records the object holds are each its name may (`recordsOf`), a parameter's from
+   * its callers, and the members a change gives them (`changes`: `caps.push(128)`). A field is
+   * its declaration, an element its expression.
    */
-  const fieldsAt = (access: ts.ElementAccessExpression): readonly ts.Node[] => {
-    if (!indexed.has(access)) {
+  const fieldsAt = (access: ts.ElementAccessExpression): readonly ts.Node[] =>
+    settled(indexed, access, [], () => {
       const key = checker.getTypeAtLocation(access.argumentExpression);
       const literals = (key.isUnion() ? key.types : [key]).map((each) =>
         each.isStringLiteral() || each.isNumberLiteral() ? String(each.value) : undefined);
       const holder = named(bare(access.expression));
-      const held = holder === undefined ? undefined : holds(holder);
-      const record = held === undefined ? undefined : bare(held);
-      const elements = record !== undefined && ts.isArrayLiteralExpression(record)
-        ? record.elements : undefined;
-      const members: readonly ts.Node[] = elements
-        ?? (record !== undefined && ts.isObjectLiteralExpression(record) ? record.properties : []);
+      const records = holder === undefined ? [] : recordsOf(holder);
+      const added = holder === undefined ? [] : changes(holder);
+      /** The members of `records` and `added` the key `each` names: a list's added at any. */
+      const keyed = (each: string): (ts.Node | undefined)[] => [
+        ...records.map((record) => ts.isArrayLiteralExpression(record)
+          ? record.elements[Number(each)]
+          : record.properties.find((field) => label(field) === each)),
+        ...added.filter((member) => ts.isExpression(member) || label(member) === each)];
       const found = literals.every((each) => each !== undefined)
-        ? literals.map((each) => fieldOf(access.expression, each) ?? elements?.[Number(each)])
-        : members;
-      indexed.set(access, found.filter((each) => each !== undefined && !ts.isSpreadElement(each)
-                                       && !ts.isSpreadAssignment(each)) as ts.Node[]);
-    }
-    return indexed.get(access)!;
-  };
+        ? literals.flatMap((each) => [fieldOf(access.expression, each!), ...keyed(each!)])
+        : [...records.flatMap((record): readonly ts.Node[] =>
+          ts.isArrayLiteralExpression(record) ? record.elements : record.properties), ...added];
+      return [...new Set(found.filter((each) => each !== undefined
+        && !ts.isSpreadElement(each) && !ts.isSpreadAssignment(each)) as ts.Node[])];
+    });
   /**
    * The name a read, a target or a callee ends in, by its text (`max`, `#most` of
    * `this.#most`, `strings` of `check.strings`, `caps` of `caps[0]`): what the indexes below
@@ -1093,17 +1192,17 @@ function literalCaps(files: ReadonlyMap<string, string>): Literal[] {
    */
   const heritage = new Map<string, (ts.ClassLikeDeclaration | ts.InterfaceDeclaration)[]>();
   /**
-   * Each call in `files` with an argument, by the name its callee ends in (`super`: its
-   * base), but a call by a key (`keyed`).
+   * Each call in `files`, by the name its callee ends in (`super`: its base), but a call by a
+   * key (`keyed`); one with no argument too, whose result a function may be (`callers`).
    */
   const calls = new Map<string, (ts.CallExpression | ts.NewExpression)[]>();
-  /** Each call in `files` by a key with an argument (`check[kind](v, 8)`), its key any type. */
+  /** Each call in `files` by a key (`check[kind](v, 8)`), its key any type. */
   const keyed: ts.CallExpression[] = [];
   /**
    * Each declaration that may copy another by a new name (`const g = printable`,
    * `import { printable as g }`, `import g from`, `{ strings: s }`,
    * `const { strings: texts } = check`), by the name it may copy: the names a function may be
-   * called by, each confirmed by the checker (`passed`).
+   * called by, each confirmed by the checker (`callers`).
    */
   const copies = new Map<string, ts.Node[]>();
   const copy = (from: string | undefined, to: ts.Node) => {
@@ -1113,12 +1212,49 @@ function literalCaps(files: ReadonlyMap<string, string>): Literal[] {
   };
   /** Each object literal's field in `files`, by its name: the values a type's field is given. */
   const fields = new Map<string, ts.ObjectLiteralElementLike[]>();
+  /**
+   * Each reference in `files` that hands its value on, by the name it ends in (`ending`): a
+   * call's argument, a returned value, the right side of `=`, a tagged template's tag, the
+   * function `.call`, `.apply` or `.bind` is called on, and a shorthand field (`{ test }`):
+   * where a function given as a value goes next (`callers`). One read by a key is kept apart
+   * (`handedKeyed`), its function the field its key reads.
+   */
+  const handed = new Map<string, ts.Node[]>();
+  const handedKeyed: ts.ElementAccessExpression[] = [];
+  /** Whether `node`'s value is handed on where it stands (`handed`), a list's element too. */
+  const handsOn = (node: ts.Expression): boolean => {
+    const parent = node.parent;
+    return ((ts.isCallExpression(parent) || ts.isNewExpression(parent))
+            && argumentsOf(parent).includes(node))
+      || ts.isArrayLiteralExpression(parent)
+      || (ts.isReturnStatement(parent) && parent.expression === node)
+      || (ts.isArrowFunction(parent) && parent.body === node)
+      || (ts.isBinaryExpression(parent) && parent.operatorToken.kind === ts.SyntaxKind.EqualsToken
+          && parent.right === node)
+      || (ts.isTaggedTemplateExpression(parent) && parent.tag === node)
+      || (ts.isPropertyAccessExpression(parent) && parent.expression === node
+          && FORWARDS.has(parent.name.text));
+  };
   for (const [, source] of sources) {
     const visit = (node: ts.Node): void => {
       const field = ts.isPropertyAssignment(node) || ts.isShorthandPropertyAssignment(node)
         ? label(node) : undefined;
       if (field !== undefined) {
         fields.set(field, [...fields.get(field) ?? [], node as ts.ObjectLiteralElementLike]);
+      }
+      const reference = ts.isIdentifier(node) || ts.isPropertyAccessExpression(node)
+        || ts.isElementAccessExpression(node);
+      let slot: ts.Node = node;
+      while (reference && chosen(slot.parent, slot)) {
+        slot = slot.parent;
+      }
+      const hands = reference && handsOn(slot as ts.Expression);
+      const hand = ts.isShorthandPropertyAssignment(node) ? node.name.text
+        : hands && !ts.isElementAccessExpression(node) ? ending(node) : undefined;
+      if (hands && ts.isElementAccessExpression(node)) {
+        handedKeyed.push(node);
+      } else if (hand !== undefined) {
+        handed.set(hand, [...handed.get(hand) ?? [], node]);
       }
       if (ts.isBinaryExpression(node) && node.operatorToken.kind >= ts.SyntaxKind.FirstAssignment
           && node.operatorToken.kind <= ts.SyntaxKind.LastAssignment) {
@@ -1130,8 +1266,7 @@ function literalCaps(files: ReadonlyMap<string, string>): Literal[] {
       } else if ((ts.isForOfStatement(node) || ts.isForInStatement(node))
                  && !ts.isVariableDeclarationList(node.initializer)) {
         target(node.initializer);
-      } else if ((ts.isCallExpression(node) || ts.isNewExpression(node))
-                 && argumentsOf(node).length > 0) {
+      } else if (ts.isCallExpression(node) || ts.isNewExpression(node)) {
         let base: ts.Node | undefined = node.expression;
         if (base.kind === ts.SyntaxKind.SuperKeyword) {
           while (base !== undefined && !ts.isClassLike(base)) {
@@ -1167,37 +1302,119 @@ function literalCaps(files: ReadonlyMap<string, string>): Literal[] {
     };
     visit(source);
   }
-  /** Whether some code in `files` assigns `at` again: a target its name ends, resolved to it. */
-  const again = new Map<ts.Node, boolean>();
-  const assigned = (at: ts.Node): boolean => {
-    if (!again.has(at)) {
-      again.set(at, (targets.get(label(at) ?? "") ?? []).some((each) => {
+  /**
+   * The value an assignment gives the target `leaf` (an expression, or a declaration where
+   * the value is a field read: `({ bytes: b } = next)`), found at the target's place in the
+   * assignment's pattern (`[a] = [size]`); none for a `for` target. It is running where it
+   * changes the target from its own value (`+=`, `++`, `grown = grown * 2`), its value then
+   * the change (`bytes += chunk.length`) or none.
+   */
+  const assignment = (leaf: ts.Node, at: ts.Node):
+      { readonly value: ts.Node | undefined; readonly running: boolean;
+        readonly step?: ts.Expression | undefined } => {
+    const path: (string | number)[] = [];
+    let place = leaf;
+    for (;;) {
+      const parent = place.parent;
+      if (ts.isArrayLiteralExpression(parent)) {
+        path.unshift(parent.elements.indexOf(place as ts.Expression));
+      } else if (ts.isShorthandPropertyAssignment(place) || (ts.isPropertyAssignment(parent)
+                                                            && parent.initializer === place)) {
+        path.unshift(label(ts.isShorthandPropertyAssignment(place) ? place : parent) ?? "");
+        place = ts.isShorthandPropertyAssignment(place) ? place : parent;
+      } else if (!wraps(parent, place)) {
+        break;
+      }
+      place = place.parent;
+    }
+    const parent = place.parent;
+    const reads = (node: ts.Node): boolean => (ending(node) === label(at)
+      && (ts.isIdentifier(node) || ts.isPropertyAccessExpression(node)) && named(node) === at)
+      || ts.forEachChild(node, reads) === true;
+    if (ts.isBinaryExpression(parent) && parent.left === place) {
+      const kind = parent.operatorToken.kind;
+      if (kind !== ts.SyntaxKind.EqualsToken) {
+        return { value: parent.right, running: true,
+                 step: STEPS.has(kind) ? parent.right : undefined };
+      }
+      const right = bare(parent.right);
+      const step = path.length === 0 && ts.isBinaryExpression(right)
+        && (right.operatorToken.kind === ts.SyntaxKind.PlusToken
+            || right.operatorToken.kind === ts.SyntaxKind.MinusToken)
+        ? (reads(right.left) && !reads(right.right) ? right.right
+          : right.operatorToken.kind === ts.SyntaxKind.PlusToken && reads(right.right)
+            && !reads(right.left) ? right.left : undefined) : undefined;
+      let value: ts.Node | undefined = parent.right;
+      for (const step of path) {
+        const record: ts.Expression | undefined = value !== undefined && ts.isExpression(value)
+          ? bare(value) : undefined;
+        value = record === undefined ? undefined
+          : typeof step === "number" ? (ts.isArrayLiteralExpression(record)
+            ? record.elements[step] : undefined)
+          : ts.isObjectLiteralExpression(record)
+            ? record.properties.find((each) => label(each) === step) : fieldOf(record, step);
+      }
+      return { value: value !== undefined && ts.isSpreadElement(value) ? undefined : value,
+               running: reads(parent.right), step };
+    }
+    return { value: undefined, running: ts.isPrefixUnaryExpression(parent)
+      || ts.isPostfixUnaryExpression(parent) };
+  };
+  /** What each declaration is given after it, as `given` finds it once. */
+  const later = new Map<ts.Node, { readonly values: readonly ts.Node[];
+                                   readonly members: readonly ts.Node[];
+                                   readonly steps: readonly ts.Expression[];
+                                   readonly running: boolean }>();
+  /**
+   * What code in `files` gives `at` after its declaration, each target its name ends resolved
+   * to it: each value a later `=` gives it, a field's in its constructor too (`values`); each
+   * element an element's `=` gives the list it holds (`members`); and whether a target is
+   * running (`assignment`), so `at` holds a running value, whose start no read takes for a
+   * bound (`limits-guard-bounds.md` decision 4).
+   */
+  const given = (at: ts.Node): { readonly values: readonly ts.Node[];
+                                 readonly members: readonly ts.Node[];
+                                 readonly steps: readonly ts.Expression[];
+                                 readonly running: boolean } => {
+    if (!later.has(at)) {
+      const values: ts.Node[] = [];
+      const members: ts.Node[] = [];
+      const steps: ts.Expression[] = [];
+      let running = false;
+      for (const each of targets.get(label(at) ?? "") ?? []) {
         let base = each;
         while (ts.isElementAccessExpression(base)) {
           base = bare(base.expression);
         }
-        return (ts.isShorthandPropertyAssignment(base)
-          ? checker.getShorthandAssignmentValueSymbol(base)?.valueDeclaration : named(base)) === at;
-      }));
+        if (holding(base) === at) {
+          const how = assignment(each, at);
+          running ||= how.running;
+          if (how.step !== undefined && base === each) {
+            steps.push(how.step);
+          }
+          if (how.value !== undefined) {
+            (base === each ? values : members).push(how.value);
+          }
+        }
+      }
+      later.set(at, { values, members, steps, running });
     }
-    return again.get(at)!;
+    return later.get(at)!;
   };
   /** Each class's or interface's heirs, as `heirs` finds them once. */
-  const descended = new Map<ts.Node, (ts.ClassLikeDeclaration | ts.InterfaceDeclaration)[]>();
+  const descended = new Map<ts.Node, readonly (ts.ClassLikeDeclaration
+    | ts.InterfaceDeclaration)[]>();
   /**
    * Every class or interface in `files` that extends or implements `at`, at any depth: each
    * heritage clause its name ends (`heritage`), resolved by the checker to `at`.
    */
-  const heirs = (at: ts.Node): (ts.ClassLikeDeclaration | ts.InterfaceDeclaration)[] => {
-    if (!descended.has(at)) {
-      descended.set(at, []);
+  const heirs = (at: ts.Node): readonly (ts.ClassLikeDeclaration | ts.InterfaceDeclaration)[] =>
+    settled(descended, at, [], () => {
       const direct = (heritage.get(label(at) ?? "") ?? []).filter((each) =>
         (each.heritageClauses ?? []).some((clause) =>
           clause.types.some((type) => named(type.expression) === at)));
-      descended.set(at, [...new Set(direct.flatMap((each) => [each, ...heirs(each)]))]);
-    }
-    return descended.get(at)!;
-  };
+      return [...new Set(direct.flatMap((each) => [each, ...heirs(each)]))];
+    });
   /**
    * The members of `at`'s heirs that `at` names too, when `at` is a class's or an
    * interface's field or parameter property: a read through the base (`b.most`, `l.name`)
@@ -1249,18 +1466,17 @@ function literalCaps(files: ReadonlyMap<string, string>): Literal[] {
         other === each || figured(other))));
     }
     if (ts.isElementAccessExpression(node)) {
-      for (const each of fieldsAt(node)) {
-        if (ts.isExpression(each)) {
-          value(each, counted);
-        } else {
-          declaration(each, counted);
-        }
-      }
+      fieldsAt(node).forEach((each) => read(each, counted));
     } else if (ts.isIdentifier(node) || ts.isPropertyAccessExpression(node)) {
       const held = named(node);
       if (held !== undefined) {
         declaration(held, counted);
       }
+      const record = ts.isPropertyAccessExpression(node) ? named(bare(node.expression))
+        : undefined;
+      (record === undefined ? [] : changes(record))
+        .filter((each) => label(each) === (node as ts.PropertyAccessExpression).name.text)
+        .forEach((each) => read(each, counted));
     } else if (ts.isCallExpression(node)) {
       const called = declared(node);
       if (called !== null) {
@@ -1305,14 +1521,84 @@ function literalCaps(files: ReadonlyMap<string, string>): Literal[] {
   /**
    * The value `at` holds, where it holds one the net reads: a declaration's initializer (a
    * name's, a field's, an enum member's) or a default export's; none where the audit reads it
-   * or module-state refuses it (`audits`), or it is assigned again.
+   * or module-state refuses it (`audits`), or it holds a running value (`given`).
    */
   const holds = (at: ts.Node): ts.Expression | undefined =>
-    audits(at) || assigned(at) ? undefined
+    audits(at) || given(at).running ? undefined
     : ts.isVariableDeclaration(at) || ts.isPropertyDeclaration(at) || ts.isPropertyAssignment(at)
       || ts.isEnumMember(at) ? at.initializer
     : ts.isExportAssignment(at) ? at.expression
     : undefined;
+  /**
+   * The lists and records `at` may hold, read at a key (`fieldsAt`): each value it holds
+   * (`heldBy`), or a parameter's default and each argument its callers pass it (`passed`),
+   * each name read through to the declaration it names.
+   */
+  const recordsOf = (at: ts.Node, depth = 0):
+      (ts.ArrayLiteralExpression | ts.ObjectLiteralExpression)[] =>
+    (ts.isParameter(at) ? [at.initializer, ...passed(at)] : heldBy(at)).flatMap((each) => {
+      const record = each !== undefined && ts.isExpression(each) ? bare(each) : undefined;
+      const held = record !== undefined && depth < 8
+        && (ts.isIdentifier(record) || ts.isPropertyAccessExpression(record))
+        ? named(record) : undefined;
+      return record !== undefined && (ts.isArrayLiteralExpression(record)
+                                      || ts.isObjectLiteralExpression(record)) ? [record]
+        : held !== undefined ? recordsOf(held, depth + 1) : [];
+    });
+  /** Each declaration's changed members, as `changes` finds them once. */
+  const changed = new Map<ts.Node, readonly ts.Node[]>();
+  /** Each call that changes a list or a record, with its target, by the name that ends in. */
+  const changing = new Map<string, (readonly [ts.Expression,
+                                              ts.CallExpression | ts.NewExpression])[]>();
+  /**
+   * The members code in `files` gives the list or record `at` holds after its declaration, but
+   * one the audit reads: each element an element's `=` gives it (`given`), each a list method
+   * adds (`ADDS`: `caps.push(128)`), and each field `Object.assign` copies into it
+   * (`Object.assign(o, { most: 64 })`). A field is its declaration, an element its expression.
+   */
+  const changes = (at: ts.Node): readonly ts.Node[] => {
+    if (changing.size === 0) {
+      for (const call of [...Object.keys(ADDS), "assign"].flatMap((name) =>
+        calls.get(name) ?? [])) {
+        const callee = call.expression;
+        const into = !ts.isPropertyAccessExpression(callee) ? undefined
+          : Object.hasOwn(ADDS, callee.name.text) ? callee.expression
+          : callee.getText() === "Object.assign" ? argumentsOf(call)[0] : undefined;
+        const name = into === undefined ? undefined : ending(into);
+        if (name !== undefined) {
+          changing.set(name, [...changing.get(name) ?? [], [into!, call]]);
+        }
+      }
+    }
+    return settled(changed, at, [], () => {
+      const members: ts.Node[] = audits(at) ? [] : [...given(at).members];
+      for (const [into, call] of audits(at) ? [] : changing.get(label(at) ?? "") ?? []) {
+        const method = (call.expression as ts.PropertyAccessExpression).name.text;
+        const given = argumentsOf(call).filter((each) => !ts.isSpreadElement(each));
+        members.push(...named(bare(into)) !== at ? []
+          : Object.hasOwn(ADDS, method) ? given.slice(ADDS[method])
+          : given.slice(1).flatMap((each) => {
+            const record = bare(each);
+            const held = ts.isIdentifier(record) || ts.isPropertyAccessExpression(record)
+              ? named(record) : undefined;
+            return (ts.isObjectLiteralExpression(record) ? [record]
+              : held === undefined ? [] : recordsOf(held))
+              .flatMap((one) => ts.isObjectLiteralExpression(one) ? [...one.properties] : []);
+          }));
+      }
+      return members;
+    });
+  };
+  /**
+   * Each value `at` holds that the net reads, as alternatives: its initializer (`holds`) and
+   * each value a later `=` gives it, a field's in its constructor too (`given`); none where the
+   * audit reads it or it holds a running value.
+   */
+  const heldBy = (at: ts.Node): ts.Node[] => audits(at) || given(at).running ? []
+    : [...holds(at) === undefined ? [] : [holds(at)!], ...given(at).values];
+  /** Read `each`, a value (`value`) or a declaration it is (`declaration`). */
+  const read = (each: ts.Node, counted: boolean): void =>
+    ts.isExpression(each) ? value(each, counted) : declaration(each, counted);
   /** Each field's contextual field, as `typed` finds it once: the type's field it is given to. */
   const contextual = new Map<ts.Node, readonly ts.Node[]>();
   /**
@@ -1338,63 +1624,234 @@ function literalCaps(files: ReadonlyMap<string, string>): Literal[] {
   /** Each argument `passed` reads, by the parameter it binds first: what a finding names. */
   const binds = new Map<ts.Expression, ts.ParameterDeclaration>();
   /**
-   * Each argument the calls in `files` pass `parameter`: of each call by a name its function
-   * may be called by (its own, its holder's, its class's or a subclass's, `default` for a
-   * default export, and each name the checker finds copying one of those: `copies`) that the
-   * checker resolves to it (`declared`), no spread before it.
+   * What a reference, a field or an element holds: the declaration a shorthand field
+   * (`{ strings }`) or an expression (`[printable][i]`'s element, an assignment's target)
+   * names, or the field itself.
    */
-  const passed = (parameter: ts.ParameterDeclaration): ts.Expression[] => {
-    const at = parameter.parent;
-    const index = at.parameters.indexOf(parameter);
-    const own = ts.isConstructorDeclaration(at) ? at.parent : at;
-    let slot: ts.Node = own;
-    while (wraps(slot.parent, slot)) {
-      slot = slot.parent;
-    }
-    const holder = slot.parent;
-    const held = ((ts.isVariableDeclaration(holder) || ts.isPropertyAssignment(holder)
-      || ts.isPropertyDeclaration(holder)) && holder.initializer === slot)
-      || (ts.isExportAssignment(holder) && holder.expression === slot) ? [holder] : [];
-    const subclasses = ts.isConstructorDeclaration(at) ? heirs(own).filter(ts.isClassLike) : [];
-    const known = new Set<ts.Node>([own, ...held, ...subclasses]);
-    const names = new Set([label(own), ...held.map(label), ...subclasses.map(label),
-      ts.isExportAssignment(holder) || (ts.getCombinedModifierFlags(own as ts.Declaration)
-                                        & ts.ModifierFlags.Default) !== 0 ? "default" : undefined]);
-    for (const name of names) {
-      for (const each of copies.get(name ?? "") ?? []) {
-        const copied = ts.isVariableDeclaration(each) || ts.isPropertyAssignment(each)
-          ? named(bare(each.initializer!))
-          : ts.isBindingElement(each) ? fieldOf(each.parent, name!)
-          : named((each as ts.NamedDeclaration).name!);
-        if (copied !== undefined && known.has(copied)) {
-          known.add(each);
-          names.add(label(each));
-        }
+  const holding = (each: ts.Node): ts.Node =>
+    (ts.isShorthandPropertyAssignment(each)
+      ? checker.getShorthandAssignmentValueSymbol(each)?.valueDeclaration
+      : ts.isExpression(each) ? named(bare(each)) : each) ?? each;
+  /**
+   * The members a holder is given as, through which a call may call the function it holds: an
+   * object literal's field, its contextual type's field of that name (`agentsAt` of
+   * `SyncIgnoreTold`); a class's member, the member of that name of each type its class
+   * extends or implements (an interface's method, a base's method it overrides).
+   */
+  const givenAs = (holder: ts.Node): ts.Node[] => {
+    const name = label(holder);
+    const types = ts.isObjectLiteralExpression(holder.parent)
+      ? [checker.getContextualType(holder.parent)]
+      : ts.isClassLike(holder.parent) ? (holder.parent.heritageClauses ?? [])
+        .flatMap((clause) => clause.types).map((type) => checker.getTypeAtLocation(type))
+      : [];
+    return name === undefined ? [] : types.flatMap((type) => (type === undefined ? undefined
+      : checker.getPropertyOfType(type, name))?.declarations ?? [])
+      .filter((each) => each !== holder && ours(each.getSourceFile()));
+  };
+  /** Each read by a key that hands its value on, by the declaration holding what it reads. */
+  const keyedReads = new Map<ts.Node | undefined, ts.ElementAccessExpression[]>();
+  /** The reads by a key in `files` that hand on a field or an element of the record `at` holds. */
+  const keyedBy = (at: ts.Node): readonly ts.ElementAccessExpression[] => {
+    if (keyedReads.size === 0) {
+      for (const each of handedKeyed) {
+        const holder = named(bare(each.expression));
+        keyedReads.set(holder, [...keyedReads.get(holder) ?? [], each]);
       }
     }
-    /**
-     * The function a field or an element a key reads holds: the name a shorthand field
-     * (`{ strings }`) or an element (`[printable][i]`) copies, or the field itself.
-     */
-    const holding = (each: ts.Node): ts.Node | undefined =>
-      ts.isShorthandPropertyAssignment(each)
-        ? checker.getShorthandAssignmentValueSymbol(each)?.valueDeclaration
-        : ts.isExpression(each) ? named(bare(each)) : each;
+    return keyedReads.get(at) ?? [];
+  };
+  /**
+   * The function a parameter or a local name is declared in, where every read of it is, as the
+   * language scopes it; none for a name a module's top binds, a member, or a field.
+   */
+  const local = (at: ts.Node): ts.Node | undefined => {
+    let scope: ts.Node | undefined = ts.isParameter(at) || ts.isVariableDeclaration(at)
+      ? at.parent : undefined;
+    while (scope !== undefined && !ts.isFunctionLike(scope) && !ts.isSourceFile(scope)) {
+      scope = scope.parent;
+    }
+    return scope !== undefined && ts.isSourceFile(scope) ? undefined : scope;
+  };
+  /** A call of a function: the call, and the arguments it binds the parameters to, in order. */
+  type Call = readonly [ts.Node, readonly (ts.Expression | undefined)[]];
+  /** A library's call a function is handed to: the call, the argument, the arguments bound. */
+  type Back = readonly [ts.CallExpression | ts.NewExpression, number, number];
+  /** A function's calls, and the library's calls it is handed to (`calledBack`). */
+  type Callers = { readonly calls: readonly Call[]; readonly calledBack: readonly Back[] };
+  /** Each function's callers, as `callers` finds them once. */
+  const calling = new Map<ts.Node, Callers>();
+  /** A function's callers before any is found. */
+  const UNCALLED: Callers = { calls: [], calledBack: [] };
+  /**
+   * Each call in `files` of the function `at`, with the arguments it binds `at`'s parameters to
+   * (none for a tagged template's text): each call by a name it may be called by (its own, its
+   * holder's, its class's or a subclass's, `default` for a default export, a copy's: `copies`)
+   * that the checker resolves to it (`declared`); each by a key that reads it (`keyed`); and each
+   * through a holder its value is handed to (`handed`), where the checker resolves the call to
+   * a type's signature, no declaration (`limits-guard-values.md`): a parameter it is passed to
+   * (`run(fn)` calling `fn(128)`), a member it is given as (`givenAs`: `o.agentsAt(epoch, 4)`),
+   * a name or a field `=` gives it, each call of a function returning it, `.call`, `.apply` and
+   * `.bind`, and a tagged template; and each call of a library's function it is handed to
+   * (`calledBack`). A function met again within its own read answers the calls found so far
+   * (`settled`).
+   */
+  const callers = (at: ts.SignatureDeclaration): Callers => settled(calling, at, UNCALLED, () => {
+    const own = ts.isConstructorDeclaration(at) ? at.parent : at;
+    /** Each holder `at` may be called through, with the arguments `.bind` gave it. */
+    const known = new Map<ts.Node, readonly ts.Expression[]>();
+    const names = new Set<string | undefined>([(ts.getCombinedModifierFlags(own as ts.Declaration)
+      & ts.ModifierFlags.Default) !== 0 ? "default" : undefined]);
+    const fresh: ts.Node[] = [];
+    const places: (readonly [ts.Node, readonly ts.Expression[]])[] = [];
+    const found = new Map<ts.Node, readonly (ts.Expression | undefined)[]>();
+    const backs: Back[] = [];
+    const hold = (each: ts.Node, before: readonly ts.Expression[]): void => {
+      if (!known.has(each)) {
+        known.set(each, before);
+        names.add(ts.isExportAssignment(each) ? "default" : label(each));
+        fresh.push(each);
+      }
+    };
+    /** Each read of the record `member` sits in by a key that reads it and hands it on. */
+    const keyedAt = (member: ts.Node, before: readonly ts.Expression[]): void => {
+      for (const ref of keyedBy(recordOf(member))) {
+        if (fieldsAt(ref).includes(member)) {
+          places.push([ref, before]);
+        }
+      }
+    };
+    /** Where the value `node` stands is handed on: to a call, a holder or a caller. */
+    const place = (node: ts.Node, before: readonly ts.Expression[]): void => {
+      let slot = node;
+      while (chosen(slot.parent, slot)) {
+        slot = slot.parent;
+      }
+      const parent = slot.parent;
+      const given = ts.isCallExpression(parent) || ts.isNewExpression(parent)
+        ? argumentsOf(parent) : [];
+      const index = given.indexOf(slot as ts.Expression);
+      if ((ts.isCallExpression(parent) || ts.isNewExpression(parent))
+          && parent.expression === slot) {
+        found.set(parent, [...before, ...given]);
+      } else if (index >= 0 && !given.slice(0, index).some(ts.isSpreadElement)) {
+        const called = declared(parent as ts.CallExpression);
+        const parameter = called?.parameters[index];
+        if (parameter !== undefined && parameter.dotDotDotToken === undefined) {
+          hold(parameter, before);
+        } else if (called === null) {
+          backs.push([parent as ts.CallExpression, index, before.length]);
+        }
+      } else if (ts.isPropertyAccessExpression(parent) && FORWARDS.has(parent.name.text)
+                 && ts.isCallExpression(parent.parent) && parent.parent.expression === parent) {
+        const call = parent.parent;
+        const list = call.arguments[1] === undefined ? undefined : bare(call.arguments[1]);
+        if (parent.name.text === "bind") {
+          places.push([call, [...before, ...call.arguments.slice(1)]]);
+        } else if (parent.name.text === "call") {
+          found.set(call, [...before, ...call.arguments.slice(1)]);
+        } else if (list !== undefined && ts.isArrayLiteralExpression(list)) {
+          found.set(call, [...before, ...list.elements]);
+        }
+      } else if (ts.isTaggedTemplateExpression(parent) && parent.tag === slot) {
+        found.set(parent, [...before, undefined, ...ts.isTemplateExpression(parent.template)
+          ? parent.template.templateSpans.map((span) => span.expression) : []]);
+      } else if (((ts.isVariableDeclaration(parent) || ts.isPropertyDeclaration(parent)
+                   || ts.isPropertyAssignment(parent)) && parent.initializer === slot)
+                 || (ts.isExportAssignment(parent) && parent.expression === slot)) {
+        hold(parent, before);
+      } else if (ts.isShorthandPropertyAssignment(slot)) {
+        hold(slot, before);
+      } else if (ts.isBinaryExpression(parent) && parent.right === slot
+                 && parent.operatorToken.kind === ts.SyntaxKind.EqualsToken) {
+        const target = named(bare(parent.left));
+        if (target !== undefined) {
+          hold(target, before);
+        }
+      } else if (ts.isArrayLiteralExpression(parent)) {
+        keyedAt(slot, before);
+      } else if (ts.isReturnStatement(parent)
+                 || (ts.isArrowFunction(parent) && parent.body === slot)) {
+        let returner: ts.Node = parent;
+        while (!ts.isFunctionLike(returner)) {
+          returner = returner.parent;
+        }
+        callers(returner as ts.SignatureDeclaration).calls
+          .forEach(([call]) => places.push([call, before]));
+      }
+    };
+    hold(own, []);
+    (ts.isConstructorDeclaration(at) ? heirs(own).filter(ts.isClassLike) : [])
+      .forEach((each) => hold(each, []));
+    if (ts.isExpression(own)) {
+      places.push([own, []]);
+    }
+    while (fresh.length > 0 || places.length > 0) {
+      const each = fresh.pop();
+      if (each === undefined) {
+        const [node, before] = places.pop()!;
+        place(node, before);
+        continue;
+      }
+      const before = known.get(each)!;
+      givenAs(each).forEach((member) => hold(member, before));
+      for (const name of names) {
+        for (const copy of copies.get(name ?? "") ?? []) {
+          const copied = ts.isVariableDeclaration(copy) || ts.isPropertyAssignment(copy)
+            ? named(bare(copy.initializer!))
+            : ts.isBindingElement(copy) ? fieldOf(copy.parent, name!)
+            : named((copy as ts.NamedDeclaration).name!);
+          if (copied !== undefined && known.has(copied)) {
+            hold(copy, known.get(copied)!);
+          }
+        }
+      }
+      const scope = local(each);
+      for (const ref of handed.get(label(each) ?? "") ?? []) {
+        if ((scope === undefined || (ref.pos >= scope.pos && ref.end <= scope.end
+                                     && ref.getSourceFile() === scope.getSourceFile()))
+            && holding(ref) === each) {
+          places.push([ref, before]);
+        }
+      }
+      if (ts.isObjectLiteralExpression(each.parent)) {
+        keyedAt(each, before);
+      }
+    }
+    for (const call of [...names].flatMap((name) => calls.get(name ?? "") ?? [])) {
+      const through = named(bare(call.expression));
+      if (declared(call) === at || (through !== undefined && known.has(through))) {
+        found.set(call, [...through === undefined ? [] : known.get(through) ?? [],
+                         ...argumentsOf(call)]);
+      }
+    }
+    for (const call of keyed) {
+      const field = fieldsAt(bare(call.expression) as ts.ElementAccessExpression)
+        .find((each) => known.has(holding(each)));
+      if (field !== undefined) {
+        found.set(call, [...known.get(holding(field))!, ...argumentsOf(call)]);
+      }
+    }
+    return { calls: [...found], calledBack: backs };
+  });
+  /**
+   * Each argument the calls in `files` pass `parameter` (`callers`), no spread before it, each
+   * bound to the parameter it binds first (`binds`).
+   */
+  const passed = (parameter: ts.ParameterDeclaration): ts.Expression[] => {
+    const index = parameter.parent.parameters.indexOf(parameter);
     return parameter.dotDotDotToken !== undefined ? []
-      : [...[...names].flatMap((name) => calls.get(name ?? "") ?? [])
-        .filter((call) => declared(call) === at),
-         ...keyed.filter((call) => fieldsAt(bare(call.expression) as ts.ElementAccessExpression)
-           .some((each) => known.has(holding(each) ?? each)))]
-        .flatMap((call) => {
-          const given = argumentsOf(call);
-          if (given.length <= index || given.slice(0, index + 1).some(ts.isSpreadElement)) {
-            return [];
-          }
-          if (!binds.has(given[index]!)) {
-            binds.set(given[index]!, parameter);
-          }
-          return [given[index]!];
-        });
+      : callers(parameter.parent).calls.flatMap(([, given]) => {
+        const each = given[index];
+        if (each === undefined || given.slice(0, index + 1).some((one) =>
+          one !== undefined && ts.isSpreadElement(one))) {
+          return [];
+        }
+        if (!binds.has(each)) {
+          binds.set(each, parameter);
+        }
+        return [each];
+      });
   };
   /** Each parameter read so far: its default and its arguments read once. */
   const parameters = new Set<ts.ParameterDeclaration>();
@@ -1415,17 +1872,21 @@ function literalCaps(files: ReadonlyMap<string, string>): Literal[] {
       typings.set(at, counted);
       typed(at).forEach((each) => declaration(each, counted));
     }
+    if (!audits(at)) {
+      given(at).steps.forEach((each) => value(each, counted));
+    }
     if (ts.isParameter(at)) {
       if (!parameters.has(at)) {
         parameters.add(at);
         [...at.initializer === undefined ? [] : [at.initializer], ...passed(at)]
           .forEach((each) => value(each, true));
       }
-    } else if (ts.isBindingElement(at) && !assigned(at)) {
+    } else if (ts.isBindingElement(at) && !given(at).running) {
       if (at.initializer !== undefined) {
         value(at.initializer, true);
       }
       source(at, counted);
+      given(at).values.forEach((each) => read(each, counted));
     } else if (ts.isGetAccessorDeclaration(at)) {
       returns(at, counted);
     } else if (ts.isShorthandPropertyAssignment(at)) {
@@ -1434,9 +1895,10 @@ function literalCaps(files: ReadonlyMap<string, string>): Literal[] {
         declaration(held, counted);
       }
     } else {
-      const held = holds(at);
-      if (held !== undefined) {
-        value(held, counted);
+      const values = heldBy(at);
+      for (const each of values) {
+        read(each, counted && !values.some((other) => other !== each && ts.isExpression(other)
+                                                    && measure(other)));
       }
     }
   };
@@ -1477,7 +1939,7 @@ function literalCaps(files: ReadonlyMap<string, string>): Literal[] {
       }
     }
   };
-  /** Whether `expression` is a measure: a size, a call's result, or a constant holding one. */
+  /** Whether `expression` is a measure: a size, a call's result, or a name holding one. */
   const measure = (expression: ts.Expression, depth = 0): boolean => {
     const at = bare(expression);
     if (ts.isPropertyAccessExpression(at)) {
@@ -1490,11 +1952,39 @@ function literalCaps(files: ReadonlyMap<string, string>): Literal[] {
     if (operands.length > 0) {
       return operands.some((operand) => measure(operand as ts.Expression, depth + 1));
     }
-    const held = ts.isIdentifier(at) ? checker.getSymbolAtLocation(at)?.valueDeclaration : null;
-    return held !== undefined && held !== null && ts.isVariableDeclaration(held) && depth < 8
-      && (ts.getCombinedNodeFlags(held) & ts.NodeFlags.Const) !== 0
-      && held.initializer !== undefined && measure(held.initializer, depth + 1);
+    const held = ts.isIdentifier(at) ? checker.getSymbolAtLocation(at)?.valueDeclaration
+      : undefined;
+    return held !== undefined && depth < 8 && measured(held);
   };
+  /** Whether each declaration holds a measure, as `measured` finds it once. */
+  const measuring = new Map<ts.Node, boolean>();
+  /**
+   * Whether the declaration `held` holds a measure: a name's value is one (its initializer, or
+   * a value an assignment gives it, a running name's change too: `bytes += chunk.length`); a
+   * parameter's default or an argument a caller passes it is one (`passed`); or the library
+   * calls it back with an index of the list it is called on (`INDEXES`: `index < 16` cuts the
+   * list as `slice(0, 16)` does), told by the library's own name for the parameter of the
+   * function it is handed (`calledBack`), written in place or not. A counter (`i++`,
+   * `at += 1`) is given no measure. A declaration met again within its own read holds what was
+   * found so far there, none at first (`settled`).
+   */
+  const measured = (held: ts.Node): boolean => settled(measuring, held, false, () => {
+    const fn = held.parent;
+    return ts.isVariableDeclaration(held)
+      ? [held.initializer, ...given(held).values].some((each) => each !== undefined
+        && ts.isExpression(each) && measure(each))
+      : ts.isParameter(held) && ([held.initializer, ...passed(held)].some((each) =>
+        each !== undefined && measure(each))
+        || callers(fn as ts.SignatureDeclaration).calledBack.some(([call, index, bound]) => {
+          const slot = checker.getResolvedSignature(call)?.parameters[index];
+          const library = slot?.valueDeclaration;
+          const name = slot === undefined || library === undefined
+            || ours(library.getSourceFile()) ? undefined
+            : checker.getTypeOfSymbolAtLocation(slot, call).getCallSignatures()[0]
+              ?.parameters[(fn as ts.SignatureDeclaration).parameters.indexOf(held) - bound]?.name;
+          return INDEXES.has(name ?? "");
+        }));
+  });
   /**
    * The text a name or a call holds, where it holds one: a `const`'s initializer, or the one
    * value its function returns (`changedSql(where)`), each a text (`pieces` finds a string).
@@ -1597,8 +2087,8 @@ function literalCaps(files: ReadonlyMap<string, string>): Literal[] {
       });
     }
   };
-  // The places a value bounds, each operand read down from there.
-  for (const [, source] of sources) {
+  /** The places a value bounds in `source`, each operand read down from there. */
+  const placesIn = (source: ts.SourceFile): void => {
     const visit = (node: ts.Node): void => {
       if (ts.isBinaryExpression(node) && ORDERS.has(node.operatorToken.kind)) {
         value(node.left, measure(node.right));
@@ -1627,7 +2117,7 @@ function literalCaps(files: ReadonlyMap<string, string>): Literal[] {
       ts.forEachChild(node, visit);
     };
     visit(source);
-  }
+  };
   /** How the cap `node` bounds, where its value (`climbed`) stands. */
   const describe = (node: ts.Node): string => {
     const at = climbed(node);
@@ -1643,11 +2133,20 @@ function literalCaps(files: ReadonlyMap<string, string>): Literal[] {
         && argumentsOf(parent).includes(at as ts.Expression)) {
       const callee = parent.expression;
       const index = argumentsOf(parent).indexOf(at as ts.Expression);
-      const parameter = binds.get(at as ts.Expression);
-      return ts.isPropertyAccessExpression(callee) && CUTS.has(callee.name.text) && index === 1
-        ? `ends a cut (${callee.name.text})`
-        : CLAMPS.has(callee.getText()) ? `clamps (${callee.getText()})`
-        : `binds ${nameOf(parameter!.parent)}'s bound ${parameter!.name.getText()}`;
+      if (ts.isPropertyAccessExpression(callee) && CUTS.has(callee.name.text) && index === 1) {
+        return `ends a cut (${callee.name.text})`;
+      }
+      if (CLAMPS.has(callee.getText())) {
+        return `clamps (${callee.getText()})`;
+      }
+      if (ts.isPropertyAccessExpression(callee) && Object.hasOwn(ADDS, callee.name.text)
+          && !binds.has(at as ts.Expression)) {
+        return `is added to ${ending(callee.expression)}, a bound`;
+      }
+    }
+    const parameter = binds.get(at as ts.Expression);
+    if (parameter !== undefined) {
+      return `binds ${nameOf(parameter.parent)}'s bound ${parameter.name.getText()}`;
     }
     if (ts.isReturnStatement(parent) || (ts.isArrowFunction(parent) && parent.body === at)) {
       let returner: ts.Node = parent;
@@ -1666,6 +2165,19 @@ function literalCaps(files: ReadonlyMap<string, string>): Literal[] {
       slot = slot.parent;
     }
     const holder = slot.parent;
+    const record = binds.get(slot as ts.Expression);
+    if (record !== undefined) {
+      return `binds ${nameOf(record.parent)}'s bound ${record.name.getText()}`;
+    }
+    const assigned = ts.isBinaryExpression(slot) ? slot
+      : ts.isBinaryExpression(holder) && holder.right === slot ? holder : undefined;
+    if (assigned !== undefined && (STEPS.has(assigned.operatorToken.kind)
+                                   || assigned.operatorToken.kind === ts.SyntaxKind.EqualsToken)) {
+      const target = named(bare(assigned.left));
+      const steps = target !== undefined && assignment(assigned.left, target).step !== undefined;
+      return `${steps ? "steps" : "is held by"} ${ending(assigned.left) ?? assigned.left.getText()}`
+        + ", a bound";
+    }
     if ((ts.isParameter(holder) || ts.isBindingElement(holder)) && holder.initializer === slot) {
       return `is the default of ${holder.name.getText()}, a bound`;
     }
@@ -1692,33 +2204,56 @@ function literalCaps(files: ReadonlyMap<string, string>): Literal[] {
       && node.expression.getText() === "RegExp" ? node.arguments?.[0] : undefined;
     return source === undefined ? [] : [joined(spelled(source).map(([part]) => part))];
   };
-  const found: Literal[] = [];
-  for (const [file, source] of sources) {
+  /**
+   * Each file's number literals of 2 or more in decimal, with no minus before them, its texts,
+   * and each pattern's quantifier bound, walked once in order: a read keeps the literals the
+   * caps hold and the figures a query read in a text (`queried`).
+   */
+  const marks = sources.map(([file, source]) => {
     const line = (node: ts.Node) =>
       source.getLineAndCharacterOfPosition(node.getStart(source)).line + 1;
+    const marked: (ts.NumericLiteral | ts.StringLiteralLike | ts.TemplateLiteralToken
+                   | Literal)[] = [];
     const visit = (node: ts.Node): void => {
       const figure = ts.isNumericLiteral(node) ? node.getText(source) : "";
-      if (caps.has(node) && !BITS.test(figure) && Number(figure.replaceAll("_", "")) >= 2
+      if (ts.isNumericLiteral(node) && !BITS.test(figure)
+          && Number(figure.replaceAll("_", "")) >= 2
           && !(ts.isPrefixUnaryExpression(node.parent)
                && node.parent.operator === ts.SyntaxKind.MinusToken)) {
-        found.push({ file, line: line(node), figure, how: describe(node) });
-      }
-      for (const each of queried.get(node)?.values() ?? []) {
-        found.push({ file, line: line(node), ...each });
+        marked.push(node);
+      } else if (ts.isStringLiteralLike(node) || ts.isTemplateLiteralToken(node)) {
+        marked.push(node);
       }
       for (const text of pattern(node)) {
         for (const match of text.matchAll(QUANTIFIER)) {
           for (const bound of [match[1]!, match[2]!].filter((each) => Number(each) >= 2)) {
-            found.push({ file, line: line(node), figure: bound,
-                         how: `bounds a quantifier ${match[0].replaceAll(HOLE, "\u2026")}` });
+            marked.push({ file, line: line(node), figure: bound,
+                          how: `bounds a quantifier ${match[0].replaceAll(HOLE, "\u2026")}` });
           }
         }
       }
       ts.forEachChild(node, visit);
     };
     visit(source);
-  }
-  return found;
+    return [file, source, line, marked] as const;
+  });
+  /** The files whose places a read read. */
+  const placed = new Set<string>();
+  return (read) => {
+    for (const [file, source] of sources) {
+      if (read.has(file) && !placed.has(file)) {
+        placed.add(file);
+        placesIn(source);
+      }
+    }
+    return marks.flatMap(([file, source, line, marked]) => marked.flatMap((each) =>
+      !("kind" in each) ? [each]
+      : !ts.isNumericLiteral(each)
+        ? [...queried.get(each)?.values() ?? []].map((one) => ({ file, line: line(each), ...one }))
+      : caps.has(each) ? [{ file, line: line(each), figure: each.getText(source),
+                            how: describe(each) }]
+      : []));
+  };
 }
 
 /**
@@ -2499,11 +3034,26 @@ describe("the limits guard", () => {
     ]);
   });
 
+  // The net over Worker and runner source, built by the first test that reads it and read a
+  // workspace a test, in path order, then whole: no test nears its budget
+  // (`limits-guard-values.md`). A workspace's test leaves a stale excuse to the whole's.
+  const tree = sources();
+  let net: ((read: ReadonlySet<string>) => Literal[]) | undefined;
+  const treeCaps = (read: ReadonlySet<string>) => (net ??= literalCaps(tree))(read);
+  for (const workspace of [...new Set([...tree.keys()].map((file) => file.split("/")[0]!))]
+    .sort()) {
+    it(`finds no literal cap the places in ${workspace}'s source bound but those named, or ` +
+       "owed by file on an unticked owed line of a branch that owes literals", () => {
+      const read = [...tree.keys()].filter((file) => file.startsWith(`${workspace}/`));
+      expect(unnamedCaps(treeCaps(new Set(read)), owedBranches(decisions()), new Set(),
+                         LITERALS)).toEqual([]);
+    });
+  }
+
   it("finds no literal cap in Worker and runner source but those named, or owed by file on " +
      "an unticked owed line of a branch that owes literals", () => {
-    const files = sources();
-    expect(unnamedCaps(literalCaps(files), owedBranches(decisions()), new Set(files.keys()),
-                       LITERALS))
+    expect(unnamedCaps(treeCaps(new Set(tree.keys())), owedBranches(decisions()),
+                       new Set(tree.keys()), LITERALS))
       .toEqual([]);
   });
 
@@ -2511,7 +3061,8 @@ describe("the limits guard", () => {
      "clamp, a quantifier's range, and a default or an argument of a parameter its function " +
      "bounds by, through the calls it passes it to, and a value a name or a field holds below a " +
      "module's top, wherever it is read, by any key its type admits, a call returns or an " +
-     "object a type's field is given, a return beside no measure, a clamp of one; never a name, 0 or 1, a hex, octal or " +
+     "object a type's field is given, a return beside no measure, a clamp of one, a value given " +
+     "later or through a function value, a step; never a name, 0 or 1, a hex, octal or " +
      "binary spelling, an equality, an exact quantifier, or a code it compares", () => {
     const files = new Map([
       ["w/src/checks.ts", [
@@ -2684,9 +3235,83 @@ describe("the limits guard", () => {
         "export default (v: string, max: number) => v.length > max;",
         "fits('', 132);",
       ].join("\n")],
+      ["w/src/f.ts", [
+        "import { printable } from './checks.ts';",
+        "export const firsts = (tags: string[]) => tags.filter((_, index) => index < 300);",
+        "export const values = (n: number[]) => n.filter((each) => each < 302);",
+        "export const lets = (v: string, w: boolean) => {",
+        "  let room = v.length; if (w) { room = v.trim().length; } return room < 304; };",
+        "export const counted = (v: string) => { for (let i = 0; i < 306; i++) { v.trim(); } };",
+        "export const summed = (parts: string[]) => {",
+        "  let bytes = 0; for (const p of parts) { bytes += p.length; } return bytes > 308; };",
+        "const over = (n: number) => n > 310; over('x'.length);",
+        "const isError = (status: number) => status >= 400; isError(new Response().status);",
+        "const most = (n: number) => Math.min(n, 312); most('x'.length);",
+        "function maker(): (v: string, max: number) => boolean {",
+        "  return (v, max) => v.length > max; }",
+        "maker()('', 314); const made = maker(); made('', 316);",
+        "interface Fits { fits(v: string, max: number): boolean }",
+        "export class Fitter implements Fits {",
+        "  fits(v: string, max: number) { return v.length > max; } }",
+        "export const viaFits = (f: Fits) => f.fits('', 318);",
+        "interface Told { readonly agentsAt: (epoch: number, most: number) => string[] }",
+        "export const told = (o: Told) => o.agentsAt(1, 320);",
+        "told({ agentsAt: (epoch, most) => ['x'].slice(0, most) });",
+        "export const applied = () => printable.apply(null, ['', 322, 'x']);",
+        "const bound = printable.bind(null, ''); bound(324, 'x');",
+        "const tag = (texts: TemplateStringsArray, max: number) => texts.length > max;",
+        "tag`a${326}`;",
+        "const apply2 = (f: (n: number) => boolean) => f(328);",
+        "const big = (n: number) => 'x'.length > n; const small = (n: number) => n > 0;",
+        "export const chosen = (w: boolean) => apply2(w ? big : small);",
+        "const apply3 = (f: (n: number) => boolean) => f(330);",
+        "const table = { wide: (n: number) => 'x'.length > n };",
+        "export const keyedRun = (k: 'wide') => apply3(table[k]);",
+        "export const later = (v: string, w: boolean) => {",
+        "  let lim = 332; if (w) { lim = 334; } return v.length > lim; };",
+        "export const either = (v: string, w: boolean) => {",
+        "  let lim = 336; if (w) { lim = v.length; } return v.length > lim; };",
+        "export const pushed = (v: string) => {",
+        "  const caps: number[] = []; caps.push(338); return v.length > caps[0]!; };",
+        "export const merged = (v: string) => {",
+        "  const o: { most?: number } = {}; Object.assign(o, { most: 342 });",
+        "  return v.length > o.most!; };",
+        "export const set = (v: string) => {",
+        "  const slots = [0]; slots[0] = 344; return v.length > slots[0]!; };",
+        "const firstOf = (v: string, caps: number[]) => v.length > caps[0]!; firstOf('', [346]);",
+        "const mostOf = (v: string, caps: Record<string, number>, k: string) =>",
+        "  v.length > caps[k]!;",
+        "mostOf('', { least: 0, most: 350 }, 'most');",
+        "export const paged = (chunks: string[]) => {",
+        "  for (let first = 0; first < chunks.length; first += 352) { chunks.slice(first); } };",
+        "export const back = (v: string) => {",
+        "  let left = v.length; while (left > v.trim().length) { left = left - 354; }",
+        "  let n = 0; for (; n < 3; n += 356) { v.trim(); } };",
+        "export const added = (v: string, w: number) => {",
+        "  let x = 0; x = 2 + x; x = x + w; return v.length > x || v.length > (x += 358); };",
+        "const scan = (s: string, at = 0) => { for (; at < s.length; at += 360) { s.trim(); } };",
+        "export const unpacked = (o: { at: number }, s: string) => {",
+        "  let { at } = o; while (at < s.length) { at += 362; } };",
+        "const firstTags = (_: string, index: number) => index < 364;",
+        "export const firsts2 = (tags: string[]) => tags.filter(firstTags);",
+        "function firstTwo(_: string, index: number) { return index < 366; }",
+        "export const firsts3 = (tags: string[]) => tags.filter(firstTwo);",
+        "const f2 = (n: number): boolean => n > 0 && g2(n - 1);",
+        "const g2 = (m: number): boolean => m < 368 || f2(m); f2('x'.length);",
+      ].join("\n")],
+      ["w/src/g.ts", [
+        "export const check = (kinds: Record<string, (v: string, max: number) => boolean>,",
+        "  kind: string, v: string, most: number) => v.length > most || kinds[kind]!(v, 370);",
+        "check({ wide: (v, max) => v.length > max }, 'wide', '', 372);",
+      ].join("\n")],
+      ["w/src/h.ts", [
+        "export const check = (kinds: Record<string, (v: string, max: number) => boolean>,",
+        "  kind: string, v: string) => kinds[kind]!(v, 370);",
+        "check({ wide: (v, max) => v.length > max }, 'wide', '');",
+      ].join("\n")],
     ]);
-    expect(literalCaps(files).map((each) => `${each.file}:${each.line} ${each.figure} ` +
-                                    each.how)).toEqual([
+    expect(literalCaps(files)(new Set(files.keys())).map((each) =>
+      `${each.file}:${each.line} ${each.figure} ${each.how}`)).toEqual([
       "w/src/a.ts:5 128 binds printable's bound max",
       "w/src/a.ts:6 80 binds cut's bound room",
       "w/src/a.ts:6 64 binds passes's bound most",
@@ -2735,10 +3360,12 @@ describe("the limits guard", () => {
       "w/src/c.ts:3 512 is held by #most, a bound",
       "w/src/c.ts:3 2048 is held by wide, a bound",
       "w/src/c.ts:8 300 is held by most, a bound",
+      "w/src/c.ts:8 24 is held by b, a bound",
       "w/src/c.ts:13 4096 is the default of deep, a bound",
       "w/src/c.ts:15 8192 is the default export, a bound",
       "w/src/c.ts:17 128 is held by caps, a bound",
       "w/src/c.ts:19 777 is held by max, a bound",
+      "w/src/c.ts:20 999 is held by #max, a bound",
       "w/src/c.ts:23 55 binds pack's bound max",
       "w/src/c.ts:25 333 is the default of lim, a bound",
       "w/src/c.ts:26 64 is the default of max, a bound",
@@ -2770,6 +3397,8 @@ describe("the limits guard", () => {
       "w/src/d.ts:19 54 is compared with v.length",
       "w/src/d.ts:19 58 is compared with v.length",
       "w/src/d.ts:20 4040 is the default export, a bound",
+      "w/src/d.ts:22 150 binds a function's bound n",
+      "w/src/d.ts:23 160 binds printable's bound max",
       "w/src/d.ts:24 170 is held by caps, a bound",
       "w/src/d.ts:25 180 is returned by most, a bound",
       "w/src/d.ts:26 190 is held by name, a bound",
@@ -2802,7 +3431,89 @@ describe("the limits guard", () => {
       "w/src/d.ts:44 5 clamps (Math.min)",
       "w/src/d.ts:45 286 is held by y, a bound",
       "w/src/e.ts:3 132 binds a function's bound max",
+      "w/src/f.ts:2 300 is compared with index",
+      "w/src/f.ts:5 304 is compared with room",
+      "w/src/f.ts:8 308 is compared with bytes",
+      "w/src/f.ts:9 310 is compared with n",
+      "w/src/f.ts:11 312 clamps (Math.min)",
+      "w/src/f.ts:14 314 binds a function's bound max",
+      "w/src/f.ts:14 316 binds a function's bound max",
+      "w/src/f.ts:18 318 binds fits's bound max",
+      "w/src/f.ts:20 320 binds agentsAt's bound most",
+      "w/src/f.ts:22 322 binds printable's bound max",
+      "w/src/f.ts:23 324 binds printable's bound max",
+      "w/src/f.ts:25 326 binds tag's bound max",
+      "w/src/f.ts:26 328 binds big's bound n",
+      "w/src/f.ts:29 330 binds wide's bound n",
+      "w/src/f.ts:33 332 is held by lim, a bound",
+      "w/src/f.ts:33 334 is held by lim, a bound",
+      "w/src/f.ts:37 338 is added to caps, a bound",
+      "w/src/f.ts:39 342 is held by most, a bound",
+      "w/src/f.ts:42 344 is held by slots, a bound",
+      "w/src/f.ts:43 346 binds firstOf's bound caps",
+      "w/src/f.ts:46 350 is held by most, a bound",
+      "w/src/f.ts:48 352 steps first, a bound",
+      "w/src/f.ts:50 354 steps left, a bound",
+      "w/src/f.ts:53 2 steps x, a bound",
+      "w/src/f.ts:53 358 steps x, a bound",
+      "w/src/f.ts:54 360 steps at, a bound",
+      "w/src/f.ts:56 362 steps at, a bound",
+      "w/src/f.ts:57 364 is compared with index",
+      "w/src/f.ts:59 366 is compared with index",
+      "w/src/f.ts:62 368 is compared with m",
+      "w/src/g.ts:2 370 binds wide's bound max",
+      "w/src/g.ts:3 372 binds check's bound most",
+      "w/src/h.ts:2 370 binds wide's bound max",
     ]);
+  });
+
+  it("finds the same literal caps whichever place it reads first: a search met again within " +
+     "its own read keeps no partial answer, a record's field read by a key (`fieldsAt`), a " +
+     "returned function's calls (`callers`) or a field `Object.assign` copies (`changes`)", () => {
+    /** Each case: a function in one file, its call in another, and what both orders find. */
+    const cases: readonly (readonly [readonly string[], readonly string[], readonly string[]])[] = [
+      [[
+        "export const check = (kinds: Record<string, (v: string, max: number) => boolean>,",
+        "  kind: string, v: string, most: number) => v.length > most || kinds[kind]!(v, 370);",
+      ], [
+        "check({ wide: (v, max) => v.length > max }, 'wide', '', 372);",
+      ], ["w/src/k.ts:2 370 binds wide's bound max", "w/src/l.ts:2 372 binds check's bound most"]],
+      [[
+        "export const check = (most: number) => (fns: Record<string, (n: number) => boolean>,",
+        "  k: string, v: string, max: number) => v.length > most || v.length > max || fns[k]!(1);",
+      ], [
+        "check(374)({ a: (n) => n > 0 }, 'a', '', 376);",
+      ], ["w/src/l.ts:2 374 binds check's bound most",
+          "w/src/l.ts:2 376 binds a function's bound max"]],
+      [[
+        "type Fits = Record<string, (v: string, max: number) => boolean>;",
+        "export const check = (fns: Fits, extra: Fits, k: string, v: string, most: number) => {",
+        "  Object.assign(fns, extra); return v.length > most || fns[k]!(v, 378); };",
+      ], [
+        "check({}, { a: (v, max) => v.length > max }, 'a', '', 380);",
+      ], ["w/src/k.ts:3 378 binds a's bound max", "w/src/l.ts:2 380 binds check's bound most"]],
+      [[
+        "type Walk = (fns: Record<string, Walk>, k: string, v: string, most: number) => boolean;",
+        "export const check: Walk = (fns, k, v, most) =>",
+        "  v.length > most || fns[k]!(fns, k, v, 382);",
+      ], [
+        "check({ a: check }, 'a', '', 384);",
+      ], ["w/src/k.ts:3 382 binds check's bound most",
+          "w/src/l.ts:2 384 binds check's bound most"]],
+    ];
+    for (const [defined, called, all] of cases) {
+      const files = new Map([
+        ["w/src/k.ts", defined.join("\n")],
+        ["w/src/l.ts", ["import { check } from './k';", ...called].join("\n")]]);
+      /** Every cap the places read so far bound, after a read of each file in `order`. */
+      const found = (order: readonly string[]): string[] => {
+        const net = literalCaps(files);
+        return order.map((file) => net(new Set([file]))).at(-1)!.map((each) =>
+          `${each.file}:${each.line} ${each.figure} ${each.how}`).sort();
+      };
+      expect(found(["w/src/k.ts", "w/src/l.ts"])).toEqual(all);
+      expect(found(["w/src/l.ts", "w/src/k.ts"])).toEqual(all);
+    }
   });
 
   it("finds a literal cap a text spells: a query's LIMIT, a figure it compares with a " +
@@ -2837,8 +3548,8 @@ describe("the limits guard", () => {
       "const SOURCE = '^[a-z]{1,96}$';",
       "export const named = (v: string) => new RegExp(SOURCE).test(v);",
     ].join("\n")]]);
-    expect(literalCaps(files).map((each) => `${each.file}:${each.line} ${each.figure} ` +
-                                    each.how)).toEqual([
+    expect(literalCaps(files)(new Set(files.keys())).map((each) =>
+      `${each.file}:${each.line} ${each.figure} ${each.how}`)).toEqual([
       "w/src/q.ts:4 64 limits a query's rows (LIMIT 64)",
       "w/src/q.ts:5 32 limits a query's rows (LIMIT ?)",
       "w/src/q.ts:6 48 limits a query's rows (LIMIT ?)",
@@ -2865,7 +3576,11 @@ describe("the limits guard", () => {
       ["w/src/b.ts", "export const b = (v: string) => v.slice(0, 64);"],
       ["w/src/limits.ts", "export const WIDE_MAX = 300;"],
     ]);
-    const found = literalCaps(files);
+    const found = literalCaps(files)(new Set(files.keys()));
+    // A read in parts reads only the places in the files it is handed; the next, the rest.
+    const read = literalCaps(files);
+    expect(read(new Set(["w/src/b.ts"]))).toEqual([found[1]]);
+    expect(read(new Set(files.keys()))).toEqual(found);
     const sourced = new Set(files.keys());
     const owing = (lines: readonly string[]) => owedBranches([lines.join("\n")]);
     // The first branch names `w/src/a.ts`, which holds a cap; each names a file that is no source.
