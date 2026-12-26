@@ -891,14 +891,15 @@ describe("the tier numbers", () => {
     const client = { ...await fullClient(r), control: openRecord(tiers) };
     await r.stub.agentSubmit(owner, { message: "a", client_send_id: "a-1" });
     const waiting = await r.stub.agentSubmit(client, { message: "c", client_send_id: "c-1" });
-    expect(waiting.state).toBe("waiting");
+    expect(waiting).toMatchObject({ state: "waiting", code: "tier_sandboxes" });
+    await drainDue(r.stub);
     // The platform sets the owner's tier paid: two sandboxes, so the lane starts it.
     await r.stub.tierSet({ owner: r.name, caller: PLATFORM_CALLER, origin: null },
                          { tier: "paid" });
-    await laneRuns(r);
-    expect(await r.stub.agentStatus(r.bind(), { run_id: waiting.run_id }))
+    await drainDue(r.stub);
+    expect(await r.stub.agentStatus(owner, { run_id: waiting.run_id }))
       .toMatchObject({ state: "running" });
-    expect((await r.sql("SELECT authority FROM sandbox_leases ORDER BY authority"))
+    expect((await r.sql("SELECT authority FROM sandbox_leases"))
       .map((row) => row["authority"]).sort()).toEqual([MUSE.client, OWNER].sort());
   });
 

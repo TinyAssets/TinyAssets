@@ -277,11 +277,9 @@ that it does not expect. Each mutation was run once on the built tree, and resto
 ## Owed
 
 Nothing of this branch. `untangle/limits-guard-step` is #6169's line
-(`limits-literals-sandbox.md`, and its name in the commitments table's `limits` row), done
-here. If #6169 merges first, as its place in the merge queue makes likely, this PR merges main
-and closes that line as `- [x] ~~…~~` with what was done, and drops the name from the row. If
-this PR merges first, #6169 closes the line and drops the name the same way when it merges
-main, its step read here; the coordinator carries that to #6169.
+(`limits-literals-sandbox.md`), done here: #6169 merged first (6b3d70798), so this branch,
+merged with main 84ea6e281, closes that line as `- [x] ~~…~~` with what was done, and drops
+its name, and this branch's own, from the commitments table's `limits` row.
 
 The image's recipe does not move: since #6167 the install takes only what it reads of the
 contract, and the sandbox's template test passes at this head with main's `RECIPE`, so no

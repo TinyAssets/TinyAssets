@@ -2444,7 +2444,7 @@ const LITERAL_HEAD = /^a literal, owed its name: /;
  */
 const LITERALS: readonly string[] = Object.freeze([
   "untangle/limits-literals-rest", "untangle/limits-literals-doors",
-  "untangle/limits-literals-owner", "untangle/limits-literals-sandbox"]);
+  "untangle/limits-literals-owner"]);
 
 /** A code span that is a path: a file a row's names are in. */
 const PATH = /^[\w.{},-]+(?:\/[\w.{},-]+)*\.(?:[cm]?[jt]sx?|jsonc?|toml|py|md)$/;

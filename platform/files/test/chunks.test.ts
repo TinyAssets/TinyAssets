@@ -969,6 +969,27 @@ describe("manifests", () => {
       space, await keyOf(space), "0123456789abcdef", 5, 5, bytes("x")))).message).toMatch(/^a manifest/);
   });
 
+  it("requires the manifest segments to cover the declared log exactly once in order", async () => {
+    const space = ns();
+    const key = await keyOf(space);
+    const gen = "0123456789abcdef";
+    const files = service();
+    const part = await files.putManifestPart(space, key, gen, 0, bytes("base"));
+    const segment = async (a: number, b: number) => ({
+      a, b, ...await files.putManifestSegment(space, key, gen, a, b, bytes(`after ${a} through ${b}`)),
+    });
+    const first = await segment(4, 6);
+    const last = await segment(6, 9);
+    const span = { s: 5, e: 9 };
+    for (const list of [[first, await segment(7, 9)], [first, await segment(5, 9)],
+                        [last, first], [last], [first], []]) {
+      expect(await refused(() => files.putManifestRoot(space, key, gen, [part], list, span)))
+        .toBe("invalid");
+    }
+    await files.putManifestRoot(space, key, gen, [part], [first, last], span);
+    expect((await files.getManifestRoot(space, gen))!.segments).toEqual([first, last]);
+  });
+
   it("holds a root's lists to one checker, as it seals them and as it opens them", async () => {
     const space = ns();
     const key = await keyOf(space);

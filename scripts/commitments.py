@@ -36,6 +36,14 @@ _BRANCH_RE = re.compile(r"`((?:untangle|fix|process)/[\w./-]+)`")
 _PROVEN = ("proven", "proven-by-test-only")
 
 
+def is_owed(state: str) -> bool:
+    if state in _PROVEN:
+        return False
+    if state.startswith("owed:"):
+        return True
+    raise ValueError(f"the state {state!r} is not {', '.join(_PROVEN)} or owed:")
+
+
 def rows(text: str) -> list[list[str]]:
     """The table's rows, each its cells: id, commitment, proof, state."""
     cells = [[cell.strip() for cell in line.strip().strip("|").split("|")]
@@ -108,14 +116,16 @@ def problems(text: str, root: Path) -> list[str]:
                 found.append(f'{ident}: {path}\'s anchored edit cuts "{name}"')
             elif (root / path).is_file() and name not in (root / path).read_text("utf-8"):
                 found.append(f'{ident}: {path} holds no "{name}"')
-        if state in _PROVEN:
+        try:
+            owed = is_owed(state)
+        except ValueError as exc:
+            found.append(f"{ident}: {exc}")
+            continue
+        if not owed:
             if not files:
                 found.append(f"{ident}: {state} cites no file")
             if state == "proven" and "live:" not in proof:
                 found.append(f"{ident}: proven names no live: run")
-        elif not state.startswith("owed:"):
-            found.append(f"{ident}: the state {state!r} is not proven, proven-by-test-only "
-                         "or owed:")
         else:
             # Read only when a row is owed: once none is, `tasks.md` and the logs may go.
             lines = scheduled(root) if lines is None else lines
