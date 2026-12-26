@@ -28,12 +28,13 @@ import {
 import { Refusal } from "../../contract/src/refusal";
 import { newKey } from "../../contract/src/api-key";
 import { PROBE_KEY_S } from "../../contract/src/limits";
+import { readExport } from "./export-stream";
 import { now } from "../src/config";
 import { putOwner, readOwner } from "../../contract/src/owner-record";
 import { putKey, readKey } from "../src/directory";
 import type { DoorsEnv } from "../src/env";
 import {
-  admissionOf, appCallback, appPost, call, deliver, doorsEnv, DARK, held, OPEN, refuseOnce,
+  admissionOf, appCallback, call, deliver, doorsEnv, DARK, held, OPEN, refuseOnce,
   serveFirstPartyDocument, setControl, signInApp, url,
 } from "./support";
 
@@ -726,23 +727,15 @@ describe("the platform's restore.locate and restore.namespaces, through the file
     await setControl(OPEN);
     const owner = fresh();
     const app = await signInApp({ owner });
-    let ask: Record<string, unknown> = {};
-    for (let tries = 0; tries < 400; tries++) {
-      const last = (await (await appPost("export", app.access_token, app.session, ask)).text())
-        .trimEnd().split("\n").map((line) => JSON.parse(line) as Record<string, unknown>).at(-1)!;
-      if (last["t"] !== "cursor") {
-        break;
-      }
-      ask = { cursor: last["cursor"], export_id: last["export_id"] };
-      await new Promise((done) => setTimeout(done, 25));
-    }
+    const { header } = await readExport(app.access_token, app.session);
     restore();
     const source = (await asked(owner, "restore.source") as { result: {
       namespace: string; generations: { gen: string }[] } }).result;
+    expect(header).toMatchObject({ owner, gen: source.generations.at(-1)!.gen });
     const none = space();
     expect(await asked(PLATFORM_CALLER, "restore.locate",
                        locateArgs([source.namespace, none]))).toMatchObject({
-      result: { located: { [source.namespace]: { owner, gen: source.generations.at(-1)!.gen,
+      result: { located: { [source.namespace]: { owner, gen: header.gen,
                                                  at: expect.any(Number) },
                            [none]: null } } });
     expect(await listed()).toContain(source.namespace);

@@ -243,7 +243,7 @@ def repeat_failure(events: list[dict[str, Any]]) -> Finding | None:
                     "running it again, state: what exactly failed, what specific "
                     "change would fix it, and whether this is the same approach "
                     "as last time. If it is, change the approach or hand it to "
-                    "the other model family (peer-agents skill) for fresh eyes."
+                    "a fresh independent session (peer-agents skill)."
                 ),
             )
     return None

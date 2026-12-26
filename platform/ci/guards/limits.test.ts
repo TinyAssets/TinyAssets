@@ -28,7 +28,9 @@
  *   source file an owing line names that holds none fails as a stale excuse. It is one in a
  *   comparison with a measure (`name.length > 128`, `a.length + b.length > 4096`), a cut's end
  *   (`text.slice(0, 80)`), a clamp, a range quantifier (`/^[a-z]{1,128}$/`, or `RegExp` text
- *   joined by `+`), or an argument
+ *   joined by `+` or held in a constant), a query's `LIMIT` (`LIMIT 64`, or the value bound to
+ *   its `LIMIT ?` or joined into it), a figure a query orders with a function's result or a
+ *   subquery (`length(x) <= 4096`), or an argument
  *   or default of a parameter its function bounds by (`printable(v, 128)`, `cut(max = 1024)`),
  *   TypeScript's checker resolving each call. The net reads backwards from each place a value
  *   bounds: the value there is read down through what carries it (`carries`: `room - 1`,
@@ -41,8 +43,10 @@
  *   0 or 1, a hex, octal or binary spelling, an offset or a ratio
  *   of another value (`v.length - 3`), an equality, an exact quantifier, or a comparison with a
  *   code or a position
- *   (`limits-literals-guard.md`, its research; `limits-guard-bounds.md`). It reads today's
- *   tree: the cutover's code edits are checked as the change that makes them.
+ *   (`limits-literals-guard.md`, its research; `limits-guard-bounds.md`;
+ *   `limits-guard-text.md`). The migrations' SQL is `frozen-bounds`', which holds every number
+ *   in it. It reads today's tree: the cutover's code edits are checked as the change that
+ *   makes them.
  * - **A row** of the audit's tables (a line of six cells) ties what its Where cell names: each
  *   code span that is a path sets the file for the names after it (`{a,b}` expanded, each name
  *   then for each file in turn), and each name is resolved in that file, through its imports
@@ -81,15 +85,16 @@
  *   and edits made, the audit's anchored edit too, each moved file at its new path, and every
  *   source, config and the audit read through the kit's scoped move rule (`repointed`).
  * - **Spelled figures** (`spelledFigures`): no refusal's text in Worker and runner source (an
- *   error's, a `Refusal`'s, a `fail`'s, an answer's `refused`, `why` or `error` field's, or a
- *   constant's or a function's result one throws) spells, as a literal figure,
+ *   error's, a `Refusal`'s, a `fail`'s, a function's it refuses through, any field's of an
+ *   answer, an answer's of a refusing status (`plain(400, ...)`), or a constant's or a
+ *   function's result one throws) spells, as a literal figure,
  *   the value of a constant its module defines or reads, directly or through a constant built
  *   from it (`LIMIT_VALUE`, a pattern of `LIMIT_VALUE_MAX`), a hyphenated unit after it too
- *   (`32-byte`): a refusal's "1 to 64" beside `LIMIT_VALUE_MAX` reads true only until the
- *   constant changes, so it is written `${LIMIT_VALUE_MAX}`. Outside it (`limits-literals.md`,
- *   decision 7, owed to `untangle/limits-guard-text`): a figure in a converted unit
- *   (`4 KiB` for 4,096), JSON, a constant read only in another module, and an answer's
- *   refusal in another field (`{ message: ... }`, an `answer(400, ...)` body's own keys).
+ *   (`32-byte`), in its unit or none (`4 KiB` for 4,096, `30 days`, `80%`): a refusal's "1 to
+ *   64" beside `LIMIT_VALUE_MAX` reads true only until the constant changes, so it is written
+ *   `${LIMIT_VALUE_MAX}`. Not read (`limits-guard-text.md`): JSON, whose figures are citations
+ *   and evidence, no refusal; and a constant only another module reads, whose figure matches a
+ *   refusal's by coincidence as often as by copy.
  *
  * A finding neither tied nor listed fails, naming its file, line and value; so does a row or an
  * entry naming a constant, field or key its file does not hold, a tied number no marker names,
@@ -395,14 +400,97 @@ const FIGURE_IN_TEXT =
 const CONSTANT_NAME = /^[A-Z][A-Z0-9_]*$/;
 /** What makes a refusal of its text: an error (`new Refusal`, `new Error`) or a `fail`. */
 const REFUSER = /(?:^|\.)(?:\w*Error|Refusal|fail)$/;
+/**
+ * A figure with the unit after it (`4 MiB`, `30 days`, `300 s`, `80%`), a fraction too
+ * (`1.5 MiB`): its whole part, its fraction and the word after it, a unit where `UNITS` names
+ * one.
+ */
+const FIGURE_IN_UNIT = /(?<![\w.,-])(\d{1,3}(?:,\d{3})+|\d+)(\.\d+)?(?:\s?(%)|\s?([A-Za-z]+)\b)/g;
+/** An answer's status that refuses (`plain(400, ...)`, `failure(c, 404, ...)`). */
+const REFUSING_STATUS = /^[45]\d\d$/;
 
-/** The refusing call or construction `at` is, or null (`new Refusal(...)`, `check.fail(...)`). */
-const refuser = (at: ts.Node): ts.CallExpression | ts.NewExpression | null =>
-  (ts.isNewExpression(at) || ts.isCallExpression(at)) && REFUSER.test(at.expression.getText())
-    ? at : null;
+/**
+ * Each function a module refuses through, by the name it is called by: the indexes of the
+ * arguments it hands a refusal as its text (`refuse(name, what)` throwing `${name}: ${what}`).
+ */
+type Delegates = ReadonlyMap<string, ReadonlySet<number>>;
 
-/** The fields an answer carries its refusal in (`{ refused: "..." }`, `{ error: "..." }`). */
-const REFUSAL_FIELDS: ReadonlySet<string> = new Set(["refused", "why", "error"]);
+/**
+ * The arguments of `at` that are a refusal's text: each of what `REFUSER` names, or of an
+ * answer a refusing status literal is given to (`plain(413, TOO_LARGE)`), or those a function
+ * of `delegates` hands a refusal (`refuse(name, "at most 64")`, `invalid(...)`).
+ */
+function refusing(at: ts.Node, delegates: Delegates): readonly ts.Expression[] {
+  if (!ts.isNewExpression(at) && !ts.isCallExpression(at)) {
+    return [];
+  }
+  const given = at.arguments ?? [];
+  if (REFUSER.test(at.expression.getText())
+      || given.some((each) => ts.isNumericLiteral(each) && REFUSING_STATUS.test(each.text))) {
+    return given;
+  }
+  const callee = at.expression;
+  const name = ts.isIdentifier(callee) ? callee.text
+    : ts.isPropertyAccessExpression(callee) ? callee.name.text : undefined;
+  const held = name === undefined ? undefined : delegates.get(name);
+  return held === undefined ? [] : given.filter((_, i) => held.has(i));
+}
+
+/** Each module's delegates (`delegatesOf`), per `Modules`, found once. */
+const DELEGATES = new WeakMap<Modules, Map<string, Delegates>>();
+
+/**
+ * The functions `file` refuses through (`Delegates`): each it declares (a function, or a
+ * constant holding one) that hands a parameter to a refusal's text, directly or through another
+ * such function, and each it imports that its own module declares so.
+ */
+function delegatesOf(modules: Modules, file: string, depth = 0): Delegates {
+  const cache = DELEGATES.get(modules) ?? new Map<string, Delegates>();
+  DELEGATES.set(modules, cache);
+  const module = depth > 32 ? null : modules.module(file);
+  if (cache.has(file) || module === null) {
+    return cache.get(file) ?? new Map();
+  }
+  const found = new Map<string, Set<number>>();
+  cache.set(file, found);
+  for (const [local, [from, own]] of module.imports) {
+    const held = delegatesOf(modules, from, depth + 1).get(own);
+    if (held !== undefined) {
+      found.set(local, new Set(held));
+    }
+  }
+  const functions: ts.SignatureDeclaration[] = [];
+  const collect = (node: ts.Node): void => {
+    if (ts.isFunctionLike(node) && calledBy(node) !== null) {
+      functions.push(node);
+    }
+    ts.forEachChild(node, collect);
+  };
+  collect(module.source);
+  for (let grown = true; grown;) {
+    grown = false;
+    for (const at of functions) {
+      const name = calledBy(at)!;
+      const indexes = new Map(at.parameters.flatMap((parameter, i) =>
+        ts.isIdentifier(parameter.name) ? [[parameter.name.text, i] as const] : []));
+      const visit = (node: ts.Node): void => {
+        for (const each of refusing(node, found)) {
+          for (const piece of pieces(each)) {
+            const i = typeof piece === "string" || !ts.isIdentifier(bare(piece)) ? undefined
+              : indexes.get((bare(piece) as ts.Identifier).text);
+            if (i !== undefined && !(found.get(name)?.has(i) ?? false)) {
+              found.set(name, new Set([...found.get(name) ?? [], i]));
+              grown = true;
+            }
+          }
+        }
+        ts.forEachChild(node, visit);
+      };
+      ts.forEachChild(at, visit);
+    }
+  }
+  return found;
+}
 
 /** The name a function is called by: its declaration's, or the constant's it is the value of. */
 function calledBy(at: ts.SignatureDeclaration): string | null {
@@ -412,24 +500,22 @@ function calledBy(at: ts.SignatureDeclaration): string | null {
 
 /**
  * Whether `node` is (part of) a refusal's text, as a whole and not an argument of another call
- * within it (`const done = spawnSync(...)`, its `done.stderr` refused): an argument of what
- * `REFUSER` names, within its statement; the value of a field an answer refuses in
- * (`REFUSAL_FIELDS`); or the value of a constant, or what a function returns, that a refusal
- * names (`named`, each name a refusal's argument holds: `throw new Error(said(w))`). A query's
- * or a command's text (`LIMIT 3`, `2>&1`) is none.
+ * within it (`const done = spawnSync(...)`, its `done.stderr` refused): a refusing argument
+ * (`refusing`), within its statement; the value of an object's field, any key, which an answer
+ * carries its text in (`{ refused: "..." }`, `{ message }`, `{ note }`); or the value of a
+ * constant, or what a function returns, that a refusal names (`named`, each name a refusal's
+ * argument holds: `throw new Error(said(w))`). A query's or a command's text (`LIMIT 3`,
+ * `2>&1`) is none.
  */
-function refusal(node: ts.Node, named: ReadonlySet<string>): boolean {
+function refusal(node: ts.Node, named: ReadonlySet<string>, delegates: Delegates): boolean {
   let whole = true;
   let returned = false;
   for (let at = node.parent; at !== undefined && !ts.isSourceFile(at); at = at.parent) {
-    const by = refuser(at);
-    if (by !== null && (by.arguments ?? []).some((each) => each.pos <= node.pos
-                                                           && node.end <= each.end)) {
+    if (refusing(at, delegates).some((each) => each.pos <= node.pos && node.end <= each.end)) {
       return true;
     }
     whole &&= !ts.isCallExpression(at) && !ts.isNewExpression(at);
-    if (ts.isPropertyAssignment(at) && ts.isIdentifier(at.name)
-        && REFUSAL_FIELDS.has(at.name.text) && whole) {
+    if (ts.isPropertyAssignment(at) && whole) {
       return true;
     }
     if (ts.isVariableDeclaration(at) && ts.isIdentifier(at.name)) {
@@ -449,18 +535,27 @@ function refusal(node: ts.Node, named: ReadonlySet<string>): boolean {
 }
 
 /** Each name an argument of a refusal in `source` holds: the constants its text may be. */
-function refusalNames(source: ts.SourceFile): Set<string> {
+function refusalNames(source: ts.SourceFile, delegates: Delegates): Set<string> {
   const names = new Set<string>();
   const visit = (node: ts.Node, within: boolean): void => {
     if (within && ts.isIdentifier(node)) {
       names.add(node.text);
     }
-    const by = refuser(node);
-    ts.forEachChild(node, (child) =>
-      visit(child, within || (by !== null && child !== by.expression)));
+    const by = refusing(node, delegates);
+    ts.forEachChild(node, (child) => visit(child, within || by.includes(child as ts.Expression)));
   };
   visit(source, false);
   return names;
+}
+
+/**
+ * `amount` of `unit` (a `UNITS` entry) in its base, by what it measures: a time in ms, a share
+ * in percent, any other number as it is (a size in bytes): a constant's value by the unit its
+ * name says (`unitOf`), and a text's figure by the unit written after it (`FIGURE_IN_UNIT`).
+ */
+function measured(amount: number, unit: readonly [RegExp, number, Kind] | undefined): string {
+  const kind = unit?.[2] === "time" || unit?.[2] === "share" ? unit[2] : "size";
+  return `${kind}:${amount * (unit?.[1] ?? 1)}`;
 }
 
 /**
@@ -469,14 +564,16 @@ function refusalNames(source: ts.SourceFile): Set<string> {
  * number that reads true only until the constant changes. A constant built from another
  * (`LIMIT_VALUE`, a pattern of `LIMIT_VALUE_MAX`) reads that one. A pattern's source
  * (`new RegExp`'s) is no message, and 0 and 1, the ends every range starts from, are no figure
- * of a cap. Outside it: a figure in another unit (`4 KiB` for 4,096), JSON, a constant only
- * another module reads, and an answer's refusal in a field `REFUSAL_FIELDS` does not name
- * (`limits-literals.md`, decision 7).
+ * of a cap. A figure in a unit (`UNITS`: `4 KiB`, `30 days`, `80%`) reads the constant of that
+ * measure in its base. Not read: JSON and a constant only another module reads
+ * (`limits-guard-text.md`, decisions 3 and 4).
  */
 function spelledFigures(files: readonly string[], modules: Modules): string[] {
   return [...files].sort().flatMap((file) => {
     const module = modules.module(file)!;
     const values = new Map<number, string>();
+    /** The same constants by their value in their unit's base (`measured`). */
+    const scaled = new Map<string, string>();
     const seen = new Set<string>();
     /** The constants `node`, in `at`, names, by value: directly, or those it is built from. */
     const reads = (at: string, node: ts.Node): void => {
@@ -490,6 +587,8 @@ function spelledFigures(files: readonly string[], modules: Modules): string[] {
           ? modules.defined(at, node.text) : null;
         if (value !== undefined && value > 1 && !values.has(value)) {
           values.set(value, name);
+          const key = measured(value, unitNamed(unitOf(name)));
+          scaled.set(key, scaled.get(key) ?? name);
         } else if (built !== null && !seen.has(`${built[0]} ${name}`)) {
           seen.add(`${built[0]} ${name}`);
           reads(built[0], built[1]);
@@ -498,7 +597,8 @@ function spelledFigures(files: readonly string[], modules: Modules): string[] {
       ts.forEachChild(node, (child) => reads(at, child));
     };
     reads(file, module.source);
-    const named = refusalNames(module.source);
+    const delegates = delegatesOf(modules, file);
+    const named = refusalNames(module.source, delegates);
     const out: string[] = [];
     const visit = (node: ts.Node): void => {
       if (ts.isNewExpression(node) && node.expression.getText(module.source) === "RegExp") {
@@ -507,13 +607,27 @@ function spelledFigures(files: readonly string[], modules: Modules): string[] {
       const texts = ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)
         ? [node.text] : ts.isTemplateExpression(node)
           ? [node.head.text, ...node.templateSpans.map((span) => span.literal.text)] : [];
-      if (texts.length > 0 && refusal(node, named)) {
+      if (texts.length > 0 && refusal(node, named, delegates)) {
+        const line = module.source.getLineAndCharacterOfPosition(
+          node.getStart(module.source)).line + 1;
         for (const text of texts) {
-          for (const match of text.matchAll(FIGURE_IN_TEXT)) {
-            const name = values.get(Number(match[0].replaceAll(",", "")));
+          const united = new Set<number>();
+          for (const match of text.matchAll(FIGURE_IN_UNIT)) {
+            const unit = unitNamed(match[3] ?? match[4]!);
+            const figure = Number(`${match[1]!.replaceAll(",", "")}${match[2] ?? ""}`);
+            const name = unit === undefined ? undefined : scaled.get(measured(figure, unit));
+            if (unit !== undefined) {
+              united.add(match.index);
+            }
             if (name !== undefined) {
-              const line = module.source.getLineAndCharacterOfPosition(
-                node.getStart(module.source)).line + 1;
+              out.push(`${file}:${line}: a text spells ${match[0]}, ${name}'s figure, which ` +
+                       `its module reads: write it from \${${name}}`);
+            }
+          }
+          for (const match of text.matchAll(FIGURE_IN_TEXT)) {
+            const name = united.has(match.index) ? undefined
+              : values.get(Number(match[0].replaceAll(",", "")));
+            if (name !== undefined) {
               out.push(`${file}:${line}: a text spells ${match[0]}, ${name}'s figure, which ` +
                        `its module reads: write it as \${${name}}`);
             }
@@ -556,6 +670,23 @@ const ARITHMETIC: ReadonlySet<ts.SyntaxKind> = new Set([
 const FALLBACKS: ReadonlySet<ts.SyntaxKind> = new Set([
   ts.SyntaxKind.QuestionQuestionToken, ts.SyntaxKind.BarBarToken,
   ts.SyntaxKind.AmpersandAmpersandToken]);
+/** The calls that run their first argument's SQL, the rest bound to its `?`s (`sql.exec`). */
+const QUERIES: ReadonlySet<string> = new Set(["exec"]);
+/** The call that makes a statement of its first argument's SQL (`db.prepare(text)`). */
+const PREPARES: ReadonlySet<string> = new Set(["prepare"]);
+/** A statement's calls that bind their arguments to its `?`s in order (`page.all(after, n)`). */
+const BINDS: ReadonlySet<string> = new Set(["all", "get", "run", "iterate", "bind"]);
+/** A query's `LIMIT`, its count a figure, a `?` or a value joined in (`HOLE`). */
+const LIMIT = /\bLIMIT\s+(\d+|\?|\u{E000})/giud;
+/**
+ * A query's order of a figure with a function's result or a subquery (`length(x) <= 4096`,
+ * `(SELECT bytes ...) < 64`, either side), or such a value's range (`BETWEEN 1 AND 128`): a
+ * column compared (`status < 200`) holds a code as often as a size, as a name holding no
+ * measure does in source.
+ */
+const QUERY_ORDER = new RegExp("\\)\\s*(?:<=|>=|<|>)\\s*(\\d+)(?![\\w.])" +
+  "|(?<![\\w.])(\\d+)\\s*(?:<=|>=|<|>)\\s*(?:\\w+\\s*)?\\(" +
+  "|\\)\\s+BETWEEN\\s+(\\d+|\\?)\\s+AND\\s+(\\d+)(?![\\w.])", "gid");
 /** The calls that round a value, which they carry: `Math.floor(max / 2)`. */
 const ROUNDS: ReadonlySet<string> = new Set(["Math.floor", "Math.ceil", "Math.round", "Math.trunc"]);
 /** A range quantifier, unescaped, with its bounds (`{1,128}`, `{8,}`); `{64}` is a shape. */
@@ -728,19 +859,23 @@ function figured(expression: ts.Node): boolean {
 }
 
 /**
- * A text's parts as written: each string's or template part's text, and each value a template
- * or a `+` joins in between them.
+ * A text's parts as written, each with the node that spells it: each string's or template
+ * part's text, and each value a template or a `+` joins in between them.
  */
-function pieces(source: ts.Expression): (string | ts.Expression)[] {
+function parts(source: ts.Expression): (readonly [string | ts.Expression, ts.Node])[] {
   if (joins(source)) {
-    return [...pieces(source.left), ...pieces(source.right)];
+    return [...parts(source.left), ...parts(source.right)];
   }
   const at = bare(source);
-  return ts.isStringLiteralLike(at) ? [at.text]
-    : ts.isTemplateExpression(at) ? [at.head.text, ...at.templateSpans.flatMap((span) =>
-      [span.expression, span.literal.text])]
-    : at !== source && joins(at) ? pieces(at) : [source];
+  return ts.isStringLiteralLike(at) ? [[at.text, at]]
+    : ts.isTemplateExpression(at) ? [[at.head.text, at.head], ...at.templateSpans.flatMap(
+      (span) => [[span.expression, span.expression], [span.literal.text, span.literal]] as const)]
+    : at !== source && joins(at) ? parts(at) : [[source, source]];
 }
+
+/** A text's parts as written (`parts`), without their nodes. */
+const pieces = (source: ts.Expression): (string | ts.Expression)[] =>
+  parts(source).map(([part]) => part);
 
 /** The text `parts` spell, each value joined in a `HOLE`. */
 const joined = (parts: readonly (string | ts.Expression)[]): string =>
@@ -768,6 +903,28 @@ function quantified(at: ts.Node): readonly [string, string] | null {
 const argumentsOf = (call: ts.CallExpression | ts.NewExpression): readonly ts.Expression[] =>
   call.arguments ?? [];
 
+/**
+ * What `at` returns, as written: each `return`'s value in its own body (a nested function's or
+ * class's are theirs), or its arrow's expression.
+ */
+function returnedValues(at: ts.SignatureDeclaration): ts.Expression[] {
+  const body = (at as ts.FunctionLikeDeclaration).body;
+  const returned: ts.Expression[] = [];
+  const visit = (node: ts.Node): void => {
+    if (ts.isReturnStatement(node) && node.expression !== undefined) {
+      returned.push(node.expression);
+    } else if (!ts.isFunctionLike(node) && !ts.isClassLike(node)) {
+      ts.forEachChild(node, visit);
+    }
+  };
+  if (body !== undefined && ts.isBlock(body)) {
+    ts.forEachChild(body, visit);
+  } else if (body !== undefined) {
+    returned.push(body as ts.Expression);
+  }
+  return returned;
+}
+
 /** The name a function is known by in a finding: its own, its constant's, its class's. */
 function nameOf(at: ts.SignatureDeclaration): string {
   if (ts.isConstructorDeclaration(at)) {
@@ -784,8 +941,11 @@ function nameOf(at: ts.SignatureDeclaration): string {
  * against. The net reads backwards from each place a value bounds (`limits-literals-guard.md`,
  * its research of review 6140f): an order (`<`, `<=`, `>`, `>=`) with a measure (a `.length`,
  * `.size` or `.byteLength`, a call's result, or a constant holding one) on its other side; a
- * cut's end (`.slice(0, 80)`); a clamp (`Math.min`) of a measure; and a range quantifier a
- * template or a `+` joins a value into (`{1,${max}}`).
+ * cut's end (`.slice(0, 80)`); a clamp (`Math.min`) of a measure; a range quantifier a
+ * template or a `+` joins a value into (`{1,${max}}`); and a query's `LIMIT` and the figure it
+ * orders with a function's result or a subquery (`query`), a query's or a pattern's text read
+ * through a constant or a call that holds it (`spelled`), a `LIMIT ?` read to the value bound
+ * to it. A migration's SQL is no query read so: `frozen-bounds` holds every number in it.
  * Each operand there is read down (`value`): through
  * what carries it (`carries`), and from a name or a field to its declaration, as the checker
  * resolves it (imports followed), wherever the declaration sits: a holder's initializer, a
@@ -1137,18 +1297,7 @@ function literalCaps(files: ReadonlyMap<string, string>): Literal[] {
         returned.push(each);
       }
     };
-    const visit = (node: ts.Node): void => {
-      if (ts.isReturnStatement(node) && node.expression !== undefined) {
-        branches(node.expression);
-      } else if (!ts.isFunctionLike(node) && !ts.isClassLike(node)) {
-        ts.forEachChild(node, visit);
-      }
-    };
-    if (body !== undefined && ts.isBlock(body)) {
-      ts.forEachChild(body, visit);
-    } else if (body !== undefined) {
-      branches(body as ts.Expression);
-    }
+    returnedValues(at).forEach((each) => branches(each));
     for (const each of returned) {
       value(each, counted && !returned.some((other) => other !== each && measure(other)));
     }
@@ -1346,6 +1495,108 @@ function literalCaps(files: ReadonlyMap<string, string>): Literal[] {
       && (ts.getCombinedNodeFlags(held) & ts.NodeFlags.Const) !== 0
       && held.initializer !== undefined && measure(held.initializer, depth + 1);
   };
+  /**
+   * The text a name or a call holds, where it holds one: a `const`'s initializer, or the one
+   * value its function returns (`changedSql(where)`), each a text (`pieces` finds a string).
+   */
+  const held = (at: ts.Expression): ts.Expression | undefined => {
+    const declaration = ts.isIdentifier(at) ? named(at) : undefined;
+    const called = ts.isCallExpression(at) ? declared(at) : null;
+    const returned = called === null ? [] : returnedValues(called);
+    const text = declaration !== undefined && ts.isVariableDeclaration(declaration)
+      && (ts.getCombinedNodeFlags(declaration) & ts.NodeFlags.Const) !== 0
+      ? declaration.initializer : returned.length === 1 ? returned[0] : undefined;
+    return text !== undefined && pieces(text).some((each) => typeof each === "string")
+      ? text : undefined;
+  };
+  /**
+   * A text's parts as written (`parts`), each value that holds a text (`held`) read in its
+   * place: a pattern or a query built apart from where it is used (`new RegExp(SOURCE)`,
+   * `${newest}` in a query, `exec(changedSql(where), ...)`).
+   */
+  const spelled = (source: ts.Expression, depth = 0): (readonly [string | ts.Expression,
+                                                                  ts.Node])[] =>
+    parts(source).flatMap((part) => {
+      const text = typeof part[0] === "string" || depth >= 8 ? undefined : held(bare(part[0]));
+      return text === undefined ? [part] : spelled(text, depth + 1);
+    });
+  /** Each argument bound to a query's `LIMIT ?`, or joined in as its count: how it bounds. */
+  const limited = new Set<ts.Node>();
+  /** Each figure a query's text spells as a bound, by the node that spells it, read once. */
+  const queried = new Map<ts.Node, Map<number, Omit<Literal, "file" | "line">>>();
+  /**
+   * Read the query `call` runs, if it runs one: the SQL of `exec`'s first argument, its others
+   * bound to its `?`s in order, or of the statement `prepare` made of it, bound by a call of
+   * one of its `BINDS` (`page.all(after, limit)`). A `LIMIT`'s count bounds the rows a read
+   * returns, as a cut's end bounds a value: a figure (`LIMIT 256`) is a cap, and the value bound
+   * to its `?`, counted from the end so a spread or a `?` in a value joined in before it moves
+   * nothing, or joined in as its count, is read as one (`value`). A figure an order with a
+   * function's result or a subquery spells is a cap too (`QUERY_ORDER`).
+   */
+  const query = (call: ts.CallExpression): void => {
+    const callee = call.expression;
+    const name = ts.isPropertyAccessExpression(callee) ? callee.name.text : undefined;
+    const object = ts.isPropertyAccessExpression(callee) ? bare(callee.expression) : undefined;
+    const holder = object !== undefined && ts.isIdentifier(object) ? named(object) : undefined;
+    const made = object !== undefined && ts.isCallExpression(object) ? object
+      : holder !== undefined && ts.isVariableDeclaration(holder) && holder.initializer
+        ? bare(holder.initializer) : undefined;
+    const prepared = name !== undefined && BINDS.has(name) && made !== undefined
+      && ts.isCallExpression(made) && ts.isPropertyAccessExpression(made.expression)
+      && PREPARES.has(made.expression.name.text) ? made.arguments[0] : undefined;
+    const text = prepared ?? (name !== undefined && QUERIES.has(name)
+      ? argumentsOf(call)[0] : undefined);
+    if (text === undefined) {
+      return;
+    }
+    const bound = prepared === undefined ? argumentsOf(call).slice(1) : argumentsOf(call);
+    const written = spelled(text);
+    const starts: number[] = [];
+    let sql = "";
+    for (const [part] of written) {
+      starts.push(sql.length);
+      sql += typeof part === "string" ? part : HOLE;
+    }
+    /** The part `offset` of `sql` is in. */
+    const partAt = (offset: number) => starts.findLastIndex((start) => start <= offset);
+    /** Record `figure`, at `offset`, as a cap the part's node spells. */
+    const cap = (figure: string, offset: number, how: string): void => {
+      const [, node] = written[partAt(offset)]!;
+      const at = offset - starts[partAt(offset)]!;
+      if (Number(figure) >= 2 && !queried.get(node)?.has(at)) {
+        queried.set(node, (queried.get(node) ?? new Map()).set(at, { figure, how }));
+      }
+    };
+    for (const match of sql.matchAll(LIMIT)) {
+      const count = match[1]!;
+      const offset = match.indices![1]![0];
+      if (count === HOLE) {
+        const [joined] = written[partAt(offset)]!;
+        limited.add(joined as ts.Expression);
+        value(joined as ts.Node, true);
+      } else if (count !== "?") {
+        cap(count, offset, `limits a query's rows (${match[0]})`);
+      } else {
+        const after = sql.slice(offset + 1);
+        const at = bound.length - 1 - (after.match(/\?/g) ?? []).length;
+        if (after.includes(HOLE) || /\?\d/.test(sql) || at < 0
+            || bound.slice(at).some(ts.isSpreadElement)) {
+          throw new Error(`${call.getSourceFile().fileName}: a query's LIMIT ? whose value ` +
+                          `the guard cannot tell: ${call.getText().slice(0, 120)}`);
+        }
+        limited.add(bound[at]!);
+        value(bound[at]!, true);
+      }
+    }
+    for (const match of sql.matchAll(QUERY_ORDER)) {
+      match.slice(1).forEach((figure, i) => {
+        if (figure !== undefined && figure !== "?") {
+          cap(figure, match.indices![i + 1]![0],
+              "is compared in a query with a function's result or a subquery");
+        }
+      });
+    }
+  };
   // The places a value bounds, each operand read down from there.
   for (const [, source] of sources) {
     const visit = (node: ts.Node): void => {
@@ -1364,6 +1615,9 @@ function literalCaps(files: ReadonlyMap<string, string>): Literal[] {
           clamped.forEach((each) => value(each, clamped.some((other) => other !== each
                                                                      && measure(other))));
         }
+        if (ts.isCallExpression(node)) {
+          query(node);
+        }
       }
       if (ts.isExpression(node) && ((ts.isTemplateSpan(node.parent)
                                      && node.parent.expression === node) || joins(node.parent))
@@ -1378,6 +1632,9 @@ function literalCaps(files: ReadonlyMap<string, string>): Literal[] {
   const describe = (node: ts.Node): string => {
     const at = climbed(node);
     const parent = at.parent;
+    if (limited.has(at)) {
+      return "limits a query's rows (LIMIT ?)";
+    }
     if (ts.isBinaryExpression(parent) && ORDERS.has(parent.operatorToken.kind)) {
       const other = parent.left === at ? parent.right : parent.left;
       return `is compared with ${other.getText().replace(/\s+/g, " ")}`;
@@ -1423,14 +1680,17 @@ function literalCaps(files: ReadonlyMap<string, string>): Literal[] {
     throw new Error(`${node.getSourceFile().fileName}: a cap the net read where no rule ` +
                     `describes it: ${holder.getText()}`);
   };
-  /** A pattern's text: a literal's, or `RegExp`'s first argument's, each value joined in a hole. */
+  /**
+   * A pattern's text: a literal's, or `RegExp`'s first argument's as written (`spelled`, a
+   * `const` holding it read in its place), each value joined in a hole.
+   */
   const pattern = (node: ts.Node): string[] => {
     if (ts.isRegularExpressionLiteral(node)) {
       return [node.text];
     }
     const source = (ts.isNewExpression(node) || ts.isCallExpression(node))
       && node.expression.getText() === "RegExp" ? node.arguments?.[0] : undefined;
-    return source === undefined ? [] : [joined(pieces(source))];
+    return source === undefined ? [] : [joined(spelled(source).map(([part]) => part))];
   };
   const found: Literal[] = [];
   for (const [file, source] of sources) {
@@ -1442,6 +1702,9 @@ function literalCaps(files: ReadonlyMap<string, string>): Literal[] {
           && !(ts.isPrefixUnaryExpression(node.parent)
                && node.parent.operator === ts.SyntaxKind.MinusToken)) {
         found.push({ file, line: line(node), figure, how: describe(node) });
+      }
+      for (const each of queried.get(node)?.values() ?? []) {
+        found.push({ file, line: line(node), ...each });
       }
       for (const text of pattern(node)) {
         for (const match of text.matchAll(QUANTIFIER)) {
@@ -1665,7 +1928,7 @@ const LITERAL_HEAD = /^a literal, owed its name: /;
  */
 const LITERALS: readonly string[] = Object.freeze([
   "untangle/limits-literals-rest", "untangle/limits-literals-doors",
-  "untangle/limits-literals-owner", "untangle/limits-literals-sandbox"]);
+  "untangle/limits-literals-owner"]);
 
 /** A code span that is a path: a file a row's names are in. */
 const PATH = /^[\w.{},-]+(?:\/[\w.{},-]+)*\.(?:[cm]?[jt]sx?|jsonc?|toml|py|md)$/;
@@ -2181,9 +2444,11 @@ describe("the limits guard", () => {
 
   it("finds a constant's figure copied into a refusal's text in the module that reads it, " +
      "directly, through a pattern built from it, a constant or a function's result it throws, " +
-     "or an answer's refused field, and nothing else", () => {
+     "a function it refuses through, an answer of a refusing status, or any field of an " +
+     "answer, in its unit or none, and nothing else", () => {
     const files = new Map([
-      ["w/src/limits.ts", "export const WIDE_MAX = 4_096;\n"],
+      ["w/src/limits.ts", "export const WIDE_MAX = 4_096;\n" +
+        "export function invalid(why: string) { return new Error(why); }\n"],
       ["w/src/a.ts", [
         "import { WIDE_MAX } from './limits';",
         "const NAME_MAX = 128;",
@@ -2210,16 +2475,28 @@ describe("the limits guard", () => {
         "throw new Error(told('y'));",
         "export const answer = { refused: 'a name past 128', count: 'name 128 rows' };",
         "const shown = (w: string) => `${w} shows 128`; console.log(shown('z'));",
+        "const KEPT_S = 2 * 86_400; const NEAR_SHARE = 80; const TWO = 2;",
+        "export const told2 = { message: 'past 4 KiB', note: 'kept 2 days, 3 KiB or 2 MiB' };",
+        "function refuse(name: string, what: string): never { " +
+          "throw new Error(`${name}: ${what}`); }",
+        "refuse('x', 'at most 128 here'); refuse('y', `at 80% of it`); refuse(`${TWO}`, 'y');",
+        "import { invalid } from './limits'; throw invalid('past 4,096 bytes');",
+        "plain(400, 'at most 128 bytes'); plain(200, 'took 128 bytes');",
       ].join("\n")],
     ]);
     const modules = new Modules((file) => files.get(file) ?? null);
     const spelled = (line: number, figure: string, name: string) => `w/src/a.ts:${line}: a ` +
       `text spells ${figure}, ${name}'s figure, which its module reads: write it as \${${name}}`;
+    const united = (line: number, figure: string, name: string) => `w/src/a.ts:${line}: a ` +
+      `text spells ${figure}, ${name}'s figure, which its module reads: write it from \${${name}}`;
     expect(spelledFigures(["w/src/a.ts"], modules)).toEqual([
       spelled(4, "128", "NAME_MAX"), spelled(6, "4,096", "WIDE_MAX"),
       spelled(9, "128", "NAME_MAX"), spelled(15, "128", "NAME_MAX"),
       spelled(21, "128", "NAME_MAX"), spelled(22, "128", "NAME_MAX"),
-      spelled(24, "128", "NAME_MAX"),
+      spelled(24, "128", "NAME_MAX"), spelled(24, "128", "NAME_MAX"),
+      united(27, "4 KiB", "WIDE_MAX"), united(27, "2 days", "KEPT_S"),
+      spelled(29, "128", "NAME_MAX"), united(29, "80%", "NEAR_SHARE"),
+      spelled(30, "4,096", "WIDE_MAX"), spelled(31, "128", "NAME_MAX"),
     ]);
   });
 
@@ -2526,6 +2803,58 @@ describe("the limits guard", () => {
       "w/src/d.ts:44 5 clamps (Math.min)",
       "w/src/d.ts:45 286 is held by y, a bound",
       "w/src/e.ts:3 132 binds a function's bound max",
+    ]);
+  });
+
+  it("finds a literal cap a text spells: a query's LIMIT, a figure it compares with a " +
+     "function's result or a subquery, the value bound to its LIMIT ? or joined in as its " +
+     "count, through a constant or a function holding the query and a prepared statement, " +
+     "and a pattern a constant holds; never a column compared, an equality, or LIMIT 1", () => {
+    const files = new Map([["w/src/q.ts", [
+      "const PAGE = 'SELECT a FROM t ORDER BY a LIMIT ?';",
+      "const newest = 'SELECT v FROM h WHERE p = ? ORDER BY v DESC LIMIT ?';",
+      "export function q(sql: { exec(text: string, ...bound: unknown[]): unknown }, " +
+        "most: number, after: string[] | null) {",
+      "  sql.exec('SELECT a FROM t LIMIT 64');",
+      "  sql.exec('SELECT a FROM t WHERE a > ? ORDER BY a LIMIT ? OFFSET ?', 'x', 32, 0);",
+      "  sql.exec(PAGE, 48);",
+      "  sql.exec(`DELETE FROM h WHERE v IN (${newest})`, 'p', most);",
+      "  sql.exec(`SELECT a FROM t ${after === null ? '' : 'WHERE a > ? '}LIMIT ?`, " +
+        "...(after ?? []), 40);",
+      "  sql.exec('SELECT a FROM t WHERE length(a) <= 300 AND (SELECT n FROM u) < 400 " +
+        "AND 500 > count(b)');",
+      "  sql.exec('SELECT a FROM t WHERE length(a) BETWEEN 2 AND 600 AND status < 200 " +
+        "AND id = 700 LIMIT 1');",
+      "  sql.exec(`SELECT a FROM t LIMIT ${24}`);",
+      "  sql.exec(shown(), 56);",
+      "}",
+      "q(null!, 20, null);",
+      "function shown() { return 'SELECT a FROM t LIMIT ?'; }",
+      "export function page(db: { prepare(text: string): " +
+        "{ all(...bound: unknown[]): unknown } }) {",
+      "  const rows = db.prepare('SELECT a FROM t WHERE a > ? LIMIT ?');",
+      "  return rows.all('x', 72) && db.prepare('SELECT a FROM t LIMIT ?').all(88);",
+      "}",
+      "const SOURCE = '^[a-z]{1,96}$';",
+      "export const named = (v: string) => new RegExp(SOURCE).test(v);",
+    ].join("\n")]]);
+    expect(literalCaps(files).map((each) => `${each.file}:${each.line} ${each.figure} ` +
+                                    each.how)).toEqual([
+      "w/src/q.ts:4 64 limits a query's rows (LIMIT 64)",
+      "w/src/q.ts:5 32 limits a query's rows (LIMIT ?)",
+      "w/src/q.ts:6 48 limits a query's rows (LIMIT ?)",
+      "w/src/q.ts:8 40 limits a query's rows (LIMIT ?)",
+      "w/src/q.ts:9 300 is compared in a query with a function's result or a subquery",
+      "w/src/q.ts:9 400 is compared in a query with a function's result or a subquery",
+      "w/src/q.ts:9 500 is compared in a query with a function's result or a subquery",
+      "w/src/q.ts:10 2 is compared in a query with a function's result or a subquery",
+      "w/src/q.ts:10 600 is compared in a query with a function's result or a subquery",
+      "w/src/q.ts:11 24 limits a query's rows (LIMIT ?)",
+      "w/src/q.ts:12 56 limits a query's rows (LIMIT ?)",
+      "w/src/q.ts:14 20 binds q's bound most",
+      "w/src/q.ts:18 72 limits a query's rows (LIMIT ?)",
+      "w/src/q.ts:18 88 limits a query's rows (LIMIT ?)",
+      "w/src/q.ts:21 96 bounds a quantifier {1,96}",
     ]);
   });
 

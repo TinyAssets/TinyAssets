@@ -49,6 +49,19 @@ describe("segments", () => {
       .toThrow(/key order/);
   });
 
+  it("rejects a second body instead of overwriting the one in the export row", () => {
+    const bytes = new TextEncoder().encode(
+      '{"t":"row","table":"message_bodies","row":{"body":"old"},"raw":"body","raw_bytes":3}\n' +
+      'new\n');
+    expect(() => recordRows(bytes)).toThrow(/raw body/);
+  });
+
+  it("rejects a raw byte count without a raw column instead of returning a null body", () => {
+    const bytes = new TextEncoder().encode(
+      '{"t":"row","table":"message_bodies","row":{"body":null},"raw_bytes":3}\n');
+    expect(() => recordRows(bytes)).toThrow(/raw body/);
+  });
+
   it("are streamed a chunk at a time to exactly the reference's bytes", async () => {
     // A mix the moves make: small held records; a body at the cap of control characters
     // read from its stored content (its chunk boundaries inside the record); records kept
