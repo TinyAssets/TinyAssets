@@ -544,9 +544,10 @@ async function send(env: KeyringEnv, bound: Binding, blob: unknown, request: Req
       return refused("unmetered", resealed);
     }
     const meters = learned!.meters.get(row.api)!;
-    // Its declared length, which the owner's object admitted it by: read exactly it.
+    // Its declared length, which the owner's object admitted it by: read exactly it. Digits
+    // (RFC 9110 §8.6), as many as written: `EGRESS_BODY_MAX` alone bounds the number.
     const declared = request.headers.get("content-length");
-    if (declared === null || !/^[0-9]{1,15}$/.test(declared)
+    if (declared === null || !/^[0-9]+$/.test(declared)
         || Number(declared) > EGRESS_BODY_MAX) {
       return refused("invalid_request", resealed);
     }

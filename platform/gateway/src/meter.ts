@@ -135,13 +135,14 @@ export async function learnMeter(catalog: Catalog, upstream: Upstream, row: Upst
   }
   const url = new URL(sent.url);
   const segments = url.pathname.split(MODEL_MARK);
+  const inPath = segments.length - 1;
   const output = pathsOf(body, TOKENS_MARK);
   const named = pathsOf(body, MODEL_MARK);
-  if (output.length !== 1 || segments.length > 2 || (segments.length === 1 && named.length !== 1)) {
+  if (output.length !== 1 || inPath > 1 || (inPath === 0 && named.length !== 1)) {
     return null;
   }
   const rules = apiRules(row.api);
-  const modelField = segments.length === 2 ? null : named[0]!;
+  const modelField = inPath === 1 ? null : named[0]!;
   if (rules === null || !describes(rules, output[0]!, body, modelField)) {
     return null;
   }

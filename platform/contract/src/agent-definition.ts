@@ -21,7 +21,7 @@
  * `agent.json` is no agent (`AGENT_UNDEFINED`). A file that does not fit is refused whole
  * (`agent_file_invalid`, naming the file), never half-read (Fact 8).
  */
-import { isHookKind, type HookKind, SERVER_NAME_UNITS, TOOL_MATCHER } from "./acts.ts";
+import { isHookKind, type HookKind, TOOL_MATCHER } from "./acts.ts";
 import { RENAMED_CAPABILITIES, RUN_CAPABILITIES, type RunCapability } from "./capabilities.ts";
 import { CAN, type Can, canList } from "./can.ts";
 import { DEFAULT_NEEDS } from "./placement.ts";
@@ -336,8 +336,7 @@ export function agentMcp(text: string): AgentMcp {
   for (const [server, entry] of Object.entries(file["mcpServers"] as Record<string, unknown>)) {
     const what = `server ${JSON.stringify(server)}`;
     if (!serverName(server) || server === RUN_DOOR_SERVER) {
-      refuse(name, `${what}: a name is letters, digits, _ and -, at most ` +
-                   `${SERVER_NAME_UNITS}, and not ` +
+      refuse(name, `${what}: a name is letters, digits, _ and -, and not ` +
                    `${RUN_DOOR_SERVER}, the run's own door`);
     }
     if (keyed(entry, ["url"])) {

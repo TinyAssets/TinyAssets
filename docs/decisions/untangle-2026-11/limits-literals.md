@@ -379,7 +379,7 @@ from a constant. Then each mutation, run once on the built tree, restored by `se
   (decision 4), not here, where the guard would clear them with the file.~~ Split by
   workspace into the four lines below, each its own branch of the guard's `LITERALS`, so
   each slice lands apart:
-- [ ] `untangle/limits-literals-rest`: name, or remove where no fact forces it, every literal cap
+- [x] ~~`untangle/limits-literals-rest`: name, or remove where no fact forces it, every literal cap
   the limits guard's net finds in these files, as follows: a cap with its row, as a constant the
   guard ties; a shape (a digest's prefix, a date's parts, an address's octets, a list's arity) as a
   constant the audit's Not caps lists under its kind, or written with no figure. A twin in another
@@ -397,7 +397,7 @@ from a constant. Then each mutation, run once on the built tree, restored by `se
   `check.strings`' counts, `CLIENT_ID`'s width, a `{home}` path's), `sources/src/signin.ts`. Done
   when the guard's "finds no literal cap in Worker and runner source" passes with this line ticked
   and its branch out of `LITERALS` (`ci/guards/limits.test.ts`); the guard, not this list, says what
-  is left.
+  is left.~~ Done in #6171 (`limits-literals-rest-2.md`).
 - [ ] `untangle/limits-literals-doors`: name, or remove where no fact forces it, every literal cap
   the limits guard's net finds in these files, as follows: a cap with its row, as a constant the
   guard ties; a shape (a digest's prefix, a date's parts, an address's octets, a list's arity) as a

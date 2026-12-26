@@ -105,6 +105,13 @@ export const DEFINITION_BYTES_MAX = MCP_BODY_MAX / 2;
 export const HOST_MAX = 253;
 /** A DNS label's most characters (RFC 1035 §2.3.4: "labels 63 octets or less"). */
 export const DNS_LABEL_MAX = 63;
+/**
+ * An MCP client's ref, its OAuth `client_id` (`binding.ts`), in characters: a registered
+ * client's is 16, a client id metadata document's its https URL, which the provider bounds no
+ * further. An agent's registry row and its card keep it, so it is a share of the owner's
+ * database (`limits-audit.md`).
+ */
+export const CLIENT_REF_CHARS = 512;
 /** The consent form's body: its handle and decision, a few short fields. */
 export const AUTHORIZE_BODY_MAX = 4 * 1024;
 /** An E2B lifecycle event's body: a few hundred bytes in practice, the metadata's included. */
@@ -459,3 +466,9 @@ export const RUN_CONNECTORS_CHARS = 2048;
 export const MESSAGE_ID_CHARS = 36;
 export const NATIVE_ID_CHARS = 19;
 export const AUTHORITY_CHARS = 240;
+/**
+ * A model's id or a tier option's value, as a call names it and a reservation keeps it
+ * (`gateway.ts` `MODEL_NAME`): a run's model, an open call's, the model that served it and a
+ * kept model record's.
+ */
+export const MODEL_NAME_CHARS = 256;

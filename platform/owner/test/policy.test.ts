@@ -255,6 +255,7 @@ describe("an owner write", () => {
         rule("spend", true, ["mcp:stripe:create_payment_link"]),
         rule("money.move", true, ["mcp:bank-1:transfer.send", "mcp:*:*"]),
         rule("people.message", true, ["mcp:gmail:send_*"]),
+        rule("spend", false, [`mcp:${"s".repeat(65)}:${"t".repeat(129)}`]),
         // One agent's runs alone: an agent's id, its directory's name.
         { act: "workspace.files", do: "never", agent: "main" },
         { act: "share", do: "ask", agent: "Re.search-2_b", tools: ["mcp:slack:post"] },
