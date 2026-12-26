@@ -37,8 +37,8 @@ HARD CONSTRAINTS ON HOW YOU WORK:
 - Stop on changed direction or head, incomplete evidence or a competing
   claim for this work. Read-only review may share files with other PRs.
   Check dependencies and flag conflicts. Serialize overlapping edits in
-  untangle order. The earliest live claim owns the work. Never edit
-  another session's branch.
+  untangle order. Earliest live claim wins. Only the current owner
+  after any verified steward transfer may edit the branch.
 ```
 
 Respect untangle limits. Each CLI peer has its own output and worktree.

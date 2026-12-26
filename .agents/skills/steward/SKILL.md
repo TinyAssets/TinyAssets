@@ -10,6 +10,12 @@ a separate reviewer reviews each head by `REVIEW.md` and never fixes, and
 what it marks Important is what you must not add. Run the untangle skill as
 its "How this project uses it" says.
 
+For new work check claims, open diffs and branch absence before editing
+and first push. Claim the task on its source issue or PR when available.
+First creator owns the new branch. Claim the draft at opening. Thereafter
+verify ownership and head before edits and pushes per main's
+`docs/decisions/untangle-2026-11/stale-work.md`.
+
 ## Setup
 
 - Your own git worktree from `origin/<branch>`, or a new branch off

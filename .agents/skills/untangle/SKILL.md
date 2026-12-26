@@ -46,8 +46,11 @@ Untangle the code a change touches, or a whole area, and finish the job.
 - **Finish first.** Check active claims and open PR files before starting.
   Claim a PR on GitHub with role, session, head and time. Reread before acting.
   Earliest live claim wins. Release on completion or verified handoff.
-  Use separate branches from main. Never stack or push to another session's
-  branch. Target six unfinished PRs, cap at eight across both builders.
+  Every coordinator pass automatically reassign stale drafts per
+  `docs/decisions/untangle-2026-11/stale-work.md` on main. A verified
+  transfer changes the branch owner. Only the current owner may push.
+  New work branches from main. Never stack. Target six unfinished PRs,
+  cap at eight across all builders.
   Limit building to two per subscription, reviews to three total and fixes to two
   total. At capacity drain existing work, including fixes and shared blockers.
   Prioritize approved merges, findings, failed checks and oldest ready work.
