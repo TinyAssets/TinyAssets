@@ -17,7 +17,6 @@ import { app, dialog } from "electron";
 
 import { cacheFolder, dataFolder, deviceLayout, deviceSystem } from "../runner/layout.ts";
 import { Owner } from "./account.ts";
-import { refusedStart } from "./arguments.ts";
 import { KeepAwake } from "./awake.ts";
 import { RunsAtOnce } from "./capacity.ts";
 import { appOwnPaths, Folders } from "./folders.ts";
@@ -77,13 +76,9 @@ function stopped(title: string, error: unknown): void {
   app.exit(1);
 }
 
-// A packaged app given any argument (`arguments.ts`; `process.argv[0]` is its own binary) says
-// so where it was started, not in a dialog, which would wait on whoever started it so.
-const refused = refusedStart(app.isPackaged, process.argv.slice(1));
-if (refused !== null) {
-  console.error(refused);
-  app.exit(1);
-} else if (!app.requestSingleInstanceLock()) {
+// A packaged app given any argument never reaches here: its own binary refuses it
+// (`build/app-main.c`).
+if (!app.requestSingleInstanceLock()) {
   // A second launch shows the first (`lifecycle.ts`), so two never hold the same sign-in.
   app.quit();
 } else {

@@ -19,18 +19,12 @@ import { APP_SYSTEMS } from "../install/release.ts";
 import {
   DAEMON_LABEL, SERVICE, SERVICE_TOOL, serviceDaemon, SYSTEMS,
 } from "../install/system.ts";
+import { MAC_MINIMUM } from "./mac.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 
-/**
- * The oldest macOS the bundle runs on: the first that enforces the app's launch constraint
- * (`mac.mjs` `LAUNCH_PARENT`, macOS 14), since its helper takes a client by the app's signature
- * alone; `SMAppService`'s first, macOS 13, would serve a binary any process could start.
- */
-export const SERVICE_MACOS = "14.0";
-
 /** Each Mac's machine, as `clang -arch` names it. */
-const ARCH = Object.freeze({ "darwin-arm64": "arm64", "darwin-x64": "x86_64" });
+export const ARCH = Object.freeze({ "darwin-arm64": "arm64", "darwin-x64": "x86_64" });
 
 /** The bundle's `Info.plist`: its id, its tool, release `version`, and no Dock icon. */
 export function serviceInfo(version) {
@@ -38,7 +32,7 @@ export function serviceInfo(version) {
     CFBundleIdentifier: SERVICE.id, CFBundleExecutable: SERVICE.tool,
     CFBundleName: SERVICE.bundle.replace(/\.app$/, ""), CFBundlePackageType: "APPL",
     CFBundleShortVersionString: String(version), CFBundleVersion: String(version),
-    LSMinimumSystemVersion: SERVICE_MACOS,
+    LSMinimumSystemVersion: MAC_MINIMUM,
   };
   return ['<?xml version="1.0" encoding="UTF-8"?>',
           '<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" ' +
@@ -54,7 +48,7 @@ export function compileArgv(system, out) {
   const root = SYSTEMS.darwin.root;
   const quoted = (value) => `"${value}"`;
   return ["xcrun", "clang", "-x", "objective-c", "-fobjc-arc", "-O2", "-Wall", "-Werror",
-          "-arch", ARCH[system], `-mmacosx-version-min=${SERVICE_MACOS}`,
+          "-arch", ARCH[system], `-mmacosx-version-min=${MAC_MINIMUM}`,
           `-DTA_ROOT=${quoted(root)}`, `-DTA_BUNDLE=${quoted(SERVICE.bundle)}`,
           `-DTA_RUNTIME=${quoted(PROVEN.runtime)}`, `-DTA_HELPER=${quoted(PROVEN.helper)}`,
           `-DTA_PLIST=${quoted(`${DAEMON_LABEL}.plist`)}`,
@@ -75,13 +69,17 @@ export function packageService({ version, system, out }) {
   writeFileSync(join(contents, "Info.plist"), serviceInfo(version));
   writeFileSync(join(contents, "Library", "LaunchDaemons", `${DAEMON_LABEL}.plist`),
                 serviceDaemon());
-  const argv = compileArgv(system, join(bundle, SERVICE_TOOL));
+  compiled(compileArgv(system, join(bundle, SERVICE_TOOL)), "the service tool");
+  return bundle;
+}
+
+/** `argv`, a compiler's command, run; refused, saying the compiler's words, as `what`'s. */
+export function compiled(argv, what) {
   const done = spawnSync(argv[0], argv.slice(1), { encoding: "utf8" });
   if (done.status !== 0) {
-    throw new Error(`the service tool did not compile: ${(done.stderr ?? "").trim()
+    throw new Error(`${what} did not compile: ${(done.stderr ?? "").trim()
       || done.error?.message || `status ${done.status}`}`);
   }
-  return bundle;
 }
 
 if (process.argv[1] !== undefined

@@ -64,9 +64,6 @@ function given(): Record<string, string> {
  */
 const TOOLS: Record<string, string> = {
   codesign: `authority="Authority=Developer ID Application: T (TEAM123456)"
-for a in "$@"; do
-  [ "$prev" = --launch-constraint-parent ] && cp "$a" "$STUB_DIR/launch-parent"; prev="$a"
-done
 case " $* " in
   *" --display "*) echo "\${STUB_AUTHORITY:-$authority}" >&2
     echo "\${STUB_TEAM-TeamIdentifier=TEAM123456}" >&2 ;;
@@ -281,22 +278,6 @@ describe("the release's signer", () => {
     expect(JSON.parse(readFileSync(join(out, "signing-darwin-arm64.json"), "utf8")))
       .toEqual({ kind: "ad-hoc", team: null });
   });
-
-  it.each(["ad-hoc", "developer-id"])(
-    "signs the app's own binary, as %s, to start with launchd alone as its parent", (kind) => {
-      vi.stubEnv("STUB_AUTHORITY", kind === "ad-hoc" ? "Signature=adhoc" : "");
-      expect(signed(kind, given())).toBeNull();
-      const constrained = callsOf("codesign", "--sign")
-        .filter((call) => call.includes("--launch-constraint-parent"))
-        .map((call) => call.at(-1)!.slice(root.length));
-      expect(constrained).toEqual(["/packaged/TinyAssets.app"]);
-      // A plist codesign finds malformed fails the signing, not a signature without it.
-      expect(callsOf("codesign", "--sign").filter((call) =>
-        call.includes("--enforce-constraint-validity")).length).toBe(1);
-      const parent = readFileSync(join(root, "launch-parent"), "utf8");
-      expect([...parent.matchAll(/<key>([^<]+)<\/key>\s*<true\/>/g)].map((at) => at[1]))
-        .toEqual(["is-init-proc"]);
-    });
 
   it("refuses a Developer ID signature that names no Team ID, and a service bundle with no " +
      "tool, before either is written out", () => {

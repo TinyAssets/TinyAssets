@@ -266,7 +266,7 @@ jobs:
       - name: Its signature seals its runner, and refuses it rewritten
         run: node desktop/test/packaged.mjs sealed --kind "$SIGNATURE" --packaged "$RUNNER_TEMP/app"
 
-      - name: It opens its page and tray, refuses any argument, is signed to start by launchd
+      - name: It opens its page and tray, and refuses any argument, --type= among them
         run: node desktop/test/packaged.mjs launch --packaged "$RUNNER_TEMP/app"
 
       - name: It carries the pinned Node, hardened, with the runtime's entitlements alone

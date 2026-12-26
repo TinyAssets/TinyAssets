@@ -96,7 +96,7 @@ jobs:
         if: ${{ !cancelled() && steps.packaged.outcome == 'success' }}
         run: node desktop/test/packaged.mjs archive --packaged "$RUNNER_TEMP/app"
 
-      - name: "4. It opens its page and tray, refuses any argument, is signed to start by launchd"
+      - name: "4. It opens its page and tray, and refuses any argument, --type= among them"
         if: ${{ !cancelled() && steps.packaged.outcome == 'success' }}
         run: node desktop/test/packaged.mjs launch --packaged "$RUNNER_TEMP/app"
 

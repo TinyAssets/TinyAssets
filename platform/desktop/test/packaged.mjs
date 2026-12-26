@@ -6,8 +6,8 @@
 //   node desktop/test/packaged.mjs fuses --packaged <dir>       each fuse as `mac.mjs` sets it
 //   node desktop/test/packaged.mjs archive --packaged <dir>     `app.asar` holds what is staged
 //   node desktop/test/packaged.mjs launch --packaged <dir>      the app opens its window and tray,
-//                                     its page's script runs; it refuses any argument, and
-//                                     its binary is signed to start by launchd alone
+//                                     its page's script runs; it refuses any argument, as
+//                                     one of Chromium's children too
 //   node desktop/test/packaged.mjs user-data --packaged <dir>   its lock in the runner's folder
 //   node desktop/test/packaged.mjs runtime --packaged <dir>     it carries the pinned Node
 //   node desktop/test/packaged.mjs as-node-off --packaged <dir> its binary runs no script
@@ -26,14 +26,13 @@
 // has no login keychain, so the app's first keychain read (`app/keychain.ts`, before its
 // window) would wait on a dialog nobody can answer. Its refusal of arguments is read on a new
 // home, since it ends before any keychain read. No check drives the packaged window's page:
-// the fuses refuse the Node inspector Playwright's Electron launch needs, and the app refuses
-// any argument, remote debugging's among them (`app/arguments.ts`); the app says its page's
-// first view instead (`app/window.ts`).
+// the fuses refuse the Node inspector Playwright's Electron launch needs, and the app's binary
+// refuses any argument, remote debugging's among them (`build/app-main.c`); the app says its
+// page's first view instead (`app/window.ts`).
 //
-// The app is opened as Finder opens it, by Launch Services (`open`), since its binary runs only
-// as launchd starts it (`mac.mjs` `LAUNCH_PARENT`) where SIP is on; `launch` reads that
-// constraint, and sees any other start refused where it is enforced. So its exit status is
-// not read: a refusal is read from what it says as it quits.
+// The app is opened as Finder opens it, by Launch Services (`open`), so `launch` sees that
+// such a start passes no argument; its exit status is not read there, so a refusal is read
+// from what it says as it quits.
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -52,14 +51,13 @@ import {
 import { FuseState, FuseV1Options, getCurrentFuseWire } from "@electron/fuses";
 
 import { checkRunner, digestOf, RUNNER_BUNDLE, runnerAt } from "../app/runner-bundle.ts";
-import { refusedStart } from "../app/arguments.ts";
 import { stageApp } from "../build/app.mjs";
-import { FUSES, PRODUCT, SIGNING } from "../build/mac.mjs";
+import { ARGUMENTS_REFUSED, FUSES, MAC_MINIMUM, PRODUCT, SIGNING } from "../build/mac.mjs";
 import { build } from "../build/runner.mjs";
 import { NODE_RELEASE } from "../install/runtime.ts";
 import {
   clientRequirement, DAEMON_LABEL, entitlementKeys, RUNTIME_ENTITLEMENTS, runtimeOpen, SERVICE,
-  SERVICE_TOOL, serviceDaemon, sipHeld, TEAM_ID, teamRequirement,
+  SERVICE_TOOL, serviceDaemon, TEAM_ID, teamRequirement,
 } from "../install/system.ts";
 import { dataFolder } from "../runner/layout.ts";
 
@@ -129,7 +127,7 @@ function newHome() {
   return mkdtempSync(join(tmpdir(), "ta-home-"));
 }
 
-/** The app's own binary, which only launchd may start (`mac.mjs` `LAUNCH_PARENT`). */
+/** The app's own binary (`build/app-main.c`). */
 function binaryOf(app) {
   return join(realpathSync(app), "Contents", "MacOS", PRODUCT);
 }
@@ -288,19 +286,19 @@ async function checked(run, check, by = "SIGTERM") {
 }
 
 /**
- * The app opened on a new home with `args` (and `extra` in its env) refuses them
- * (`app/arguments.ts`): it says why, which it says only as it exits, and quits with no window.
- * What it said.
+ * The app opened on a new home with `args` (and `extra` in its env) refuses them: its own
+ * binary says why (`build/app-main.c`) and quits before Electron starts, with no window. What
+ * it said.
  */
 async function refused(app, args, extra = {}) {
   const run = started(app, args, newHome(), extra);
   try {
     await bounded(run.exited, `the app given ${JSON.stringify(args)} did not quit`);
     const said = run.said.text;
-    assert.ok(said.includes(refusedStart(true, args)),
+    assert.ok(said.includes(ARGUMENTS_REFUSED),
               `the app did not say why it does not start: ${said}`);
     assert.doesNotMatch(said, /the icon in the menu bar or tray is made/);
-    console.log(`given ${JSON.stringify(args)}, it quits: ${said.trim()}`);
+    console.log(`given ${JSON.stringify(args)} by open, it quits: ${said.trim()}`);
     return said;
   } finally {
     await ended(run);
@@ -330,99 +328,53 @@ function heard(run, pattern, what) {
 }
 
 /**
- * The app's binary started by a process of the user's, not launchd, as another program would
- * start it as its own child: plainly, or as a utility process of another Electron
- * (`--type=utility`), which would run a script that program hands it and never reach the app's
- * own code (`device-install-macos-signed.md` §8). Its signature carries the launch constraint
- * (`mac.mjs` `LAUNCH_PARENT`), read from the binary itself (`signatureSlots`). With System
- * Integrity Protection on, the kernel enforces it: either start is killed at its start
- * (SIGKILL), or never starts, saying nothing. Without it, macOS enforces no launch constraint
- * (hosted Macs run with SIP off), so the refusal is not seen here and the check says so: that
- * is the founder's first signed install's to see (the log's Owed). A binary that does run,
- * and fails this, is started on a new home and its processes are ended after.
+ * The app's binary started directly by a process of the user's, as another Electron would
+ * start it as its own child (`--type=utility`, by `--browser-subprocess-path`) to run that
+ * program's script under the app's signature: its own binary refuses the arguments before
+ * Electron reads one (`build/app-main.c`), says why, and exits 1. No process of the app may be
+ * running first, so on a Mac where TinyAssets is open the check fails rather than end it.
  */
-async function unlaunched(app) {
-  const binary = binaryOf(app);
-  const slots = signatureSlots(readFileSync(binary));
-  const parent = slots.get(LAUNCH_CONSTRAINT_PARENT);
-  assert.ok(parent !== undefined && parent.readUInt32BE(0) === LAUNCH_CONSTRAINT_MAGIC
-              && parent.includes("is-init-proc"),
-            `the binary's signature holds no parent constraint is-init-proc: its slots are ${
-              [...slots.keys()].join(", ")}`);
-  console.log("its signature constrains its parent to launchd (is-init-proc)");
-  const sip = spawnSync("csrutil", ["status"], { encoding: "utf8" });
-  assert.equal(sip.status, 0, `csrutil status failed: ${sip.stderr}`);
-  if (!sipHeld(sip.stdout)) {
-    console.log(`not seen refused: ${sip.stdout.trim()}, and macOS enforces no launch ` +
-                "constraint without System Integrity Protection");
-    return;
-  }
+async function childStartRefused(app) {
+  assert.deepEqual(inApp(app), [], "the app is running: quit it before this check");
+  const args = ["--type=utility", "--utility-sub-type=node.mojom.NodeService"];
   const home = newHome();
   try {
-    for (const args of [[], ["--type=utility", "--utility-sub-type=node.mojom.NodeService"]]) {
-      const child = spawn(binary, args, { env: { ...process.env, HOME: home },
-                                          stdio: ["ignore", "pipe", "pipe"] });
-      let said = "";
-      for (const stream of [child.stdout, child.stderr]) {
-        stream.on("data", (chunk) => {
-          said += String(chunk);
-        });
-      }
-      const end = await bounded(new Promise((done) => {
-        child.once("error", (error) => done({ error }));
-        child.once("close", (code, signal) => done({ code, signal }));
-      }), `the binary started by this check with ${JSON.stringify(args)} ran on`);
-      const what = `${end.signal ?? end.error?.code ?? `exit ${end.code}`} ${said}`.trim();
-      console.log(`the binary started by this check with ${JSON.stringify(args)}: ${what}`);
-      assert.ok(end.error !== undefined || end.signal === "SIGKILL",
-                `the binary ran, started by a process not launchd: ${what}`);
-      assert.equal(said, "", "the binary said something, so it ran");
-    }
+    const child = spawn(binaryOf(app), args, { env: { ...process.env, HOME: home },
+                                               stdio: ["ignore", "pipe", "pipe"] });
+    const said = { out: "", err: "" };
+    child.stdout.on("data", (chunk) => {
+      said.out += String(chunk);
+    });
+    child.stderr.on("data", (chunk) => {
+      said.err += String(chunk);
+    });
+    const end = await bounded(new Promise((done) => {
+      child.once("error", (error) => done({ error }));
+      child.once("close", (code, signal) => done({ code, signal }));
+    }), `the binary given ${JSON.stringify(args)} by this check did not exit`);
+    assert.deepEqual([end.error?.message, end.code ?? end.signal, said.out, said.err],
+                     [undefined, 1, "", `${ARGUMENTS_REFUSED}\n`],
+                     `the binary given ${JSON.stringify(args)} by this check was not refused`);
+    console.log(`given ${JSON.stringify(args)} by this check, it exits 1: ${said.err.trim()}`);
   } finally {
     await bounded(allGone(app), "the app's processes did not end");
     rmSync(home, { recursive: true, force: true });
   }
 }
 
-/** The code signature's slot of the launch constraint on a binary's parent (xnu `cs_blobs.h`). */
-const LAUNCH_CONSTRAINT_PARENT = 9;
-/** The magic of a launch constraint's blob (`CSMAGIC_EMBEDDED_LAUNCH_CONSTRAINT`). */
-const LAUNCH_CONSTRAINT_MAGIC = 0xfade8181;
-
 /**
- * The blobs of a thin 64-bit Mach-O's embedded code signature (`LC_CODE_SIGNATURE`'s super
- * blob), by their slot: each its bytes, from its magic.
- */
-function signatureSlots(macho) {
-  assert.equal(macho.readUInt32LE(0), 0xfeedfacf, "the binary is not a thin 64-bit Mach-O");
-  const commands = macho.readUInt32LE(16);
-  let at = 32;
-  for (let left = commands; left > 0; left -= 1) {
-    if (macho.readUInt32LE(at) === 0x1d) {
-      const signature = macho.subarray(macho.readUInt32LE(at + 8),
-                                       macho.readUInt32LE(at + 8) + macho.readUInt32LE(at + 12));
-      assert.equal(signature.readUInt32BE(0), 0xfade0cc0, "its signature is no super blob");
-      return new Map(Array.from({ length: signature.readUInt32BE(8) }, (_, index) => {
-        const slot = signature.readUInt32BE(12 + index * 8);
-        const offset = signature.readUInt32BE(16 + index * 8);
-        return [slot, signature.subarray(offset, offset + signature.readUInt32BE(offset + 4))];
-      }));
-    }
-    at += macho.readUInt32LE(at + 4);
-  }
-  assert.fail("the binary has no code signature");
-}
-
-/**
- * The app's binary runs only as launchd starts it (`unlaunched`), and the app takes no argument
- * of a caller's (`app/arguments.ts`): given a Chromium switch that would start its renderer
+ * The app names its oldest macOS (`mac.mjs` `MAC_MINIMUM`), and takes no argument of a
+ * caller's (`build/app-main.c`): started as one of Chromium's children (`--type=utility`),
+ * directly by this check or by `open`, or given a Chromium switch that would start its renderer
  * through a caller's program, it says why and quits with no window. Given none, it opens its
  * window on its own page (`app://page/index.html`, from `app.asar`), whose script, through the
  * preload, asks for its first view, the signed-out one, which the app says (`window.ts`); it
  * makes its icon in the menu bar from the staged image and says so; then it quits.
  */
 async function launch(app) {
-  await unlaunched(app);
+  assert.equal(infoPlist(app).LSMinimumSystemVersion, MAC_MINIMUM, "the app's oldest macOS");
+  await childStartRefused(app);
+  await refused(app, ["--type=utility", "--utility-sub-type=node.mojom.NodeService"]);
   await refused(app, ["--renderer-cmd-prefix=/usr/bin/env"]);
 
   const run = started(app, []);
@@ -509,9 +461,9 @@ async function runtime(app) {
 
 /**
  * The app's binary started as Node (`ELECTRON_RUN_AS_NODE=1`, a script by `-e`) runs no script
- * (the `RunAsNode` fuse off): it starts as the app, whose own code refuses the arguments
- * (`refused`), and the script's mark never shows. The script makes its mark only when it runs,
- * from two halves, so the refusal, which says the arguments it was given, never shows it.
+ * (`build/app-main.c` never starts Node, and the `RunAsNode` fuse is off): it refuses the
+ * arguments (`refused`), and the script's mark never shows. The script makes its mark only when
+ * it runs, from two halves, so nothing that says its arguments back could show it.
  */
 async function asNodeOff(app) {
   const halves = ["the app's binary", "ran this as Node"];
@@ -519,7 +471,7 @@ async function asNodeOff(app) {
   assert.ok(!script.includes(halves.join(" ")), "the script holds its own mark");
   const said = await refused(app, ["-e", script], { ELECTRON_RUN_AS_NODE: "1" });
   assert.ok(!said.includes(halves.join(" ")), "the app's binary ran a script as Node");
-  console.log("started as the app, which refused the script's arguments, no script run");
+  console.log("its binary refused the script's arguments, no script run");
 }
 
 /** The SHA-256 of an archive's header, as Electron's integrity check reads it from `Info.plist`. */

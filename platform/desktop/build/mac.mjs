@@ -1,16 +1,28 @@
 // The packaged Mac app's settings, as data (`docs/decisions/untangle-2026-11/
 // desktop-release.md`): its name and icon (its bundle id is `install/system.ts`
 // `APP_BUNDLE_ID`, which a Developer ID install's helper serves alone), Electron's fuses as
-// `package.mjs` flips them and the package check reads them back (`test/packaged.mjs`), the
-// launch constraint its binary is signed with, and each kind of signature `sign-app.mjs` and
-// `sign-install.mjs` make. It loads only the repository's own code, which loads only `node:`
-// modules, so the signing jobs, which install nothing, read it.
+// `package.mjs` flips them and the package check reads them back (`test/packaged.mjs`), its
+// oldest macOS and what its own binary says of arguments, and each kind of signature
+// `sign-app.mjs` and `sign-install.mjs` make. It loads only the repository's own code, which
+// loads only `node:` modules, so the signing jobs, which install nothing, read it.
 import { APP_NODE } from "../app/runner-bundle.ts";
 import { RUNTIME_ENTITLEMENTS } from "../install/system.ts";
 
 /** The app's name: its bundle's (`TinyAssets.app`), its menu's and its windows'. */
 export const PRODUCT = "TinyAssets";
 
+/**
+ * The oldest macOS the app and its service bundle run on, named in each's `Info.plist` and
+ * compiled into each's own code: `SMAppService`'s first, which the protected install's helper
+ * is registered by, and newer than the Electron the app carries needs (12).
+ */
+export const MAC_MINIMUM = "13.0";
+
+/**
+ * What the app's own binary (`app-main.c`) says, on stderr, when given any argument, which it
+ * refuses before Electron reads one.
+ */
+export const ARGUMENTS_REFUSED = `${PRODUCT} takes no command-line arguments, so it does not start`;
 
 /** The app's icon, by its path from the repository's root. */
 export const ICON = "assets/brand/tinyassets-app.icns";
@@ -46,19 +58,6 @@ export const FUSES = Object.freeze({
   // Electron's default: no reason to slow WebAssembly.
   WasmTrapHandlers: true,
 });
-
-/**
- * The launch constraint the app's own binary is signed with, on the process that starts it
- * (`codesign --launch-constraint-parent`), as facts that each hold: launchd alone
- * (`is-init-proc`), which starts it whenever Finder, the Dock or `open` open the app. The kernel
- * refuses its start by any other process (macOS 14 and later, SIP on), so no program of the user's
- * starts it as its own child: not as a utility process of another Electron that hands it a
- * script (`--type=utility`), which never reaches the app's own code (`app/arguments.ts`), and
- * which the protected install's helper would take as the app by its signature
- * (`docs/decisions/untangle-2026-11/device-install-macos-signed.md` §8). Chromium's children,
- * the app's own runner among them, are the helper apps' binaries, which carry no constraint.
- */
-export const LAUNCH_PARENT = Object.freeze(["is-init-proc"]);
 
 /**
  * The code in the app signed with entitlements of its own, whatever the kind, by its path in

@@ -96,39 +96,40 @@ never signing ad hoc. The research came first (Fact 14), read from `main` at `d7
   the Account Holder as the Application one is [A13]. A `.p12` may hold both identities, and
   each tool picks its own by name.
 
-### 6. Who may start the app's binary [L1][L2][L3][L4] (read 2026-12-26)
+### 5. Who may start the app's binary [E1][E2][E3][L1][L2][L3] (read 2026-12-26)
 
 - A packaged Electron binary given `--type=utility` starts as a utility process, not the app:
-  its `main.ts` never loads, so no check of the app's own (§8) sees the start. A process of the
-  user's could start it so as its own child (another Electron's `--browser-subprocess-path`)
-  and have it run a script of its own, while the helper, checking only the signature, takes it
-  as the app (review of #6182 at `b49077e41`). No fuse covers `--type`.
-- A launch constraint, in the binary's own signature, is a set of facts the kernel checks at
-  `execve` and `posix_spawn` of the binary: on itself, its parent and its responsible process.
-  "If any of the constraints aren't met, macOS doesn't run the program" [L1]; `open` says
-  "Launch failed", and AMFI logs a launch constraint violation [L3]. Third-party code may carry
-  them from macOS 14 [L1][L3]; macOS 13 ignores them, and so does a Mac with System Integrity
-  Protection off [L5], as the hosted Macs run (`device-root-install.md`), where the protected
-  install is `unprotected` anyway. So CI reads the constraint from the signature, and a Mac
-  with SIP on sees it refuse a start.
-- `is-init-proc` holds for a process whose parent is launchd [L1]. Every app start the user
-  makes (Finder, the Dock, `open`, a login item) is launchd's, by Launch Services; any start by
-  another process of the user's is refused. DTS suggests this parent constraint for
-  an app no other process should start [L2]. The facts are only ANDed and ORed: no `not`, so no
-  constraint names the arguments.
-- Chromium's own children (renderer, GPU, network, the app's runner) are the helper apps'
-  binaries, each its own bundle (`TinyAssets Helper (…).app`), which carry no constraint, and
-  the pinned Node is `Contents/Helpers/node`: the constraint is on `Contents/MacOS/TinyAssets`
-  alone, given at the bundle's signing, which is that binary's signature.
-- What it leaves: launchd may still start the binary with `--type=utility` (`open --args`, or
-  a launch agent of the user's). Such a child finds its parent's Mojo invitation by the Mach
-  bootstrap name `<bundle id>.MachPortRendezvousServer.<parent pid>`, here launchd's pid 1, so
-  only a process that registered that name in the user's launchd domain (a launch agent's
-  `MachServices`, which macOS announces as a background item) and spoke Chromium's rendezvous
-  and Mojo protocols could hand it a script. Chromium can check that server's signature
-  (`MachPortRendezvousValidatePeerRequirements`), off by default [L4]. That is owed, below.
+  its `main.ts` never loads, so a refusal in the app's own code never sees the start. Any
+  process of the user's could start it so, directly (as another Electron's child, by
+  `--browser-subprocess-path`) or by Launch Services (`open -n -a TinyAssets --args
+  --type=utility …`, launchd its parent), and have it run a script of the caller's, while the
+  helper, checking the signature alone, takes it as the app (reviews of #6182 at `b49077e41`
+  and `4066f81a6`). No fuse covers `--type`.
+- Electron's own main for the app's binary (`shell/app/electron_main_mac.cc` at v45.3.2, the
+  version pinned here [E1]) reopens closed standard streams, starts Node if the `RunAsNode`
+  fuse and `ELECTRON_RUN_AS_NODE` say so, and otherwise calls `ElectronMain(argc, argv)`,
+  which the framework exports with C linkage (`electron_library_main.h` [E1]); the binary is
+  linked against `Electron Framework` with `-rpath @executable_path/../Frameworks` (`BUILD.gn`
+  `electron_app` [E1]). `ElectronMain` picks the process by `--type=`
+  (`electron_library_main.mm` [E1]). So a main of the app's own that refuses any argument and
+  otherwise calls `ElectronMain` decides before Electron reads one. Electron's fuses are in
+  the framework's binary, not the main's (`@electron/fuses` 2.1.3 `pathToFuseFile` [E2]), so
+  they stay as flipped.
+- Chromium starts its children from the helper apps' binaries (`TinyAssets Helper (…).app`),
+  each a bundle of its own, never the app's main; nothing of the app's starts the main with an
+  argument (no relaunch, login item, protocol or file handler; a second launch only shows the
+  first, `lifecycle.ts`). Launch Services passes no argument to a plain open: the `-psn_…` it
+  once added stopped with OS X 10.9 [E3], older than any macOS the app supports, and the
+  package check opens the app by `open`, with none, on the hosted Macs.
+- A launch constraint, `is-init-proc` on the binary's parent in its own signature [L1][L2],
+  was built first (`13409547c`, `4066f81a6`) and is dropped: a constraint cannot name
+  arguments, so launchd's own start with `--type=utility` passed it, and macOS enforces one
+  only from 14 and with System Integrity Protection on [L1][L3], so the hosted Macs, SIP off,
+  never saw it refuse. The app's own main refuses every argued start, from any parent, on every
+  macOS the app supports, and a hosted Mac sees it, so it stands alone, and the app's and the
+  service's oldest macOS stay 13 (`SMAppService`'s first).
 
-### 7. The trust root stays the attested manifest
+### 6. The trust root stays the attested manifest
 
 §13 chose the attested release manifest on both systems. A signed `.pkg` adds Gatekeeper's
 check of the download at its open, and nothing it installs is outside the manifest: its
@@ -200,33 +201,26 @@ by its Developer ID signature against the Team ID the attested manifest names.
    closed unchecked. A check still running at `PEER_CHECK_MS` (3 s; a token read and a
    signature check take milliseconds) is killed and its connection closed (review of #6182).
    On `ad-hoc`, the socket alone, as before (§14).
-   The check proves the client's code, not who drives it. So the app's own binary runs only
-   as launchd starts it: its signature carries the launch constraint `is-init-proc` on its
-   parent (`build/mac.mjs` `LAUNCH_PARENT`, `sign-app.mjs`; research §6), which the kernel
-   checks at the binary's start, before any of its code or arguments, so no process of the
-   user's starts it as its own child, as a utility process of another Electron
-   (`--type=utility`) whose script never reaches the app's code among them. macOS enforces it
-   from 14, so the service bundle is built for 14 and later (`build/service.mjs`
-   `SERVICE_MACOS`): the helper never takes a client on a macOS that would not. The package
-   check opens the app by `open` for every check, and `launch` reads the constraint from the
-   binary's signature (slot 9, `is-init-proc`). With SIP on it starts the binary from its own
-   process, plain and with `--type=utility`, and needs both killed at their start; the hosted
-   Macs run with SIP off, which enforces no launch constraint, so there it says it did not see
-   the refusal, which the founder's first signed install sees (Owed) (review of #6182 at
-   `b49077e41`). And a packaged app, started as the app, takes no command-line argument of a
-   caller's: given any, it says why and exits 1 before any window (`app/arguments.ts`,
-   `main.ts`). It needs none: its one read of a switch, `lifecycle.ts`'s `--ozone-platform`,
-   matters only to a run from this tree with no display. Chromium and Electron read many
-   switches that hand it to a caller's program (`--remote-debugging-port`,
-   `--renderer-cmd-prefix`, `--js-flags` …), none of which a fuse covers, so it refuses them
-   all rather than a list. Node's inspector switches and signal and its start as Node are the
-   fuses' (`EnableNodeCliInspectArguments` and `RunAsNode` off, `build/mac.mjs`). The package
-   check's `launch` and `as-node-off` see the refusal, so `launch` no longer reads the
-   packaged window's page over CDP; it reads the page's first view, which the app says
-   (`window.ts`) (`desktop-release.md`, corrected) (reviews of #6182 at `4b1686684` and
-   `1dc6f0047`). What else a process of the user's could use, its environment (`NODE_OPTIONS`
-   is a fuse's) or the system's own automation, which macOS asks the user to allow, is not a
-   command-line switch and is not refused here.
+   The check proves the client's code, not who drives it. So the app's own binary takes no
+   command-line argument: it is a main of the app's own (`build/app-main.c`, compiled by
+   `app-main.mjs` as `service.mjs` compiles the tool, placed by `package.mjs`), which, given
+   any argument, says why and exits 1 before Electron reads one, and otherwise hands off to
+   Electron's framework as Electron's own main does (research §5). That refuses a caller's
+   switch (`--remote-debugging-port`, `--renderer-cmd-prefix`, `--js-flags` …, none of which a
+   fuse covers) and a start as one of Chromium's children (`--type=utility`), whose script
+   would never reach the app's code, from any parent, launchd's by `open --args` among them:
+   all of them, not a list. The app needs none: its one read of a switch, `lifecycle.ts`'s
+   `--ozone-platform`, matters only to a run from this tree with no display, which takes
+   arguments, as its tests drive it so. Node's inspector switches and signal and its start as
+   Node are the fuses' (`EnableNodeCliInspectArguments` and `RunAsNode` off, `build/mac.mjs`),
+   and the main never starts Node. The package check's `launch` sees the binary refuse
+   `--type=utility` started by the check itself and by `open`, and `--renderer-cmd-prefix`;
+   `as-node-off` sees `-e` refused; so `launch` no longer reads the packaged window's page over
+   CDP; it reads the page's first view, which the app says (`window.ts`) (`desktop-release.md`,
+   corrected) (reviews of #6182 at `4b1686684`, `1dc6f0047`, `b49077e41` and `4066f81a6`).
+   What else a process of the user's could use, its environment (`NODE_OPTIONS` is a fuse's)
+   or the system's own automation, which macOS asks the user to allow, is not a command-line
+   argument and is not refused here.
 9. **The `.pkg`**, `TinyAssets-Install.pkg`, made by `build/sign-install.mjs` in a Mac job of
    its own (`sign-install`, `app-store`) after `build`: no payload; its `postinstall` runs the
    release's own `tinyassets-install` for the console user (`--uid`, `/dev/console`'s owner),
@@ -267,15 +261,13 @@ by its Developer ID signature against the Team ID the attested manifest names.
   app), `sign-app.mjs` (both bundles, the runtime copied out, `signing-<system>.json`),
   `sign-install.mjs`, `mac.mjs` (`installer`, `installAssessed`), `runner.mjs`.
 - `platform/desktop/helper/peer.ts`, `helper.ts` (`client`), `main.ts`.
-- `platform/desktop/build/mac.mjs` `LAUNCH_PARENT` and `sign-app.mjs`: the app's binary
-  signed to start with launchd alone as its parent (`guards/sign-app.test.ts`); `service.mjs`
-  builds the service bundle for macOS 14 and later.
-- `platform/desktop/app/arguments.ts` and `main.ts`: a packaged app takes no argument;
-  `window.ts` says the page's first view; `desktop/guards/security.test.ts` holds the rule and
-  the two fuses, and `test/packaged.mjs` `launch` (the package check's step 4, and the
-  release's check) and `as-node-off` (step 7) see the refusal on a Mac, the app opened by
-  `open`; `launch` also reads the binary's launch constraint, and with SIP on sees its start
-  by any process but launchd refused.
+- `platform/desktop/build/app-main.c`, `app-main.mjs` and `package.mjs`: the app's own binary,
+  refusing any argument, in place of Electron's, and the app's `LSMinimumSystemVersion` set to
+  `mac.mjs` `MAC_MINIMUM` (13.0), as the service bundle's is; `guards/app-main.test.ts` runs
+  the main against a stand-in `ElectronMain`. `window.ts` says the page's first view;
+  `guards/security.test.ts` holds the two fuses; `test/packaged.mjs` `launch` (the package
+  check's step 4, and the release's check) and `as-node-off` (step 7) see the refusals on a
+  Mac, the app opened by `open`.
 - `platform/desktop/app/service.ts`, `install.ts`, and the window's words (`page/window.js`):
   the hint names the `.pkg` and Login Items, and two stale claims that the install came from
   the app's own files until it installs from signed releases are gone (Fact 17).
@@ -319,14 +311,20 @@ signal the tool ended by (F10); `launch` sees the page's script run by its first
 bound test drops a line that could not fail.
 
 Review of #6182 at `b49077e41` (blocked): a start of the binary as a utility process never
-reaches the app's refusal of arguments, so the binary is signed to start with launchd alone as
-its parent, and the service is built for the macOS that enforces it (§8, research §6; F11);
-the package check opens the app by `open`, reads the constraint from the signature, and sees
-any other start refused where SIP is on (not on the hosted Macs: a first run there hung,
-the binary started by the check's own process, since SIP off enforces no constraint). `arguments.ts`
-says the packaged app needs no argument and names its one read, `--ozone-platform`.
-`as-node-off`'s mark is now made by its script at run time, so the refusal, which says the
-arguments, no longer reads as the script run (CI's first run on `b49077e41`).
+reached the app's refusal of arguments, then in `main.ts`; `13409547c` and `4066f81a6` signed
+the binary with a launch constraint, which the next review found leaves launchd's own start and
+needs macOS 14 with SIP on, and which the main below replaces. The packaged app needs no
+argument, and its one switch read, `--ozone-platform`, is named (§8). `as-node-off`'s mark is
+made by its script at run time, so a refusal saying the arguments back could not read as the
+script run (CI's first run on `b49077e41`).
+
+Review of #6182 at `4066f81a6` (blocked): the app's binary is a main of the app's own that
+refuses any argument before Electron reads one (§8, research §5; F11), so `--type=utility` is
+refused from any parent, `open --args` included, on every macOS the app supports, and the
+hosted Macs see it. The launch constraint is dropped (research §5), and with it the macOS 14
+floor, which nothing enforced; the app's and the service's oldest macOS is `MAC_MINIMUM`, 13.0,
+named in both `Info.plist`s. The JavaScript refusal (`arguments.ts`) is gone, the main being
+the one refusal; `launch` refuses to run while the app is open. Nothing of it is owed.
 
 Found in building: Node stops reading a socket it hands a child as a `stdio` stream, and
 attaching a listener does not start it again, so the helper resumes the socket once the check
@@ -398,10 +396,10 @@ against `system.test.ts`; M is `sign-app.mjs` or `sign-install.mjs` against
 | F5b the check job opening the old zip name | `release-signing.test.ts` "packages, signs Developer ID and checks the app" |
 | F6 no bound on a user's checks, read by record | `helper.test.ts` "runs a few checks of a user's at once" (18 unchecked closes expected, 0 seen) |
 | F7 no deadline on a check, read by record | the same (the class's timeout) |
-| F8 only `--remote-debugging…` refused, as at `1dc6f0047` | `security.test.ts` "is refused with … any argument …", for `--renderer-cmd-prefix`, `-e`, `--` and a plain argument |
-| F9 a run from this tree refused too | `security.test.ts` "is refused with …", each case |
+| F8 only `--remote-debugging…` refused, as at `1dc6f0047` | `security.test.ts` "is refused with … any argument …", for `--renderer-cmd-prefix`, `-e`, `--` and a plain argument (run at `b49077e41`; that test is now `app-main.test.ts`, F11) |
+| F9 a run from this tree refused too | `security.test.ts` "is refused with …", each case (run at `b49077e41`; `arguments.ts` is gone, the app's main refusing) |
 | F10 any signal said as the deadline | `helper.test.ts` "refuses a client whose check crashes, saying the signal it ended by" |
-| F11 the app's binary signed with no launch constraint | `sign-app.test.ts` "signs the app's own binary, as ad-hoc / developer-id, to start with launchd alone as its parent" |
+| F11 the app's binary passing arguments on to Electron (`argc < 1`) | `app-main.test.ts` "refuses … any argument, before Electron reads it", 7 of its 8 cases |
 
 ## Owed
 
@@ -415,16 +413,7 @@ against `system.test.ts`; M is `sign-app.mjs` or `sign-install.mjs` against
   password, "Background Items Added" and the approval in Login Items (or the app's Install
   button doing it), `sudo launchctl print system/io.tinyassets.helper` showing the bundle's
   program, the window's install `proven` with SIP on, and the app served while a copy of the
-  app re-signed ad hoc is refused by the helper; and, SIP on, `packaged.mjs launch` on the
-  installed app, seeing its binary's start from a Terminal process refused (research §6).
-- [ ] A launchd start of the app's binary as a utility process (`open --args --type=utility`,
-  or a launch agent of the user's) passes its launch constraint (research §6). Its script
-  arrives only from a process that registered the Mojo rendezvous name for launchd's pid in
-  the user's launchd domain, which this pull request cannot rule out on a hosted Mac without
-  writing that server. Close it by Chromium's own check of the rendezvous server's signature
-  (`MachPortRendezvousValidatePeerRequirements` enforced, by Electron's switch or its
-  default) or by the helper taking only the app's browser process, then add the start to
-  `launch`'s refused ones: `untangle/device-install-client-process`.
+  app re-signed ad hoc is refused by the helper.
 - [ ] The helper installing and updating the app (`release.json` gains `app`), the app under
   the root (§3), `untangle/device-install-app`.
 
@@ -455,16 +444,18 @@ against `system.test.ts`; M is `sign-app.mjs` or `sign-install.mjs` against
 - [G1] spctl(8): https://keith.github.io/xcode-man-pages/spctl.8.html
 - [N1] Node.js 22, `child_process` `options.stdio`:
   https://nodejs.org/docs/latest-v22.x/api/child_process.html#optionsstdio
-- [L1] Apple, "Defining launch environment and library constraints" (read 2026-12-26):
+- [E1] Electron v45.3.2: `shell/app/electron_main_mac.cc`, `shell/app/electron_library_main.h`,
+  `shell/app/electron_library_main.mm` and `BUILD.gn`, under
+  https://github.com/electron/electron/tree/v45.3.2
+- [E2] `@electron/fuses` 2.1.3, `src/index.ts` `pathToFuseFile`:
+  https://github.com/electron/fuses/blob/v2.1.3/src/index.ts
+- [E3] emacs-devel, October 2013, "-psn_* is no longer passed … under OSX 10.9":
+  https://mail.gnu.org/archive/html/emacs-devel/2013-10/msg00498.html
+- [L1] Apple, "Defining launch environment and library constraints":
   https://developer.apple.com/documentation/security/defining-launch-environment-and-library-constraints
-- [L2] Apple Developer Forums 759443, launch constraints for a third-party app (DTS):
-  https://developer.apple.com/forums/thread/759443
-- [L3] Csaba Fitzl, "Launch constraints deep dive":
+- [L2] Csaba Fitzl, "Launch constraints deep dive":
   https://theevilbit.github.io/posts/launch_constraints_deep_dive
-- [L4] Chromium, `base/apple/mach_port_rendezvous_mac.h` (the server's requirement, and
-  `MachPortRendezvousValidatePeerRequirements` off by default):
-  https://chromium.googlesource.com/chromium/src.git/+/main/base/apple/mach_port_rendezvous_mac.cc
-- [L5] Apple Developer Forums 782026, "Launch Constraint, SIP and legacy launchd plist" (a
+- [L3] Apple Developer Forums 782026, "Launch Constraint, SIP and legacy launchd plist" (a
   developer reports constraints unenforced with SIP off, as the hosted Macs showed):
   https://developer.apple.com/forums/thread/782026
 - [C1] Community reports of `register` from a package's `postinstall` (not Apple's): Apple

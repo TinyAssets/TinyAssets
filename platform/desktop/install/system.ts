@@ -278,11 +278,10 @@ function plist(lines: readonly string[]): string {
 }
 
 /**
- * A property list holding each of `keys` true: an entitlements file granting each (the runtime
- * is signed with `RUNTIME_ENTITLEMENTS`, and the desktop app's code with its signature's,
- * `build/mac.mjs`), or a launch constraint whose facts each hold (`mac.mjs` `LAUNCH_PARENT`).
+ * An entitlements file granting each of `keys`: the runtime is signed with
+ * `RUNTIME_ENTITLEMENTS`, and the desktop app's code with its signature's (`build/mac.mjs`).
  */
-export function truePlist(keys: readonly string[]): string {
+export function entitlementsPlist(keys: readonly string[]): string {
   return plist(keys.flatMap((key) => [`\t<key>${key}</key>`, "\t<true/>"]));
 }
 
