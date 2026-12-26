@@ -76,8 +76,10 @@ function stopped(title: string, error: unknown): void {
   app.exit(1);
 }
 
-// A second launch shows the first (`lifecycle.ts`), so two never hold the same sign-in.
+// A packaged app given any argument never reaches here: its own binary refuses it
+// (`build/app-main.c`).
 if (!app.requestSingleInstanceLock()) {
+  // A second launch shows the first (`lifecycle.ts`), so two never hold the same sign-in.
   app.quit();
 } else {
   // Reached while unpaired, and once a quit has begun: a paired window otherwise hides at its

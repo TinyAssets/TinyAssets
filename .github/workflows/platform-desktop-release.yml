@@ -23,34 +23,47 @@ name: Platform desktop release (manual, founder-approved)
 #                 pinned tools installed with no install scripts (`--ignore-scripts`), from
 #                 SHA-pinned actions, the checkout keeping no token (`persist-credentials:
 #                 false`), as desktop-chat-release.yml; then the app staged, packaged and its
-#                 fuses set (`desktop/build/package.mjs`), unsigned, uploaded as this run's
-#                 artifact.
+#                 fuses set, with the protected install's service bundle beside it
+#                 (`desktop/build/package.mjs`), unsigned, uploaded as this run's artifact.
 #   sign-app    - for each system, on its Mac, in the main-only `app-store` environment, the
 #                 one of Apple's signing, whose every use waits for its review: it installs
 #                 nothing, and its signer (`desktop/build/sign-app.mjs`) loads only `node:`
 #                 modules and the repository's own code, so once the Developer ID certificate
-#                 is in its keychain no dependency's code runs beside it. It signs the app as
-#                 `SIGNATURE` says, with the secrets that kind names (`mac.mjs` `SIGNING`, the
-#                 only secrets it is given), has Apple notarize it, staples the ticket, reads
-#                 Gatekeeper's assessment, and zips it under the name the release gives it. A
+#                 is in its keychain no dependency's code runs beside it. It signs the app and
+#                 the service bundle as `SIGNATURE` says, with the secrets that kind names
+#                 (`mac.mjs` `SIGNING`, the only secrets it is given), has Apple notarize each,
+#                 staples the tickets, reads Gatekeeper's assessments, and writes what the
+#                 release takes: the app zipped under the name the release gives it, the app's
+#                 own signed Node as the install's runtime, the service bundle zipped, and the
+#                 kind with the Team ID the signature names (device-install-macos-signed.md). A
 #                 missing secret fails it before any tool runs, naming each (Fact 8).
 #   check-app   - for each system, on its Mac, no token beyond reading, no environment: the
 #                 pinned tools installed with no scripts, then the signed app checked as the
 #                 package check checks it (`desktop/test/packaged.mjs`): its signature seals its
-#                 runner, a rewrite refused; it opens its page; its Node is the pinned one.
+#                 runner, a rewrite refused; it opens its page; its Node is the pinned one;
+#                 the service bundle is the app's team's, and its check of a client's signature
+#                 takes only what its requirement says.
 #   build       - no token beyond reading, no environment: the pinned tools installed with no
 #                 scripts, then the release's files (bundles by esbuild, manifest,
-#                 installer, `build-release.mjs`), the signed apps beside them, uploaded as this
-#                 run's artifact. What the jobs before attest build is what the release holds:
-#                 the attestation covers the files they built, so their output is trusted for
-#                 that release's content.
+#                 installer, `build-release.mjs`) from each Mac's signed code (`--signed`): its
+#                 runtime and service bundle named in the manifest with their kind and Team ID,
+#                 the signed apps beside them, uploaded as this run's artifact. The builder
+#                 builds no release from code not signed Developer ID. What the jobs before
+#                 attest build is what the release holds: the attestation covers the files they
+#                 built, so their output is trusted for that release's content.
+#   sign-install - on a Mac, in `app-store` as `sign-app`, installing nothing: the Mac's
+#                 installer package (`desktop/build/sign-install.mjs`), the release's own
+#                 installer as its `postinstall`, signed by the certificate's Developer ID
+#                 Installer identity, notarized, stapled and assessed; a certificate holding no
+#                 Installer identity fails it, naming the secret.
 #   attest      - `needs: build`, in the main-only `production` environment (a second refusal
 #                 of any ref but `main`), the only job with `id-token: write` and
 #                 `attestations: write`. It checks out keeping no token and installs nothing:
 #                 the checker (`check-release.mjs`) loads only `node:` modules and the
 #                 repository's own `release.ts`, TypeScript Node 22 runs as it is. It checks each
-#                 built file against release.json's size and SHA-256, the manifest's version and
-#                 each system's app, writes SHA256SUMS, and attests every file (`actions/attest`,
+#                 built file against release.json's size and SHA-256, the manifest's version,
+#                 each system's app, each Mac's code as one kind, and the installer package,
+#                 writes SHA256SUMS, and attests every file (`actions/attest`,
 #                 SHA-pinned, GitHub's own), the attestation saved beside them as
 #                 `release.json.sigstore.json`.
 #   verify      - `needs: attest`, no token beyond reading: the pinned tools installed with no
@@ -60,13 +73,14 @@ name: Platform desktop release (manual, founder-approved)
 #   publish     - `needs: verify`, the only job that may write a release: it installs and builds
 #                 nothing, checks the version is still one above the last `desktop-v` release,
 #                 and publishes the files as `desktop-v<version>`, the notes giving the app's
-#                 install line and listing every file's SHA-256, the fresh-download installer's
-#                 first.
+#                 install line, the protected install's (the package on a Mac) and every file's
+#                 SHA-256, the fresh-download installer's first.
 #
 # The root trials run the same builder, checker and verifier on every pull request, attested by
 # a stand-in Sigstore, and upload nothing (platform/desktop/test/root-trials.ts); the package
-# check packages the app as this file does, signs it ad hoc, as a pull request holds no secret,
-# and checks it as `check-app` does and more (platform-desktop-package.yml).
+# check packages the app as this file does, signs it and the installer package ad hoc, as a pull
+# request holds no secret, and checks them as `check-app` does and more
+# (platform-desktop-package.yml).
 
 on:
   workflow_dispatch:
@@ -185,7 +199,7 @@ jobs:
           path: ${{ runner.temp }}/unsigned
 
       # Exactly the secrets the kind names (`mac.mjs` `SIGNING`); the guard holds them so.
-      - name: Sign the app, have it notarized, and zip it
+      - name: Sign the app and the service bundle, have them notarized, and zip them
         working-directory: platform
         env:
           SYSTEM: ${{ matrix.system }}
@@ -241,19 +255,27 @@ jobs:
           name: desktop-app-${{ matrix.system }}
           path: ${{ runner.temp }}/signed
 
-      - name: Open the signed app as the release ships it
+      - name: Open the signed app and service bundle as the release ships them
         env:
           SYSTEM: ${{ matrix.system }}
-        run: ditto -x -k "$RUNNER_TEMP/signed/TinyAssets-$SYSTEM.zip" "$RUNNER_TEMP/app"
+        run: |
+          set -euo pipefail
+          ditto -x -k "$RUNNER_TEMP/signed/TinyAssets-$SYSTEM.zip" "$RUNNER_TEMP/app"
+          ditto -x -k "$RUNNER_TEMP/signed/TinyAssets-Service-$SYSTEM.zip" "$RUNNER_TEMP/app"
 
       - name: Its signature seals its runner, and refuses it rewritten
         run: node desktop/test/packaged.mjs sealed --kind "$SIGNATURE" --packaged "$RUNNER_TEMP/app"
 
-      - name: It opens its own page, signed out, with no error
+      - name: It opens its page and tray, and refuses any argument, --type= among them
         run: node desktop/test/packaged.mjs launch --packaged "$RUNNER_TEMP/app"
 
       - name: It carries the pinned Node, hardened, with the runtime's entitlements alone
         run: node desktop/test/packaged.mjs runtime --packaged "$RUNNER_TEMP/app"
+
+      - name: The service bundle is its team's, and checks a client's signature
+        run: >-
+          node desktop/test/packaged.mjs service --kind "$SIGNATURE"
+          --packaged "$RUNNER_TEMP/app"
 
   build:
     needs: [version, check-app]
@@ -276,18 +298,20 @@ jobs:
         working-directory: platform
         run: npm ci --ignore-scripts --no-audit --no-fund
 
-      - name: Build the release
-        working-directory: platform
-        env:
-          VERSION: ${{ needs.version.outputs.version }}
-        run: node desktop/install/build-release.mjs --version "$VERSION" --out "$RUNNER_TEMP/release"
-
-      # Each system's signed app, beside the release's own files.
+      # Each Mac's signed code: its app, runtime, service bundle and signing record.
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           pattern: desktop-app-darwin-*
           merge-multiple: true
-          path: ${{ runner.temp }}/release
+          path: ${{ runner.temp }}/signed
+
+      - name: Build the release
+        working-directory: platform
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+        run: >-
+          node desktop/install/build-release.mjs --version "$VERSION"
+          --signed "$RUNNER_TEMP/signed" --out "$RUNNER_TEMP/release"
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
@@ -296,8 +320,53 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
-  attest:
+  sign-install:
     needs: [version, build]
+    environment: app-store
+    if: github.ref == 'refs/heads/main'
+    runs-on: macos-15
+    # A watchdog: Apple's notary answers 98% of submissions within 15 minutes, not all.
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+
+      # Node alone: the signer installs and loads no dependency.
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version: '22'
+
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: desktop-release
+          path: ${{ runner.temp }}/release
+
+      # Exactly the secrets the kind names (`mac.mjs` `SIGNING`), as the app's signing step.
+      - name: Build the installer package, sign it, and have it notarized
+        working-directory: platform
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+          APPLE_DEVELOPER_ID_CERT_P12_B64: ${{ secrets.APPLE_DEVELOPER_ID_CERT_P12_B64 }}
+          APPLE_DEVELOPER_ID_CERT_PASSWORD: ${{ secrets.APPLE_DEVELOPER_ID_CERT_PASSWORD }}
+          APP_STORE_CONNECT_API_KEY_B64: ${{ secrets.APP_STORE_CONNECT_API_KEY_B64 }}
+          APP_STORE_CONNECT_API_KEY_ID: ${{ secrets.APP_STORE_CONNECT_API_KEY_ID }}
+          APP_STORE_CONNECT_API_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_API_ISSUER_ID }}
+        run: >-
+          node desktop/build/sign-install.mjs --kind "$SIGNATURE" --version "$VERSION"
+          --release "$RUNNER_TEMP/release" --out "$RUNNER_TEMP/pkg"
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: desktop-install-pkg
+          path: ${{ runner.temp }}/pkg
+          if-no-files-found: error
+          retention-days: 1
+
+  attest:
+    needs: [version, build, sign-install]
     environment: production
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
@@ -319,6 +388,12 @@ jobs:
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: desktop-release
+          path: ${{ runner.temp }}/release
+
+      # The Mac's installer package, beside the release it installs.
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: desktop-install-pkg
           path: ${{ runner.temp }}/release
 
       - name: Check the release
@@ -433,8 +508,10 @@ jobs:
             echo "To check the app's download first, before \`rm\`:"
             echo "\`gh attestation verify \"TinyAssets-darwin-\$a.zip\" -R $GITHUB_REPOSITORY\`."
             echo
-            echo "The protected install: download \`tinyassets-install\` and run it with"
-            echo "\`sudo sh tinyassets-install\`. To check the download first:"
+            echo "The protected install: on a Mac, download \`TinyAssets-Install.pkg\` and open"
+            echo "it, then allow TinyAssets in System Settings > General > Login Items. On Linux,"
+            echo "download \`tinyassets-install\` and run it with \`sudo sh tinyassets-install\`."
+            echo "To check a download first:"
             echo "\`gh attestation verify tinyassets-install -R $GITHUB_REPOSITORY\`."
             echo
             echo "Each file's SHA-256 is below, the installer's first. That catches a download"

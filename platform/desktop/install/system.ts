@@ -6,12 +6,15 @@
  *
  * - **Linux** (slice 1): `/opt/tinyassets`, the helper a systemd system service, and Yama's
  *   ptrace scope the protection a start needs.
- * - **macOS** (slice 2's dev path, before any Apple signing): `/Library/Application Support/
- *   TinyAssets`, the helper a legacy launch daemon (`/Library/LaunchDaemons`, loaded by
- *   `launchctl bootstrap system`), since `SMAppService` needs a signed app with a Team ID; the
- *   release's Node re-signed ad hoc with the hardened runtime and without `get-task-allow`, so
- *   no process of the user's may attach to the runner while SIP holds; and no ACL may grant a
- *   write the mode bits don't show.
+ * - **macOS**: `/Library/Application Support/TinyAssets`, and no ACL may grant a write the
+ *   mode bits don't show; the runtime signed with the hardened runtime and without
+ *   `get-task-allow`, so no process of the user's may attach to the runner while SIP holds.
+ *   Its two paths (`signed`, `docs/decisions/untangle-2026-11/device-install-macos-signed.md`):
+ *   - signed Developer ID (a release's): the runtime and the service bundle (`SERVICE`) as the
+ *     release signed them, each checked against its Team ID; the helper an `SMAppService`
+ *     daemon, its plist in that bundle, registered by the user and approved in Login Items;
+ *   - ad hoc (a dev build's, slice 2's dev path): the release's Node re-signed ad hoc here, the
+ *     helper a legacy launch daemon (`/Library/LaunchDaemons`, `launchctl bootstrap system`).
  */
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
@@ -21,6 +24,16 @@ import { HELPER_STATES } from "../../contract/src/device.ts";
 import type { Terminal } from "../../sandbox/runner/core/login.ts";
 
 import { networkEnv, SYSTEM_PATH } from "./env.ts";
+
+/**
+ * Each kind of signature a release's Mac code may carry (`build/mac.mjs` `SIGNING`): Developer
+ * ID's, which a release's installer alone accepts, and ad hoc, which only a dev build's does.
+ */
+export const SIGNING_KINDS = Object.freeze(["developer-id", "ad-hoc"] as const);
+export type SigningKind = (typeof SIGNING_KINDS)[number];
+
+/** An Apple Team ID: ten capital letters and digits. */
+export const TEAM_ID = /^[A-Z0-9]{10}$/;
 
 /** A user the helper serves and the install checks its engines as: uid, gid, home and name. */
 export interface Account {
@@ -102,6 +115,33 @@ export interface InstallSystem {
    * store, as under the helper's daemon.
    */
   readonly homeKeychain: { readonly path: string; readonly entry: KeychainEntry } | null;
+  /**
+   * The system's signed install (macOS's), or null where its code is not signed: how a
+   * signature is checked, the service bundle unpacked, and the service registered by its user
+   * and restarted.
+   */
+  readonly signed: SignedInstall | null;
+}
+
+/** How a system checks and starts an install whose code is signed (macOS's `codesign`). */
+export interface SignedInstall {
+  /**
+   * The command that succeeds only when `path`'s signature holds strictly (a bundle's nested
+   * code too, `deep`) and, where `requirement` is given, satisfies it.
+   */
+  readonly verify: (path: string, requirement: string | null, deep: boolean) =>
+    readonly string[];
+  /** The command unpacking the zip at `zip` into the folder `into`, links and modes kept. */
+  readonly unzip: (zip: string, into: string) => readonly string[];
+  /**
+   * The command, run as root, that runs `argv` as `uid` in that user's own session, where an
+   * `SMAppService` is registered from.
+   */
+  readonly asUser: (uid: number, argv: readonly string[]) => readonly string[];
+  /** The command restarting the service once it is registered and approved. */
+  readonly restart: readonly string[];
+  /** The command that succeeds only while a job of the service's label is loaded. */
+  readonly loaded: readonly string[];
 }
 
 /**
@@ -116,6 +156,104 @@ export interface KeychainEntry {
 
 /** The helper's launch daemon's label (macOS). */
 export const DAEMON_LABEL = "io.tinyassets.helper";
+
+/**
+ * The desktop app's bundle id: its own, not the iOS app's (`io.tinyassets.app`). The packaged
+ * app is made with it (`build/package.mjs`); the keychain grants the app's items to it, with the
+ * Team ID, once the app is Developer ID-signed; and a Developer ID install's helper serves only
+ * that app, by its signature (`clientRequirement`).
+ */
+export const APP_BUNDLE_ID = "io.tinyassets.desktop";
+
+/**
+ * The service bundle of macOS's signed path (`device-install-macos-signed.md`), a GUI-less app
+ * in the install's root, as Apple's own package sample installs one: its name, its id, and its
+ * one tool (`build/service.m`), which registers the helper's daemon (`SMAppService`, its plist
+ * in this bundle, `serviceDaemon`), says its state, opens Login Items for its approval, checks
+ * a client's signature, and runs as that daemon. Its name is not `<product> Helper`, which
+ * names Electron's own helper apps in the app's `Contents/Frameworks`.
+ */
+export const SERVICE = Object.freeze({
+  bundle: "TinyAssets Service.app",
+  id: "io.tinyassets.helper",
+  tool: "tinyassets-service",
+});
+
+/** The service tool's path in the bundle. */
+export const SERVICE_TOOL = `Contents/MacOS/${SERVICE.tool}`;
+
+/** The service tool in the install at `root`. */
+export function serviceTool(root: string): string {
+  return `${root}/${SERVICE.bundle}/${SERVICE_TOOL}`;
+}
+
+/**
+ * The code-signing requirement of Developer ID code of `team` (TN3127): Apple's anchor, the
+ * Developer ID intermediate's and leaf's markers, which mean something only under that anchor,
+ * and the leaf's Team ID; and, where given, the code's identifier.
+ */
+export function teamRequirement(team: string, identifier: string | null = null): string {
+  if (!TEAM_ID.test(team)) {
+    throw new Error(`${JSON.stringify(team)} is not a Team ID`);
+  }
+  return ["anchor apple generic", ...identifier === null ? [] : [`identifier "${identifier}"`],
+          "certificate 1[field.1.2.840.113635.100.6.2.6]",
+          "certificate leaf[field.1.2.840.113635.100.6.1.13]",
+          `certificate leaf[subject.OU] = "${team}"`].join(" and ");
+}
+
+/** The client a Developer ID install's helper serves: the desktop app, signed by `team`. */
+export function clientRequirement(team: string): string {
+  return teamRequirement(team, APP_BUNDLE_ID);
+}
+
+/**
+ * How an install is signed, as its manifest records it (`proof.ts` `Manifest`): its kind, and
+ * the Team ID of Developer ID's.
+ */
+export interface InstallSigning {
+  readonly kind: SigningKind;
+  readonly team: string | null;
+}
+
+/**
+ * Each signed piece of an install of `signing`, by its path in the root, with the requirement
+ * it must satisfy: on Developer ID, the runtime the team's and the service bundle the team's
+ * with its id; ad hoc, none (an ad-hoc signature names no stable identity), its signature still
+ * held strictly. An ad-hoc install with no service bundle (the dev path) has its runtime alone.
+ */
+export function signedPieces(signing: InstallSigning, runtime: string, bundled: boolean):
+    { readonly path: string; readonly requirement: string | null; readonly deep: boolean }[] {
+  const team = signing.kind === "developer-id" ? signing.team : null;
+  if (signing.kind === "developer-id" && (team === null || !bundled)) {
+    throw new Error("a Developer ID install names its Team ID and holds its service bundle");
+  }
+  return [
+    { path: runtime, requirement: team === null ? null : teamRequirement(team), deep: false },
+    ...bundled ? [{ path: SERVICE.bundle, deep: true,
+                    requirement: team === null ? null : teamRequirement(team, SERVICE.id) }] : [],
+  ];
+}
+
+/**
+ * The daemon's plist in the service bundle (`Contents/Library/LaunchDaemons/<label>.plist`),
+ * which `SMAppService` registers: the bundle's tool by its path in the bundle (`BundleProgram`,
+ * `execv`'s first argument) run as the daemon (`ProgramArguments`, its second), as root, kept
+ * alive as the legacy daemon is (`helperDaemon`), and shown in Login Items as the app's
+ * (`AssociatedBundleIdentifiers`; launchd.plist(5)).
+ */
+export function serviceDaemon(): string {
+  return plist([
+    "\t<key>Label</key>", `\t<string>${DAEMON_LABEL}</string>`,
+    "\t<key>BundleProgram</key>", `\t<string>${SERVICE_TOOL}</string>`,
+    "\t<key>ProgramArguments</key>", "\t<array>", `\t\t<string>${SERVICE.tool}</string>`,
+    "\t\t<string>daemon</string>", "\t</array>",
+    "\t<key>AssociatedBundleIdentifiers</key>", "\t<array>",
+    `\t\t<string>${APP_BUNDLE_ID}</string>`, "\t</array>",
+    "\t<key>KeepAlive</key>", "\t<dict>", "\t\t<key>SuccessfulExit</key>", "\t\t<false/>",
+    "\t</dict>",
+  ]);
+}
 
 /**
  * The entitlements the macOS runtime is re-signed with: V8's JIT and nothing more. Node's own
@@ -274,6 +412,7 @@ const LINUX: InstallSystem = {
   },
   terminal: "util-linux",
   homeKeychain: null,
+  signed: null,
 };
 
 /**
@@ -338,6 +477,19 @@ const MACOS: InstallSystem = {
   },
   terminal: "bsd",
   homeKeychain: { path: "Library/Preferences/com.apple.security.plist", entry: SYSTEM_KEYCHAIN },
+  signed: {
+    verify: (path, requirement, deep) => ["codesign", "--verify", "--strict",
+                                          ...deep ? ["--deep"] : [],
+                                          ...requirement === null ? []
+                                            : ["--test-requirement", `=${requirement}`], path],
+    unzip: (zip, into) => ["ditto", "-x", "-k", zip, into],
+    // `launchctl asuser` puts the command in the user's own bootstrap, and `sudo` makes it the
+    // user's: what Apple's package sample does by hand, in that user's Terminal.
+    asUser: (uid, argv) => ["launchctl", "asuser", String(uid), "sudo", "-u", `#${uid}`, "--",
+                            ...argv],
+    restart: ["launchctl", "kickstart", "-k", `system/${DAEMON_LABEL}`],
+    loaded: ["launchctl", "print", `system/${DAEMON_LABEL}`],
+  },
 };
 
 /** Every system the protected install installs on, by Node's name for it. */

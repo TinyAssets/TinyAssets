@@ -6,7 +6,8 @@
 // - `helper.mjs` (`helper/main.ts`), the helper itself, and `installer.mjs`
 //   (`install/main.ts`), which installs them from an attested release
 //   (`device-root-install.md` §13), the Sigstore trusted root its builder names built into
-//   each (`TA_TRUSTED_ROOT`), which verifies the next release's attestation.
+//   each (`TA_TRUSTED_ROOT`), which verifies the next release's attestation, and the kinds of
+//   a Mac's signature its installer accepts (`TA_SIGNING_ACCEPTED`, `install/main.ts`).
 // A dev run builds them from this tree, its installer with no trusted root, so it installs
 // nothing; a release (`install/build-release.mjs`) builds them again with the committed one,
 // into the files the release workflow then attests.
@@ -65,11 +66,13 @@ export async function buildHooks() {
 }
 
 /**
- * A bundle in memory (`entry`'s), its hook program and a Sigstore trusted root (`trustedRoot`,
- * as JSON; none unless named) built into it: its bytes, its SHA-256 and the files it is built
- * from, by their paths from `platform/`, sorted.
+ * A bundle in memory (`entry`'s), its hook program, a Sigstore trusted root (`trustedRoot`,
+ * as JSON; none unless named) and the kinds of a Mac's signature an installer accepts
+ * (`accepted`; none named, Developer ID's alone) built into it: its bytes, its SHA-256 and the
+ * files it is built from, by their paths from `platform/`, sorted.
  */
-export async function build(entry = "desktop/runner/main.ts", { trustedRoot = null } = {}) {
+export async function build(entry = "desktop/runner/main.ts",
+                            { trustedRoot = null, accepted = null } = {}) {
   const hook = await hooks();
   const built = await esbuild.build({
     entryPoints: [join(platform, entry)],
@@ -81,7 +84,8 @@ export async function build(entry = "desktop/runner/main.ts", { trustedRoot = nu
     banner: { js: "import { createRequire as __ta } from 'node:module'; " +
                   "const require = __ta(import.meta.url);" },
     define: { TA_HOOK_PROGRAM: JSON.stringify(hook.text),
-              TA_TRUSTED_ROOT: JSON.stringify(trustedRoot) },
+              TA_TRUSTED_ROOT: JSON.stringify(trustedRoot),
+              TA_SIGNING_ACCEPTED: JSON.stringify(accepted) },
     legalComments: "none",
     absWorkingDir: platform,
     logLevel: "warning",

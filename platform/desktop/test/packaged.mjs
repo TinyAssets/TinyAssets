@@ -5,44 +5,60 @@
 //
 //   node desktop/test/packaged.mjs fuses --packaged <dir>       each fuse as `mac.mjs` sets it
 //   node desktop/test/packaged.mjs archive --packaged <dir>     `app.asar` holds what is staged
-//   node desktop/test/packaged.mjs launch --packaged <dir>      the app opens its window and tray
+//   node desktop/test/packaged.mjs launch --packaged <dir>      the app opens its window and tray,
+//                                     its page's script runs; it refuses any argument, as
+//                                     one of Chromium's children too
 //   node desktop/test/packaged.mjs user-data --packaged <dir>   its lock in the runner's folder
 //   node desktop/test/packaged.mjs runtime --packaged <dir>     it carries the pinned Node
 //   node desktop/test/packaged.mjs as-node-off --packaged <dir> its binary runs no script
 //   node desktop/test/packaged.mjs sealed --kind <kind> --packaged <dir>
 //                                     its signature seals the runner, refusing it rewritten
+//   node desktop/test/packaged.mjs service --kind <kind> --packaged <dir>
+//                                     the protected install's service bundle beside it: its
+//                                     daemon, its tool, and its check of a client's signature
 //
-// The package check runs them on the app signed ad hoc; the release runs `sealed`, `launch` and
-// `runtime` on the app it signs Developer ID, before it is attested (`desktop-release-signed.md`).
+// The package check runs them on the app signed ad hoc; the release runs `sealed`, `launch`,
+// `runtime` and `service` on the app it signs Developer ID, before it is attested
+// (`desktop-release-signed.md`, `device-install-macos-signed.md`).
 //
 // The app's lock is read on a home of its own, new, as is its start as Node. Its window opens
 // on the runner's own home, where a hosted runner, new each job, has never run it: a new home
 // has no login keychain, so the app's first keychain read (`app/keychain.ts`, before its
-// window) would wait on a dialog nobody can answer. Its window is read over Chromium's remote
-// debugging (`--remote-debugging-port`): the fuses refuse the Node inspector Playwright's
-// Electron launch needs.
+// window) would wait on a dialog nobody can answer. Its refusal of arguments is read on a new
+// home, since it ends before any keychain read. No check drives the packaged window's page:
+// the fuses refuse the Node inspector Playwright's Electron launch needs, and the app's binary
+// refuses any argument, remote debugging's among them (`build/app-main.c`); the app says its
+// page's first view instead (`app/window.ts`).
+//
+// The app is opened as Finder opens it, by Launch Services (`open`), so `launch` sees that
+// such a start passes no argument; its exit status is not read there, so a refusal is read
+// from what it says as it quits.
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
-  mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync,
+  copyFileSync, existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync,
+  writeFileSync,
 } from "node:fs";
+import { createServer } from "node:net";
 import { tmpdir } from "node:os";
-import { basename, join, relative, resolve } from "node:path";
+import { basename, dirname, join, relative, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
 import {
   createPackageWithOptions, extractAll, extractFile, getRawHeader, listPackage,
 } from "@electron/asar";
 import { FuseState, FuseV1Options, getCurrentFuseWire } from "@electron/fuses";
-import { chromium } from "playwright";
 
 import { checkRunner, digestOf, RUNNER_BUNDLE, runnerAt } from "../app/runner-bundle.ts";
 import { stageApp } from "../build/app.mjs";
-import { FUSES, PRODUCT, SIGNING } from "../build/mac.mjs";
+import { ARGUMENTS_REFUSED, FUSES, MAC_MINIMUM, PRODUCT, SIGNING } from "../build/mac.mjs";
 import { build } from "../build/runner.mjs";
 import { NODE_RELEASE } from "../install/runtime.ts";
-import { entitlementKeys, RUNTIME_ENTITLEMENTS, runtimeOpen } from "../install/system.ts";
+import {
+  clientRequirement, DAEMON_LABEL, entitlementKeys, RUNTIME_ENTITLEMENTS, runtimeOpen, SERVICE,
+  SERVICE_TOOL, serviceDaemon, TEAM_ID, teamRequirement,
+} from "../install/system.ts";
 import { dataFolder } from "../runner/layout.ts";
 
 /** How long the app has to open its window, or to quit: a liveness bound only. */
@@ -111,24 +127,75 @@ function newHome() {
   return mkdtempSync(join(tmpdir(), "ta-home-"));
 }
 
+/** The app's own binary (`build/app-main.c`). */
+function binaryOf(app) {
+  return join(realpathSync(app), "Contents", "MacOS", PRODUCT);
+}
+
 /**
- * The app at `app` started with `args`, on `home` (a new one, removed at its quit) or, with
- * none, on the runner's own: the process, its output, its home. It leads a process group of
- * its own, which its helpers (renderer, GPU, network, utility) join.
+ * The processes running code from the app at `app`, its own binary's (`main`) and its helper
+ * apps', each its pid. A zombie, not yet reaped, is listed by its name alone, so not here.
+ */
+function inApp(app) {
+  const contents = join(realpathSync(app), "Contents");
+  const binary = binaryOf(app);
+  const listed = spawnSync("ps", ["-axww", "-o", "pid=,command="], { encoding: "utf8" });
+  assert.equal(listed.status, 0, `ps failed: ${listed.stderr}`);
+  return listed.stdout.split("\n").map((line) => /^\s*(\d+) (.*)$/.exec(line))
+    .filter((at) => at !== null && at[2].startsWith(`${contents}/`))
+    .map(([, pid, command]) => ({ pid: Number(pid),
+                                  main: command === binary || command.startsWith(`${binary} `) }));
+}
+
+/**
+ * The app at `app` opened as Finder opens it, by Launch Services (`open`), so launchd starts its
+ * binary: with `args`, on `home` (a new one, removed at its quit) or, with none, on the
+ * runner's own, with `extra` in its env. What it says goes to two files `said.text` reads;
+ * `exited` settles once it has quit (`open -W`), and `pid()` finds its process.
  */
 function started(app, args, home = null, extra = {}) {
-  const env = { ...process.env, ...home === null ? {} : { HOME: home }, ...extra };
-  const child = spawn(join(app, "Contents", "MacOS", PRODUCT), args,
-                      { env, stdio: ["ignore", "pipe", "pipe"], detached: true });
-  const said = { text: "" };
-  for (const stream of [child.stdout, child.stderr]) {
-    stream.on("data", (chunk) => {
-      said.text += String(chunk);
-    });
-  }
+  assert.deepEqual(inApp(app), [], "the app is running before it is opened");
+  const logs = mkdtempSync(join(tmpdir(), "ta-said-"));
+  const [out, err] = [join(logs, "stdout"), join(logs, "stderr")];
+  writeFileSync(out, "");
+  writeFileSync(err, "");
+  const env = { ...home === null ? {} : { HOME: home }, ...extra };
+  const opener = spawn("open", ["-W", "-n", "-a", app, "--stdout", out, "--stderr", err,
+                                ...Object.entries(env).flatMap(([name, value]) =>
+                                  ["--env", `${name}=${value}`]),
+                                "--args", ...args], { stdio: ["ignore", "ignore", "pipe"] });
+  let opened = "";
+  opener.stderr.on("data", (chunk) => {
+    opened += String(chunk);
+  });
+  // Its last reading is kept once its logs are removed at its end.
+  let last = "";
+  const said = {
+    get text() {
+      if (existsSync(logs)) {
+        last = `${readFileSync(out, "utf8")}${readFileSync(err, "utf8")}${opened}`;
+      }
+      return last;
+    },
+  };
   const exited = new Promise((done) =>
-    child.once("exit", (code, signal) => done({ code, signal })));
-  return { child, said, home, exited };
+    opener.once("exit", (code, signal) => done({ code, signal })));
+  let quitted = false;
+  void exited.then(() => {
+    quitted = true;
+  });
+  /** The app's pid once it is seen running, or null if it quit before it was seen. */
+  const pid = async () => {
+    for (;;) {
+      const over = quitted;
+      const main = inApp(app).find((each) => each.main);
+      if (main !== undefined || over) {
+        return main?.pid ?? null;
+      }
+      await new Promise((done) => setTimeout(done, 100));
+    }
+  };
+  return { app, opener, said, home, logs, exited, pid };
 }
 
 /** `promise`, or a failure saying `what` past `BOUND_MS`. */
@@ -140,46 +207,59 @@ function bounded(promise, what) {
 }
 
 /**
- * The app quit by `by` (SIGTERM, as a log-out quits it), and its home removed. One still
- * running past the bound is killed, so no check leaves it behind, and fails. Its helpers
- * outlive a killed app for a moment, writing in its home, so its group is ended, and seen
- * gone, before the home is removed.
+ * Every process of the app at `app` sent SIGKILL, until none is left. A process launchd
+ * started leads no group of the check's, so each is found by its code's path. On macOS a
+ * zombie not yet reaped refused a signal with EPERM (CI run 48470068681), so it is tried again
+ * until it is gone: a process that never goes fails the caller's bound.
  */
-async function quit(run, by) {
-  run.child.kill(by);
-  try {
-    const { code, signal } = await bounded(run.exited, `the app did not quit at its ${by}`);
-    assert.ok(code === 0 || signal === by, `the app quit with ${code ?? signal}`);
-  } finally {
-    if (run.child.exitCode === null && run.child.signalCode === null) {
-      run.child.kill("SIGKILL");
+async function allGone(app) {
+  for (let left = inApp(app); left.length > 0; left = inApp(app)) {
+    for (const { pid } of left) {
+      try {
+        process.kill(pid, "SIGKILL");
+      } catch (error) {
+        if (error.code !== "ESRCH" && error.code !== "EPERM") {
+          throw error;
+        }
+      }
     }
-    await bounded(groupGone(run.child.pid), "the app's helpers did not end");
-    if (run.home !== null) {
-      rmSync(run.home, { recursive: true, force: true });
-    }
+    await new Promise((done) => setTimeout(done, 50));
   }
 }
 
 /**
- * Every process of the group `pid` leads sent SIGKILL, until none is left. On macOS the group
- * of a killed app answered EPERM, not ESRCH, while its helpers ended (CI run 48470068681: a
- * zombie not yet reaped refuses a signal there), so EPERM is tried again: a process that
- * never goes fails the caller's bound.
+ * The app `run` opened ended, its helpers with it, and its home and logs removed: its own
+ * quit, or, still running, killed. Its helpers outlive a killed app for a moment, writing in
+ * its home, so they are seen gone before the home is removed.
  */
-async function groupGone(pid) {
-  for (;;) {
-    try {
-      process.kill(-pid, "SIGKILL");
-    } catch (error) {
-      if (error.code === "ESRCH") {
-        return;
-      }
-      if (error.code !== "EPERM") {
-        throw error;
-      }
+async function ended(run) {
+  try {
+    await bounded(allGone(run.app), "the app's processes did not end");
+    if (run.opener.exitCode === null && run.opener.signalCode === null) {
+      run.opener.kill("SIGKILL");
     }
-    await new Promise((done) => setTimeout(done, 50));
+  } finally {
+    // Read once more, so what it said last is kept.
+    assert.equal(typeof run.said.text, "string");
+    if (run.home !== null) {
+      rmSync(run.home, { recursive: true, force: true });
+    }
+    rmSync(run.logs, { recursive: true, force: true });
+  }
+}
+
+/**
+ * The app quit by `by` (SIGTERM, as a log-out quits it), then `ended`. One still running past
+ * the bound is killed, so no check leaves it behind, and fails.
+ */
+async function quit(run, by) {
+  try {
+    const pid = await bounded(run.pid(), "the app was not seen running");
+    assert.notEqual(pid, null, `the app quit before its ${by}: ${run.said.text}`);
+    process.kill(pid, by);
+    await bounded(run.exited, `the app did not quit at its ${by}`);
+  } finally {
+    await ended(run);
   }
 }
 
@@ -206,72 +286,109 @@ async function checked(run, check, by = "SIGTERM") {
 }
 
 /**
- * The app opens its window on its own page (`app://page/index.html`, from `app.asar`), which
- * shows the signed-out view, its page having logged no error, then quits.
+ * The app opened on a new home with `args` (and `extra` in its env) refuses them: its own
+ * binary says why (`build/app-main.c`) and quits before Electron starts, with no window. What
+ * it said.
+ */
+async function refused(app, args, extra = {}) {
+  const run = started(app, args, newHome(), extra);
+  try {
+    await bounded(run.exited, `the app given ${JSON.stringify(args)} did not quit`);
+    const said = run.said.text;
+    assert.ok(said.includes(ARGUMENTS_REFUSED),
+              `the app did not say why it does not start: ${said}`);
+    assert.doesNotMatch(said, /the icon in the menu bar or tray is made/);
+    console.log(`given ${JSON.stringify(args)} by open, it quits: ${said.trim()}`);
+    return said;
+  } finally {
+    await ended(run);
+  }
+}
+
+/** The first match of `pattern` in what the app `run` says before it quits, as `what`. */
+function heard(run, pattern, what) {
+  let quitted = false;
+  void run.exited.then(() => {
+    quitted = true;
+  });
+  return bounded((async () => {
+    for (;;) {
+      // Read after `quitted` is taken, so what it said last is read before it is called quit.
+      const ended = quitted;
+      const at = run.said.text.match(pattern);
+      if (at !== null) {
+        return at;
+      }
+      if (ended) {
+        throw new Error(`the app quit before ${what}: ${run.said.text}`);
+      }
+      await new Promise((done) => setTimeout(done, 250));
+    }
+  })(), `the app said nothing of ${what}`);
+}
+
+/**
+ * The app's binary started directly by a process of the user's, as another Electron would
+ * start it as its own child (`--type=utility`, by `--browser-subprocess-path`) to run that
+ * program's script under the app's signature: its own binary refuses the arguments before
+ * Electron reads one (`build/app-main.c`), says why, and exits 1. No process of the app may be
+ * running first, so on a Mac where TinyAssets is open the check fails rather than end it.
+ */
+async function childStartRefused(app) {
+  assert.deepEqual(inApp(app), [], "the app is running: quit it before this check");
+  const args = ["--type=utility", "--utility-sub-type=node.mojom.NodeService"];
+  const home = newHome();
+  try {
+    const child = spawn(binaryOf(app), args, { env: { ...process.env, HOME: home },
+                                               stdio: ["ignore", "pipe", "pipe"] });
+    const said = { out: "", err: "" };
+    child.stdout.on("data", (chunk) => {
+      said.out += String(chunk);
+    });
+    child.stderr.on("data", (chunk) => {
+      said.err += String(chunk);
+    });
+    const end = await bounded(new Promise((done) => {
+      child.once("error", (error) => done({ error }));
+      child.once("close", (code, signal) => done({ code, signal }));
+    }), `the binary given ${JSON.stringify(args)} by this check did not exit`);
+    assert.deepEqual([end.error?.message, end.code ?? end.signal, said.out, said.err],
+                     [undefined, 1, "", `${ARGUMENTS_REFUSED}\n`],
+                     `the binary given ${JSON.stringify(args)} by this check was not refused`);
+    console.log(`given ${JSON.stringify(args)} by this check, it exits 1: ${said.err.trim()}`);
+  } finally {
+    await bounded(allGone(app), "the app's processes did not end");
+    rmSync(home, { recursive: true, force: true });
+  }
+}
+
+/**
+ * The app names its oldest macOS (`mac.mjs` `MAC_MINIMUM`), and takes no argument of a
+ * caller's (`build/app-main.c`): started as one of Chromium's children (`--type=utility`),
+ * directly by this check or by `open`, or given a Chromium switch that would start its renderer
+ * through a caller's program, it says why and quits with no window. Given none, it opens its
+ * window on its own page (`app://page/index.html`, from `app.asar`), whose script, through the
+ * preload, asks for its first view, the signed-out one, which the app says (`window.ts`); it
+ * makes its icon in the menu bar from the staged image and says so; then it quits.
  */
 async function launch(app) {
-  const run = started(app, ["--remote-debugging-port=0"]);
+  assert.equal(infoPlist(app).LSMinimumSystemVersion, MAC_MINIMUM, "the app's oldest macOS");
+  await childStartRefused(app);
+  await refused(app, ["--type=utility", "--utility-sub-type=node.mojom.NodeService"]);
+  await refused(app, ["--renderer-cmd-prefix=/usr/bin/env"]);
+
+  const run = started(app, []);
   await checked(run, async () => {
-    const endpoint = await bounded(new Promise((found, failed) => {
-      const look = () => {
-        const at = run.said.text.match(/DevTools listening on (ws:\/\/\S+)/);
-        if (at !== null) {
-          found(at[1]);
-        }
-      };
-      run.child.stdout.on("data", look);
-      run.child.stderr.on("data", look);
-      run.exited.then(({ code, signal }) =>
-        failed(new Error(`the app exited (${code ?? signal}) before it listened: ${
-          run.said.text}`)));
-    }), "the app did not listen for its debugger");
-    const browser = await chromium.connectOverCDP(endpoint);
-    try {
-      const page = await bounded((async () => {
-        const context = browser.contexts()[0];
-        return context.pages().find((each) => each.url().startsWith("app:"))
-          ?? await context.waitForEvent("page");
-      })(), "the app opened no window");
-      assert.equal(page.url(), "app://page/index.html");
-      // A session of its own is sent what the page logged before it attached.
-      const errors = [];
-      const session = await page.context().newCDPSession(page);
-      session.on("Runtime.consoleAPICalled", (event) => {
-        if (event.type === "error" || event.type === "assert") {
-          errors.push(event.args.map((arg) => arg.value ?? arg.description).join(" "));
-        }
-      });
-      session.on("Runtime.exceptionThrown", (event) =>
-        errors.push(event.exceptionDetails.exception?.description ?? event.exceptionDetails.text));
-      session.on("Log.entryAdded", ({ entry }) => {
-        if (entry.level === "error") {
-          errors.push(`${entry.source}: ${entry.text} ${entry.url ?? ""}`);
-        }
-      });
-      await session.send("Runtime.enable");
-      await session.send("Log.enable");
-      await page.getByText("Sign in to use TinyAssets on this computer.")
-        .waitFor({ timeout: BOUND_MS });
-      assert.deepEqual(errors, [], "the page logged an error");
-      console.log(`${page.url()} shows: ${await page.locator("main").innerText()}`);
-      // Its icon in the menu bar, a real `Tray` made from the staged image (`lifecycle.ts`,
-      // `build/app.mjs`): an image not found there, or empty, is said in the log instead.
-      const tray = await bounded(new Promise((found) => {
-        const look = () => {
-          const at = run.said.text.match(/the icon in the menu bar or tray is made, from (\S+)/);
-          if (at !== null) {
-            found(at[1]);
-          }
-        };
-        look();
-        run.child.stdout.on("data", look);
-        run.child.stderr.on("data", look);
-      }), "the app made no icon in the menu bar");
-      assert.match(tray, /\/Contents\/Resources\/app\.asar\/app\/tray\/trayTemplate\.png$/);
-      console.log(`its icon in the menu bar is made, from ${tray}`);
-    } finally {
-      await browser.close();
-    }
+    const [, view] = await heard(run, /the window's page asked for its first view: (\S+)/,
+                                 "its page's first view");
+    assert.equal(view, "signed-out", "the page's first view");
+    // Its icon in the menu bar, a real `Tray` made from the staged image (`lifecycle.ts`,
+    // `build/app.mjs`): an image not found there, or empty, is said in the log instead.
+    const [, tray] = await heard(run, /the icon in the menu bar or tray is made, from (\S+)/,
+                                 "its icon in the menu bar");
+    assert.match(tray, /\/Contents\/Resources\/app\.asar\/app\/tray\/trayTemplate\.png$/);
+    console.log(`its page shows its first view, ${view}; its icon in the menu bar is made, ` +
+                `from ${tray}`);
   });
 }
 
@@ -293,8 +410,8 @@ async function lockMade(run) {
       }
     };
     look();
-    run.exited.then(({ code, signal }) => failed(new Error(
-      `the app exited (${code ?? signal}) before it made its lock: ${run.said.text}`)));
+    run.exited.then(() => failed(new Error(
+      `the app quit before it made its lock: ${run.said.text}`)));
   });
   return await bounded(lookedFor, `the app made no SingletonLock under ${run.home}`)
     .finally(() => {
@@ -344,19 +461,17 @@ async function runtime(app) {
 
 /**
  * The app's binary started as Node (`ELECTRON_RUN_AS_NODE=1`, a script by `-e`) runs no script
- * (the `RunAsNode` fuse off): it starts as the app, which takes its lock under a new home, and
- * the script's mark never shows.
+ * (`build/app-main.c` never starts Node, and the `RunAsNode` fuse is off): it refuses the
+ * arguments (`refused`), and the script's mark never shows. The script makes its mark only when
+ * it runs, from two halves, so nothing that says its arguments back could show it.
  */
 async function asNodeOff(app) {
-  const mark = "the app's binary ran this as Node";
-  const run = started(app, ["-e", `console.log(${JSON.stringify(mark)})`], newHome(),
-                      { ELECTRON_RUN_AS_NODE: "1" });
-  await checked(run, async () => {
-    const lock = await lockMade(run);
-    assert.ok(!run.said.text.includes(mark), "the app's binary ran a script as Node");
-    console.log(`started as the app, its lock at ${lock}, no script run`);
-    // Killed, as `userData`'s: a new home has no login keychain.
-  }, "SIGKILL");
+  const halves = ["the app's binary", "ran this as Node"];
+  const script = `console.log(${JSON.stringify(halves)}.join(" "))`;
+  assert.ok(!script.includes(halves.join(" ")), "the script holds its own mark");
+  const said = await refused(app, ["-e", script], { ELECTRON_RUN_AS_NODE: "1" });
+  assert.ok(!said.includes(halves.join(" ")), "the app's binary ran a script as Node");
+  console.log("its binary refused the script's arguments, no script run");
 }
 
 /** The SHA-256 of an archive's header, as Electron's integrity check reads it from `Info.plist`. */
@@ -461,8 +576,152 @@ async function sealed(app, { kind }) {
   }
 }
 
+/** The Team ID `codesign` says `path` is signed by, or null (ad hoc, or none). */
+function teamOf(path) {
+  const shown = spawnSync("codesign", ["--display", "--verbose=2", path], { encoding: "utf8" });
+  const team = /^TeamIdentifier=(.*)$/m.exec(shown.stderr)?.[1]?.trim() ?? "";
+  return TEAM_ID.test(team) ? team : null;
+}
+
+/** Whether `path`'s signature holds strictly and satisfies `requirement`: `codesign`'s words. */
+function satisfies(path, requirement) {
+  const done = spawnSync("codesign", ["--verify", "--strict", "--test-requirement",
+                                      `=${requirement}`, path], { encoding: "utf8" });
+  return { ok: done.status === 0, said: done.stderr.trim() };
+}
+
+/**
+ * The service tool's `peer` on a connection whose client is `client` (a Node) at a socket in
+ * `work`, under `requirement`: its exit status and what it said. The client stays connected
+ * until the check is done, since a peer's code is read from its live process.
+ */
+async function peerOf(tool, client, requirement, work) {
+  const path = join(work, `peer-${Date.now()}-${Math.random().toString(16).slice(2)}.sock`);
+  const server = createServer();
+  await new Promise((done) => server.listen(path, done));
+  const accepted = new Promise((done) => server.once("connection", done));
+  const connected = spawn(client, ["-e", `require("node:net").connect(${JSON.stringify(path)});` +
+                                         "setTimeout(() => undefined, 60000);"],
+                          { stdio: "ignore", env: { PATH: LAUNCHD_PATH } });
+  try {
+    const socket = await bounded(accepted, `${client} to connect`);
+    const checked = spawn(tool, ["peer", requirement],
+                          { stdio: ["ignore", "pipe", "pipe", socket] });
+    let said = "";
+    checked.stdout.setEncoding("utf8").on("data", (chunk) => { said += chunk; });
+    checked.stderr.setEncoding("utf8").on("data", (chunk) => { said += chunk; });
+    const status = await bounded(new Promise((done) => checked.once("close", done)),
+                                 "the peer check");
+    socket.destroy();
+    return { status, said: said.trim() };
+  } finally {
+    connected.kill("SIGKILL");
+    server.close();
+  }
+}
+
+/**
+ * The daemon registered from the bundle by its tool, as this runner's user: `SMAppService`
+ * says it awaits an administrator's approval (or is enabled), so it found the daemon's plist
+ * in the bundle. Before it, the tool's `status` answers for a daemon never registered
+ * (`not-found` or `not-registered`, which macOS does not keep apart for it). It stays
+ * registered, since the tool has no verb that unregisters (`build/service.m`): a hosted Mac is
+ * new each job, and on a Mac of one's own it is removed in System Settings, Login Items.
+ */
+function registered(tool) {
+  const said = (verb) => {
+    const done = spawnSync(tool, [verb], { encoding: "utf8" });
+    return { status: done.status, out: done.stdout.trim(), err: done.stderr.trim() };
+  };
+  const before = said("status");
+  assert.ok(before.status === 0 && ["not-found", "not-registered"].includes(before.out),
+            `the service tool's status before it registers: ${JSON.stringify(before)}`);
+  const register = said("register");
+  console.log(`register: ${JSON.stringify(register)}`);
+  assert.ok((register.status === 2 && register.out === "requires-approval")
+            || (register.status === 0 && register.out === "enabled"),
+            `the daemon was not registered from the bundle: ${JSON.stringify(register)}`);
+  const after = said("status");
+  assert.equal(after.out, register.out, `its status after: ${JSON.stringify(after)}`);
+}
+
+/**
+ * The protected install's service bundle, packaged beside the app (`device-install-macos-
+ * signed.md`): its signature holds, nested code and all; its daemon's plist is `serviceDaemon`'s,
+ * where `SMAppService` finds it, which its tool shows by registering it (`registered`); its
+ * tool runs as the daemon only as root from the install's root; and its `peer` takes a client
+ * only as the requirement says: Node's own
+ * Developer ID release (this check's Node) under Node's Team ID, never under another team, an
+ * ad-hoc copy of it never under Node's, and no descriptor that is not a socket. Developer ID's
+ * (the release's `check-app`): the app and the bundle are each the release's team's, the app
+ * as the helper requires its client (`clientRequirement`), the bundle with its id, and
+ * Gatekeeper assesses the bundle as notarized.
+ */
+async function service(app, { kind }) {
+  assert.ok(Object.hasOwn(SIGNING, kind), `no signature is of the kind ${JSON.stringify(kind)}`);
+  const bundle = join(dirname(app), SERVICE.bundle);
+  const tool = join(bundle, SERVICE_TOOL);
+  const verified = spawnSync("codesign", ["--verify", "--deep", "--strict", bundle],
+                             { encoding: "utf8" });
+  assert.equal(verified.status, 0, `the service bundle's signature does not hold: ${
+    verified.stderr}`);
+  const plist = join(bundle, "Contents", "Library", "LaunchDaemons", `${DAEMON_LABEL}.plist`);
+  assert.equal(readFileSync(plist, "utf8"), serviceDaemon(), "the daemon's plist is not ours");
+  const lint = spawnSync("plutil", ["-lint", plist], { encoding: "utf8" });
+  assert.equal(lint.status, 0, `the daemon's plist is not a plist: ${lint.stdout}`);
+  const daemon = spawnSync(tool, ["daemon"], { encoding: "utf8" });
+  assert.equal(daemon.status, 1, "the service tool ran as the daemon from a copy, as a user");
+  assert.match(daemon.stderr, /the daemon runs as root from .* alone/);
+  console.log(`${bundle}: signed, its daemon's plist ours, \`daemon\` refused from a copy`);
+
+  const node = process.execPath;
+  const team = teamOf(node);
+  assert.ok(team !== null, `${node} is not Developer ID-signed, so no client here is`);
+  const work = mkdtempSync(join(tmpdir(), "ta-service-"));
+  try {
+    const copy = join(work, "node");
+    copyFileSync(node, copy);
+    const resigned = spawnSync("codesign", ["--sign", "-", "--force", copy], { encoding: "utf8" });
+    assert.equal(resigned.status, 0, `the copy of Node was not signed ad hoc: ${resigned.stderr}`);
+    const other = team === "ABCDE12345" ? "ZYXWV98765" : "ABCDE12345";
+    for (const [client, requirement, ok, what] of [
+      [node, teamRequirement(team), true, `Node's own release under its team (${team})`],
+      [node, teamRequirement(team, "node"), true, "Node's own release by its id too"],
+      [node, teamRequirement(other), false, "Node's own release under another team"],
+      [copy, teamRequirement(team), false, "an ad-hoc copy of Node under Node's team"],
+    ]) {
+      const checked = await peerOf(tool, client, requirement, work);
+      console.log(`${what}: ${checked.status} ${checked.said}`);
+      assert.equal(checked.status === 0, ok, `the peer check of ${what}: ${checked.said}`);
+    }
+    const unsocketed = spawnSync(tool, ["peer", teamRequirement(team)],
+                                 { stdio: ["ignore", "pipe", "pipe", "ignore"],
+                                   encoding: "utf8" });
+    assert.equal(unsocketed.status, 1, "the peer check took a descriptor that is no socket");
+  } finally {
+    rmSync(work, { recursive: true, force: true });
+  }
+
+  registered(tool);
+
+  if (kind === "developer-id") {
+    const signed = teamOf(app);
+    assert.ok(signed !== null, "the Developer ID app names no Team ID");
+    for (const [path, requirement] of [[app, clientRequirement(signed)],
+                                       [bundle, teamRequirement(signed, SERVICE.id)]]) {
+      const held = satisfies(path, requirement);
+      assert.ok(held.ok, `${path} is not ${requirement}: ${held.said}`);
+    }
+    const assessed = spawnSync("spctl", ["--assess", "--type", "execute", "--verbose=4", bundle],
+                               { encoding: "utf8" });
+    assert.ok(assessed.status === 0 && SIGNING[kind].assessed.test(assessed.stderr),
+              `Gatekeeper does not assess the service bundle as notarized: ${assessed.stderr}`);
+    console.log(`the app and the service bundle are team ${signed}'s, the bundle notarized`);
+  }
+}
+
 const CHECKS = Object.freeze({ fuses, archive, launch, "user-data": userData, runtime,
-                               "as-node-off": asNodeOff, sealed });
+                               "as-node-off": asNodeOff, sealed, service });
 
 if (process.argv[1] !== undefined
     && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {

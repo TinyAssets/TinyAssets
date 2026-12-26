@@ -1,8 +1,10 @@
 // The packaged Mac app's settings, as data (`docs/decisions/untangle-2026-11/
-// desktop-release.md`): its name, bundle id and icon, Electron's fuses as `package.mjs` flips
-// them and the package check reads them back (`test/packaged.mjs`), and each kind of signature
-// `sign-app.mjs` makes. It loads only the repository's own code, which loads only `node:`
-// modules, so the signing job, which installs nothing, reads it.
+// desktop-release.md`): its name and icon (its bundle id is `install/system.ts`
+// `APP_BUNDLE_ID`, which a Developer ID install's helper serves alone), Electron's fuses as
+// `package.mjs` flips them and the package check reads them back (`test/packaged.mjs`), its
+// oldest macOS and what its own binary says of arguments, and each kind of signature
+// `sign-app.mjs` and `sign-install.mjs` make. It loads only the repository's own code, which
+// loads only `node:` modules, so the signing jobs, which install nothing, read it.
 import { APP_NODE } from "../app/runner-bundle.ts";
 import { RUNTIME_ENTITLEMENTS } from "../install/system.ts";
 
@@ -10,10 +12,17 @@ import { RUNTIME_ENTITLEMENTS } from "../install/system.ts";
 export const PRODUCT = "TinyAssets";
 
 /**
- * The app's bundle id: its own, not the iOS app's (`io.tinyassets.app`). The keychain grants
- * the app's items to it, with the Team ID, once the app is Developer ID-signed.
+ * The oldest macOS the app and its service bundle run on, named in each's `Info.plist` and
+ * compiled into each's own code: `SMAppService`'s first, which the protected install's helper
+ * is registered by, and newer than the Electron the app carries needs (12).
  */
-export const BUNDLE_ID = "io.tinyassets.desktop";
+export const MAC_MINIMUM = "13.0";
+
+/**
+ * What the app's own binary (`app-main.c`) says, on stderr, when given any argument, which it
+ * refuses before Electron reads one.
+ */
+export const ARGUMENTS_REFUSED = `${PRODUCT} takes no command-line arguments, so it does not start`;
 
 /** The app's icon, by its path from the repository's root. */
 export const ICON = "assets/brand/tinyassets-app.icns";
@@ -66,6 +75,9 @@ export const OWN_ENTITLEMENTS = Object.freeze({ [`Contents/${APP_NODE}`]: RUNTIM
  * (`spctl --assess`) says of the app, or null where Gatekeeper accepts nothing so signed. Every
  * kind signs with the hardened runtime and V8's JIT. A kind with secrets signs with the
  * certificate they hold and has the app notarized and its ticket stapled (`sign-app.mjs`).
+ * The Mac's installer package (`sign-install.mjs`) is signed by the kind's `installer`
+ * identity, from the same certificate's secrets, or not at all (null), and assessed by
+ * Gatekeeper as `installAssessed` says (`device-install-macos-signed.md`).
  */
 export const SIGNING = Object.freeze({
   // The package check's, on every pull request, which holds no secret. Ad-hoc code has no Team
@@ -80,11 +92,14 @@ export const SIGNING = Object.freeze({
     environment: null,
     secrets: null,
     assessed: null,
+    installer: null,
+    installAssessed: null,
   }),
-  // The release's: the founder's Developer ID Application certificate, the only one in the
-  // keychain the signer makes for it, and Apple's notarization by the App Store Connect key the
-  // iOS release uploads with, both in `app-store`, the environment of Apple's signing, whose
-  // every use waits for its review (`desktop-release-signed.md`).
+  // The release's: the founder's Developer ID Application certificate, in the keychain the
+  // signer makes for it with the Installer one (`installer` below), both from one `.p12`, so
+  // `codesign` picks the Application identity by its name; and Apple's notarization by the App
+  // Store Connect key the iOS release uploads with, both in `app-store`, the environment of
+  // Apple's signing, whose every use waits for its review (`desktop-release-signed.md`).
   "developer-id": Object.freeze({
     identity: "Developer ID Application",
     entitlements: Object.freeze(["com.apple.security.cs.allow-jit"]),
@@ -99,5 +114,9 @@ export const SIGNING = Object.freeze({
       notaryIssuer: "APP_STORE_CONNECT_API_ISSUER_ID",
     }),
     assessed: /^source=Notarized Developer ID$/m,
+    // The founder's Developer ID Installer certificate, exported with the Application one into
+    // the same `.p12` (`docs/host-actions.md`).
+    installer: "Developer ID Installer",
+    installAssessed: /^source=Notarized Developer ID$/m,
   }),
 });

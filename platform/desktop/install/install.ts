@@ -5,8 +5,13 @@
  *
  * Into the install's root, every file root's and writable by no one else, each from an attested
  * release, fetched and checked (`release.ts`, §13), never from this app's own files:
- * - `runtime/node`, the Node the helper, the runner and the hooks run on (on macOS re-signed
- *   ad hoc with the hardened runtime and no `get-task-allow`, `system.ts`);
+ * - `runtime/node`, the Node the helper, the runner and the hooks run on: on Linux the release's
+ *   Node as released; on macOS, signed with the hardened runtime and no `get-task-allow`
+ *   (`system.ts`), as the release signed it on Developer ID's path, else re-signed ad hoc here
+ *   (a dev build's);
+ * - on macOS's Developer ID path, the service bundle (`SERVICE`), whose daemon is the helper,
+ *   each of its signatures and the runtime's checked against the release's Team ID before
+ *   anything is swapped in (`docs/decisions/untangle-2026-11/device-install-macos-signed.md`);
  * - `lib/helper.mjs` and `lib/helped-runner.mjs`, the helper and its runner;
  * - `engines/<id>/`, each engine's CLI, its record's pinned package installed from the
  *   record's own lock, bundled in this installer, by the core's install as every place installs
@@ -15,12 +20,15 @@
  *   install's Node, as the helper's runner runs it (`docs/decisions/untangle-2026-11/
  *   engine-install-one.md`); no vendor code runs as root;
  * - `release.json` and its attestation (`release.json.sigstore.json`), the release installed;
- * - `manifest.json`, each file's SHA-256, which the start proof checks (`proof.ts`).
+ * - `manifest.json`, each file's SHA-256, which the start proof checks (`proof.ts`), and on
+ *   macOS how the install is signed.
  *
  * The tree is made root's after, writable by no one else, and on macOS its ACLs cleared.
  *
  * Then the user who asked is registered with the helper (`<state>/users/<uid>`), and, as a
- * service, the helper's unit (Linux's systemd, macOS's launch daemon) is written and started.
+ * service, the helper's unit (Linux's systemd, a dev build's legacy launch daemon) is written
+ * and started; on Developer ID's path, the legacy daemon goes, and the bundle's daemon is
+ * registered as that user (`SMAppService`, approved in Login Items) and restarted if it runs.
  */
 import { spawnSync } from "node:child_process";
 import {
@@ -37,9 +45,10 @@ import {
 import { helperIdentity, stateFolder } from "../helper/identity.ts";
 import { runnerPath } from "./env.ts";
 import { fileDigest, MANIFEST, type Manifest, PROVEN } from "./proof.ts";
-import { RELEASE_BUNDLE, RELEASE_JSON } from "./release.ts";
+import { type MacSigning, RELEASE_BUNDLE, RELEASE_JSON } from "./release.ts";
 import {
-  type Account, entitlementsPlist, installSystem, rootEnv, RUNTIME_ENTITLEMENTS,
+  type Account, entitlementsPlist, installSystem, rootEnv, RUNTIME_ENTITLEMENTS, SERVICE,
+  serviceTool, type SignedInstall, signedPieces,
 } from "./system.ts";
 
 /** What the installer installs, from where, for whom. */
@@ -60,6 +69,21 @@ export interface InstallOptions {
   readonly release: { readonly json: Uint8Array; readonly bundle: Uint8Array };
   /** Whether the helper's service is written and (re)started: a trial's install has none. */
   readonly service: boolean;
+  /**
+   * On a system whose code is signed (macOS), how the release signs it (`macSigning`), its
+   * signed files by their paths in the staging; null elsewhere.
+   */
+  readonly signing: (Omit<MacSigning, "files"> & {
+    readonly files: { readonly runtime: string; readonly service: string } | null }) | null;
+}
+
+/** `argv` run as root on root's environment, or the refusal of `what`, loudly. */
+function rooted(argv: readonly string[], what: string): void {
+  const done = spawnSync(argv[0]!, argv.slice(1), { encoding: "utf8", env: rootEnv() });
+  if (done.status !== 0) {
+    throw new Error(`${what} (${argv.slice(0, 2).join(" ")}: ${(done.stderr ?? "").trim()
+      || done.error?.message || `status ${done.status}`})`);
+  }
 }
 
 /** Every regular file under `dir`, by its path from `base`. */
@@ -120,9 +144,19 @@ async function written(o: InstallOptions): Promise<void> {
   mkdirSync(join(next, "runtime"), { recursive: true, mode: 0o755 });
   mkdirSync(join(next, "lib"), { recursive: true, mode: 0o755 });
   mkdirSync(join(next, "engines"), { recursive: true, mode: 0o755 });
-  copyFileSync(join(o.node, "bin", "node"), join(next, PROVEN.runtime));
+  const signing = o.signing;
+  if ((system.signed === null) !== (signing === null)) {
+    throw new Error(`a ${system.os} install is ${system.signed === null ? "not " : ""}signed`);
+  }
+  // The release's signed runtime, as it signed it; else its Node as released.
+  copyFileSync(signing?.files?.runtime ?? join(o.node, "bin", "node"), join(next, PROVEN.runtime));
   chmodSync(join(next, PROVEN.runtime), 0o755);
-  if (system.signRuntime !== null) {
+  if (signing !== null && signing.files === null && signing.kind !== "ad-hoc") {
+    throw new Error(`a ${signing.kind} release carries its signed runtime`);
+  }
+  if (signing !== null && signing.files !== null) {
+    rooted(system.signed!.unzip(signing.files.service, next), "the service bundle is not whole");
+  } else if (system.signRuntime !== null) {
     const entitlements = join(next, ".entitlements.plist");
     writeFileSync(entitlements, entitlementsPlist(RUNTIME_ENTITLEMENTS), { mode: 0o600 });
     const argv = system.signRuntime(join(next, PROVEN.runtime), entitlements);
@@ -130,6 +164,14 @@ async function written(o: InstallOptions): Promise<void> {
       throw new Error(`the runtime could not be signed (${argv.join(" ")})`);
     }
     rmSync(entitlements);
+  }
+  // Each signed piece held strictly, Developer ID's against the release's Team ID, before
+  // anything is swapped in.
+  if (signing !== null) {
+    for (const piece of signedPieces(signing, PROVEN.runtime, signing.files !== null)) {
+      rooted(system.signed!.verify(join(next, piece.path), piece.requirement, piece.deep),
+             `${piece.path} is not signed as release's ${signing.kind} code`);
+    }
   }
   copyFileSync(o.bundles.helper, join(next, PROVEN.helper));
   copyFileSync(o.bundles.runner, join(next, PROVEN.runner));
@@ -142,7 +184,8 @@ async function written(o: InstallOptions): Promise<void> {
   writeFileSync(join(next, RELEASE_JSON), o.release.json, { mode: 0o644 });
   writeFileSync(join(next, RELEASE_BUNDLE), o.release.bundle, { mode: 0o644 });
   const manifest: Manifest = { version: 1, files: Object.fromEntries(
-    filesUnder(next).map((rel) => [rel, fileDigest(join(next, rel))])) };
+    filesUnder(next).map((rel) => [rel, fileDigest(join(next, rel))])),
+    ...signing === null ? {} : { signing: { kind: signing.kind, team: signing.team } } };
   writeFileSync(join(next, MANIFEST), `${JSON.stringify(manifest, null, 1)}\n`, { mode: 0o644 });
   owned(next);
   chmodSync(next, 0o755);
@@ -166,7 +209,9 @@ async function written(o: InstallOptions): Promise<void> {
   // The helper's own key made here, before its service starts, so only one is ever made, and
   // its fingerprint is in place for the owner to read (`helper/identity.ts`).
   helperIdentity(o.state);
-  if (o.service) {
+  if (o.service && signing?.kind === "developer-id") {
+    signedService(o.root, o.user.uid, system.signed!, system.service);
+  } else if (o.service) {
     // Root's, 0644: launchd loads a daemon's file only if no group or other may write it.
     const { file, text, stop, start } = system.service;
     mkdirSync(dirname(file), { recursive: true });
@@ -184,4 +229,55 @@ async function written(o: InstallOptions): Promise<void> {
       }
     }
   }
+}
+
+/**
+ * The helper's daemon on Developer ID's path (macOS): the dev path's legacy daemon, which
+ * holds the same label, stopped if it is loaded and its file gone; the bundle's daemon
+ * registered by `uid`, the user who asked, in their own session (`SMAppService`, as Apple's
+ * package sample registers one), by the system's commands (`signed`). Registered and enabled,
+ * it is restarted on the install's new files; awaiting an administrator's approval, Login
+ * Items is opened for it, the one outcome that does not fail the install: no helper answers
+ * until then, which the app's Install button asks again (`app/install.ts`), and nothing runs
+ * ruled here meanwhile. Any other outcome, and any command that fails (`launchctl asuser`,
+ * `sudo`, the stop, the restart), throws, naming it (Fact 8). Its state, `enabled` or
+ * `requires-approval`.
+ */
+export function signedService(root: string, uid: number, signed: SignedInstall,
+                              legacy: { readonly file: string;
+                                        readonly stop: readonly string[] | null }): string {
+  // Only where the legacy file is there: the label is the bundle's daemon's too, which an
+  // update finds running and restarts below.
+  if (existsSync(legacy.file)) {
+    const loaded = spawnSync(signed.loaded[0]!, signed.loaded.slice(1),
+                             { stdio: "ignore", env: rootEnv() });
+    if (loaded.status === 0 && legacy.stop !== null) {
+      rooted(legacy.stop, `the legacy helper daemon (${legacy.file}) could not be stopped`);
+    }
+    rmSync(legacy.file, { force: true });
+  }
+  const as = (verb: string) => {
+    const argv = signed.asUser(uid, [serviceTool(root), verb]);
+    const done = spawnSync(argv[0]!, argv.slice(1), { encoding: "utf8", env: rootEnv() });
+    return { argv, status: done.status, state: (done.stdout ?? "").trim(),
+             why: (done.stderr ?? "").trim() || done.error?.message || `status ${done.status}` };
+  };
+  const registered = as("register");
+  console.log(`the helper's daemon (${SERVICE.bundle}): ${registered.state || registered.why}`);
+  if (registered.status === 2 && registered.state === "requires-approval") {
+    const opened = as("approve");
+    console.log(opened.status === 0
+      ? "allow TinyAssets in System Settings > General > Login Items, or choose Install the " +
+        "protected copy in the TinyAssets app, which asks again"
+      : `Login Items did not open (${opened.why}): open System Settings > General > Login ` +
+        "Items and allow TinyAssets");
+    return registered.state;
+  }
+  if (registered.status !== 0 || registered.state !== "enabled") {
+    throw new Error(`the helper's daemon was not registered (${
+      registered.argv.slice(0, 2).join(" ")} … register: ${registered.state || "no state"}, ${
+      registered.why})`);
+  }
+  rooted(signed.restart, "the helper's daemon could not be restarted on the new install");
+  return registered.state;
 }

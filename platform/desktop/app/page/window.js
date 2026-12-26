@@ -111,8 +111,8 @@ function keyShown(key) {
     h("p", {}, "This computer's protected copy of TinyAssets has the key ",
       h("code", {}, key.fingerprint), ". TinyAssets shows the key it was asked with beside the " +
       "code: approve only if the two are the same."),
-    h("p", { class: "muted" }, "This window is only as sound as this app's own files, until " +
-      "TinyAssets installs from its signed releases, so read the key there too: ",
+    h("p", { class: "muted" }, "This window is only as sound as this app's own files, which " +
+      "an agent running as you could change, so read the key there too: ",
       h("code", {}, `cat ${key.file}`), ", a file only an administrator can write.")];
 }
 
@@ -244,9 +244,8 @@ function computer({ device, capacity, awake, folders }, signedIn) {
         ? h("p", { class: "muted" }, "Your agents run here as you: the rule and hook files " +
           "they use are files on this computer, which you, and an agent you let edit files or " +
           "run commands, can change. TinyAssets' own copy here is protected: no agent changes " +
-          "it once it is installed. It was installed from this app's own files, so it is only " +
-          "as sound as they were when you installed it, until TinyAssets installs from its " +
-          "signed releases instead. Here your rules hold on file writes and shell " +
+          "it once it is installed, and it was installed from TinyAssets' signed release, " +
+          "never from this app's own files. Here your rules hold on file writes and shell " +
           "commands, and a run whose rule files change while it runs is stopped. A shell rule " +
           "is decided by the command line alone, so allowing a command allows whatever its " +
           "arguments or configuration then start. Runs with any rules or hooks go to your " +
@@ -263,8 +262,11 @@ function computer({ device, capacity, awake, folders }, signedIn) {
            device.installable
              ? [act("Install the protected copy", () => window.tinyassets.install()),
                 h("p", { class: "muted" }, "This opens TinyAssets' release page in your " +
-                  "browser. Download tinyassets-install there, and run it in a terminal from " +
-                  "the folder it downloaded to: sudo sh tinyassets-install. It installs from " +
+                  "browser. On a Mac, download TinyAssets-Install.pkg there and open it, then " +
+                  "allow TinyAssets in System Settings > General > Login Items (once it is " +
+                  "installed, this asks for that again). On Linux, download tinyassets-install " +
+                  "and run it in a terminal from the folder it downloaded to: sudo sh " +
+                  "tinyassets-install. Either installs from " +
                   "TinyAssets' signed release, never from this app's own files.")]
              : null],
       !signedIn ? h("p", { class: "muted" }, "To unpair it, sign in, or remove it in " +

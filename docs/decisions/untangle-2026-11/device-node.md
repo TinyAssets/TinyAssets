@@ -79,7 +79,11 @@ The package check (`platform-desktop-package.yml`, both Macs) gains three steps:
 6. `runtime`: `Contents/Helpers/node` says `NODE_RELEASE.version`, its signature has the
    hardened runtime (`runtimeOpen`) and exactly `RUNTIME_ENTITLEMENTS`;
 7. `as-node-off`: the app's binary started with `ELECTRON_RUN_AS_NODE=1 … -e <script>` on a
-   new home starts as the app (it takes its instance lock) and never prints the script's mark;
+   new home starts as the app (it takes its instance lock) and never prints the script's mark
+   (corrected: since `untangle/device-install-macos-signed` the app's binary, its own main,
+   takes no argument and never starts Node, so it refuses them and exits 1, saying why, and
+   never prints the mark, which its script makes only at run time; the check opens it by
+   `open --env ELECTRON_RUN_AS_NODE=1 … --args -e <script>`);
 8. `engines`: each engine's lock installed by npm (scripts off), and each whose CLI starts by
    `#!/usr/bin/env node` runs its `verify_argv` on launchd's PATH as the host replaces it
    (`runnerPath` of the app's Node) and says its record's version: Codex, Gemini and pi.

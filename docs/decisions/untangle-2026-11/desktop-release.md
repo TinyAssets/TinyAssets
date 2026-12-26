@@ -29,10 +29,19 @@ and Windows are each owed below with their branch; `runAsNode` is off since
   with a fuse the table leaves out fails the build, and the package check reads each back.
   `RunAsNode` is off since `untangle/device-node`, which the package check also proves by
   starting the binary as Node (its step 7, below).
-  `--remote-debugging-port` is a Chromium switch, not a fuse, and a packaged app still takes
-  it: a process of the user's could drive the window's page, and through it only the
-  preload's few calls, never the main process's keys. The package check uses that switch to
-  see the packaged page.
+  `--remote-debugging-port` is a Chromium switch, not a fuse, and no fuse covers it or
+  `--remote-debugging-pipe` (corrected: a packaged app took them, so a process of the user's
+  could start it with one and drive its page, and through the preload's calls reach the
+  protected install's helper, which takes the app by its signature alone; since
+  `untangle/device-install-macos-signed` a packaged app takes no command-line argument at
+  all, since many other switches hand it to a caller's program too, `--renderer-cmd-prefix`
+  among them, and `--type=utility` would start its binary as one of Chromium's children,
+  never reaching the app's code: its own binary, a main of the app's (`build/app-main.c`) in
+  place of Electron's, says why and exits 1 before Electron reads any argument; a run from
+  this tree takes them, as its tests drive it so. The app's oldest macOS is set, 13.0
+  (`mac.mjs` `MAC_MINIMUM`), its service bundle's too, not Electron's template's. The package
+  check sees the refusals, opens the app by `open`, and no longer reads the packaged page
+  over CDP, below).
 - **Signing:** `build/sign-app.mjs`, one step whose identity and entitlements come from one
   table keyed by kind (`mac.mjs` `SIGNING`): `ad-hoc` now (identity `-`, the hardened runtime
   and V8's JIT), and `developer-id`, which had no identity yet and so refused to sign rather
@@ -110,7 +119,15 @@ and Windows are each owed below with their branch; `runAsNode` is off since
   4. the packaged app, launched with `--remote-debugging-port=0`, opens its window at
      `app://page/index.html` and paints the signed-out view with no console error, seen over
      CDP by Playwright's `connectOverCDP` (the `nodeCliInspect` fuse off refuses Playwright's
-     own Electron launch, which passes `--inspect=0`), then quits on `SIGTERM` (`launch`).
+     own Electron launch, which passes `--inspect=0`), then quits on `SIGTERM` (`launch`)
+     (corrected: since `untangle/device-install-macos-signed` every check opens the app by
+     `open`, as Finder does; the app's binary takes no argument, so `launch` sees it refuse
+     `--type=utility` started by the check itself and by `open`, and `--renderer-cmd-prefix`,
+     saying why, and, given none, say
+     its page's first view, `signed-out` (the page's script asking through the preload,
+     `window.ts`), and make its tray, then quit on `SIGTERM`; the page's text and console are
+     no longer read on the packaged app, only by the end-to-end tests of a run from this
+     tree).
      This checks the bundled ESM main in the archive, the page served from it, the hardened
      ad-hoc launch on each arch, and `grantFileProtocolExtraPrivileges` off. It runs on the
      runner's own home, which a hosted runner, new each job, has never run the app in: on a
@@ -210,7 +227,9 @@ a PATH with its folder first, as the helper does for its runner. So the hooks ne
 app's binary, and `ELECTRON_RUN_AS_NODE=1 /Applications/TinyAssets.app/Contents/MacOS/TinyAssets
 -e …` starts the app instead of running the script (the package check's step 7): no process of
 the user's runs a script as the app's code, which the keychain grants "TinyAssets Safe
-Storage" to.
+Storage" to (corrected: since `untangle/device-install-macos-signed` the binary is the app's
+own main, which never starts Node and refuses the `-e`, and the check opens the app with that
+env by `open`).
 
 What remains, signed ad hoc: the app is the user's own files, so a writer on the user's
 account can still run code as the app by rewriting `app.asar` with its `Info.plist` hash, or
