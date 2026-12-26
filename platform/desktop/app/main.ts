@@ -25,6 +25,7 @@ import { Pairing, type Replacing } from "./pairing.ts";
 import { runnerAt } from "./runner-bundle.ts";
 import { RunnerHost } from "./runner-host.ts";
 import { type DeviceStore, HelperStore, KeychainStore } from "./store.ts";
+import { refusedStart } from "./switches.ts";
 import { openWindow, registerPageScheme } from "./window.ts";
 
 /**
@@ -76,8 +77,14 @@ function stopped(title: string, error: unknown): void {
   app.exit(1);
 }
 
-// A second launch shows the first (`lifecycle.ts`), so two never hold the same sign-in.
-if (!app.requestSingleInstanceLock()) {
+// A packaged app given a switch that opens its window to another process (`switches.ts`) says
+// so where it was started, not in a dialog, which would wait on whoever started it so.
+const refused = refusedStart(app.isPackaged, (name) => app.commandLine.hasSwitch(name));
+if (refused !== null) {
+  console.error(refused);
+  app.exit(1);
+} else if (!app.requestSingleInstanceLock()) {
+  // A second launch shows the first (`lifecycle.ts`), so two never hold the same sign-in.
   app.quit();
 } else {
   // Reached while unpaired, and once a quit has begun: a paired window otherwise hides at its

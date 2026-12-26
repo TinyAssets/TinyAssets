@@ -4,14 +4,23 @@
  * so no change weakens it unnoticed. What a running window does is the end-to-end test's
  * (`test/app.e2e.mjs`: no Node, no new window, no permission, no navigation); this holds what
  * that test cannot see: the switches that would turn a protection off, and the page's ways to
- * make markup from text.
+ * make markup from text; and that a packaged app starts with no switch that would let another
+ * process drive it (`app/switches.ts`, the fuses in `build/mac.mjs`), which the package check
+ * sees refused on a Mac (`test/packaged.mjs` `launch`).
  */
 import { readdirSync, readFileSync } from "node:fs";
 import { extname, join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
+import { refusedStart } from "../app/switches.ts";
+
 const APP = join(import.meta.dirname, "..", "app");
+
+/** Electron's fuses as the app is packaged with them: an untyped `.mjs` file's. */
+const { FUSES } = await import(join(import.meta.dirname, "..", "build", "mac.mjs")) as {
+  FUSES: Record<string, boolean>;
+};
 
 /** Every script of the app, main process and page, by its path from `app/`. */
 function sources(): Map<string, string> {
@@ -61,5 +70,20 @@ describe("the desktop app's sources", () => {
     expect(window).toMatch(/contextIsolation: true, nodeIntegration: false, sandbox: true/);
     expect(sources().get("page/index.html")!)
       .toContain("default-src 'none'; script-src 'self'; style-src 'self'");
+  });
+});
+
+describe("a packaged app's start", () => {
+  it.each(["remote-debugging-port", "remote-debugging-pipe"])(
+    "is refused with --%s, which a run from this tree takes", (name) => {
+      const given = (has: string) => has === name;
+      expect(refusedStart(true, given)).toContain(`--${name}`);
+      expect(refusedStart(false, given)).toBeNull();
+    });
+
+  it("opens no inspector of Node's, by a switch or a signal, nor runs as Node: their fuses " +
+     "are off", () => {
+    expect(FUSES.EnableNodeCliInspectArguments).toBe(false);
+    expect(FUSES.RunAsNode).toBe(false);
   });
 });

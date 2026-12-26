@@ -96,7 +96,7 @@ jobs:
         if: ${{ !cancelled() && steps.packaged.outcome == 'success' }}
         run: node desktop/test/packaged.mjs archive --packaged "$RUNNER_TEMP/app"
 
-      - name: "4. It opens its own page, signed out, with no error"
+      - name: "4. It opens its own page and tray, and refuses remote debugging"
         if: ${{ !cancelled() && steps.packaged.outcome == 'success' }}
         run: node desktop/test/packaged.mjs launch --packaged "$RUNNER_TEMP/app"
 

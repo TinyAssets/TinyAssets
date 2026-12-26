@@ -5,7 +5,8 @@
 //
 //   node desktop/test/packaged.mjs fuses --packaged <dir>       each fuse as `mac.mjs` sets it
 //   node desktop/test/packaged.mjs archive --packaged <dir>     `app.asar` holds what is staged
-//   node desktop/test/packaged.mjs launch --packaged <dir>      the app opens its window and tray
+//   node desktop/test/packaged.mjs launch --packaged <dir>      the app opens its window and tray,
+//                                     and refuses to start with remote debugging
 //   node desktop/test/packaged.mjs user-data --packaged <dir>   its lock in the runner's folder
 //   node desktop/test/packaged.mjs runtime --packaged <dir>     it carries the pinned Node
 //   node desktop/test/packaged.mjs as-node-off --packaged <dir> its binary runs no script
@@ -22,9 +23,10 @@
 // The app's lock is read on a home of its own, new, as is its start as Node. Its window opens
 // on the runner's own home, where a hosted runner, new each job, has never run it: a new home
 // has no login keychain, so the app's first keychain read (`app/keychain.ts`, before its
-// window) would wait on a dialog nobody can answer. Its window is read over Chromium's remote
-// debugging (`--remote-debugging-port`): the fuses refuse the Node inspector Playwright's
-// Electron launch needs.
+// window) would wait on a dialog nobody can answer. Its refusal of remote debugging is read on
+// a new home, since it ends before any keychain read. No check reads the packaged window's
+// page itself: the fuses refuse the Node inspector Playwright's Electron launch needs, and the
+// app refuses the remote debugging that would read it (`app/switches.ts`).
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -40,9 +42,9 @@ import {
   createPackageWithOptions, extractAll, extractFile, getRawHeader, listPackage,
 } from "@electron/asar";
 import { FuseState, FuseV1Options, getCurrentFuseWire } from "@electron/fuses";
-import { chromium } from "playwright";
 
 import { checkRunner, digestOf, RUNNER_BUNDLE, runnerAt } from "../app/runner-bundle.ts";
+import { refusedStart } from "../app/switches.ts";
 import { stageApp } from "../build/app.mjs";
 import { FUSES, PRODUCT, SIGNING } from "../build/mac.mjs";
 import { build } from "../build/runner.mjs";
@@ -214,72 +216,56 @@ async function checked(run, check, by = "SIGTERM") {
 }
 
 /**
- * The app opens its window on its own page (`app://page/index.html`, from `app.asar`), which
- * shows the signed-out view, its page having logged no error, then quits.
+ * The app does not start with a switch that would open its window to another process
+ * (`app/switches.ts`): given `--remote-debugging-port`, it says why and exits 1 with no window,
+ * which no process of the user's could then drive. Given none, it opens its window on its own
+ * page (`app://page/index.html`, from `app.asar`: `openWindow` returns once that page has
+ * loaded), then makes its icon in the menu bar from the staged image and says so, then quits.
  */
 async function launch(app) {
-  const run = started(app, ["--remote-debugging-port=0"]);
+  const debugged = started(app, ["--remote-debugging-port=0"], newHome());
+  const closed = new Promise((done) => debugged.child.once("close", done));
+  try {
+    const { code, signal } = await bounded(debugged.exited,
+                                           "the app given --remote-debugging-port did not exit");
+    // Its helpers may hold its output open a moment past it.
+    await bounded(groupGone(debugged.child.pid), "the app's helpers did not end");
+    await bounded(closed, "the app's output did not end");
+    assert.equal(code, 1, `the app given --remote-debugging-port exited ${code ?? signal}: ${
+      debugged.said.text}`);
+    assert.ok(debugged.said.text.includes(
+      refusedStart(true, (name) => name === "remote-debugging-port")),
+              `the app did not say why it does not start: ${debugged.said.text}`);
+    assert.doesNotMatch(debugged.said.text, /the icon in the menu bar or tray is made/);
+    console.log(`given --remote-debugging-port, it exits 1: ${debugged.said.text.trim()}`);
+  } finally {
+    if (debugged.child.exitCode === null && debugged.child.signalCode === null) {
+      debugged.child.kill("SIGKILL");
+    }
+    await bounded(groupGone(debugged.child.pid), "the app's helpers did not end");
+    rmSync(debugged.home, { recursive: true, force: true });
+  }
+
+  const run = started(app, []);
   await checked(run, async () => {
-    const endpoint = await bounded(new Promise((found, failed) => {
+    // Its icon in the menu bar, a real `Tray` made from the staged image once its window's
+    // page has loaded (`main.ts`, `lifecycle.ts`, `build/app.mjs`): an image not found there,
+    // or empty, is said in the log instead.
+    const tray = await bounded(new Promise((found, failed) => {
       const look = () => {
-        const at = run.said.text.match(/DevTools listening on (ws:\/\/\S+)/);
+        const at = run.said.text.match(/the icon in the menu bar or tray is made, from (\S+)/);
         if (at !== null) {
           found(at[1]);
         }
       };
+      look();
       run.child.stdout.on("data", look);
       run.child.stderr.on("data", look);
       run.exited.then(({ code, signal }) =>
-        failed(new Error(`the app exited (${code ?? signal}) before it listened: ${
-          run.said.text}`)));
-    }), "the app did not listen for its debugger");
-    const browser = await chromium.connectOverCDP(endpoint);
-    try {
-      const page = await bounded((async () => {
-        const context = browser.contexts()[0];
-        return context.pages().find((each) => each.url().startsWith("app:"))
-          ?? await context.waitForEvent("page");
-      })(), "the app opened no window");
-      assert.equal(page.url(), "app://page/index.html");
-      // A session of its own is sent what the page logged before it attached.
-      const errors = [];
-      const session = await page.context().newCDPSession(page);
-      session.on("Runtime.consoleAPICalled", (event) => {
-        if (event.type === "error" || event.type === "assert") {
-          errors.push(event.args.map((arg) => arg.value ?? arg.description).join(" "));
-        }
-      });
-      session.on("Runtime.exceptionThrown", (event) =>
-        errors.push(event.exceptionDetails.exception?.description ?? event.exceptionDetails.text));
-      session.on("Log.entryAdded", ({ entry }) => {
-        if (entry.level === "error") {
-          errors.push(`${entry.source}: ${entry.text} ${entry.url ?? ""}`);
-        }
-      });
-      await session.send("Runtime.enable");
-      await session.send("Log.enable");
-      await page.getByText("Sign in to use TinyAssets on this computer.")
-        .waitFor({ timeout: BOUND_MS });
-      assert.deepEqual(errors, [], "the page logged an error");
-      console.log(`${page.url()} shows: ${await page.locator("main").innerText()}`);
-      // Its icon in the menu bar, a real `Tray` made from the staged image (`lifecycle.ts`,
-      // `build/app.mjs`): an image not found there, or empty, is said in the log instead.
-      const tray = await bounded(new Promise((found) => {
-        const look = () => {
-          const at = run.said.text.match(/the icon in the menu bar or tray is made, from (\S+)/);
-          if (at !== null) {
-            found(at[1]);
-          }
-        };
-        look();
-        run.child.stdout.on("data", look);
-        run.child.stderr.on("data", look);
-      }), "the app made no icon in the menu bar");
-      assert.match(tray, /\/Contents\/Resources\/app\.asar\/app\/tray\/trayTemplate\.png$/);
-      console.log(`its icon in the menu bar is made, from ${tray}`);
-    } finally {
-      await browser.close();
-    }
+        failed(new Error(`the app exited (${code ?? signal}) before its window and tray`)));
+    }), "the app opened no window on its page, or made no icon in the menu bar,");
+    assert.match(tray, /\/Contents\/Resources\/app\.asar\/app\/tray\/trayTemplate\.png$/);
+    console.log(`its window is open on its own page, its icon in the menu bar made from ${tray}`);
   });
 }
 
@@ -514,10 +500,12 @@ async function peerOf(tool, client, requirement, work) {
 }
 
 /**
- * The daemon registered from the bundle by its tool, as this runner's user, and unregistered:
- * `SMAppService` says it awaits an administrator's approval (or is enabled), so it found the
- * daemon's plist in the bundle. Before it, the tool's `status` answers for a daemon never
- * registered (`not-found` or `not-registered`, which macOS does not keep apart for it).
+ * The daemon registered from the bundle by its tool, as this runner's user: `SMAppService`
+ * says it awaits an administrator's approval (or is enabled), so it found the daemon's plist
+ * in the bundle. Before it, the tool's `status` answers for a daemon never registered
+ * (`not-found` or `not-registered`, which macOS does not keep apart for it). It stays
+ * registered, since the tool has no verb that unregisters (`build/service.m`): a hosted Mac is
+ * new each job, and on a Mac of one's own it is removed in System Settings, Login Items.
  */
 function registered(tool) {
   const said = (verb) => {
@@ -528,16 +516,12 @@ function registered(tool) {
   assert.ok(before.status === 0 && ["not-found", "not-registered"].includes(before.out),
             `the service tool's status before it registers: ${JSON.stringify(before)}`);
   const register = said("register");
-  try {
-    console.log(`register: ${JSON.stringify(register)}`);
-    assert.ok((register.status === 2 && register.out === "requires-approval")
-              || (register.status === 0 && register.out === "enabled"),
-              `the daemon was not registered from the bundle: ${JSON.stringify(register)}`);
-    const after = said("status");
-    assert.equal(after.out, register.out, `its status after: ${JSON.stringify(after)}`);
-  } finally {
-    console.log(`unregister: ${JSON.stringify(said("unregister"))}`);
-  }
+  console.log(`register: ${JSON.stringify(register)}`);
+  assert.ok((register.status === 2 && register.out === "requires-approval")
+            || (register.status === 0 && register.out === "enabled"),
+            `the daemon was not registered from the bundle: ${JSON.stringify(register)}`);
+  const after = said("status");
+  assert.equal(after.out, register.out, `its status after: ${JSON.stringify(after)}`);
 }
 
 /**

@@ -23,7 +23,7 @@ import { createConnection } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { RUNS_CEILING } from "../../contract/src/control.ts";
 import { CLIENT_CHECKS, Helper } from "../helper/helper.ts";
@@ -195,15 +195,19 @@ describe("the helper's check of each client", () => {
                                    : null,
                                  client: signedClient(tool, "the-app") });
     await checked.listen();
+    const said = vi.spyOn(console, "error").mockImplementation(() => undefined);
     try {
-      const begun = Date.now();
-      const closed = await Promise.all(Array.from({ length: 20 }, async () => {
-        const said = await ask({ op: "status" }, run);
-        return { said, after: Date.now() - begun };
-      }));
-      expect(closed.map(({ said }) => said)).toEqual(Array(20).fill(null));
-      const late = closed.filter(({ after }) => after >= PEER_CHECK_MS - 100);
-      expect(late).toHaveLength(CLIENT_CHECKS);
+      const closed = await Promise.all(Array.from({ length: 20 },
+                                                  () => ask({ op: "status" }, run)));
+      expect(closed).toEqual(Array(20).fill(null));
+      // How each closed, by the helper's own record: unchecked at once, or its check killed at
+      // the deadline.
+      const why = said.mock.calls.map(([line]) => String(line));
+      expect(why.filter((line) => line.includes("closed a client unchecked")))
+        .toHaveLength(20 - CLIENT_CHECKS);
+      expect(why.filter((line) =>
+        line.includes(`did not answer within ${PEER_CHECK_MS} ms (SIGKILL)`)))
+        .toHaveLength(CLIENT_CHECKS);
       const pids = readFileSync(started, "utf8").trim().split("\n").map(Number);
       expect(pids).toHaveLength(CLIENT_CHECKS);
       for (const pid of pids) {
@@ -214,6 +218,7 @@ describe("the helper's check of each client", () => {
       expect(await ask({ op: "capacity", capacity: 1 }, run)).toEqual({ id: 1, ok: true });
       expect(existsSync(hang)).toBe(false);
     } finally {
+      said.mockRestore();
       await checked.close();
     }
   });

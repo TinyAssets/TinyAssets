@@ -130,8 +130,10 @@ by its Developer ID signature against the Team ID the attested manifest names.
    `system.ts` `SERVICE.bundle`'s alone, and not `TinyAssets Helper.app`, which names
    Electron's own helper apps in the app's `Contents/Frameworks` (review of #6182):
    - `Contents/MacOS/tinyassets-service`, one Objective-C tool (`build/service.m`):
-     `register`, `unregister`, `status` and `approve` (`SMAppService`, Login Items), `peer`
-     (the client check, §3), and `daemon`;
+     `register`, `status` and `approve` (`SMAppService`, Login Items), `peer` (the client
+     check, §3), and `daemon`; no verb unregisters, since every process of the user's can run
+     the tool and `SMAppService` unregisters for the bundle that registered without asking an
+     administrator (review of #6182 at `4b1686684`);
    - `Contents/Library/LaunchDaemons/io.tinyassets.helper.plist`: `BundleProgram` that tool,
      `ProgramArguments` `daemon`, kept alive on failure as the legacy plist;
    - `daemon` runs only from the bundle at the install's root (its path built in from
@@ -166,6 +168,14 @@ by its Developer ID signature against the Team ID the attested manifest names.
    closed unchecked. A check still running at `PEER_CHECK_MS` (3 s; a token read and a
    signature check take milliseconds) is killed and its connection closed (review of #6182).
    On `ad-hoc`, the socket alone, as before (§14).
+   The check proves the client's code, not who drives it, so the genuine app is driven by
+   nothing of the user's: a packaged app refuses to start with `--remote-debugging-port` or
+   `--remote-debugging-pipe`, saying why and exiting 1 before any window (`app/switches.ts`,
+   `main.ts`; no fuse covers them), while Node's inspector switches and signal and its start
+   as Node are the fuses' (`EnableNodeCliInspectArguments` and `RunAsNode` off,
+   `build/mac.mjs`). The package check's `launch` sees the refusal; so it no longer reads the
+   packaged window's page over that switch (`desktop-release.md`, corrected) (review of #6182
+   at `4b1686684`).
 9. **The `.pkg`**, `TinyAssets-Install.pkg`, made by `build/sign-install.mjs` in a Mac job of
    its own (`sign-install`, `app-store`) after `build`: no payload; its `postinstall` runs the
    release's own `tinyassets-install` for the console user (`--uid`, `/dev/console`'s owner),
@@ -206,16 +216,19 @@ by its Developer ID signature against the Team ID the attested manifest names.
   app), `sign-app.mjs` (both bundles, the runtime copied out, `signing-<system>.json`),
   `sign-install.mjs`, `mac.mjs` (`installer`, `installAssessed`), `runner.mjs`.
 - `platform/desktop/helper/peer.ts`, `helper.ts` (`client`), `main.ts`.
+- `platform/desktop/app/switches.ts` and `main.ts`: a packaged app refuses remote debugging;
+  `desktop/guards/security.test.ts` holds that rule and the two fuses, and `test/packaged.mjs`
+  `launch` (the package check's step 4, and the release's check) sees the refusal on a Mac.
 - `platform/desktop/app/service.ts`, `install.ts`, and the window's words (`page/window.js`):
   the hint names the `.pkg` and Login Items, and two stale claims that the install came from
   the app's own files until it installs from signed releases are gone (Fact 17).
 - `platform/desktop/test/packaged.mjs` `service`: the bundle's signature, its daemon's plist
-  where `SMAppService` reads it (registered from the bundle as the runner's user, then
-  unregistered; before it, `status` says `not-found`, which macOS answers for a daemon never
-  registered, as the first run showed), `daemon` refused from a copy, and `peer` on a real
-  connection: this runner's Node, Node's own Developer ID release,
-  taken under Node's Team ID and refused under another, an ad-hoc copy of it refused, a
-  descriptor that is no socket refused; on Developer ID, the app as `clientRequirement`, the
+  where `SMAppService` reads it (registered from the bundle as the runner's user, and left so
+  on a hosted Mac new each job; before it, `status` says `not-found`, which macOS answers for
+  a daemon never registered, as the first run showed), `daemon` refused from a copy, and
+  `peer` on a real connection: this runner's Node, Node's own Developer ID release, taken under
+  Node's Team ID and refused under another, an ad-hoc copy of it refused, a descriptor that is
+  no socket refused; on Developer ID, the app as `clientRequirement`, the
   bundle as its team's, and Gatekeeper's `Notarized Developer ID`.
 - `.github/workflows/platform-desktop-release.yml`: `sign-app` signs both bundles, `check-app`
   runs `service`, `build` builds from `--signed`, `sign-install` (`app-store`, the same five
@@ -235,6 +248,12 @@ Review of #6182 (blocked at `37b6e2b33`), each fixed here with a test that faile
 install on every outcome but `requires-approval`; the helper bounds and times its peer checks;
 the package's signer checks the Installer identity's team; the service bundle is renamed.
 
+Review of #6182 at `4b1686684` (blocked): the tool's `unregister`, which only the package check
+called, is gone (§4); the `mac.mjs` comment says the keychain holds both identities; the
+bound test reads how each connection closed from the helper's own record (its
+`closed a client unchecked` and `did not answer within … (SIGKILL)` lines), not from elapsed
+time; and a packaged app refuses remote debugging (§8), its test and mutations F6 to F9 below.
+
 Found in building: Node stops reading a socket it hands a child as a `stdio` stream, and
 attaching a listener does not start it again, so the helper resumes the socket once the check
 passes and its listener is on (`helper.ts`); without it a checked client is never answered
@@ -244,7 +263,8 @@ On both hosted Macs, ad hoc (the package check at `a25b69b46`): the tool compile
 `peer` took Node's own release under its Team ID (`HX7739G8FX`) and by its identifier
 (`satisfied`), and refused it under another team and an ad-hoc copy of it under Node's
 (`-67050`, "code failed to satisfy specified code requirement(s)"); `register` answered
-`requires-approval` (exit 2) and `unregister` 0; the unsigned package expanded to the
+`requires-approval` (exit 2) and `unregister` 0 (the verb since removed, review at
+`4b1686684`); the unsigned package expanded to the
 release's installer and an executable `postinstall`. The first run had asserted `status`
 `not-registered` before any register; macOS said `not-found`, so the check now registers.
 
@@ -255,7 +275,7 @@ the first signed release (Owed).
 
 ### Mutations, each run once and restored
 
-F is the review's five fixes, against the test named. R is `release.ts`, `verify.ts`,
+F is the reviews' fixes, against the test named. R is `release.ts`, `verify.ts`,
 `build-release.mjs` or `check-release.mjs` against
 `desktop/runner/release.test.ts`; H is the helper against `helper.test.ts`; S is `system.ts`
 against `system.test.ts`; M is `sign-app.mjs` or `sign-install.mjs` against
@@ -302,6 +322,10 @@ against `system.test.ts`; M is `sign-app.mjs` or `sign-install.mjs` against
 | F4b a release naming no team taken | the same |
 | F5a the bundle named `TinyAssets Helper.app` | "is none of Electron's own helper apps'" |
 | F5b the check job opening the old zip name | `release-signing.test.ts` "packages, signs Developer ID and checks the app" |
+| F6 no bound on a user's checks, read by record | `helper.test.ts` "runs a few checks of a user's at once" (18 unchecked closes expected, 0 seen) |
+| F7 no deadline on a check, read by record | the same (the class's timeout) |
+| F8 `--remote-debugging-pipe` taken | `security.test.ts` "is refused with --remote-debugging-pipe" |
+| F9 a run from this tree refused too | `security.test.ts` "is refused with --remote-debugging-port", "… -pipe" |
 
 ## Owed
 

@@ -29,10 +29,14 @@ and Windows are each owed below with their branch; `runAsNode` is off since
   with a fuse the table leaves out fails the build, and the package check reads each back.
   `RunAsNode` is off since `untangle/device-node`, which the package check also proves by
   starting the binary as Node (its step 7, below).
-  `--remote-debugging-port` is a Chromium switch, not a fuse, and a packaged app still takes
-  it: a process of the user's could drive the window's page, and through it only the
-  preload's few calls, never the main process's keys. The package check uses that switch to
-  see the packaged page.
+  `--remote-debugging-port` is a Chromium switch, not a fuse, and no fuse covers it or
+  `--remote-debugging-pipe` (corrected: a packaged app took them, so a process of the user's
+  could start it with one and drive its page, and through the preload's calls reach the
+  protected install's helper, which takes the app by its signature alone; since
+  `untangle/device-install-macos-signed` a packaged app refuses to start with either, saying
+  why and exiting 1 before any window, `app/switches.ts`; a run from this tree takes them, as
+  its tests drive it so. The package check sees the refusal, and no longer reads the
+  packaged page, below).
 - **Signing:** `build/sign-app.mjs`, one step whose identity and entitlements come from one
   table keyed by kind (`mac.mjs` `SIGNING`): `ad-hoc` now (identity `-`, the hardened runtime
   and V8's JIT), and `developer-id`, which had no identity yet and so refused to sign rather
@@ -110,7 +114,12 @@ and Windows are each owed below with their branch; `runAsNode` is off since
   4. the packaged app, launched with `--remote-debugging-port=0`, opens its window at
      `app://page/index.html` and paints the signed-out view with no console error, seen over
      CDP by Playwright's `connectOverCDP` (the `nodeCliInspect` fuse off refuses Playwright's
-     own Electron launch, which passes `--inspect=0`), then quits on `SIGTERM` (`launch`).
+     own Electron launch, which passes `--inspect=0`), then quits on `SIGTERM` (`launch`)
+     (corrected: since `untangle/device-install-macos-signed` the app refuses that switch, so
+     `launch` sees it exit 1 given `--remote-debugging-port=0`, saying why, and, given none,
+     open its window, whose page has loaded once `openWindow` returns, and make its tray, then
+     quit on `SIGTERM`; the page's view and console are no longer read on the packaged app,
+     only by the end-to-end tests of a run from this tree).
      This checks the bundled ESM main in the archive, the page served from it, the hardened
      ad-hoc launch on each arch, and `grantFileProtocolExtraPrivileges` off. It runs on the
      runner's own home, which a hosted runner, new each job, has never run the app in: on a

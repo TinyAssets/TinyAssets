@@ -7,7 +7,6 @@
 //   tinyassets-service register    the helper's daemon registered (as the user who asks):
 //                                  prints its state, and exits 0 enabled, 2 awaiting an
 //                                  administrator's approval in Login Items, else 1
-//   tinyassets-service unregister  the daemon unregistered
 //   tinyassets-service status      prints `not-registered`, `enabled`, `requires-approval` or
 //                                  `not-found`
 //   tinyassets-service approve     System Settings opened at Login Items
@@ -20,6 +19,10 @@
 //   tinyassets-service daemon      as the daemon, as root, only from the bundle in the
 //                                  install's root: the install's runtime on the helper
 //                                  (`execv`), so a copy of this bundle elsewhere starts nothing
+//
+// No verb unregisters the daemon: every process of the user's can run this tool, the agent the
+// install holds among them, and `SMAppService` unregisters a daemon for the bundle that
+// registered it without asking an administrator.
 #import <Foundation/Foundation.h>
 #import <Security/Security.h>
 #import <ServiceManagement/ServiceManagement.h>
@@ -146,19 +149,11 @@ int main(int argc, const char *argv[]) {
       }
       return 1;
     }
-    if (strcmp(verb, "unregister") == 0 && argc == 2) {
-      NSError *error = nil;
-      if (![service() unregisterAndReturnError:&error]) {
-        fprintf(stderr, "%s\n", error.description.UTF8String);
-        return 1;
-      }
-      return 0;
-    }
     if (strcmp(verb, "approve") == 0 && argc == 2) {
       [SMAppService openSystemSettingsLoginItems];
       return 0;
     }
-    fprintf(stderr, "usage: tinyassets-service register|unregister|status|approve|daemon, "
+    fprintf(stderr, "usage: tinyassets-service register|status|approve|daemon, "
                     "or peer <requirement> with the client's socket at descriptor 3\n");
     return 64;
   }

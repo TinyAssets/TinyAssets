@@ -83,10 +83,11 @@ export const SIGNING = Object.freeze({
     installer: null,
     installAssessed: null,
   }),
-  // The release's: the founder's Developer ID Application certificate, the only one in the
-  // keychain the signer makes for it, and Apple's notarization by the App Store Connect key the
-  // iOS release uploads with, both in `app-store`, the environment of Apple's signing, whose
-  // every use waits for its review (`desktop-release-signed.md`).
+  // The release's: the founder's Developer ID Application certificate, in the keychain the
+  // signer makes for it with the Installer one (`installer` below), both from one `.p12`, so
+  // `codesign` picks the Application identity by its name; and Apple's notarization by the App
+  // Store Connect key the iOS release uploads with, both in `app-store`, the environment of
+  // Apple's signing, whose every use waits for its review (`desktop-release-signed.md`).
   "developer-id": Object.freeze({
     identity: "Developer ID Application",
     entitlements: Object.freeze(["com.apple.security.cs.allow-jit"]),
