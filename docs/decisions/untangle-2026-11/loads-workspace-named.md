@@ -28,8 +28,8 @@ its own step, and replaced (decision 2).
     lands nowhere was refused (CI on 9e0ff0790). The resolver lands it
     (`resolveJsonModule`); the guard's `has` did not hold it.
   - Over every tracked script under `platform/` and `.github/`, with the tracked files as
-    `has`, every load lands: 4,773 on `.ts`, 91 on `.json`, 33 on `.mjs`, 1 on `.js`, none
-    refused (a scratch probe on 75a7ea3ac, of those two folders alone). No script there
+    `has`, every load lands, none refused (a scratch probe on 75a7ea3ac, of those two
+    folders alone; the 8d1703eed probe below gives the counts). No script there
     loads a `.wasm`, `.txt`, `.sql` or other data file by a path. The dry run reads the
     whole repository (`treeFiles(["."])`): outside those folders, the WebSite's scripts load
     18 `.css` files by a relative path (`WebSite/design-system/src/components/Button/
@@ -146,21 +146,30 @@ its own step, and replaced (decision 2).
    what a module loads, as its reader asks it (`asks`, a `LoadQuestion`, which every reader
    states; review 6184k), split as the layer table splits them (`parted`): the paths `pathOf`
    lands, the packages named, and `<computed in <file>>` for a file that computes one, as
-   `packagesOf` names it. `"compiles"` asks what the compiler follows: every specifier
-   `specifiers` reads (imports, re-exports, type imports, `import()` and `require()` of a
-   literal, `/// <reference path>`). `"runs"` asks what a run loads, so a load of types alone is
-   none (`typeLoads`: `import type`, `export type`, a type's `import x = require()` and
-   `import("…")`, `/// <reference>`; review 6184j). The exits guard (what loads `exitDrained`)
-   and the release-signing walk (what a shipped script runs) ask `"runs"`; the model-calls guard
-   asks `"compiles"`, since a type import is how the compiler resolves a member to pi-ai (review
-   6184k), and so does the dry run, since a kept file's type import of a deleted one breaks its
-   build. Both are landed by the same `pathOf`, so a load of types alone of a lone declaration
-   names it (`./t.d.ts`) or is refused. The layer table holds every specifier, a type's too, as
-   an edge. `root` is the folder the caller keys from (`""` or `"platform"`), and `pathOf`
-   alone, the per-specifier form `loadsOf` and the walk's `resolved` are built on, moves `from`,
-   `has`'s questions and its answers between the caller's keys and the root: the exits guard and
-   the dry run `""`, the model-calls and release-signing guards and the walk `"platform"`, the
-   layer table `""`.
+   `packagesOf` names it. `"runs"` asks what a run loads: every specifier `specifiers` reads
+   (imports, re-exports, type imports, `import()` and `require()` of a literal, `/// <reference
+   path>`) but a load of types alone (`typeLoads`: `import type`, `export type`, a type's
+   `import x = require()` and `import("…")`, `/// <reference>`; review 6184j). `"compiles"` asks
+   what the compiler follows: every specifier, and beside each script a load lands on, the
+   declaration the compiler reads in its place (`TYPED_BY`: `x.d.ts` for `x.js` or `x.jsx`,
+   `x.d.mts` for `x.mjs`, `x.d.cts` for `x.cjs`; review 6184l). It keeps the script as well as
+   its declaration rather than the declaration first: the dry run must keep both (the run loads
+   one, the typecheck reads the other), and the model-calls guard asks only whether pi-ai is
+   reached, so no order between them is ever asked. No tracked script has a declaration beside
+   it today, and `allowArbitraryExtensions` is not set, so no other file has one. The exits
+   guard (what loads `exitDrained`) and the release-signing walk (what a shipped script runs)
+   ask `"runs"`; the model-calls guard asks `"compiles"`, since a type import is how the
+   compiler resolves a member to pi-ai (review 6184k), and so does the dry run (`treeLoads`,
+   which `dry-run.ts` calls and a fixture holds), since its checks typecheck the tree it leaves.
+   Both are landed by the same `pathOf`, so a load of types alone of a lone declaration names it
+   (`./t.d.ts`) or is refused. The layer table holds every specifier, a type's too, as an edge.
+   `root` is the folder the caller keys from (`""` or `"platform"`), and `pathOf` alone, the
+   per-specifier form `loadsOf` and the walk's `resolved` are built on, moves `from`, `has`'s
+   questions and its answers between the caller's keys and the root: the exits guard and the dry
+   run `""`, the model-calls and release-signing guards and the walk `"platform"`, the layer
+   table `""`. A workspace's package name is matched by `namesPackage`, the layer table's own
+   test, through one lookup (`packageWorkspace`) that `isWorkspaceNamed` and `pathOf` share
+   (review 6184l).
 2. **A path load lands on the file a run loads, by the runtime's rule alone** (`pathOf`,
    reviews 6184f to 6184j): the file the specifier names, where the caller's `has` holds it or
    it is a Worker's build output (`isBuilt`, decision 4), whatever its extension; else, for a
@@ -261,7 +270,9 @@ alone, in each root's keys: …", by its row; "entry" its "take a folder's entry
 run loads, keep it in what the compiler follows, …". Review 6184k's rows were run on its fix by
 `mutate-k.py` (`mutate-k.log`), each killed by the cases named; "pi-ai by a type" is the
 model-calls guard's "finds a call on a receiver it cannot resolve where the module reaches
-pi-ai by a path, …, by a load of types alone too, and only there".
+pi-ai by a path, …, by a load of types alone too, and only there". Review 6184l's rows were
+run on its fix by `mutate-l.py` (`mutate-l.log`), each killed by the cases named; "dry run" is
+the ci isolation guard's "read the repository's loads as the dry run asks them: …".
 "Loads", "main", "refuse", "names" and "release" are the ci isolation guard's "land each
 path, a workspace's package's too, by the caller's files, in its keys", "land a folder on its
 package.json's main: by its workspace's package, and by `..`", "refuse a load that lands on
@@ -313,6 +324,12 @@ package-named cases.
 | the exits guard asks what the compiler follows | exits: "… and not one that loads its types alone" |
 | the release-signing walk asks what the compiler follows | release |
 | a workspace's package name alone tried as a file first (review 6184k) | spellings: "a package's main, a file beside its folder" |
+| the dry run asks what runs (review 6184l) | dry run |
+| the dry run reads a file it does not track | dry run |
+| no script's declaration beside it for what compiles (review 6184l) | types; dry run |
+| a script's declaration beside it for what runs too | types |
+| a declaration beside a script taken in its place | types; dry run |
+| `.mjs`'s declaration named as `.js`'s | types |
 | `resolved` keys a landed path from the repository root (root `""`) | ci isolation: "land, in a Worker's closure, a data file in a workspace's `src/` by its package"; gateway: "walks a module named by its workspace's package as the path it lands on" |
 | the model-calls guard's files the text files alone (`treeFiles`, not `treePaths`; since review 6184g the kit's `platformFiles`) | model-calls: "follows a module's loads past a data file of the tree (`.json`, a binary `.png`), …"; release |
 | the exits guard's `has` the texts it reads alone (`all.has`; review 6184g) | exits: "sees a module that loads `exitDrained` by a path, …, past a load of a binary file" |
@@ -320,7 +337,8 @@ package-named cases.
 | the release-signing walk refuses a reached file with no text | release |
 | the model-calls guard's `has` as the code it reads alone (`mutate-data.py`) | model-calls: "follows a module's loads past a data file of the tree (`.json`, a binary `.png`), …" (one in `contract/`, one beside its module); on the tree, its `test:sizes` case "finds a model call, …" (as CI on 9e0ff0790) |
 
-The dry run's call (`root` `""`, `has` the tracked files) is the loads case's first half; its
+The dry run's call is `treeLoads` (`root` `""`, `has` the tracked files, `"compiles"`), held by
+the ci isolation guard's "read the repository's loads as the dry run asks them: …"; its
 `dryRun` takes `loads` injected, which `cutover.test.ts` already covers.
 
 ## Owed

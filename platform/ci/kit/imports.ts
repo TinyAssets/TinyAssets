@@ -49,7 +49,7 @@ import { parse as parseYaml } from "yaml";
 
 import { PLATFORM, REPO } from "../paths.ts";
 import { readWrangler, workerFolders } from "../wrangler.ts";
-import { type CutoverLayer, cutoverLayer, isGone } from "./cutover.ts";
+import { type CutoverLayer, cutoverLayer, isGone, pythonLoads } from "./cutover.ts";
 import { INLINE, type Layer, LAYERS, SCRIPT, SHARED, SOLE_IMPORTERS, type WorkerAlso }
   from "./layers.ts";
 import type { Found } from "./owed.ts";
@@ -675,10 +675,17 @@ function workspacePackages(): Map<string, string> {
   })));
 }
 
-/** Whether `specifier` names a workspace by its package (`@tinyassets/owner/src/x`). */
+/**
+ * The workspace `specifier` names by its package (`@tinyassets/owner/src/x`): its name and its
+ * folder, from the repository root.
+ */
+function packageWorkspace(specifier: string): readonly [string, string] | undefined {
+  return [...workspacePackages()].find(([name]) => namesPackage(name, specifier));
+}
+
+/** Whether `specifier` names a workspace by its package (`packageWorkspace`). */
 function isWorkspaceNamed(specifier: string): boolean {
-  return [...workspacePackages().keys()].some((name) =>
-    specifier === name || specifier.startsWith(`${name}/`));
+  return packageWorkspace(specifier) !== undefined;
 }
 
 /**
@@ -772,13 +779,12 @@ export function mainOf(where: string, manifest: Manifest): string | undefined {
  */
 export function pathOf(from: string, specifier: string, has: (path: string) => boolean,
                        root: string): string | null | undefined {
-  if (!isRelative(specifier) && !isWorkspaceNamed(specifier)) {
+  const named = packageWorkspace(specifier);
+  if (!isRelative(specifier) && named === undefined) {
     return null;
   }
   const outside = (path: string) => path === ".." || path.startsWith("../");
   const at = posix.join(root, from);
-  const named = [...workspacePackages()].find(([name]) =>
-    specifier === name || specifier.startsWith(`${name}/`));
   const written = (named === undefined ? posix.join(posix.dirname(at), specifier)
     : posix.join(named[1], specifier.slice(named[0].length))).replace(/\/+$/, "");
   const keyed = (path: string) => posix.relative(`/${root}`, `/${path}`);
@@ -841,9 +847,18 @@ function typeLoads(path: string, source: string): string[] {
 
 /**
  * What a reader of a module's loads asks: `"runs"`, what a run of it loads, so a load of types
- * alone is none (`typeLoads`); `"compiles"`, what the compiler follows from it, those too.
+ * alone is none (`typeLoads`); `"compiles"`, what the compiler follows from it: those too, and
+ * beside each script a load lands on, the declaration the compiler reads for it (`TYPED_BY`).
  */
 export type LoadQuestion = "runs" | "compiles";
+
+/**
+ * The declaration a script's own types are in, beside it, by its extension (`x.js`, `x.d.ts`),
+ * which the compiler reads in its place.
+ */
+const TYPED_BY: Readonly<Record<string, string>> = Object.freeze({
+  ".js": ".d.ts", ".jsx": ".d.ts", ".mjs": ".d.mts", ".cjs": ".d.cts",
+});
 
 /**
  * What `source`, at `from`, loads, as `asks` asks it (`LoadQuestion`), split as the layer table
@@ -864,8 +879,27 @@ export function loadsOf(from: string, source: string, has: (path: string) => boo
     throw new Error(unlanded.map((specifier) =>
       `${from} loads ${specifier}, which lands on no file`).join("; "));
   }
-  return { paths,
+  const typedBy = (path: string) => {
+    const extension = posix.extname(path);
+    const declaration = asks === "compiles" && extension in TYPED_BY
+      ? `${path.slice(0, -extension.length)}${TYPED_BY[extension]}` : undefined;
+    return declaration !== undefined && has(declaration) ? [declaration] : [];
+  };
+  return { paths: paths.flatMap((path) => [path, ...typedBy(path)]),
            packages: [...packages, ...named.includes(null) ? [`<computed in ${from}>`] : []] };
+}
+
+/**
+ * What each file of the repository loads, as the cutover's dry run asks it (`dryRun`'s
+ * `loads`): none for one `tracks` does not hold; a Python module's by `pythonLoads`; any other's
+ * what compiles (`loadsOf`'s `"compiles"`), since the dry run's checks typecheck the tree it
+ * leaves, so a kept file's type import keeps its file too. `files` holds each text.
+ */
+export function treeLoads(files: ReadonlyMap<string, string>, tracks: (path: string) => boolean):
+    (path: string) => string[] {
+  return (path) => !tracks(path) ? []
+    : path.endsWith(".py") ? pythonLoads(path, files.get(path) ?? "", tracks)
+    : loadsOf(path, files.get(path) ?? "", tracks, "", "compiles").paths;
 }
 
 /**

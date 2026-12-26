@@ -19,8 +19,8 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
 import { exitDrained } from "../sandbox/runner/core/exit.ts";
-import { dryRun, dryRunLegs, type Leg, pythonLoads } from "./kit/cutover.ts";
-import { loadsOf } from "./kit/imports.ts";
+import { dryRun, dryRunLegs, type Leg } from "./kit/cutover.ts";
+import { treeLoads } from "./kit/imports.ts";
 import { treeFiles } from "./kit/sources.ts";
 import { PLATFORM, REPO } from "./paths.ts";
 import { workflow } from "./workflows.ts";
@@ -36,11 +36,8 @@ function apply(): string[] {
   const has = new Set(tracked);
   const files = treeFiles(["."]);
   const tracks = (path: string) => has.has(path);
-  const loads = (path: string) => !tracks(path) ? []
-    : path.endsWith(".py") ? pythonLoads(path, files.get(path) ?? "", tracks)
-    : loadsOf(path, files.get(path) ?? "", tracks, "", "compiles").paths;
   const before = workspaces();
-  const run = dryRun(tracked, files, loads);
+  const run = dryRun(tracked, files, treeLoads(files, tracks));
   for (const [from, to] of run.carried) {
     mkdirSync(dirname(join(REPO, to)), { recursive: true });
     git("mv", from, to);

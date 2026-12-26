@@ -12,7 +12,7 @@ import { join, posix } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import { closure, inlineImports, layerProblems, layersOf, loadsOf, mainOf, packageNames,
-         pathOf, repoLinks, repoScripts }
+         pathOf, repoLinks, repoScripts, treeLoads }
   from "../kit/imports";
 import { INLINE, type Layer, LAYERS, type WorkerAlso } from "../kit/layers";
 import { type Owed, owedLists, ratchet, unheld } from "../kit/owed";
@@ -750,18 +750,38 @@ describe("the loads the exits, model-calls and release guards and the dry run re
       .toThrow("WebSite/design-system/package.json has exports");
   });
 
-  it("leave a load of types alone out of what a run loads, keep it in what the compiler " +
-     "follows, and refuse a value load of a lone declaration", () => {
+  it("leave a load of types alone out of what a run loads, keep it and a script's " +
+     "declaration in what the compiler follows, and refuse a value load of a lone declaration",
+     () => {
     const text = ['/// <reference path="./w.d.ts" />', 'import type { T } from "./t.d.ts";',
                   'export type { U } from "./u";', 'type V = import("./v").V;',
                   'import type W = require("./w2");'].join("\n");
-    const held = has(app("t.d.ts", "u.ts", "v.ts", "w2.ts", "w.d.ts"));
+    const held = has(app("t.d.ts", "u.ts", "v.ts", "w2.ts", "w.d.ts", "c.js", "c.d.ts",
+                         "m.mjs", "m.d.mts"));
     expect(loadsOf("desktop/app/a.ts", text, held, "platform", "runs"))
       .toEqual({ paths: [], packages: [] });
     expect(loadsOf("desktop/app/a.ts", text, held, "platform", "compiles").paths.sort())
       .toEqual(app("t.d.ts", "u.ts", "v.ts", "w.d.ts", "w2.ts"));
     expect(() => loadsOf("desktop/app/a.ts", 'import "./t";', held, "platform", "runs"))
       .toThrow("desktop/app/a.ts loads ./t, which lands on no file");
+    // A script with its declaration beside it: a run loads the script, the compiler reads both.
+    const scripts = 'import type { C } from "./c";\nimport "./m.mjs";';
+    expect(loadsOf("desktop/app/a.ts", scripts, held, "platform", "runs").paths)
+      .toEqual(app("m.mjs"));
+    expect(loadsOf("desktop/app/a.ts", scripts, held, "platform", "compiles").paths)
+      .toEqual(app("c.js", "c.d.ts", "m.mjs", "m.d.mts"));
+  });
+
+  it("read the repository's loads as the dry run asks them: what compiles, a Python module's " +
+     "by its names, none of a file not tracked", () => {
+    const files = new Map([["platform/a.ts", 'import type { T } from "./t";\nimport "./c.js";'],
+                           ["platform/t.ts", ""], ["platform/c.js", ""], ["platform/c.d.ts", ""],
+                           ["scripts/a.py", "import b"], ["scripts/b.py", ""],
+                           ["platform/gone.ts", 'import "./t";']]);
+    const loads = treeLoads(files, (path) => files.has(path) && path !== "platform/gone.ts");
+    expect(loads("platform/a.ts")).toEqual(["platform/t.ts", "platform/c.js", "platform/c.d.ts"]);
+    expect(loads("scripts/a.py")).toEqual(["scripts/b.py"]);
+    expect(loads("platform/gone.ts")).toEqual([]);
   });
 
   it("refuse, in a Worker's closure, a load by its workspace's package that lands on no file",

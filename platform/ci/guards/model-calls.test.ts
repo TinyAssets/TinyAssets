@@ -376,7 +376,8 @@ function sources(): ReadonlyMap<string, string> {
  * Whether a module `path` reaches by its loads over the files `has` holds, each read from
  * `all`, itself among them, names one of `CALLS`' packages: only there can the compiler
  * resolve a member to that package's own. Its loads are what the compiler follows
- * (`loadsOf`'s `"compiles"`), a load of types alone too: a type import is how it resolves one.
+ * (`loadsOf`'s `"compiles"`), a load of types alone too, and a script's declaration beside it:
+ * a type import is how it resolves one, and a declaration is what it reads of a script.
  */
 function reachesCalls(path: string, all: ReadonlyMap<string, string>,
                       has: (path: string) => boolean): boolean {
