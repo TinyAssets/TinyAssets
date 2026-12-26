@@ -131,12 +131,12 @@ its own step, and replaced (decision 2).
    mapped to its folder (`paths`, `resolving`), over a host whose files are the caller's
    `has` and each folder's `package.json` on disk (as the bundler reads it). Extensions, a
    `.js` written for `.ts`, a folder's `main` or `types`, then its index, and `.`/`..` as
-   folders, are all its rules, none of ours: `landing`, `FOLDER`, the extension tries and `workspaceNamed`'s landing are gone. What
-   names a path is one test each: `isRelative` (`/^\.\.?(?:\/|$)/`, which `packagesOf`,
-   the reference filter and the closure walk's `pathImports` read too) or `isWorkspaceNamed`;
-   any other is a package. A workspace with `exports` fails (`packageNames`, the pure part of
-   `workspacePackages`, so a fixture `package.json` checks it), since `paths` would not read
-   it. A path that names a file `has` holds, or a Worker's build output (`isBuilt`,
+   folders, are all its rules, none of ours: `landing`, `FOLDER`, the extension tries and
+   `workspaceNamed`'s landing are gone. What names a path is one test each: `isRelative`
+   (`/^\.\.?(?:\/|$)/`, which `packagesOf`, the reference filter and the closure walk's
+   `pathImports` read too) or `isWorkspaceNamed`; any other is a package. A workspace with
+   `exports` fails (`packageNames`, the pure part of `workspacePackages`, so a fixture
+   `package.json` checks it), since `paths` would not read it. A path that names a file `has` holds, or a Worker's build output (`isBuilt`,
    decision 4), lands first on that very file, whatever its extension, before the resolver
    (reviews 6184f, 6184g, 6184h), as Node and a bundler load it and as main's `landing`
    tried the path itself first, so a declaration beside it (`x.d.mts`, `x.wasm.d.ts`) never
