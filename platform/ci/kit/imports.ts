@@ -6,10 +6,11 @@
  * one layer by its path, and each of its imports must land where its layer may import
  * (`layerProblems`); a workflow's inline module is held the same way (`inlineImports`).
  * Imports are read from the syntax tree, every way one module names another, and one that
- * names a path (a relative one, or a workspace by its package) is held by the code that runs
- * (`pathOf`): the file it names, else where TypeScript's resolver lands it, a declaration only
- * for a load of types alone, however it is spelled (`./../../owner/...` included); one that
- * lands on no file is refused. Over the table lies
+ * names a path (a relative one, or a workspace by its package) is held by the file a run
+ * loads, by the runtime's rule alone (`pathOf`): the file it names, else the bundler's
+ * extensions, else a folder's `main`, then its index, however it is spelled
+ * (`./../../owner/...` included), never a declaration it does not name; one that lands on no
+ * file (a query, a path out of the repository) is refused. Over the table lies
  * the cutover layer (`cutover.ts`): the files the cutover's manifest deletes may import one
  * another, and a file that stays imports them only where the manifest names the import. Where
  * a layer limits what it takes of a module (`names`), it takes only the names listed
@@ -40,7 +41,7 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, lstatSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { isBuiltin } from "node:module";
-import { basename, join, posix, relative, sep } from "node:path";
+import { join, posix } from "node:path";
 
 import ts from "typescript";
 import { describe, expect, it } from "vitest";
@@ -653,17 +654,14 @@ function specifiers(path: string, source: string): (string | null)[] {
 
 /**
  * Each package name (`@tinyassets/owner`) of `manifests` (each folder of `platform/` with its
- * `package.json`), with its folder from the repository root. A workspace's `exports` would
- * remap what its name reaches where npm's link is read, and the kit reads its folder
- * (`resolving`), so one fails here.
+ * `package.json`), with its folder from the repository root. A workspace whose entry is
+ * other than its `main` (`exports`, `module`, `browser`) fails here (`mainOf`): `exports`
+ * would remap every path its name reaches, and the kit lands a path in its folder as named.
  */
-export function packageNames(manifests: ReadonlyMap<string, { name?: string; exports?: unknown }>):
+export function packageNames(manifests: ReadonlyMap<string, Manifest>):
     Map<string, string> {
   return new Map([...manifests].flatMap(([folder, json]) => {
-    if (json.exports !== undefined) {
-      throw new Error(`platform/${folder}/package.json has exports, which the kit's ` +
-                      "resolution (`resolving`) does not read");
-    }
+    mainOf(`platform/${folder}/package.json`, json);
     return json.name === undefined ? [] : [[json.name, `platform/${folder}`] as const];
   }));
 }
@@ -704,23 +702,6 @@ function isRelative(specifier: string): boolean {
 }
 
 /**
- * The compiler options a load is resolved by: `platform/tsconfig.json`'s (the bundler's
- * resolution), scripts in JavaScript too, and each workspace's package name as its folder
- * (`paths`), as npm's link makes it, so a caller's own files (`has`) answer for it.
- */
-let RESOLVING: ts.CompilerOptions | undefined;
-function resolving(): ts.CompilerOptions {
-  return RESOLVING ??= {
-    ...ts.parseJsonConfigFileContent(
-      ts.readConfigFile(join(PLATFORM, "tsconfig.json"), ts.sys.readFile).config, ts.sys,
-      PLATFORM).options,
-    allowJs: true,
-    paths: Object.fromEntries([...workspacePackages()].flatMap(([name, folder]) => [
-      [name, [join(REPO, folder)]], [`${name}/*`, [join(REPO, folder, "*")]]])),
-  };
-}
-
-/**
  * Each Worker's build output its config imports as data (`rules`' `Data` globs, from its
  * folder): the sandbox's runner, which its build writes before wrangler bundles it, so it is
  * on no disk a check runs on but a built one. A load naming one lands there (`pathOf`, as the
@@ -739,54 +720,123 @@ function isBuilt(path: string): boolean {
 /** A specifier that names a folder alone (`.`, `..`, a trailing `/`), never a file. */
 const FOLDER_ONLY = /(?:^|\/)(?:\.\.?)?$/;
 
-/** A TypeScript declaration's name (`x.d.ts`, `x.d.mts`, `x.d.cts`, `x.d.wasm.ts`). */
-const DECLARATION = /\.d(?:\.[^./]+)?\.[cm]?ts$/;
+/**
+ * The extensions a bundle tries on a stem (`./x`), in its order: esbuild's default
+ * `resolveExtensions`, which no build here changes. Never a declaration's.
+ */
+const STEM = Object.freeze([".tsx", ".ts", ".jsx", ".js", ".css", ".json"]);
+
+/** The TypeScript files esbuild tries for a JavaScript name that is no file (`./x.js`). */
+const WRITTEN_FOR: Readonly<Record<string, readonly string[]>> = Object.freeze({
+  ".js": [".ts", ".tsx"], ".jsx": [".ts", ".tsx"], ".mjs": [".mts"], ".cjs": [".cts"],
+});
+
+/** What of a `package.json` names its entry: `main`, and the fields a bundler reads first. */
+export interface Manifest {
+  readonly name?: string;
+  readonly [field: string]: unknown;
+}
+
+/**
+ * The entry `manifest` (the `package.json` at `where`) names, `main`, as Node and every bundler
+ * here read it. One with `exports`, `module` or `browser` fails: a bundler takes those first,
+ * each by its platform (the Workers' `module`), so `main` alone would not be what runs. Its
+ * types (`types`, `typings`, `typesVersions`) name no code and are never read.
+ */
+export function mainOf(where: string, manifest: Manifest): string | undefined {
+  const field = (["exports", "module", "browser"] as const)
+    .find((each) => manifest[each] !== undefined);
+  if (field !== undefined) {
+    throw new Error(`${where} has ${field}, which the kit's landing (\`pathOf\`) does not ` +
+                    "read: it reads main alone");
+  }
+  return typeof manifest.main === "string" ? manifest.main : undefined;
+}
 
 /**
  * Where `specifier`, from `from`, lands where it names a path (a relative one, or one that
- * names a workspace by its package): on the code that runs, as Node and a bundler load it,
- * a declaration only where there is no code. That is the file it names, where `has` holds it
- * or it is a Worker's build output (`isBuilt`), whatever its extension; else where
- * TypeScript's resolver lands it (the tree's `moduleResolution`: extensions, a `.js` written
- * for `.ts`, a folder's `package.json` `main` or `types`, then its index) over the files
- * `has` holds but declarations; else, for a load of types alone, over them too. A specifier
- * that names a folder alone names no file, and a path that leaves the repository lands on
- * none. `root` is the folder, from the repository root, its caller keys files from (`""`,
- * the root itself, or `"platform"`): `from`, each path `has` is asked and the answer. Null
- * for any other specifier (a package, a runtime's module); undefined for a path that lands
- * on no file, which the edge check and `loadsOf` refuse.
+ * names a workspace by its package): on the file a run loads, by the runtime's rule alone.
+ * That is the file it names, where `has` holds it or it is a Worker's build output
+ * (`isBuilt`), whatever its extension; else, for a JavaScript name, its TypeScript file
+ * (`WRITTEN_FOR`); else the stem with each of `STEM`'s extensions; else, as a folder, the
+ * entry its `package.json`'s `main` names (`mainOf`; read from disk, as a bundler reads it)
+ * by the same rule, then its `index` by `STEM`. A specifier that names a folder alone takes
+ * the folder's rule only. A declaration lands only where a specifier or a `main` names it:
+ * no extension tried is one. A specifier with a query or a fragment (`./x.wasm?module`)
+ * names no file, and nothing that leaves the repository, by any spelling, is read or landed
+ * on, so each lands on no file. `root` is the folder,
+ * from the repository root, its caller keys files from (`""`, the root itself, or
+ * `"platform"`): `from`, each path `has` is asked and the answer. Null for any other
+ * specifier (a package, a runtime's module); undefined for a path that lands on no file,
+ * which the edge check and `loadsOf` refuse.
  */
 export function pathOf(from: string, specifier: string, has: (path: string) => boolean,
                        root: string): string | null | undefined {
   if (!isRelative(specifier) && !isWorkspaceNamed(specifier)) {
     return null;
   }
-  const keyed = (path: string) => posix.relative(`/${root}`, `/${path}`);
-  const fromRepo = (path: string) => relative(REPO, path).split(sep).join("/");
-  const ours = (path: string) => !path.split(sep).includes("node_modules");
+  const outside = (path: string) => path === ".." || path.startsWith("../");
   const at = posix.join(root, from);
   const named = [...workspacePackages()].find(([name]) =>
     specifier === name || specifier.startsWith(`${name}/`));
-  const written = named === undefined ? posix.join(posix.dirname(at), specifier)
-    : `${named[1]}${specifier.slice(named[0].length)}`;
-  if (written === ".." || written.startsWith("../")) {
-    return undefined;
+  const written = (named === undefined ? posix.join(posix.dirname(at), specifier)
+    : posix.join(named[1], specifier.slice(named[0].length))).replace(/\/+$/, "");
+  const keyed = (path: string) => posix.relative(`/${root}`, `/${path}`);
+  const holds = (path: string) => !outside(path) && (has(keyed(path)) || isBuilt(path));
+  const asFile = (path: string): string | undefined => {
+    const extension = posix.extname(path);
+    return [path, ...(WRITTEN_FOR[extension] ?? []).map((each) =>
+      `${path.slice(0, -extension.length)}${each}`), ...STEM.map((each) => `${path}${each}`)]
+      .find(holds);
+  };
+  const asIndex = (path: string) => STEM.map((each) => `${path}/index${each}`).find(holds);
+  const asFolder = (path: string): string | undefined => {
+    const manifest = join(REPO, path, "package.json");
+    const main = !outside(path) && isFile(manifest)
+      ? mainOf(`${path}/package.json`, JSON.parse(readFileSync(manifest, "utf8")) as Manifest)
+      : undefined;
+    const entry = main === undefined ? undefined : posix.join(path, main);
+    return (entry === undefined ? undefined : asFile(entry) ?? asIndex(entry)) ?? asIndex(path);
+  };
+  const landed = FOLDER_ONLY.test(specifier) ? asFolder(written)
+    : asFile(written) ?? asFolder(written);
+  return landed === undefined ? undefined : keyed(landed);
+}
+
+/**
+ * The specifiers of `source` (at `path`) named for its types alone, one per naming: `import
+ * type` and `export type` clauses, a type's `import x = require()`, a type's `import("…")`
+ * (in a script's JSDoc too) and `/// <reference>`. No run loads them (`loadsOf`).
+ */
+function typeLoads(path: string, source: string): string[] {
+  const named = ts.preProcessFile(source, true, true);
+  const found = [...named.referencedFiles,
+                 ...named.typeReferenceDirectives.filter((each) => isRelative(each.fileName))]
+    .map((each) => each.fileName);
+  if (!/\b(?:import|export)\s+type\b|\bimport\s*\(/.test(source)) {
+    return found;
   }
-  if (!FOLDER_ONLY.test(specifier) && (has(keyed(written)) || isBuilt(written))) {
-    return keyed(written);
-  }
-  const resolve = (declarations: boolean) =>
-    ts.resolveModuleName(specifier, join(REPO, at), resolving(), {
-      // A folder's `package.json` is read from disk, as the bundler reads it, whatever `has` is.
-      fileExists: (path) => ours(path)
-        && ((has(keyed(fromRepo(path))) && (declarations || !DECLARATION.test(path)))
-            || (basename(path) === "package.json" && isFile(path))),
-      readFile: (path) => ours(path) ? ts.sys.readFile(path) : undefined,
-      directoryExists: ours,
-      getCurrentDirectory: () => REPO,
-    }).resolvedModule;
-  const landed = resolve(false) ?? resolve(true);
-  return landed === undefined ? undefined : keyed(fromRepo(landed.resolvedFileName));
+  const literal = (node: ts.Node | undefined) =>
+    node !== undefined && ts.isStringLiteral(node) ? [node.text] : [];
+  const visit = (node: ts.Node): void => {
+    if ((ts.isImportDeclaration(node) && node.importClause?.isTypeOnly === true)
+        || (ts.isExportDeclaration(node) && node.isTypeOnly)) {
+      found.push(...literal(node.moduleSpecifier));
+    } else if (ts.isImportEqualsDeclaration(node) && node.isTypeOnly
+               && ts.isExternalModuleReference(node.moduleReference)) {
+      found.push(...literal(node.moduleReference.expression));
+    } else if (ts.isImportTypeNode(node) && ts.isLiteralTypeNode(node.argument)) {
+      found.push(...literal(node.argument.literal));
+    }
+    for (const doc of SCRIPT_DOCS.test(path) ? (node as { jsDoc?: readonly ts.Node[] }).jsDoc
+      ?? [] : []) {
+      visit(doc);
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(ts.createSourceFile(path, source, ts.ScriptTarget.Latest, false,
+                            KINDS[posix.extname(path)] ?? ts.ScriptKind.TS));
+  return found;
 }
 
 /**
@@ -798,7 +848,11 @@ export function pathOf(from: string, specifier: string, has: (path: string) => b
  */
 export function loadsOf(from: string, source: string, has: (path: string) => boolean,
                         root: string): { paths: string[]; packages: string[] } {
-  const named = specifiers(from, source);
+  const types = typeLoads(from, source);
+  const named = specifiers(from, source).filter((specifier) => {
+    const at = specifier === null ? -1 : types.indexOf(specifier);
+    return at < 0 || types.splice(at, 1).length === 0;
+  });
   const { packages, paths, unlanded } = parted(from, named, has, root);
   if (unlanded.length > 0) {
     throw new Error(unlanded.map((specifier) =>

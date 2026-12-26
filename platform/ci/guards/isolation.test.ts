@@ -11,8 +11,8 @@ import { join, posix } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-import { closure, inlineImports, layerProblems, layersOf, loadsOf, packageNames, pathOf,
-         repoLinks, repoScripts }
+import { closure, inlineImports, layerProblems, layersOf, loadsOf, mainOf, packageNames,
+         pathOf, repoLinks, repoScripts }
   from "../kit/imports";
 import { INLINE, type Layer, LAYERS, type WorkerAlso } from "../kit/layers";
 import { type Owed, owedLists, ratchet, unheld } from "../kit/owed";
@@ -694,17 +694,22 @@ describe("the loads the exits, model-calls and release guards and the dry run re
     ["a dotted name of a script", "desktop/app/a.ts", "./x.config", app("x.config.ts"),
      "desktop/app/x.config.ts"],
     ["a package's main", "ci/a.ts", "@tinyassets/desktop", app("main.ts"), "desktop/app/main.ts"],
-    ["types alone", "desktop/app/a.ts", "./t", app("t.d.ts"), "desktop/app/t.d.ts"],
+    ["a value load beside a lone declaration", "desktop/app/a.ts", "./t", app("t.d.ts"), null],
+    ["`.mjs` named, beside a lone `.d.mts`", "desktop/app/a.ts", "./gen.mjs", app("gen.d.mts"),
+     null],
+    ["a query (`?module`)", "desktop/app/a.ts", "./x.wasm?module", app("x.wasm"), null],
     ["a Worker's build output, unbuilt", "sandbox/src/a.ts", output, [],
      `sandbox/${output.slice("../".length)}`],
     ["a trailing slash after a file", "desktop/app/a.ts", "./x.ts/", app("x.ts"), null],
     ["a path out of the repository", "ci/a.ts", "../../../scripts/x.ts", ["../scripts/x.ts"],
      null],
+    ["a path out of the repository, by a package", "ci/a.ts",
+     "@tinyassets/ci/../../../scripts/x.ts", ["../scripts/x.ts"], null],
     ["a named file the caller does not hold", "desktop/app/a.ts", "./x.wasm", [], null],
   ];
 
-  it.each(spellings)("land a path load on the code that runs, a declaration only for types " +
-                     "alone, in each root's keys: %s", (_what, from, specifier, held, lands) => {
+  it.each(spellings)("land a path load on the file a run loads, by the runtime's rule alone, " +
+                     "in each root's keys: %s", (_what, from, specifier, held, lands) => {
     const repo = (path: string) => posix.join("platform", path);
     expect(pathOf(from, specifier, has(held), "platform")).toBe(lands ?? undefined);
     expect(pathOf(repo(from), specifier, has(held.map(repo)), ""))
@@ -723,7 +728,35 @@ describe("the loads the exits, model-calls and release guards and the dry run re
       .toEqual(new Map([["@tinyassets/owner", "platform/owner"]]));
     expect(() => packageNames(new Map([["desktop", { name: "@tinyassets/desktop",
                                                      exports: "./app/main.ts" }]])))
-      .toThrow("platform/desktop/package.json has exports, which the kit's resolution");
+      .toThrow("platform/desktop/package.json has exports, which the kit's landing");
+  });
+
+  it("take a folder's entry from its `main` alone, never its types, and refuse an entry a " +
+     "bundler reads first (`module`, `browser`, `exports`)", () => {
+    const main = { main: "lib/run.js", types: "index.d.ts", typings: "x.d.ts",
+                   typesVersions: { "*": { "*": ["y.d.ts"] } } };
+    expect(mainOf("f/package.json", main)).toBe("lib/run.js");
+    expect(mainOf("f/package.json", { types: "index.d.ts" })).toBeUndefined();
+    for (const field of ["module", "browser", "exports"]) {
+      expect(() => mainOf("f/package.json", { main: "lib/run.js", [field]: "x.js" }))
+        .toThrow(`f/package.json has ${field}, which the kit's landing`);
+    }
+    // The design system's manifest names `module` and `exports` beside `main`: a folder load
+    // of it fails loudly.
+    expect(() => pathOf("WebSite/x.ts", "./design-system", () => false, ""))
+      .toThrow("WebSite/design-system/package.json has exports");
+  });
+
+  it("leave a load of types alone out of what a module loads, and refuse a value load of the " +
+     "same lone declaration", () => {
+    const text = ['/// <reference path="./w.d.ts" />', 'import type { T } from "./t";',
+                  'export type { U } from "./u";', 'type V = import("./v").V;',
+                  'import type W = require("./w2");'].join("\n");
+    expect(loadsOf("desktop/app/a.ts", text, has(app("t.d.ts")), "platform"))
+      .toEqual({ paths: [], packages: [] });
+    expect(() => loadsOf("desktop/app/a.ts", `${text}\nimport "./t";`, has(app("t.d.ts")),
+                         "platform"))
+      .toThrow("desktop/app/a.ts loads ./t, which lands on no file");
   });
 
   it("refuse, in a Worker's closure, a load by its workspace's package that lands on no file",

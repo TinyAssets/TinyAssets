@@ -123,9 +123,10 @@ Each run once on the built tree with `npx vitest run` on the files named, and re
   guard, the model-calls guard's `reachesCalls` and `ci/dry-run.ts`) reads a load that names
   a workspace by its package as the path it lands on, as the closure walk now does
   (decision 4), in each caller's own keys.~~ #6184: `loadsOf(from, source, has, root)`
-  replaces it, landing each path on the file it names, else where TypeScript's resolver
-  lands it, a declaration only for types alone (`pathOf`), in the caller's keys, and
-  refusing one that lands on no file; `resolved` lands a package-named specifier
+  replaces it, landing each path on the file a run loads, by the runtime's rule alone
+  (`pathOf`: the file it names, else esbuild's extensions, else a folder's `main`, then its
+  index, never a declaration it does not name), in the caller's keys, leaving out a load of
+  types alone, and refusing one that lands on no file; `resolved` lands a package-named specifier
   by `pathOf` too, `pathImports` takes it by `isWorkspaceNamed`, and `relativeImports` is
   gone (`loads-workspace-named.md`).
 
