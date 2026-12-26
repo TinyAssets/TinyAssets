@@ -682,6 +682,23 @@ describe("the loads the exits, model-calls and release guards and the dry run re
       .toThrow("sandbox/runner/a.ts loads ./x.wasm, which lands on no file");
   });
 
+  it("land a JavaScript module on itself beside its declaration (`x.mjs`, `x.d.mts`), by a " +
+     "path and by its workspace's package, in each root's keys", () => {
+    const text = 'import "./x.mjs";\nimport "@tinyassets/desktop/install/x.mjs";';
+    const held = ["desktop/install/x.mjs", "desktop/install/x.d.mts"];
+    expect(loadsOf("platform/desktop/install/a.ts", text,
+                   has(held.map((file) => `platform/${file}`)), "").paths)
+      .toEqual(["platform/desktop/install/x.mjs", "platform/desktop/install/x.mjs"]);
+    expect(loadsOf("desktop/install/a.ts", text, has(held), "platform").paths)
+      .toEqual(["desktop/install/x.mjs", "desktop/install/x.mjs"]);
+  });
+
+  it("land a Worker's build output (its config's `Data` globs) by the path it names, unbuilt",
+     () => {
+    expect(loadsOf("sandbox/src/a.ts", 'import "../dist/runner.mjs";', has([]), "platform")
+      .paths).toEqual(["sandbox/dist/runner.mjs"]);
+  });
+
   it("refuse a load that lands on no file the caller holds", () => {
     expect(() => loadsOf("platform/ci/a.ts", 'import "./nope";\nimport "@tinyassets/ci/b";',
                          has([]), ""))

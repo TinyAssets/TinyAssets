@@ -722,7 +722,8 @@ function resolving(): ts.CompilerOptions {
 /**
  * Each Worker's build output its config imports as data (`rules`' `Data` globs, from its
  * folder): the sandbox's runner, which its build writes before wrangler bundles it, so it is
- * on no disk a check runs on but a built one. A load of one lands where it names, built or not.
+ * on no disk a check runs on but a built one. A load of one, by the path it names (`pathOf`'s
+ * exact path), lands there, built or not, whatever its extension.
  */
 let OUTPUTS: readonly RegExp[] | undefined;
 function isBuilt(path: string): boolean {
@@ -734,20 +735,17 @@ function isBuilt(path: string): boolean {
   return OUTPUTS.some((output) => output.test(path));
 }
 
-/** The extensions TypeScript resolves a module of (`ts.Extension`). */
-const COMPILED: readonly string[] = Object.values(ts.Extension);
-
 /**
  * Where `specifier`, from `from`, lands where it names a path: a relative one, or one that
- * names a workspace by its package. One of an extension TypeScript compiles no module of
- * (`.wasm`, `.txt`, `.css`) lands on the very file it names where `has` holds it, as a bundler
- * loads it, even beside a declaration of it (`x.wasm.d.ts`); any other by TypeScript's own
- * resolver (the tree's `moduleResolution`: extensions, a `.js` written for `.ts`, a folder's
- * `package.json` `main` or `types`, then its index) over the files `has` holds and the
- * Workers' build outputs. `root` is the folder, from the repository root, its caller keys
- * files from (`""`, the root itself, or `"platform"`): `from`, each path `has` is asked and
- * the answer. Null for any other specifier (a package, a runtime's module); undefined for a
- * path that lands on no file, which the edge check and `loadsOf` refuse.
+ * names a workspace by its package. One that names a file `has` holds, or a Worker's build
+ * output (`isBuilt`), lands on that very file, whatever its extension, as Node and a bundler
+ * load it, even beside a declaration of it (`x.d.mts`, `x.wasm.d.ts`), which TypeScript's
+ * resolver would try first; any other by that resolver (the tree's `moduleResolution`:
+ * extensions, a `.js` written for `.ts`, a folder's `package.json` `main` or `types`, then
+ * its index) over the files `has` holds. `root` is the folder, from the repository root, its
+ * caller keys files from (`""`, the root itself, or `"platform"`): `from`, each path `has` is
+ * asked and the answer. Null for any other specifier (a package, a runtime's module);
+ * undefined for a path that lands on no file, which the edge check and `loadsOf` refuse.
  */
 export function pathOf(from: string, specifier: string, has: (path: string) => boolean,
                        root: string): string | null | undefined {
@@ -760,17 +758,15 @@ export function pathOf(from: string, specifier: string, has: (path: string) => b
   const at = posix.join(root, from);
   const named = [...workspacePackages()].find(([name]) =>
     specifier === name || specifier.startsWith(`${name}/`));
-  const written = keyed(named === undefined ? posix.join(posix.dirname(at), specifier)
-    : `${named[1]}${specifier.slice(named[0].length)}`);
-  const extension = posix.extname(written);
-  if (extension !== "" && !COMPILED.includes(extension) && has(written)) {
-    return written;
+  const written = named === undefined ? posix.join(posix.dirname(at), specifier)
+    : `${named[1]}${specifier.slice(named[0].length)}`;
+  if (has(keyed(written)) || isBuilt(written)) {
+    return keyed(written);
   }
   const landed = ts.resolveModuleName(specifier, join(REPO, at), resolving(), {
     // A folder's `package.json` is read from disk, as the bundler reads it, whatever `has` is.
     fileExists: (path) => ours(path)
-      && (has(keyed(fromRepo(path))) || isBuilt(fromRepo(path))
-          || (basename(path) === "package.json" && isFile(path))),
+      && (has(keyed(fromRepo(path))) || (basename(path) === "package.json" && isFile(path))),
     readFile: (path) => ours(path) ? ts.sys.readFile(path) : undefined,
     directoryExists: ours,
     getCurrentDirectory: () => REPO,
