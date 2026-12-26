@@ -99,7 +99,8 @@ function loaded(entry: string, files: ReadonlyMap<string, string>):
       continue;
     }
     const loads = loadsOf(file, text,
-                          (path) => files.has(path) || platformFiles().has(path), "platform");
+                          (path) => files.has(path) || platformFiles().has(path), "platform",
+                          "runs");
     if (loads.packages.some((name) => name.startsWith("<computed in "))) {
       throw new Error(`${file} loads a computed module, which no walk can follow`);
     }
@@ -201,14 +202,16 @@ describe("the desktop's attested release", () => {
   });
 
   it("follows the checker's load of the desktop's build by its workspace's package, a " +
-     "folder's load to its index alone, reaches a binary file of the tree, and refuses a " +
-     "computed one", () => {
+     "folder's load to its index alone, reaches a binary file of the tree, not a load of " +
+     "types alone, and refuses a computed one", () => {
     const files = new Map([...tree(),
       [CHECKER, `import "@tinyassets/desktop/build/runner.mjs";\nimport "./probe/";\n` +
                 tree().get(CHECKER)],
       ["desktop/install/probe.ts", 'import "esbuild";'],
       ["desktop/install/probe/index.ts",
-       'import "node:fs";\nimport "../../app/tray/trayTemplate.png";']]);
+       'import "node:fs";\nimport "../../app/tray/trayTemplate.png";\n' +
+       'import type { T } from "../probe-types";'],
+      ["desktop/install/probe-types.ts", "export type T = 1;"]]);
     const reached = loaded(CHECKER, files);
     expect(reached.files.filter((file) => file.startsWith("desktop/build/") ||
                                           file.includes("probe") || file.endsWith(".png")))

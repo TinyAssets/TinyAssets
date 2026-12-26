@@ -118,7 +118,7 @@ function exits(files: ReadonlyMap<string, string>): Hit[] {
  */
 const drainers = (all: ReadonlyMap<string, string>, files: ReadonlySet<string>): string[] =>
   [...all].filter(([path, text]) => extname(path) in KINDS
-                  && loadsOf(path, text, (each) => files.has(each), "").paths
+                  && loadsOf(path, text, (each) => files.has(each), "", "runs").paths
                     .includes(DRAINED_EXIT))
     .map(([path]) => path.slice("platform/".length));
 
@@ -141,7 +141,7 @@ describe("the exits guard", () => {
   });
 
   it("sees a module that loads `exitDrained` by a path, its workspace's package's too, past " +
-     "a load of a binary file", () => {
+     "a load of a binary file, and not one that loads its types alone", () => {
     const owner = (name: string, from: string) =>
       [`platform/owner/src/${name}.ts`, `import { exitDrained } from "${from}";`] as const;
     const of = (all: ReadonlyMap<string, string>) => unread(all, new Set(all.keys()));
@@ -149,7 +149,9 @@ describe("the exits guard", () => {
       [DRAINED_EXIT, ""],
       owner("relative", "../../sandbox/runner/core/exit"),
       owner("named", "@tinyassets/sandbox/runner/core/exit.ts"),
-      owner("named-bare", "@tinyassets/sandbox/runner/core/exit")]))).toEqual([
+      owner("named-bare", "@tinyassets/sandbox/runner/core/exit"),
+      ["platform/owner/src/typed.ts",
+       'import type { exitDrained } from "../../sandbox/runner/core/exit";']]))).toEqual([
       "owner/src/relative.ts", "owner/src/named.ts", "owner/src/named-bare.ts"]);
     expect(() => of(new Map([owner("elsewhere", "@tinyassets/sandbox/runner/core/exit-not")])))
       .toThrow("lands on no file");

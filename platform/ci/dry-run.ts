@@ -38,7 +38,7 @@ function apply(): string[] {
   const tracks = (path: string) => has.has(path);
   const loads = (path: string) => !tracks(path) ? []
     : path.endsWith(".py") ? pythonLoads(path, files.get(path) ?? "", tracks)
-    : loadsOf(path, files.get(path) ?? "", tracks, "").paths;
+    : loadsOf(path, files.get(path) ?? "", tracks, "", "compiles").paths;
   const before = workspaces();
   const run = dryRun(tracked, files, loads);
   for (const [from, to] of run.carried) {

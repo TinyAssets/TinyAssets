@@ -760,8 +760,8 @@ export function mainOf(where: string, manifest: Manifest): string | undefined {
  * (`isBuilt`), whatever its extension; else, for a JavaScript name, its TypeScript file
  * (`WRITTEN_FOR`); else the stem with each of `STEM`'s extensions; else, as a folder, the
  * entry its `package.json`'s `main` names (`mainOf`; read from disk, as a bundler reads it)
- * by the same rule, then its `index` by `STEM`. A specifier that names a folder alone takes
- * the folder's rule only. A declaration lands only where a specifier or a `main` names it:
+ * by the same rule, then its `index` by `STEM`. A specifier that names a folder alone, or a
+ * workspace's package name alone (npm links the folder), takes the folder's rule only. A declaration lands only where a specifier or a `main` names it:
  * no extension tried is one. A specifier with a query or a fragment (`./x.wasm?module`)
  * names no file, and nothing that leaves the repository, by any spelling, is read or landed
  * on, so each lands on no file. `root` is the folder,
@@ -798,7 +798,7 @@ export function pathOf(from: string, specifier: string, has: (path: string) => b
     const entry = main === undefined ? undefined : posix.join(path, main);
     return (entry === undefined ? undefined : asFile(entry) ?? asIndex(entry)) ?? asIndex(path);
   };
-  const landed = FOLDER_ONLY.test(specifier) ? asFolder(written)
+  const landed = FOLDER_ONLY.test(specifier) || specifier === named?.[0] ? asFolder(written)
     : asFile(written) ?? asFolder(written);
   return landed === undefined ? undefined : keyed(landed);
 }
@@ -806,7 +806,7 @@ export function pathOf(from: string, specifier: string, has: (path: string) => b
 /**
  * The specifiers of `source` (at `path`) named for its types alone, one per naming: `import
  * type` and `export type` clauses, a type's `import x = require()`, a type's `import("…")`
- * (in a script's JSDoc too) and `/// <reference>`. No run loads them (`loadsOf`).
+ * (in a script's JSDoc too) and `/// <reference>`. No run loads them (`loadsOf`'s `"runs"`).
  */
 function typeLoads(path: string, source: string): string[] {
   const named = ts.preProcessFile(source, true, true);
@@ -840,15 +840,21 @@ function typeLoads(path: string, source: string): string[] {
 }
 
 /**
- * What `source`, at `from`, loads, as the layer table reads it (`parted`): the files its
- * specifiers name a path to, each where `pathOf` lands it (relative, or naming a workspace by
- * its package), and the packages it names. `root` is the folder, from the repository root, its
- * caller keys files from (`""`, the root itself, or `"platform"`): `from`, each path `has` is
- * asked and each returned.
+ * What a reader of a module's loads asks: `"runs"`, what a run of it loads, so a load of types
+ * alone is none (`typeLoads`); `"compiles"`, what the compiler follows from it, those too.
+ */
+export type LoadQuestion = "runs" | "compiles";
+
+/**
+ * What `source`, at `from`, loads, as `asks` asks it (`LoadQuestion`), split as the layer table
+ * splits them (`parted`): the files its specifiers name a path to, each where `pathOf` lands it
+ * (relative, or naming a workspace by its package), and the packages it names. `root` is the
+ * folder, from the repository root, its caller keys files from (`""`, the root itself, or
+ * `"platform"`): `from`, each path `has` is asked and each returned.
  */
 export function loadsOf(from: string, source: string, has: (path: string) => boolean,
-                        root: string): { paths: string[]; packages: string[] } {
-  const types = typeLoads(from, source);
+                        root: string, asks: LoadQuestion): { paths: string[]; packages: string[] } {
+  const types = asks === "runs" ? typeLoads(from, source) : [];
   const named = specifiers(from, source).filter((specifier) => {
     const at = specifier === null ? -1 : types.indexOf(specifier);
     return at < 0 || types.splice(at, 1).length === 0;

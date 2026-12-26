@@ -372,9 +372,10 @@ function sources(): ReadonlyMap<string, string> {
 }
 
 /**
- * Whether a module `path` reaches by its loads (`loadsOf`) over the files `has` holds, each
- * read from `all`, itself among them, names one of `CALLS`' packages: only there can the
- * compiler resolve a member to that package's own.
+ * Whether a module `path` reaches by its loads over the files `has` holds, each read from
+ * `all`, itself among them, names one of `CALLS`' packages: only there can the compiler
+ * resolve a member to that package's own. Its loads are what the compiler follows
+ * (`loadsOf`'s `"compiles"`), a load of types alone too: a type import is how it resolves one.
  */
 function reachesCalls(path: string, all: ReadonlyMap<string, string>,
                       has: (path: string) => boolean): boolean {
@@ -390,7 +391,7 @@ function reachesCalls(path: string, all: ReadonlyMap<string, string>,
     if ([...CALLS.keys()].some((name) => text.includes(name))) {
       return true;
     }
-    queue.push(...loadsOf(at, text, has, "platform").paths);
+    queue.push(...loadsOf(at, text, has, "platform", "compiles").paths);
   }
   return false;
 }
@@ -1676,18 +1677,20 @@ describe("the no-model-call guard", () => {
   });
 
   it("finds a call on a receiver it cannot resolve where the module reaches pi-ai by a path, " +
-     "its workspace's package's too, and only there", () => {
+     "its workspace's package's too, by a load of types alone too, and only there", () => {
     const loose = "const loose: any = {}; void loose.complete(1);";
     const overlay = {
       "gateway/src/probe-named.ts": `import "@tinyassets/gateway/src/catalog";\n${loose}`,
       "gateway/src/probe-relative.ts": `import "./catalog";\n${loose}`,
+      "gateway/src/probe-types.ts": `import type { Catalog } from "./catalog";\n${loose}`,
       "gateway/src/probe-none.ts": loose,
     };
     const files = new Map(Object.entries(overlay));
     expect(modelCalls(files, compiled(files, overlay))
       .map((call) => `${call.file}:${call.line}: ${call.what} ${call.pkg}`)).toEqual([
       "gateway/src/probe-named.ts:2: complete unresolved",
-      "gateway/src/probe-relative.ts:2: complete unresolved"]);
+      "gateway/src/probe-relative.ts:2: complete unresolved",
+      "gateway/src/probe-types.ts:2: complete unresolved"]);
   });
 
   it("follows a module's loads past a data file of the tree (`.json`, a binary `.png`), which " +

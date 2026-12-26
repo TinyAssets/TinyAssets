@@ -645,21 +645,22 @@ describe("the loads the exits, model-calls and release guards and the dry run re
                   "await import(name);"].join("\n");
     expect(loadsOf("platform/ci/a.ts", text, has(["platform/ci/probe-x.ts", "platform/ci.ts",
                                                   "platform/ci/index.ts",
-                                                  "platform/contract/src/ids.ts"]), ""))
+                                                  "platform/contract/src/ids.ts"]), "", "runs"))
       .toEqual({ paths: ["platform/ci/probe-x.ts", "platform/ci/index.ts",
                          "platform/ci/probe-x.ts", "platform/contract/src/ids.ts"],
                  packages: ["vitest", "<computed in platform/ci/a.ts>"] });
     expect(loadsOf("ci/a.ts", text, has(["ci/probe-x.ts", "ci/index.ts", "contract/src/ids.ts"]),
-                   "platform"))
+                   "platform", "runs"))
       .toEqual({ paths: ["ci/probe-x.ts", "ci/index.ts", "ci/probe-x.ts", "contract/src/ids.ts"],
                  packages: ["vitest", "<computed in ci/a.ts>"] });
   });
 
   it("land a folder on its package.json's main: by its workspace's package, and by `..`", () => {
     const main = ["platform/desktop/app/main.ts"];
-    expect(loadsOf("platform/ci/a.ts", 'import "@tinyassets/desktop";', has(main), "").paths)
+    expect(loadsOf("platform/ci/a.ts", 'import "@tinyassets/desktop";', has(main), "", "runs")
+      .paths)
       .toEqual(main);
-    expect(loadsOf("platform/desktop/app/x.ts", 'import "..";', has(main), "").paths)
+    expect(loadsOf("platform/desktop/app/x.ts", 'import "..";', has(main), "", "runs").paths)
       .toEqual(main);
   });
 
@@ -694,6 +695,8 @@ describe("the loads the exits, model-calls and release guards and the dry run re
     ["a dotted name of a script", "desktop/app/a.ts", "./x.config", app("x.config.ts"),
      "desktop/app/x.config.ts"],
     ["a package's main", "ci/a.ts", "@tinyassets/desktop", app("main.ts"), "desktop/app/main.ts"],
+    ["a package's main, a file beside its folder", "ci/a.ts", "@tinyassets/desktop",
+     [...app("main.ts"), "desktop.ts"], "desktop/app/main.ts"],
     ["a value load beside a lone declaration", "desktop/app/a.ts", "./t", app("t.d.ts"), null],
     ["`.mjs` named, beside a lone `.d.mts`", "desktop/app/a.ts", "./gen.mjs", app("gen.d.mts"),
      null],
@@ -718,7 +721,7 @@ describe("the loads the exits, model-calls and release guards and the dry run re
 
   it("refuse a load that lands on no file the caller holds", () => {
     expect(() => loadsOf("platform/ci/a.ts", 'import "./nope";\nimport "@tinyassets/ci/b";',
-                         has([]), ""))
+                         has([]), "", "runs"))
       .toThrow("platform/ci/a.ts loads ./nope, which lands on no file; platform/ci/a.ts loads " +
                "@tinyassets/ci/b, which lands on no file");
   });
@@ -747,15 +750,17 @@ describe("the loads the exits, model-calls and release guards and the dry run re
       .toThrow("WebSite/design-system/package.json has exports");
   });
 
-  it("leave a load of types alone out of what a module loads, and refuse a value load of the " +
-     "same lone declaration", () => {
-    const text = ['/// <reference path="./w.d.ts" />', 'import type { T } from "./t";',
+  it("leave a load of types alone out of what a run loads, keep it in what the compiler " +
+     "follows, and refuse a value load of a lone declaration", () => {
+    const text = ['/// <reference path="./w.d.ts" />', 'import type { T } from "./t.d.ts";',
                   'export type { U } from "./u";', 'type V = import("./v").V;',
                   'import type W = require("./w2");'].join("\n");
-    expect(loadsOf("desktop/app/a.ts", text, has(app("t.d.ts")), "platform"))
+    const held = has(app("t.d.ts", "u.ts", "v.ts", "w2.ts", "w.d.ts"));
+    expect(loadsOf("desktop/app/a.ts", text, held, "platform", "runs"))
       .toEqual({ paths: [], packages: [] });
-    expect(() => loadsOf("desktop/app/a.ts", `${text}\nimport "./t";`, has(app("t.d.ts")),
-                         "platform"))
+    expect(loadsOf("desktop/app/a.ts", text, held, "platform", "compiles").paths.sort())
+      .toEqual(app("t.d.ts", "u.ts", "v.ts", "w.d.ts", "w2.ts"));
+    expect(() => loadsOf("desktop/app/a.ts", 'import "./t";', held, "platform", "runs"))
       .toThrow("desktop/app/a.ts loads ./t, which lands on no file");
   });
 
