@@ -6,7 +6,8 @@ the limits guard's net (`ci/guards/limits.test.ts` `literalCaps`) finds in the o
 twenty-one files. Read at main 33580e163 (#6153): 63 findings in those files. Merged with
 main at e14c5902f (#6163, #6169 and #6171 on it, 2026-12-27), then at bf93ea0f4 (#6168,
 landed ahead of #6166), then at 7a1299423 (#6166 and #6203): no finding left, and no branch
-owes literals (`LITERALS` empty; Landing order, below).
+owes literals (`LITERALS` empty; Landing order, below). Then at 7e9cec008 (#6204), whose
+room figures it restates at its worst case.
 
 ## Research (Fact 14)
 
@@ -217,7 +218,8 @@ by `git checkout`: M1 to M3 and M5 to M9 at ef876f9fd; M4 (at both lookups), M10
 at 615bee171; M14 at 8b05c4ca6; M15 on the merge of main e14c5902f, with #6185's
 `ci/guards/limits.test.ts` (at its head) put in alone, this branch out of its `LITERALS` so
 the owed line excuses nothing, both files restored after; M16 on the merge of main
-bf93ea0f4, the guard as #6168 left it; M17 to M20 on the merge of main 7a1299423.
+bf93ea0f4, the guard as #6168 left it; M17 to M20 on the merge of main 7a1299423; M21 at
+4b3a3c4b8 (review 6173x).
 
 | # | Mutation (the old line back) | Test that failed |
 |---|---|---|
@@ -241,6 +243,7 @@ bf93ea0f4, the guard as #6168 left it; M17 to M20 on the merge of main 7a1299423
 | M18 | `billedEvent`'s event id held to 128 again | the same test (its 129-character event id) |
 | M19 | `dayParts` keying a part by the ms before it (`utcDay(at - 1)`) | `sandbox-time.test.ts` "keeps a day's sums exact to the safe integers' end, …" |
 | M20 | this branch back in `LITERALS` (`limits.test.ts`), its line ticked | `limits.test.ts` "finds no literal cap in Worker and runner source…": "LITERALS names untangle/limits-literals-owner, which no unticked owed line owes: take it out" |
+| M21 | `owers` as a plain join, so the advice with `LITERALS` empty ends in nothing | `limits.test.ts` "passes a literal cap only in a file an unticked owed line of a literal-owing branch names, …" and "holds every row to a number it ties, …", each given an empty list |
 
 M4 at the post's lookup alone failed nothing: the door finds the recipient first
 (`recipient`, the same room looked up), so both lookups are the one change. The rest change
@@ -292,6 +295,13 @@ All five are on main: the merge of main e14c5902f did the first three's part, bf
   128). `#exactDays` is kept; its `dayParts` keys a part by `clock.ts`' `utcDay`, #6166's
   `dayOf` gone (M19). #6203 (`untangle/limits-guard-wording`), on main before it, changes
   comments and its own log only, and merged clean.
+- **#6204** (`untangle/owner-bound-wording`, outside this order; done, merged at 7e9cec008):
+  it restated the audit's room figures at main's worst case (355.9 MB under half). This
+  branch's worst case is 0.8 MB lower (`ledger_usage` as its one row), so it lands second
+  and restates them from the owner-bound guard's print at its head: 356.7 MB under half,
+  STARTER's and BRAIN's quarters (332.6 MB) and 24.1 MB in the `maxMessages` row, and the
+  shares held hot 2,921.8, the recovery copy 394.2, the rest 1,327.3 and the margin 356.7 MB,
+  together the 5,000 MB.
 - **#6168** (done, landed ahead of #6166; merged at bf93ea0f4): its guard rebuilt the
   ledger's terms as `record({...})` and read widths from source text (`inline`) that this
   slice removes or names. On its records: a room at `ROOM_ID` and a parent at
@@ -317,5 +327,5 @@ All five are on main: the merge of main e14c5902f did the first three's part, bf
   `delay-seconds = 1*DIGIT`), read 2026-12-20.
 - POSIX `crontab` (each field an unsigned decimal integer, ranges and lists), read 2026-12-20.
 - Figures tied to commits: 63 findings at 33580e163; the worst case at ef876f9fd, and
-  again on the merges of main e14c5902f, bf93ea0f4 and 7a1299423;
+  again on the merges of main e14c5902f, bf93ea0f4, 7a1299423 and 7e9cec008;
   `SANDBOX_ID_CHARS` at #6166's 7a1299423; the owed line at #6163's 0455a175b.
