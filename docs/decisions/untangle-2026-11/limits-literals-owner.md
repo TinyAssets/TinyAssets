@@ -4,8 +4,9 @@
 `untangle/limits-literals-split`): name, or remove where no fact forces it, every literal cap
 the limits guard's net (`ci/guards/limits.test.ts` `literalCaps`) finds in the owner's
 twenty-one files. Read at main 33580e163 (#6153): 63 findings in those files. Merged with
-main at e14c5902f (#6163, #6169 and #6171 on it, 2026-12-27): one finding left,
-`sandbox-time.ts`' sandbox id, which waits on #6166 (Landing order, below).
+main at e14c5902f (#6163, #6169 and #6171 on it, 2026-12-27), then at bf93ea0f4 (#6168,
+landed ahead of #6166): one finding left, `sandbox-time.ts`' sandbox id, which waits on #6166
+(Landing order, below).
 
 ## Research (Fact 14)
 
@@ -111,7 +112,7 @@ spells (`owner/src/schema.ts`, read at 33580e163); "costed" is a width the owner
   (512), which the rest's slice names `CLIENT_REF_CHARS` in the contract's limits module
   (#6171, a technical ceiling: room for a client id metadata document's URL). It reads that
   name since the merge of main e14c5902f, with no constant of its own. The owner-bound guard
-  costs the kept ref at 64 bytes, not its width: #6168's, as `limits-literals-rest-2.md` owes.
+  costs the kept ref at that width since #6168 (`4 * F.CLIENT_REF_CHARS`).
 - **`ledger.ts`, 100 and 599**: an HTTP status's range (RFC 9110 §15: three digits, 1xx to
   5xx), a twin of `owner/src/egress.ts`' and the frozen SQL's `BETWEEN 100 AND 599`:
   `HTTP_STATUS_LEAST`, `HTTP_STATUS_MOST` in `contract/src/refusal.ts`, protocol. The rest's
@@ -180,12 +181,16 @@ spells (`owner/src/schema.ts`, read at 33580e163); "costed" is a width the owner
   UTC day (`clock.ts`); the copies gone (`BATCH_CHUNKS` by #6169); `ledger.ts`' source ref
   reads #6171's `CLIENT_REF_CHARS`, and 599 has one name; the guard reads every width by name
   and costs a room and a parent at what is kept. The audit's names row, two frozen rows and
-  Not caps changed with them; the worst case is restated with main's (4,616,051,007 bytes,
-  46.16%).
-- Left until #6166 and #6168 land (this slice lands last, below): `sandbox-time.ts`' sandbox
-  id reads #6166's `SANDBOX_ID_CHARS`, the one cap of the line left, owed on its remainder in
-  `limits-literals.md`; the overlap with #6168 on the owner-bound guard is reconciled as it
-  lands.
+  Not caps changed with them; the worst case is restated with main's (4,643,253,916 bytes,
+  46.43%).
+- Found and fixed at #6168's merge: its guard costed `ledger_usage` as a bare row, one per
+  agent, though the table holds one row (`only = 1`) whose `archive_error` this slice makes a
+  frozen bound; it is now that one row, each column named, the error at
+  `4 * F.ARCHIVE_ERROR_CHARS`, and the provider at `F.PROVIDER_CHARS`, as #6168's guard asks
+  of every frozen bound's table.
+- Left until #6166 lands (this slice lands last, below): `sandbox-time.ts`' sandbox id reads
+  #6166's `SANDBOX_ID_CHARS`, the one cap of the line left, owed on its remainder in
+  `limits-literals.md`.
 - The diff adds no hidden link, needless link, surplus or special case: each width it adds is
   a constant its guard ties or the audit lists, each in one place. `DISPLAY_NAME_CHARS` and
   `DISABLE_REASON_CHARS` are exported for the owner-bound guard's own read of them, as
@@ -249,9 +254,9 @@ the template guard passes at main's `RECIPE` (`6252a614…`), the runner's sync 
 
 The six limits PRs land in one order, each merging main and reconciling with those before it
 (the coordinator, review 6173): #6163 (the split), #6169 (sandbox), #6171 (rest), #6166
-(doors), #6168 (owner-bound widths), then this. This slice owes nothing to another: what it
-waits on, it does as each lands, merging main (never rebasing). The first three are on main,
-and the merge of main e14c5902f did their part:
+(doors), #6168 (owner-bound widths), then this; #6168 landed before #6166. This slice owes nothing to another: what it
+waits on, it does as each lands, merging main (never rebasing). Four are on main: the merge
+of main e14c5902f did the first three's part, and bf93ea0f4's #6168's:
 
 - **#6163** (done): the owner's line in `limits-literals.md` closed in part, its one cap
   left (`sandbox-time.ts`' sandbox id) owed on a new line of this branch, which stays in the
@@ -275,13 +280,16 @@ and the merge of main e14c5902f did their part:
   are counted again with its `SPELLED` place. #6166 also adds `#exactDays` and `dayParts`
   to `sandbox-time.ts`: at the merge, a UTC day is one helper (`clock.ts`' `utcDay`, or
   #6166's, whichever the merged file keeps), never two.
-- **#6168**: it rewrites the owner-bound guard's `ledger_messages` and `message_bodies` as
-  `record({...})` and reads widths from source text (`inline`) that this slice removes or
-  names: a room's, a parent's, a client message id's, a scope field's, a display name's and
-  a disabling reason's. On its record: a room costed at `ROOM_ID` and a parent at
-  `MESSAGE_ID` (what is kept), a client message id at `RETRY_KEY_CHARS`, a disabling reason
-  at `4 * DISABLE_REASON_CHARS` and a display name at `4 * DISPLAY_NAME_CHARS`, each by
-  name; the worst case restated.
+- **#6168** (done, landed ahead of #6166; merged at bf93ea0f4): its guard rebuilt the
+  ledger's terms as `record({...})` and read widths from source text (`inline`) that this
+  slice removes or names. On its records: a room at `ROOM_ID` and a parent at
+  `F.MESSAGE_ID_CHARS` (what is kept), a client message id and a proposal id at
+  `RETRY_KEY_CHARS`, a disabling reason at `4 * DISABLE_REASON_CHARS`, a display name at
+  `4 * DISPLAY_NAME_CHARS` and a client's name at `F.KEY_NAME_MAX`, each by name; this
+  slice's two frozen bounds read by their tables (`connections`' provider, `ledger_usage`
+  as its one row, above); the worst case restated (4,643,253,916 bytes, 46.43%). The room
+  and parent narrow `ledger_messages`' record (1,326 bytes against about 2,269), but both
+  spill past a page's share into one overflow page, so only `ledger_usage` moves the sum.
 - **#6185** (`untangle/limits-guard-values`, outside this order): its net finds four
   figures in `owner/src/files.ts` on main that this slice already names (M15), so whichever
   of the two lands second finds none there and changes nothing for them.
@@ -292,5 +300,5 @@ and the merge of main e14c5902f did their part:
   `delay-seconds = 1*DIGIT`), read 2026-12-20.
 - POSIX `crontab` (each field an unsigned decimal integer, ranges and lists), read 2026-12-20.
 - Figures tied to commits: 63 findings at 33580e163; the worst case at ef876f9fd, and
-  again on the merge of main e14c5902f;
+  again on the merges of main e14c5902f and bf93ea0f4;
   `SANDBOX_ID_CHARS` at #6166's 21f3a51a3; the owed line at #6163's 0455a175b.
