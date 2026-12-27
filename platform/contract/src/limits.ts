@@ -20,6 +20,12 @@ export const CHUNK_BYTES = 4 * 1024 * 1024;
  * 32 MiB, so no call holds much of the isolate's memory.
  */
 export const BATCH_BYTES = 2 * CHUNK_BYTES;
+/**
+ * The most reads one `getChunks` or `checkChunks` takes: each holds a whole chunk, and a call
+ * `BATCH_BYTES`. The files Worker refuses more, the owner's object asks no more a call, and
+ * an export's chunk door takes no more (`doors.json` spells it).
+ */
+export const GET_READS = BATCH_BYTES / CHUNK_BYTES;
 /** R2's most keys in one delete, and so the most chunks one alarm run deletes. */
 export const DELETE_BATCH = 1000;
 /**
@@ -259,6 +265,11 @@ export const REDIRECT_URI_MAX = 2048;
 /** A connection's display name, the owner's, in characters (`owner/src/connections.ts`). */
 export const CONNECTION_NAME_CHARS = 128;
 /**
+ * A connection's provider, as its record names it, in characters (`owner/src/connections.ts`
+ * `PROVIDER`): the name a model call's provider goes by.
+ */
+export const PROVIDER_CHARS = 64;
+/**
  * An agent's id, in characters (`text.ts` `AGENT_ID`): its directory's name under
  * `/workspace/agents/`, kept by its runs, conversations, schedules, receipts and vendors'
  * limits, a native agent's row and an outside client's agent.
@@ -292,15 +303,16 @@ export const INBOUND_SECRET_MAX = 4096;
 /**
  * An E2B sandbox's id, in characters, as `sandbox_live` keeps it: the doors take a lifecycle
  * event's sandbox no wider (`doors/src/e2b-hooks.ts` `sandboxId`), and the owner's
- * `billedEvent` holds it the same. An event's and an execution's id have no width at the
- * doors; the owner's `billedEvent` holds them to this one until its slice drops it
- * (`untangle/limits-literals-owner`).
+ * `billedEvent` holds it the same. An event's and an execution's id have no width, at the
+ * doors or the owner: no column keeps either.
  */
 export const SANDBOX_ID_CHARS = 128;
 /** An inbound binding's directory route (`h:<64 hex>` or `i:<app>:<kind>:<64 hex>`). */
 export const INBOUND_ROUTE_MAX = 160;
 /** The characters a notice's detail keeps (`owner/src/notices.ts`). */
 export const NOTICE_DETAIL = 1024;
+/** The archive lane's last error, as the ledger's usage row keeps it (`owner/src/archive.ts`). */
+export const ARCHIVE_ERROR_CHARS = 200;
 /** A stored file path's UTF-8 bytes at most (`owner/src/paths.ts`), a starter receipt's too. */
 export const MAX_PATH_BYTES = 4096;
 /** A grant's scopes' JSON, in UTF-8 bytes, as its row keeps it (`GRANT_LIMITS`). */

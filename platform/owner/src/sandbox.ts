@@ -111,10 +111,14 @@ export function vendorHosts(engine: string, credential: CredentialKind): string[
  * one. Each call's own reader says what each means for its job (`startOutcome`,
  * `networkOutcome`).
  */
+/** A text a log shows: one in a contract code's shape, at most so many characters. */
+const CODE_SHOWN_CHARS = 32;
+const CODE_SHOWN = new RegExp(`^(?=.{1,${CODE_SHOWN_CHARS}}$)[a-z][a-z0-9_]*$`);
+
 /** A value in the shape of a contract code, a boolean, a number or none; else its type. */
 function shown(value: unknown): string {
   if (typeof value === "string") {
-    return /^[a-z][a-z0-9_]{0,31}$/.test(value) ? value : "string";
+    return CODE_SHOWN.test(value) ? value : "string";
   }
   return typeof value === "object" && value !== null ? "object" : String(value);
 }

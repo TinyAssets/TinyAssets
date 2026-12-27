@@ -693,7 +693,7 @@ export function requestFields(args: Args, request: unknown): Record<string, unkn
   const asked = args.omitted === true && (request === undefined || request === null) ? {}
     : request;
   const r = fields(asked, Object.keys(args.required), [...Object.keys(args.optional), ...dropped],
-                   args.refused, args.undefinedAllowed === true);
+                   spelled(args.refused), args.undefinedAllowed === true);
   const left = [...dropped];
   for (const [name, value] of Object.entries(r)) {
     if (dropped.includes(name) || value === undefined) {
@@ -711,7 +711,7 @@ export function requestFields(args: Args, request: unknown): Record<string, unkn
     const types = fieldTypes(name, schema) ?? [];
     const type = typeOf(value);
     if (type === null || !takesType([...types, ...args.droppedTypes?.[name] ?? []], type)) {
-      throw new Refusal("invalid", `${args.refused}: ${name} is ${
+      throw new Refusal("invalid", `${spelled(args.refused)}: ${name} is ${
         types.map((each) => TYPE_WORDS[each]).join(" or ")}`);
     }
   }

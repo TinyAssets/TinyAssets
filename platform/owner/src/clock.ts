@@ -16,6 +16,21 @@ export function clockMs(): number {
   return Date.now();
 }
 
+/** The UTC day `ms` falls in, as `YYYY-MM-DD`: its ISO time's date part. */
+export function utcDate(ms: number): string {
+  return new Date(ms).toISOString().split("T")[0]!;
+}
+
+/** The UTC day `ms` falls in, as `YYYYMMDD`, as the owner's day rows key it. */
+export function utcDay(ms: number): string {
+  return utcDate(ms).replaceAll("-", "");
+}
+
+/** The start of `day` (`YYYYMMDD`, `utcDay`'s), UTC, in milliseconds. */
+export function utcDayStartMs(day: string): number {
+  return Date.parse(day.replace(/^(\d{4})(\d{2})(\d{2})$/, "$1-$2-$3"));
+}
+
 /**
  * When a bounded pass takes no more work (a lane's `until`, a restore's call): made only
  * `afterMs` from now and read only by `passed` and `leftMs`, so no caller builds or compares

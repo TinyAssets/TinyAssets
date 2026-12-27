@@ -20,6 +20,7 @@ import {
   type ListingRead, listingRead, source as gatewaySource, URL_MAX,
 } from "../../contract/src/egress-scope.ts";
 import { HEX64 } from "../../contract/src/ids.ts";
+import { HTTP_STATUS_MOST } from "../../contract/src/refusal.ts";
 import { DNS_LABEL_MAX, HOST_MAX } from "../../contract/src/limits.ts";
 import { MODEL_ID as MODEL_PATTERN, NAME_UNITS } from "../../contract/src/model-record.ts";
 import {
@@ -142,9 +143,8 @@ export const RECORD_BOUNDS = Object.freeze({
   /** A login's state checks. */
   stateChecks: 4,
 });
-/** An HTTP error status's least and most (RFC 9110 §15: 4xx and 5xx). */
+/** An HTTP error status's least (RFC 9110 §15: 4xx and 5xx); its most, any status's. */
 export const HTTP_ERROR_LEAST = 400;
-export const HTTP_ERROR_MOST = 599;
 /**
  * A host name: `HOST_MAX` at most, labels of letters, digits and interior hyphens of
  * `DNS_LABEL_MAX` at most (RFC 1035), its top-level one two letters or more.
@@ -2311,7 +2311,7 @@ function creditSpec(check: ReturnType<typeof checker>, value: unknown, sealed: S
   sealedGet(check, sealed, read.url, "credit.url");
   const refused = fields["refused"];
   if (!Array.isArray(refused) || refused.length < 1 || refused.length > STATUSES_MAX
-      || !refused.every((status) => whole(status, HTTP_ERROR_LEAST, HTTP_ERROR_MOST))
+      || !refused.every((status) => whole(status, HTTP_ERROR_LEAST, HTTP_STATUS_MOST))
       || new Set(refused).size !== refused.length) {
     check.fail(`credit.refused lists 1 to ${STATUSES_MAX} HTTP error statuses, each once`);
   }

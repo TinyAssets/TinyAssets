@@ -35,7 +35,9 @@ this line at #6163's a86d5a104.
   (decision 1: folding it moves the sandbox image for no change of behaviour); `connect.ts`
   `STATE`'s exact 43 (no cap). The owner's copies of the cookie's and the E2B ids' widths sit on
   the owner's line (`untangle/limits-literals-owner`): until it lands, an event's or an
-  execution's id past 128 gets the owner's plain `Error`, a loud 5xx E2B retries.
+  execution's id past 128 gets the owner's plain `Error`, a loud 5xx E2B retries. (Done in
+  #6173, 2026-12-27: the owner holds neither to a width, and its sandbox id to
+  `SANDBOX_ID_CHARS`.)
 - The diff adds none of the four kinds.
 
 ## Research (Fact 14)
@@ -75,7 +77,7 @@ What else the reading found:
 - **The E2B ids' twin.** The owner's `billedEvent` (`owner/src/sandbox-time.ts`) holds the same
   three ids to its own 128, on the owner's line, and refuses a wider one with a plain `Error`,
   which E2B gets as a 5xx and retries; that slice reads `SANDBOX_ID_CHARS` there for the
-  sandbox's id, and drops the other two's width (owed below).
+  sandbox's id, and drops the other two's width (owed below; done in #6173, 2026-12-27).
 - **The meter's day sum** (review 6166a). `billed` adds each execution's day part into the
   day's row (`vcpu_ms = vcpu_ms + excluded.vcpu_ms`, and `billed_ms`, `mb_ms` alike), so the
   doors' bound on one execution (review 6166's, dropped at 6166b) kept no day's sum exact:
@@ -133,6 +135,7 @@ What else the reading found:
   id of 512 characters are taken and handed on to the owner whole; a 129-character sandbox
   id is refused `400`. The owner's `billedEvent` still holds them to 128 with a plain
   `Error` until its slice drops the width (owed below), so they are counted once it does.
+  (Done in #6173, 2026-12-27: `billedEvent` takes both at any width.)
 
 - **An execution's vCPUs and memory** (`e2b-hooks.ts`): any whole number, as the owner's
   `billedEvent` takes them. The meter's `#exactDays` (decision 1) refuses an execution
@@ -214,7 +217,8 @@ them once too (`ci/guards/limits.test.ts` `FIX_PREFIXES`, `land` now among them)
 holds them equal to `FIX_BRANCH` as `review_checks.py` spells it (review 6166c, pre-existing).
 The row owes `untangle/limits-literals-owner` alone: #6185 (`untangle/limits-guard-values`)
 landed before this PR, finished its branch and `untangle/limits-guard-step`, and took both out
-of the row; this branch's merge of `main` after it (2f4b177b3) keeps that. Test:
+of the row; this branch's merge of `main` after it (2f4b177b3) keeps that. (Since #6173,
+2026-12-27, the row owes nothing: `proven-by-test-only`.) Test:
 `scripts/tests/test_commitments.py` "an owed row holds only while an open line schedules each
 branch", a row of one scheduled and one ticked branch among its cases, which the old gate
 passed, and a ticked `land/x` beside a scheduled branch; the table's own test failed on this
@@ -225,10 +229,13 @@ landed first, and the merge took its row without this branch.
 
 ## Owed
 
-- [ ] `untangle/limits-literals-owner`: the owner's `billedEvent` reads `SANDBOX_ID_CHARS` for
-  an E2B sandbox's id only, and drops the event's and the execution's id widths, as the
+- [x] ~~`untangle/limits-literals-owner`: the owner's `billedEvent` reads `SANDBOX_ID_CHARS`
+  for an E2B sandbox's id only, and drops the event's and the execution's id widths, as the
   doors' `ID` does; until #6173 lands there, a wider id gets the owner's plain `Error`, a loud
-  5xx E2B retries. #6173 also reconciles `owner/src/sandbox-time.ts` with `#exactDays`.
+  5xx E2B retries. #6173 also reconciles `owner/src/sandbox-time.ts` with `#exactDays`.~~ Done
+  in #6173 (`limits-literals-owner.md`): `billedEvent` holds the sandbox's id to
+  `SANDBOX_ID_CHARS` and the other two to no width; `#exactDays` kept, its `dayParts` keyed
+  by `clock.ts`' `utcDay`, the one UTC-day helper.
 - [x] `untangle/limits-literals-doors`, at its merge of `main` after #6163: #6163's
   `untangle/limits-literals-owner` line says `billedEvent` "takes the frozen bound the doors'
   slice makes for `ID`", the opposite of the line above, and an open owed line from `main`

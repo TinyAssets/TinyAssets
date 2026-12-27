@@ -163,7 +163,8 @@ on the built tree, restored after:
   `Bounds.frozen`; the term of every table a frozen bound is spelled in names each column the
   migrations leave it (`record`), held by the guard's `unnamed` against SQLite's own column
   list; and `unmoved` doubles every bound `SPELLED` lists and fails each live table whose row
-  does not widen. The worst case is 4,644,087,657 bytes with the columns it had left out.
+  does not widen. The worst case is 4,644,087,657 bytes with the columns it had left out
+  (4,643,253,916 since #6173, 2026-12-27, which costs `ledger_usage` as its one row).
 - [x] Its image built and pinned: the contract files this change moves are bundled in the
   sandbox image, so `sandbox/guards/template.test.ts` `RECIPE` moves (after #6149, to
   `9802d1ba...`); it rides `fsafe-commit-temp.md`'s owed build, which takes the tag of

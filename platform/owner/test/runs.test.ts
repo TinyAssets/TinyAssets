@@ -153,11 +153,14 @@ describe("a run", () => {
   it("is the same run when its request is retried", async () => {
     const r = await gated();
     await defineAgent(r.stub, r.bind(), "main", SIGNED_IN);
-    const ask = { message: "hi", client_send_id: "same-1" };
+    // A send id is hashed into the run's key, never kept as given: only its shape is held.
+    const ask = { message: "hi", client_send_id: "same-1".padEnd(200, "-") };
     const first = await r.stub.agentSubmit(r.bind(), ask);
     const again = await r.stub.agentSubmit(r.bind(), ask);
     expect(again.run_id).toBe(first.run_id);
     expect((await recorder(r.stub)).starts).toHaveLength(1);
+    expect((await failure(() => r.stub.agentSubmit(r.bind(), { ...ask, client_send_id: "a b" })))
+      .message).toBe("client_send_id is letters, digits, - and _");
   });
 
   it("continues a conversation of the caller's own, resuming its engine's session", async () => {

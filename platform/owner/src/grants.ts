@@ -74,7 +74,7 @@
  */
 import { HEX64 } from "../../contract/src/ids";
 import { Refusal } from "../../contract/src/refusal";
-import { PROBE_KEY_S, SCOPES_JSON_MAX } from "../../contract/src/limits";
+import { KEY_NAME_MAX, PROBE_KEY_S, SCOPES_JSON_MAX } from "../../contract/src/limits";
 import type { OwnerStorage } from "./gate";
 import { appList, connectUrl, type Vendor } from "../../contract/src/apps";
 import { CLIENT_PROFILES, DEFAULT_PROFILE, type ProfileName } from "../../contract/src/doors";
@@ -86,7 +86,9 @@ import { keyed } from "../../contract/src/checks";
 import { canonical } from "../../contract/src/canonical";
 import { policyDigest } from "../../contract/src/policy-document";
 import type { Policy } from "./policy";
-import { agentId, codePoints, MAIN_AGENT, utf8Bytes } from "../../contract/src/text";
+import {
+  AGENT_ID, agentId, codePoints, MAIN_AGENT, utf8Bytes,
+} from "../../contract/src/text";
 import {
   type Call, type LiveSession, type ObjectReads, type PlatformLine, proven, widened,
 } from "./door";
@@ -198,9 +200,8 @@ function authority(mode: string, held: readonly Scope[], profile: string, agent:
  */
 export function scopes(value: unknown): Scope[] {
   if (!Array.isArray(value) || value.some((scope) =>
-    !keyed(scope, ["agent", "capability"])
-    || Object.values(scope).some((v) => typeof v !== "string" || !v || v === "*"
-                                        || codePoints(v) > 512))) {
+    !keyed(scope, ["agent", "capability"]) || typeof scope["agent"] !== "string"
+    || !AGENT_ID.test(scope["agent"]))) {
     throw new Refusal("invalid", "outside scopes require exact agent and capability");
   }
   if (value.some((scope) => !(RUN_CAPABILITIES as readonly string[]).includes(
@@ -468,7 +469,8 @@ export class Grants {
     if (typeof expected !== "number" || !Number.isSafeInteger(expected) || expected < 0) {
       throw new Refusal("invalid", "expected outside grant revision required");
     }
-    if (typeof name !== "string" || codePoints(name) > 80) {
+    // A key's mint names its client as the key (`keys.ts`), so its name is a key's.
+    if (typeof name !== "string" || codePoints(name) > KEY_NAME_MAX) {
       throw new Refusal("invalid", "invalid outside client name");
     }
     if (change.profile !== undefined && !(CLIENT_PROFILES as readonly unknown[])

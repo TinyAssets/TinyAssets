@@ -187,7 +187,7 @@ export function retryAfterOf(value: string | null, now: number): number | null {
   if (value === null) {
     return null;
   }
-  const wait = /^\d{1,15}$/.test(value.trim()) ? Number(value.trim())
+  const wait = /^\d+$/.test(value.trim()) ? Number(value.trim())
     : Date.parse(value) / 1000 - now;
   return Number.isFinite(wait) && wait > 0 ? wait : null;
 }

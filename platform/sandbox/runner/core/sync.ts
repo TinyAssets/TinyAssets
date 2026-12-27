@@ -89,10 +89,9 @@ import { failureOf } from "./failure";
 import type { Send } from "./send";
 import { type SYNC_DOORS, type SyncDoor } from "../../../contract/src/egress";
 import type { RelayedAnswer } from "../../../contract/src/owner";
-import { GET_READS } from "../../../contract/src/files";
 import { CLIENT_READ_ONLY, WORKSPACE } from "../../../contract/src/paths";
 import {
-  CHUNK_BYTES, INLINE_BYTES, INTENT_ID_BYTES, MAX_LIST, MAX_SYNC_OPS, SYNC_BODY_MAX,
+  CHUNK_BYTES, GET_READS, INLINE_BYTES, INTENT_ID_BYTES, MAX_LIST, MAX_SYNC_OPS, SYNC_BODY_MAX,
 } from "../../../contract/src/limits";
 import {
   AUTOMATON_STATES, defaultSyncIgnore, ignoredBy, type Kind, LIST_BYTES, SYNC_IGNORE,

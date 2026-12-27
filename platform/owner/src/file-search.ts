@@ -321,8 +321,9 @@ export function searchPage(entries: readonly Scanned[], more: boolean, query: Re
         break;
       }
       // The first match is always answered: its title, display text, cut to fit and said so.
-      title = fitted(title, Math.max(2, answerBytes - bytes - size + escapedBytes(title)
-                                          - jsonBytes({ title_cut: true }) + 1)).text;
+      title = fitted(title, Math.max(jsonBytes(""), answerBytes - bytes - size
+                                       + escapedBytes(title) - jsonBytes({ title_cut: true })
+                                       + 1)).text;
       cutTitle = entry.path;
       size = jsonBytes({ id: entry.path, title, url: url(entry.path), title_cut: true }) + 1;
     }

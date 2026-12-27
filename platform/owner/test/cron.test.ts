@@ -138,5 +138,9 @@ describe("cron recurrence", () => {
     expect(parseCron(`${Array.from({ length: 60 }, (_, n) => n).join(",")} * * * *`).minutes)
       .toHaveLength(60);
     expect(parseCron("0 0,23 * * *").hours).toEqual([0, 23]);
+    // A field's digits have no width of their own: its range bounds its value, so leading
+    // zeros read as crontab reads them.
+    const zeros = parseCron("005 007 * * */0002");
+    expect([zeros.minutes, zeros.hours, [...zeros.weekdays]]).toEqual([[5], [7], [0, 2, 4, 6]]);
   });
 });

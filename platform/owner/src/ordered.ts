@@ -34,9 +34,17 @@ export function readIdKey(sql: OwnerStorage["sql"]): Uint8Array | null {
   return held === undefined ? null : Uint8Array.from(Buffer.from(held.id_key, "hex"));
 }
 
+/**
+ * A 64-bit word's bytes: a Feistel half, a nonce, a place, an incarnation and a cursor's tag;
+ * a cursor's place and incarnation are two, its body (nonce, place, incarnation) three.
+ */
+const WORD_BYTES = 8;
+const PLACED_BYTES = 2 * WORD_BYTES;
+const BODY_BYTES = 3 * WORD_BYTES;
+
 function round(key: Uint8Array, index: number, half: Buffer): Buffer {
   return createHmac("sha256", key).update(Buffer.from([index])).update(half).digest()
-    .subarray(0, 8);
+    .subarray(0, WORD_BYTES);
 }
 
 function xor(a: Buffer, b: Buffer): Buffer {
@@ -53,9 +61,9 @@ function xor(a: Buffer, b: Buffer): Buffer {
  * key, so it says nothing of the seq or the volume, and the object reads the seq back.
  */
 export function orderedId(idKeyBytes: Uint8Array, key: number): string {
-  let left = Buffer.alloc(8);
+  let left = Buffer.alloc(WORD_BYTES);
   left.writeBigUInt64BE(BigInt(key));
-  let right = Buffer.from(randomBytes(8));
+  let right = Buffer.from(randomBytes(WORD_BYTES));
   for (let i = 0; i < 4; i++) {
     [left, right] = [right, xor(left, round(idKeyBytes, i, right))];
   }
@@ -68,8 +76,8 @@ export function idOrder(idKeyBytes: Uint8Array, id: string): number | null {
     return null;
   }
   const whole = Buffer.from(id, "hex");
-  let left = whole.subarray(0, 8);
-  let right = whole.subarray(8);
+  let left = whole.subarray(0, WORD_BYTES);
+  let right = whole.subarray(WORD_BYTES);
   for (let i = 3; i >= 0; i--) {
     [right, left] = [left, xor(right, round(idKeyBytes, i, left))];
   }
@@ -106,13 +114,13 @@ export function cursorAt(key: Uint8Array, order: string, place: number,
   if (!INCARNATION.test(incarnation)) {
     throw new Error("an incarnation is 16 hex");
   }
-  const nonce = randomBytes(8);
-  const placed = Buffer.alloc(16);
+  const nonce = randomBytes(WORD_BYTES);
+  const placed = Buffer.alloc(PLACED_BYTES);
   placed.writeBigInt64BE(BigInt(place));
-  Buffer.from(incarnation, "hex").copy(placed, 8);
-  const masked = xor(placed, mac(key, "mask", order, nonce, 16));
+  Buffer.from(incarnation, "hex").copy(placed, WORD_BYTES);
+  const masked = xor(placed, mac(key, "mask", order, nonce, PLACED_BYTES));
   const body = Buffer.concat([nonce, masked]);
-  return Buffer.concat([body, mac(key, "tag", order, body, 8)]).toString("hex");
+  return Buffer.concat([body, mac(key, "tag", order, body, WORD_BYTES)]).toString("hex");
 }
 
 /** The place and incarnation a `cursorAt` cursor in `order` names, or null for anything else. */
@@ -122,12 +130,13 @@ export function cursorPlace(key: Uint8Array, order: string, cursor: string):
     return null;
   }
   const whole = Buffer.from(cursor, "hex");
-  const body = whole.subarray(0, 24);
-  if (!timingSafeEqual(whole.subarray(24), mac(key, "tag", order, body, 8))) {
+  const body = whole.subarray(0, BODY_BYTES);
+  if (!timingSafeEqual(whole.subarray(BODY_BYTES), mac(key, "tag", order, body, WORD_BYTES))) {
     return null;
   }
-  const placed = xor(body.subarray(8), mac(key, "mask", order, body.subarray(0, 8), 16));
+  const placed = xor(body.subarray(WORD_BYTES),
+                     mac(key, "mask", order, body.subarray(0, WORD_BYTES), PLACED_BYTES));
   const place = placed.readBigInt64BE();
   return place <= BigInt(Number.MAX_SAFE_INTEGER) && place >= BigInt(Number.MIN_SAFE_INTEGER)
-    ? { place: Number(place), incarnation: placed.subarray(8).toString("hex") } : null;
+    ? { place: Number(place), incarnation: placed.subarray(WORD_BYTES).toString("hex") } : null;
 }

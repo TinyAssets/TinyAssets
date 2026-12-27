@@ -139,7 +139,8 @@ import type {
 import { resealAnswer } from "../../contract/src/owner";
 import { isGatewayCode, orRefused, Refusal, refusalOf } from "../../contract/src/refusal";
 import {
-  CONNECTION_BLOB_MAX, CONNECTION_NAME_CHARS, EGRESS_JSON_MAX, MODEL_RECORD_MAX, REDIRECT_URI_MAX,
+  CONNECTION_BLOB_MAX, CONNECTION_NAME_CHARS, EGRESS_JSON_MAX, MODEL_RECORD_MAX, PROVIDER_CHARS,
+  REDIRECT_URI_MAX,
 } from "../../contract/src/limits";
 import type { OwnerStorage, Write } from "./gate";
 import type { Notices } from "./notices";
@@ -343,7 +344,7 @@ type RevokeOutcome = "revoked" | "not_revocable" | "failed";
 const CONNECTION_UNAVAILABLE = "connection_unavailable";
 const CREDENTIAL_EXPIRED = "credential_expired";
 
-const PROVIDER = /^[a-z0-9][a-z0-9-]{0,63}$/;
+const PROVIDER = new RegExp(`^(?=.{1,${PROVIDER_CHARS}}$)[a-z0-9][a-z0-9-]*$`);
 const STATE = /^[A-Za-z0-9_-]{43}$/;
 
 const INVALID_REQUEST = "invalid connection request";

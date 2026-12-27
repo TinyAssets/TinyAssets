@@ -12,10 +12,12 @@ import { base64, hex, OBJECT_OVERHEAD, sealObject } from "../../contract/src/env
 import { chunkName, unwrap } from "../src/datakey";
 import { refusalOf } from "../../contract/src/refusal";
 import FilesService, { FilesLocate } from "../src/index";
-import { BATCH_BYTES, CHUNK_BYTES, DELETE_BATCH, MANIFEST_PARTS } from "../../contract/src/limits";
+import {
+  BATCH_BYTES, CHUNK_BYTES, DELETE_BATCH, GET_READS, MANIFEST_PARTS,
+} from "../../contract/src/limits";
 import { chunkKey, manifestKey, markKey } from "../src/keys";
 import {
-  type ChunkGet, GET_READS, MARK_BODY, markedNamespace,
+  type ChunkGet, MARK_BODY, markedNamespace,
 } from "../../contract/src/files";
 import { headerLine } from "../../contract/src/export-header";
 

@@ -10,11 +10,12 @@ import { calculateCost } from "@earendil-works/pi-ai/models";
 import { EGRESS_BEAT_S } from "../../contract/src/egress";
 import { meteredCost } from "../../contract/src/gateway";
 import { EGRESS_DEADLINE_S } from "../../contract/src/limits";
+import { utcDate } from "./clock";
 
 /** The UTC day and month of `now` (seconds). */
 export function periods(now: number): { day: string; month: string } {
-  const day = new Date(now * 1000).toISOString().slice(0, 10);
-  return { day, month: day.slice(0, 7) };
+  const day = utcDate(now * 1000);
+  return { day, month: day.replace(/-\d{2}$/, "") };
 }
 
 /**

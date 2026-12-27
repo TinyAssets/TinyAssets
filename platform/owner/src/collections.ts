@@ -59,7 +59,7 @@ import {
   bodied, conflictShown, contentsOf, fitPage, fittedRow, headChars, heads, headWindow, onFrom,
   windowed, windowedAll,
 } from "./pages";
-import { codePoints, name, utf8Bytes } from "../../contract/src/text";
+import { codePoints, name, NAME_CHARS, utf8Bytes } from "../../contract/src/text";
 import type { Account, Call, Door, DoorUnits } from "./door";
 import { clock } from "./clock";
 import { jsonBytes } from "../../contract/src/encoded";
@@ -421,9 +421,9 @@ export class Collections {
       throw new Refusal("invalid", "invalid collection write");
     }
     const space = spaceOf(caller, isPrivate);
-    if (typeof historyOp !== "string" || codePoints(historyOp) > 32
+    if (typeof historyOp !== "string" || codePoints(historyOp) > NAME_CHARS
         || !IDENTIFIER.test(historyOp)) {
-      throw new Refusal("invalid", "history_op is a name of at most 32 characters");
+      throw new Refusal("invalid", `history_op is a name of at most ${NAME_CHARS} characters`);
     }
     const sql = this.#sql;
     const key = "WHERE collection = ? AND space = ? AND row_id = ?";

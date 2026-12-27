@@ -8,8 +8,7 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
 
 import { sqlIn } from "../../ci/workerd";
-import { GET_READS } from "../../contract/src/files";
-import { CHUNK_BYTES, INLINE_BYTES } from "../../contract/src/limits";
+import { CHUNK_BYTES, GET_READS, INLINE_BYTES } from "../../contract/src/limits";
 import {
   CHANGED_IN, type Entry, FILE_CONFLICT, FOLDER_ENTRIES, UPLOAD_LARGER,
 } from "../src/files";

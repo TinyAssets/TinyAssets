@@ -36,7 +36,8 @@ import { describe, expect, it } from "vitest";
 
 import { LIMITS as COLLECTIONS } from "../src/collections";
 import { exported } from "../src/export";
-import { LEDGER_LIMITS } from "../src/ledger";
+import { DISABLE_REASON_CHARS, DISPLAY_NAME_CHARS, LEDGER_LIMITS } from "../src/ledger";
+import { RETRY_KEY_CHARS } from "../../contract/src/text";
 import { served, signsIn } from "../../sources/src/served";
 import { REFUSALS } from "../../contract/src/refusal";
 import * as FROZEN from "../../contract/src/limits";
@@ -189,17 +190,8 @@ const MAX_BINDINGS = constant("inbound", "MAX_BINDINGS");
 const STAMP_CHARS = inline("schema", /stamp TEXT CHECK \(stamp IS NULL OR length\(stamp\) <= ([0-9]+)\)/);
 /** An origin's JSON is visible ASCII (the schema's check), so a character is a byte. */
 const ORIGIN_CHARS = inline("schema", /origin TEXT CHECK \(origin IS NULL OR \(length\(origin\) <= ([0-9]+) /);
-/** A scope's every field, and an owner-set client's name, in code points (`grants.ts`). */
-const SCOPE_FIELD = inline("grants", /codePoints\(v\) > ([0-9]+)/);
-/** A room id, in code points (`ledger.ts`), each up to four bytes. */
-const ROOM_CHARS = inline("ledger", /printable\(roomId, ([0-9]+), "room_id"\)/);
-/** A client message id and a parent id, in code points (`ledger.ts`). */
-const CMID_CHARS = inline("ledger", /printable\(clientMessageId, ([0-9]+), "client_message_id"\)/);
-const PARENT_CHARS = inline("ledger", /printable\(parentId, ([0-9]+), "parent_id"\)/);
-/** An agent's display name, in code points (`ledger.ts`'s `displayName`). */
-const AGENT_NAME_CHARS = inline("ledger", /codePoints\(value\) > ([0-9]+) \|\| SECRETISH/);
-/** Why the owner turned an agent off, in code points (`ledger.ts`'s `disable`; unchecked). */
-const REASON_CHARS = inline("ledger", /printable\(reason, ([0-9]+), "reason"\)/);
+/** A client message id, in code points (`ledger.ts`): a caller's retry key. */
+const CMID_CHARS = RETRY_KEY_CHARS;
 /**
  * A ledger agent's id, which the object mints: an outside agent's (`agent_` and 16 hex), wider
  * than an own agent's (`NATIVE_ID_CHARS`). Not an agent's name (`AGENT_ID_CHARS`).
@@ -207,8 +199,8 @@ const REASON_CHARS = inline("ledger", /printable\(reason, ([0-9]+), "reason"\)/)
 const LEDGER_AGENT_ID = 22;
 /** A room's id and a pair's members' key (ASCII), at the schema's widest (migration 19). */
 const ROOM_ID = Number(/length\(room_id\) BETWEEN 1 AND ([0-9]+) /.exec(SCHEMA)![1]);
-/** A proposal's or card's id, in code points (`policy.ts`). */
-const PROPOSAL_ID_CHARS = inline("policy", /codePoints\(value\) <= ([0-9]+)/);
+/** A proposal's or card's id, in code points (`policy.ts`): a caller's retry key. */
+const PROPOSAL_ID_CHARS = RETRY_KEY_CHARS;
 /** An integer's or a real's most bytes in a record. */
 const NUMBER = 9;
 /**
@@ -220,7 +212,8 @@ const FAILED_REASON = Math.max(...Object.keys(REFUSALS).map((code) => code.lengt
 const CONTENT_ID = 64;
 /** A row's files scope: `owner`, or `client:` and 64 hex. */
 const FILER = 71;
-const CLIENT_NAME = inline("grants", /codePoints\(name\) > ([0-9]+)/);
+/** An owner-set client's name, in code points (`grants.ts`): a key's name, as a mint gives it. */
+const CLIENT_NAME = FROZEN.KEY_NAME_MAX;
 
 /** The platform's limit on one object's database. */
 export const DATABASE_BYTES = 10_000_000_000;
@@ -415,10 +408,10 @@ export function termsFor(bounds: Bounds = {}): Readonly<Record<string, Term>> {
                       ...record({
                         agent_id: LEDGER_AGENT_ID, outside_client: 64, outside_family: 64,
                         source: 7, source_ref: 4 * F.CLIENT_REF_CHARS,
-                        display_name: 4 * AGENT_NAME_CHARS, delivery_method: 12,
-                        revision: NUMBER, disabled_reason: 4 * REASON_CHARS, created_at: NUMBER,
-                        max_wakes_per_hour: NUMBER, batch_window_s: NUMBER, wake_tat: NUMBER,
-                        unacked_to_owner: NUMBER }),
+                        display_name: 4 * DISPLAY_NAME_CHARS, delivery_method: 12,
+                        revision: NUMBER, disabled_reason: 4 * DISABLE_REASON_CHARS,
+                        created_at: NUMBER, max_wakes_per_hour: NUMBER, batch_window_s: NUMBER,
+                        wake_tat: NUMBER, unacked_to_owner: NUMBER }),
                       by: "maxAgentRows, every row: a disabled agent's too; each its every " +
                         "column at the validators' widest",
                       indexes: { sqlite_autoindex_outside_agents_1: key(LEDGER_AGENT_ID),
@@ -443,14 +436,15 @@ export function termsFor(bounds: Bounds = {}): Readonly<Record<string, Term>> {
                     by: "a pair's two members a room",
                     indexes: { room_members_by_member: key(LEDGER_AGENT_ID, ROOM_ID) } },
     // Its ids, room, client message id, parent and body's hash have no CHECK: `ledger.ts` mints
-    // or validates each (ROOM_CHARS, CMID_CHARS, PARENT_CHARS code points; a sender an agent's
-    // id, a chain's root a message's, the hash a SHA-256's hex).
+    // or validates each (a room and a parent kept only as their lookups found them, a client
+    // message id CMID_CHARS code points; a sender an agent's id, a chain's root a message's, the
+    // hash a SHA-256's hex).
     ledger_messages: { rows: L.maxMessages,
                        ...record({
-                         seq: NUMBER, message_id: F.MESSAGE_ID_CHARS, room_id: 4 * ROOM_CHARS,
+                         seq: NUMBER, message_id: F.MESSAGE_ID_CHARS, room_id: ROOM_ID,
                          sender_kind: 7, sender_id: LEDGER_AGENT_ID,
                          client_message_id: 4 * CMID_CHARS, body_sha256: 64,
-                         parent_id: 4 * PARENT_CHARS, chain_root: F.MESSAGE_ID_CHARS,
+                         parent_id: F.MESSAGE_ID_CHARS, chain_root: F.MESSAGE_ID_CHARS,
                          chain_depth: NUMBER, created_at: NUMBER, body_bytes: NUMBER,
                          unacked: NUMBER, authority: F.AUTHORITY_CHARS, attended: NUMBER,
                          line_bytes: NUMBER, reply_s: NUMBER }),
@@ -461,10 +455,10 @@ export function termsFor(bounds: Bounds = {}): Readonly<Record<string, Term>> {
                                                                           4 * CMID_CHARS),
                                   messages_done: key(NUMBER) } },
     // A body past PLACE_BYTES is placed in R2 (ADR-035): the row keeps at most that much. Its
-    // id and room have no CHECK (the ledger mints the id; `ledger.ts` validates the room), nor
+    // id and room have no CHECK (the ledger mints the id; the room is one its lookup found), nor
     // its content id but the table's (64 hex).
     message_bodies: { rows: L.maxMessages,
-                      ...record({ message_id: F.MESSAGE_ID_CHARS, room_id: 4 * ROOM_CHARS,
+                      ...record({ message_id: F.MESSAGE_ID_CHARS, room_id: ROOM_ID,
                                   body: F.PLACE_BYTES, created_at: NUMBER, body_bytes: NUMBER,
                                   content_id: CONTENT_ID, filer: FILER, meta_bytes: NUMBER }),
                       by: "maxMessages, each its room and its body inline up to PLACE_BYTES " +
@@ -488,7 +482,14 @@ export function termsFor(bounds: Bounds = {}): Readonly<Record<string, Term>> {
                                wakes_by_agent: key(LEDGER_AGENT_ID),
                                wakes_open: key(NUMBER), wakes_sending: key(NUMBER),
                                wakes_settled: key(NUMBER) } },
-    ledger_usage: { rows: L.maxAgentRows + 1, bytes: ROW, by: "one per agent" },
+    // One row (`only = 1`): the ledger's counters and the archive's last error.
+    ledger_usage: { rows: 1,
+                    ...record({ only: NUMBER, agents: NUMBER, enabled_agents: NUMBER,
+                                messages: NUMBER, settled_wakes: NUMBER, unacked: NUMBER,
+                                acked_bytes: NUMBER, last_seq: NUMBER, archive_blocked: NUMBER,
+                                archive_fails: NUMBER,
+                                archive_error: 4 * F.ARCHIVE_ERROR_CHARS }),
+                    by: "its one row, each its every column at its widest" },
     // The archive: one fence row a segment, every sealed segment at least `SEGMENT_LEAST_BYTES` of
     // the owner's counted storage, so the rows are at most a tier's storage over it, plus the one
     // small segment a rewrite may leave; the tier record's storage is held to `TIER_STORAGE_MAX` so
@@ -585,10 +586,11 @@ export function termsFor(bounds: Bounds = {}): Readonly<Record<string, Term>> {
     connections: { rows: CN.maxConnections + CN.maxRevokedKept,
                    ...record({
                      id: 25, source: 64, kind: 7, display_name: 4 * F.CONNECTION_NAME_CHARS,
-                     provider: 64, models: F.MODELS_JSON_MAX, status: 7, version: NUMBER,
-                     expires_at: NUMBER, lease_id: 24, lease_until: NUMBER, created_at: NUMBER,
-                     pending_until: NUMBER, revoked_at: NUMBER, revoke_due: NUMBER,
-                     revoke_tries: NUMBER, revocable: NUMBER, egress: F.EGRESS_JSON_MAX }),
+                     provider: F.PROVIDER_CHARS, models: F.MODELS_JSON_MAX, status: 7,
+                     version: NUMBER, expires_at: NUMBER, lease_id: 24, lease_until: NUMBER,
+                     created_at: NUMBER, pending_until: NUMBER, revoked_at: NUMBER,
+                     revoke_due: NUMBER, revoke_tries: NUMBER, revocable: NUMBER,
+                     egress: F.EGRESS_JSON_MAX }),
                    by: "connections and revoked kept, each its every column: the owner's name " +
                      "for it (any printable code point), the schema's models and egress scope " +
                      "ceilings",
@@ -1359,10 +1361,8 @@ describe("the owner's database bound", () => {
       .toEqual([10_000, 4 * 1024 ** 2, 1000]);
     expect([FROZEN.SPEND_KEPT, FROZEN.MODELS_JSON_MAX, FROZEN.CONNECTION_BLOB_MAX])
       .toEqual([500, 655_360, 65_536]);
-    expect([SCOPE_FIELD, CLIENT_NAME, REASON_CHARS, AGENT_NAME_CHARS])
-      .toEqual([512, 80, 200, 80]);
-    expect([FROZEN.PLACE_BYTES, ROOM_CHARS, CMID_CHARS, PROPOSAL_ID_CHARS])
-      .toEqual([2048, 128, 128, 128]);
+    expect([CLIENT_NAME, DISABLE_REASON_CHARS, DISPLAY_NAME_CHARS]).toEqual([80, 200, 80]);
+    expect([FROZEN.PLACE_BYTES, CMID_CHARS, PROPOSAL_ID_CHARS]).toEqual([2048, 128, 128]);
     expect(TERMS["file_intents"]).toMatchObject({
       rows: MAX_OPEN_INTENTS, bytes: 256 + 64 + 2 * 640_000 });
     expect(TERMS["model_spend"]!.rows).toBe(500);

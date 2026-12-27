@@ -95,6 +95,9 @@ describe("the sender is the verified identity", () => {
       [null, dm(muse), toDot.message_id, "parent is not a message to this sender in this room"],
       [MUSE, dm(muse), own.message_id, "parent is not a message to this sender in this room"],
       [MUSE, dm(muse), "msg_missing", "parent is not a message to this sender in this room"],
+      // A room and a parent are looked up as given: one wider than any kept finds nothing.
+      [null, "r".repeat(129), null, "room is not an enabled agent's dm"],
+      [null, dm(muse), "m".repeat(129), "parent is not a message to this sender in this room"],
       // Each half of Muse's identity alone is not Muse.
       [{ client: MUSE.client, family: DOT.family }, dm(muse), null,
         "an outside agent posts only in its own dm room"],
