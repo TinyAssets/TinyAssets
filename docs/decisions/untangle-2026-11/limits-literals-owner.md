@@ -214,7 +214,8 @@ by `git checkout`: M1 to M3 and M5 to M9 at ef876f9fd; M4 (at both lookups), M10
 72f494f38, and M10 again at 615bee171 against its 129-character test; M12 at 6ce15ec5c; M13
 at 615bee171; M14 at 8b05c4ca6; M15 on the merge of main e14c5902f, with #6185's
 `ci/guards/limits.test.ts` (at its head) put in alone, this branch out of its `LITERALS` so
-the owed line excuses nothing, both files restored after.
+the owed line excuses nothing, both files restored after; M16 on the merge of main
+bf93ea0f4, the guard as #6168 left it.
 
 | # | Mutation (the old line back) | Test that failed |
 |---|---|---|
@@ -233,6 +234,7 @@ the owed line excuses nothing, both files restored after.
 | M13 | `sandbox-time.ts` `billedEvent`'s sandbox id with no width | `sandbox-time.test.ts` "… and a sandbox's id to its column's width" (129 characters refused) |
 | M14 | `contract/src/doors.ts` as at 39d310314, spelling from `files.ts` too (`import * as FILES`) | postmaster `guards/isolation.test.ts` "finds nothing over the whole import closure" (`doors.ts:71` and `:496` name `FILES`) |
 | M15 | `files.ts` `agentsAt(…, 4)`, `index < 16` and `room < 8` (three lines), main's figures | #6185's `limits.test.ts` "finds no literal cap in Worker and runner source…": five findings in `files.ts`; with this branch's names, none |
+| M16 | `owner-bound.test.ts` as #6168's merge left it: `connections`' provider at `64`, `ledger_usage` a bare row an agent | `owner-bound.test.ts` "reads each width a frozen bound names from that bound…" (`ARCHIVE_ERROR_CHARS: ledger_usage`, `PROVIDER_CHARS: connections`) and "names every column of a table a frozen bound is spelled in…" (`ledger_usage names no columns`) |
 
 M4 at the post's lookup alone failed nothing: the door finds the recipient first
 (`recipient`, the same room looked up), so both lookups are the one change. The rest change
