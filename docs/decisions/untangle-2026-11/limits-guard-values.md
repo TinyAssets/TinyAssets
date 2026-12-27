@@ -81,7 +81,7 @@ the compiler probed on TypeScript 6.0.3, the ci workspace's:
 | an argument of a call through a parameter's function (`run(fn)` calling `fn(128)`) | read | `callers`: each call through the parameter its value is passed to |
 | through a returned function (`maker()('', 8)`, `const made = maker()`) | read | `callers`: each call of the function that returns it, and its holders, each holder and place once in its own work list; the returning function's callers asked of the solver, so a function returning its own call (`make(n - 1)`) or another's that returns it ends (reviews 6185c and 6185d) |
 | through an interface's or a type's method or function-typed field (`o.agentsAt(epoch, 4)`) | read | `givenAs`: the member an object literal's field or a class's member is given as |
-| through `.call`, `.apply`, `.bind` | read | `.call`'s arguments after the first, `.apply`'s list literal, `.bind`'s bound first |
+| through `.call`, `.apply`, `.bind` | read | `.call`'s arguments after the first, `.apply`'s list literal, `.bind`'s bound first: a holder, a place and a call keep every list of bound arguments they are reached with, each cut at the function's parameters, so a function reached bound and unbound (`run(cut.bind(null, 3))`, `run(maker())`) binds each way, whichever is reached first, and one bound again and again (`g = g.bind(null, 1)`) ends (review 6185e) |
 | through a tagged template | read | the tag's arguments after its strings, each template span |
 | through a chosen branch (`apply(w ? big : small)`) or a record's member read by a key | read | `chosen`, and `keyedAt`: the key's reads (`fieldsAt`) |
 | a value a later plain `=` gives a name, a parameter or a field, or only its constructor | read | `given`: each value an alternative, counted unless another is a measure; a parameter's beside its default and its callers' arguments, in its read, its measure and the records it holds (`if (max === undefined) { max = 500; }`, review 6185d) |
@@ -89,7 +89,7 @@ the compiler probed on TypeScript 6.0.3, the ci workspace's:
 | an element's `=` (`slots[0] = 344`) | read | `given`'s members: the list its name holds |
 | a value a method changes (`caps.push`, `Object.assign`) | read | `changes`: `ADDS`' methods and `Object.assign`'s fields |
 | a record or list a parameter takes from its callers, read at a key | read | `recordsOf`: its default and each caller's argument, names followed |
-| a search that meets itself (`check`'s callers resting on its record's key, `kinds[kind]`; a record passed on through a recursive call; functions calling each other) | read | `Solver`: each search a query of one work-list solver, its answer only growing, read again only when one it read grows, to the least fixpoint whichever is asked first (review 6185d, in place of reviews 6185b's and 6185c's `settled`); `recordsOf` among them, no depth |
+| a search that meets itself (`check`'s callers resting on its record's key, `kinds[kind]`; a record passed on through a recursive call; functions calling each other) | read | `Solver`: each search a query of one work-list solver, its answer only growing, read again only when one it read grows, to the least fixpoint whichever is asked first and whichever end of the work list is taken (reviews 6185d and 6185e, in place of reviews 6185b's and 6185c's `settled`); `recordsOf` among them, no depth |
 | a running value's step (`first += 2`, `left = left - 8`) | read | `given`'s steps: read where the running value is read as a bound, whatever declares it: a `let`, a running parameter (`at = 0`), a binding element (`let { at } = o`) |
 | a running value's start | decided: no cap | `limits-guard-bounds.md` decision 4, unchanged |
 
@@ -109,33 +109,46 @@ the compiler probed on TypeScript 6.0.3, the ci workspace's:
   library's name for the parameter at the callback's place in each library call `callers`
   finds the function handed to (`calledBack`), so a callback handed by name is read as one
   written in place. A parameter is a measure by a later `=`'s value too (review 6185d).
-- **`Solver`** (review 6185d, in place of reviews 6185b's and 6185c's `settled`, its held
-  partial answers, each search's own seen-set and `STEPS_PER_NODE`): the one solver of every
-  search that may reach itself, directly or through another, the net's and `Modules`'. Each
-  search is a kind of query keyed by a node or a name (decision 8's table), whose answer only
-  grows: a list that only gains members, a measure that only turns true, a value or a text
-  unknown until found. A body never calls another: it asks, which gives the asked query's
-  answer so far and records that the asker read it, a query never asked going on the work
-  list; when an answer grows, each query that read it goes back on the list, and the solver
-  runs until the list is empty. The reads (`value`, `declaration`, `returns`) count a value
-  only where no other is a measure, a negation of `measured`, so they are a higher stratum
-  and ask the searches only once those are solved. So no body runs inside another of its
-  stratum: the stack holds one body a stratum, never a path; each search ends, its answers
-  drawn from the source's finite nodes and only growing; nothing restarts from none; and the
-  bodies run at most Q + Σ growths(q) × readers(q) times (Q queries, each run once and again
-  each time one it read grows): the answers' heights times the reads between them, not paths
-  or rounds. Counted on a copy of the guard: the tree's read ran 16,866 bodies for 15,014
-  queries (1.12 a query, under its bound of 28,567); the walk test's shapes 1.54 to 2.85 a
-  query (at most 114 runs for 40 queries, under 329); the fixtures under 2.4. A run past
-  `RUNS_PER_QUERY` (8) a query, or an answer that shrinks, fails naming the kind and the file
-  and line of the query in progress.
-- **No search inside another, checked** (review 6185d): the test "reaches every search of the
-  net only through the solver" reads `limits.test.ts` with the checker: each named function
-  of `literalCaps`, `Modules` and `Solver`, and each body a `kind` registers; a reference from
-  one to another is an edge, and no function may reach itself through the edges, but a syntax
-  tree's walk (`ts.forEachChild` handed the function itself); each kind's body is written
-  where it is registered, so no other function holds it and only the solver runs it. A
-  search written as a recursion fails it (`heirs` calling itself: `heirs:1544`).
+- **`Solver`** (reviews 6185d and 6185e, in place of reviews 6185b's and 6185c's `settled`,
+  its held partial answers, each search's own seen-set and `STEPS_PER_NODE`): the one solver
+  of every search that may reach itself, directly or through another, the net's and
+  `Modules`'. Each search is a kind of query keyed by a node or a name (decision 8's table),
+  whose answer is a set that only gains members: a list's elements, a measure once true, a
+  value or a text once found, each member a syntax node, a name, a figure or a flat tuple of
+  them, so drawn from the source and finite (a member of any other kind fails, naming the
+  query). A body never calls another: it asks, which gives the asked query's answer so far
+  and records that the asker read it, a query never asked going on the work list; when an
+  answer gains a member, each query that read it goes back on the list, and the solver runs
+  until the list is empty. Growth is told by the members, never by a count: an answer that
+  loses a member fails, naming the kind and the file and line of the query, so a body that
+  is not monotone (review 6185e's `callers`, which kept the first `.bind` list a holder was
+  reached with) fails loudly rather than finding by the order it ran in. The reads (`value`,
+  `declaration`, `returns`) count a value only where no other is a measure, a negation of
+  `measured`, so they are a higher stratum and ask the searches only once those are solved.
+  So no body runs inside another of its stratum: the stack holds one body a stratum, never a
+  path; each search ends, its answers finite and only gaining; nothing restarts from none;
+  the fixpoint is the same whichever end of its work list the solver takes (`Order`, newest
+  in every read, both in the order test and the fixture); and the bodies run at most
+  Q + Σ growths(q) × readers(q) times (Q queries, each run once and again each time one it
+  read gains): the answers' heights times the reads between them, not paths or rounds. No
+  ceiling of runs is kept (review 6185e: a ceiling of 8 a query failed the 40-table chain,
+  a correct read): a loss fails and a gain is finite. Counted on a copy of the guard: the
+  tree's read ran 16,866 bodies for 15,014 queries (1.12 a query, under its bound of 28,796);
+  the walk test's shapes 1.54 to 3.03 a query (the 40-table chain 1,034 runs for 341
+  queries, under 2,751); the fixtures at most 2.0. Each read of a value in the tree finds the
+  same 94 caps in either order.
+- **No search inside another, checked** (reviews 6185d and 6185e): the test "reaches every
+  search of the net only through the solver" reads `limits.test.ts` with the checker. Its
+  nodes are the named functions of `literalCaps`, `Modules` and `Solver`: a declaration, a
+  method or an accessor, or a function a variable, a field, an object's field or an `=`
+  holds. A reference to one, from inside another, is an edge from the innermost named
+  function it sits in; a body a `kind` registers is never a node, so a reference inside it
+  is its enclosing function's (`literalCaps`'), and an ask names a kind's asker, no function.
+  No node may reach itself through the edges, but a syntax tree's walk (`ts.forEachChild`
+  handed the function itself); and each body a `kind` registers is written where it is
+  registered, so no other function holds it and only the solver runs it. A search written
+  as a recursion fails it in each form: a named function (`deep:1575`), an `=`'s
+  (`again:1268`), an object's field (`walk:1267`), an accessor (`depth:249`).
 - **A finding names the first parameter in the source** an argument binds (its file's
   path, then its place), not the first read, so a finding's text is the same in any order
   (review 6185c: `fits`' `max` in `k.ts`, not `most` in `l.ts` read first).
@@ -196,7 +209,12 @@ the compiler probed on TypeScript 6.0.3, the ci workspace's:
   2.1 s, the owner's 1.7 to 1.8 s, the rest under 0.3 s, the whole under 0.15 s; the first is
   about 2.0 to 2.4 s on the budget's runner, 15 to 17% of its 13.6 s. The text test, whose
   `Modules.value` and `delegates` are the solver's now, 2.8 to 3.2 s, against main's 2.95 s
-  and be2f9e050's 2.9 s on the same host.
+  and be2f9e050's 2.9 s on the same host. With every list of bound arguments kept and growth
+  told by members (review 6185e), on this host under other sessions' load (7.6 to 9.5,
+  calibration 25.0 to 26.1 ms), each run beside 6e300c14f's: the first workspace's test 2.8
+  to 3.1 s against 3.1, the contract's 1.8 to 2.1 s against 2.2 to 2.5, the owner's 1.6 s
+  against 1.8, the text test 2.7 to 3.3 s against 3.2 to 3.5; the first is about 2.3 to 2.6 s
+  on the budget's runner, 17 to 19% of its 13.6 s.
 
 ## Caps found
 
@@ -224,7 +242,8 @@ At main 864acfce9's merge (#6169 and #6171 merged), the net finds 94 caps in 32 
 main's net's 90 in the same files: the four in `owner/src/files.ts` above, which
 `untangle/limits-literals-owner` (#6173) still owes. `sources/src/check.ts`' are named
 (#6171), and the sync's step is `first += GET_READS` (#6169): neither is owed now. With the
-solver (review 6185d), the same 94 caps, line for line.
+solver (review 6185d), the same 94 caps, line for line; and with review 6185e's
+`callers`, the same 94 in either order of the work list.
 
 ## Decisions
 
@@ -263,8 +282,12 @@ solver (review 6185d), the same 94 caps, line for line.
    hand-written rule (the read order, a work list with no seen-check, a depth, a cycle read
    again from none, `declaration` recursing on itself), so the core is the standard one
    (research): one worklist solver (`Solver`). No answer is partial: each is the solver's
-   answer so far and grows until the list is empty, so a cycle costs its answers' growth
-   times its reads, whatever the order or the paths, and nothing is held or dropped.
+   answer so far and gains until the list is empty, so a cycle costs its answers' growth
+   times its reads, whatever the order or the paths, and nothing is held or dropped. That
+   holds only if every body is monotone: review 6185e found `callers` keeping the first
+   `.bind` list a holder was reached with, so its answer changed with the order; every list
+   is kept now, each cut at the function's parameters, and an answer that loses a member
+   fails, so a body that is not monotone cannot pass silently.
 7. **The tree read in parts, not a lighter net** (review 6185, the skill's time rule). The
    profile has no read to index once as `handed` is: the cost is the checker's type work,
    spread over the places. A workspace a test splits it with the read unchanged; a net per
@@ -276,17 +299,17 @@ solver (review 6185d), the same 94 caps, line for line.
    silently missed (`recordsOf`' 8); a seen-set ends a walk by a rule each search writes for
    itself, and a search recursing through another costs by paths (ten functions calling each
    other). A search that reaches others only through the solver ends because its answers are
-   finite and only grow, and costs within the bound above; the guard test keeps a new search
+   finite and only gain, and costs within the bound above; the guard test keeps a new search
    from calling another. The kinds:
 
-   | Kind | Stratum | Key | Answer, only growing |
+   | Kind | Stratum | Key | Answer, a set that only gains |
    |---|---|---|---|
    | `fieldsAt` | search | a read by a key | the fields and elements it reads |
    | `heirs` | search | a class or an interface | each class and interface extending it, through each other |
    | `recordsOf` | search | a declaration | the records and lists it may hold: its initializer, a parameter's default, callers' arguments and later values, names followed |
    | `changes` | search | a record or a list | the members a method or an element's `=` gives it |
-   | `callers` | search | a function | its calls with the arguments they bind, and the library's calls it is handed to (`calledBack`) |
-   | `passed` | search | a parameter | the arguments its callers bind it to |
+   | `callers` | search | a function | its calls, each with every list of arguments it binds (`.bind`'s first), cut at the function's parameters, and the library's calls it is handed to (`calledBack`) |
+   | `passed` | search | a parameter | the arguments its callers bind it to, from every list |
    | `measured` | search | a declaration | whether it holds a measure: true once a value it holds is one |
    | `spelled` | search | a text | its parts, unknown until each text it holds is known |
    | `value`, `value (counted)` | read | an expression | the caps its value is |
@@ -296,9 +319,10 @@ solver (review 6185d), the same 94 caps, line for line.
    | `Modules`' `value` | its own solver | an expression | a constant's figure, unknown until found; a cycle's, none |
    | `Modules`' `delegates` | its own solver | a module | the names it delegates, its imports' and its own growing together |
 
-   Inside a body, a walk over its own nodes keeps its own seen-set by node, finite, and asks
-   the solver for every search: `callers`' holders (`known`) and places (`placed`), `returns`'
-   local constants (`followed`). A syntax tree's walk (`bare`, `parts`, `ts.forEachChild`), a
+   Inside a body, a walk over its own nodes keeps its own seen-set, finite, and asks the
+   solver for every search: `callers`' holders (`known`), places (`placed`) and calls
+   (`found`), each by its node and each list of bound arguments, `returns`' local constants
+   (`followed`). A syntax tree's walk (`bare`, `parts`, `ts.forEachChild`), a
    climb to a parent and `measure`'s and `target`'s stacks end at the root or a leaf. Outside
    the net, the problems' rename chains (`renamed`, `settled`) end at a finding already on the
    path.
@@ -326,6 +350,11 @@ solver (review 6185d), the same 94 caps, line for line.
   in `owner/src/files.ts`, its 19 in `sources/src/check.ts`, the sync's step), so none is left
   once they land. Built work the reads change: `text.ts`, `encoded.ts`, `sync-ignore.ts` and
   `bodies.ts`, here.
+- Special cases removed (review 6185e): `RUNS_PER_QUERY`, a ceiling that was not the
+  solver's bound; and `callers`' first list a holder, a place or a call was reached with.
+  Added: the work list's order (`Order`), a parameter of `literalCaps` and `Solver` that
+  every read passes as newest first and the order test and the fixture flip, to show the
+  answers do not depend on it; the coordinator asked for that test (review 6185e).
 - Special cases removed (review 6185d): `settled` with its held partial answers; the
   seen-sets `reached`, `parameters`, `typings`, `calling`, `sourced` and `measuring`; the path
   sets (`within`) of `Modules.origin`, `Modules.value` and `spelled`; `delegatesOf` with its
@@ -335,8 +364,8 @@ solver (review 6185d), the same 94 caps, line for line.
   `returns`' 8, `spelled`'s 8, `Modules.origin`'s 32 and `value`'s 64, `delegatesOf`'s 32,
   the findings' 32 twice), each a cycle ended by giving up; each walk ends by what it has
   read (decision 8).
-- The diff adds no shim, alias, copy of a value, one-caller parameter, test-only hook or
-  optional binding.
+- The diff adds no shim, alias, copy of a value, one-caller parameter or optional binding;
+  its one parameter only tests vary is the work list's order (`Order`, above).
 
 ## Mutations
 
@@ -376,26 +405,30 @@ that it does not expect. Each mutation was run once on the built tree, and resto
 | a running parameter's step not read (steps in the last branch only, as reviewed) | fails: the fixture, 360 unfound |
 | a binding element's step not read | fails: the fixture, 362 unfound |
 | a library's callback by name not read (`calledBack`) | fails: the fixture, 300, 364 and 366 unfound |
-| a search calling itself, not through the solver (`heirs` a plain recursive arrow) | fails: the guard test, `heirs:1544` reaches itself |
-| an answer restarted from none each run | fails, not hangs: the fixture and the order test, `the limits guard's solver ran 281 bodies for 35 queries, past 8 a query, at fieldsAt of w/src/h.ts:2` |
-| an answer that shrinks (`heirs` none once it has one) | fails: the fixture, `heirs of w/src/c.ts:36 shrank from 2 to 0` |
-| no reader put back on the work list when an answer grows | fails: five of the six tests run, the fixture with 27 found of 158 |
-| a read asking a search unsolved (no strata) | fails: the fixture, `returns (counted) of w/src/i.ts:8 shrank from 1 to 0`, `most`'s return counted before `n` was solved a measure (`i.ts:9`'s 508) |
+| a search calling itself, not through the solver (a named arrow `deep` calling itself) | fails: the guard test, `deep:1575` reaches itself |
+| a recursive function an `=` holds, an object's field holds, or an accessor reading itself (review 6185e) | fails: the guard test, `again:1268`, `walk:1267`, `depth:249` |
+| an answer that loses a member (`heirs` none once it has one) | fails: the fixture, `heirs of w/src/c.ts:36 lost a member it held` |
+| no reader put back on the work list when an answer gains | fails: three of the four tests run, the fixture with 27 found of 160 |
+| a read asking a search unsolved (no strata) | fails: the fixture, `returns (counted) of w/src/i.ts:8 lost a member it held`, `most`'s return counted before `n` was solved a measure (`i.ts:9`'s 508) |
+| `callers` keeps the first list a holder, a place or a call is reached with (review 6185e) | fails: the fixture, `callers of w/src/j.ts:1 lost a member it held`, and the walk test, `g`'s 403 unfound |
+| growth and loss told by a count, not the members | passes: equivalent, since every answer only gains, so its count grows whenever its members do; with the first list kept too, it fails, `passed of w/src/j.ts:1 lost a member it held (a count)` |
+| a list of bound arguments not cut at the parameters | never ends: `g = g.bind(null, 1)` grows a list a run, and the worker dies out of memory after two minutes; the cut is what makes the lists finite |
+| an answer restarted from none each run (the solver's own code) | never ends: each run gains, so it runs until the job's timeout (300 s); no body can do this, since only the solver adds to `members` and it never takes away |
 | a shorthand's value read by its name (`named`), not resolved as `holding` | fails: the fixture, `lo`'s `2` found at `i.ts:1`, `lo` given itself read as an alternative |
 | a parameter's later values not read | fails: the fixture, `max`'s 502 unfound |
 | a parameter's later values no measure | fails: the fixture, `n`'s 504 unfound |
 | a parameter's later records not read | fails: the fixture, `caps`' 506 unfound |
 | a finding names the first parameter read | fails: the order test, `binds fits's bound most` when `l.ts` is read first |
-
-The rows of reviews 6185b and 6185c for `settled`, its held answers, the depths and
-`STEPS_PER_NODE` were run on their heads; the solver replaced what they mutated.
-| `settled` reads a search met again once, not while its answer grows | fails: the order test, the recursive `fns[k]!(fns, k, v, 382)`'s 382 unfound |
 | a read reads every file, not those handed it | fails: the read in parts, `a.ts`' cap given by a read of `b.ts` |
 | a read keeps every number literal, not the caps | fails: the fixture |
 | a read reads a file again | passes: the same caps, read again; the cost alone tells it |
 | a text not marked (after #6183's merge) | fails: #6183's text fixture, `q.ts`' `LIMIT 64` and its query's 300, 400 and 500 unfound |
 | `UTF8_BYTES` not in the audit's "Not caps" | fails: the audit's tie test, `platform/contract/src/text.ts:21: UTF8_BYTES.below800 is 2, in no row of the limits audit and not listed as no cap` and its `bmp` and `pair` |
 | the four files as on main (the widths, the units and `bodies.ts`' 2 spelled again) | fails: the tree test, `platform/contract/src/encoded.ts:143: 4 steps bytes, a bound` and eight more in files no line owes |
+
+The rows of reviews 6185b and 6185c for `settled`, its held answers, the depths and
+`STEPS_PER_NODE` were run on their heads (e14955559 and be2f9e050) and are dropped: the
+solver replaced what they mutated.
 
 ## Owed
 

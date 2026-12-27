@@ -169,39 +169,36 @@ const MATH: Readonly<Record<string, (...values: number[]) => number>> = Object.f
   max: Math.max,
 });
 
-/**
- * The most bodies a `Solver` may run for each query asked of it. A solver runs each query
- * once, and once more each time a query it read grows (the bound in `Solver`'s comment): at
- * most 2.85 a query on the fixtures and 1.12 on the tree (`limits-guard-values.md`), so this
- * leaves room for denser source and fails a body run again for no growth, or an answer
- * restarted from none, which would never end, naming the query's file and line.
- */
-const RUNS_PER_QUERY = 8;
+/** The order a `Solver` takes its work list in: the query put on it last, or first. */
+type Order = "newest" | "oldest";
 
 /** One kind of a `Solver`'s queries (`Solver.kind`). */
 interface QueryKind {
   readonly name: string;
   readonly stratum: number;
   readonly none: unknown;
-  readonly size: (answer: unknown) => number;
+  readonly members: (answer: unknown) => readonly unknown[];
   readonly body: (key: unknown) => unknown;
 }
 
-/** One query: its kind and key, its answer so far and how much it holds, who read it. */
+/** One query: its kind and key, its answer so far and the members it holds, who read it. */
 interface Query {
   readonly kind: QueryKind;
   readonly key: unknown;
   answer: unknown;
-  size: number;
+  readonly members: Set<string>;
   readonly readers: Set<Query>;
   queued: boolean;
 }
 
-/** How much a list answer holds: its length. */
-const listed = (answer: readonly unknown[]): number => answer.length;
+/** A list answer's members: its elements. */
+const elements = (answer: readonly unknown[]): readonly unknown[] => answer;
 
-/** How much an answer found once holds: none while it is unknown (`undefined`), else 1. */
-const foundOnce = (answer: unknown): number => answer === undefined ? 0 : 1;
+/** An answer found once: no member while it is unknown (`undefined`), else itself. */
+const once = (answer: unknown): readonly unknown[] => answer === undefined ? [] : [answer];
+
+/** A measure's members: one once it is true. */
+const truth = (answer: boolean): readonly unknown[] => answer ? [answer] : [];
 
 /** Where a query's key is: a node's file and line, a name's module and name. */
 function whereOf(key: unknown): string {
@@ -218,54 +215,57 @@ function whereOf(key: unknown): string {
 /**
  * The one solver of the guard's searches: each search that may reach itself, directly or
  * through another (the net's and `Modules`'), is a kind of query (`kind`), keyed by a node or a
- * name, whose answer only grows: a list that only gains members, a measure that only turns
- * true, a value or a text unknown until found. A body never calls another: it asks, which gives
- * the asked query's answer so far and records that the asker read it, a query never asked
- * before going on the work list. When an answer grows, every query that read it goes back on
- * the work list, and the solver runs until the list is empty: the worklist algorithm for the
- * least fixpoint of monotone equations (chaotic iteration, Kildall 1973, Cousot and Cousot
- * 1977; Nielson, Nielson and Hankin, Principles of Program Analysis, 2.4 and 6.1), asked on
- * demand as salsa's queries are, and a cycle iterated from each query's initial answer to its
- * fixpoint as salsa's fixpoint cycles are (`cycle_initial`). A kind whose body negates
- * another's answer (a value counted where no other is a measure) is of a higher stratum, as
- * stratified Datalog's negation is: it reads a lower stratum's answers only once that stratum
- * is solved. So no body runs inside another of its stratum (the stack holds at most a body a
- * stratum); every search ends, its answers drawn from the source's finite nodes and only
- * growing; nothing restarts from none; and the bodies run at most Q + Σ growths(q) ×
- * readers(q) times (Q queries, each run once and once more each time one it read grows): the
- * sum of the answers' heights times the reads between them, never once a path or a round. A
- * run past `RUNS_PER_QUERY` a query, or an answer that shrinks, fails naming the query.
+ * name, whose answer is a set that only gains members (`members`: a list's elements, a measure
+ * once true, a value or a text once found), each a syntax node, a name, a figure or a tuple
+ * of them, so drawn from the source and finite. A body never calls another: it asks, which
+ * gives the asked query's answer so far and records that the asker read it, a query never
+ * asked before going on the work list. When an answer gains a member, every query that read it
+ * goes back on the work list, and the solver runs until the list is empty: the worklist
+ * algorithm for the least fixpoint of monotone equations (chaotic iteration, Kildall 1973,
+ * Cousot and Cousot 1977; Nielson, Nielson and Hankin, Principles of Program Analysis, 2.4 and
+ * 6.1), asked on demand as salsa's queries are, and a cycle iterated from each query's initial
+ * answer to its fixpoint as salsa's fixpoint cycles are (`cycle_initial`). That fixpoint is
+ * the same whichever order the list is taken in (`Order`). A kind whose body negates another's
+ * answer (a value counted where no other is a measure) is of a higher stratum, as stratified
+ * Datalog's negation is: it reads a lower stratum's answers only once that stratum is solved.
+ * So no body runs inside another of its stratum (the stack holds at most a body a stratum);
+ * every search ends, its answers finite and only gaining; nothing restarts from none; and the
+ * bodies run at most Q + Σ growths(q) × readers(q) times (Q queries, each run once and once
+ * more each time one it read gains): the sum of the answers' heights times the reads between
+ * them, never once a path or a round. Growth is told by the members, never by a count, and an
+ * answer that loses a member fails naming the query's kind, file and line: so no ceiling of
+ * runs is kept, since a loss fails and a gain is finite.
  */
 class Solver {
-  /** The queries asked, each kind's by its key. */
-  readonly #queries = new Map<QueryKind, Map<unknown, Query>>();
   /** The work list, a list a stratum. */
   readonly #lists: Query[][] = [];
   /** The query whose body is running, none outside a body. */
   #running: Query | undefined = undefined;
-  #asked = 0;
-  #runs = 0;
+  /** Each object member's number, so a member's key is its identity (`#keyOf`). */
+  readonly #numbers = new Map<object, number>();
+
+  constructor(readonly order: Order) {}
 
   /**
    * A kind of query: its body, read for a key, and how it is asked (the function this gives),
    * from a body or from outside one, which solves it first.
    */
-  kind<K, A>(name: string, stratum: number, none: A, size: (answer: A) => number,
+  kind<K, A>(name: string, stratum: number, none: A, members: (answer: A) => readonly unknown[],
              body: (key: K) => A): (key: K) => A {
-    const kind: QueryKind = { name, stratum, none, size: size as (answer: unknown) => number,
-                         body: body as (key: unknown) => unknown };
+    const kind: QueryKind = { name, stratum, none,
+                              members: members as (answer: unknown) => readonly unknown[],
+                              body: body as (key: unknown) => unknown };
     const queries = new Map<unknown, Query>();
-    this.#queries.set(kind, queries);
     return (key) => this.#ask(kind, queries, key) as A;
   }
 
   #ask(kind: QueryKind, queries: Map<unknown, Query>, key: unknown): unknown {
     let query = queries.get(key);
     if (query === undefined) {
-      query = { kind, key, answer: kind.none, size: kind.size(kind.none), readers: new Set(),
+      query = { kind, key, answer: kind.none, members: new Set(), readers: new Set(),
                 queued: false };
+      this.#keys(query, kind.none).forEach((each) => query!.members.add(each));
       queries.set(key, query);
-      this.#asked += 1;
       this.#queue(query);
     }
     const asker = this.#running;
@@ -279,6 +279,34 @@ class Solver {
       query.readers.add(asker);
     }
     return query.answer;
+  }
+
+  /**
+   * A member's key: a syntax node by its identity, a name or a figure by its value, a tuple by
+   * its parts', each one of those.
+   */
+  #keyOf(member: unknown, query: Query): string {
+    return (Array.isArray(member) ? member : [member]).map((part: unknown) => {
+      if (part === null || typeof part !== "object") {
+        return typeof part === "string" ? JSON.stringify(part) : `${typeof part}:${part}`;
+      }
+      if (Array.isArray(part) || typeof (part as ts.Node).kind !== "number"
+          || typeof (part as ts.Node).pos !== "number") {
+        throw new Error(`the limits guard's ${query.kind.name} of ${whereOf(query.key)} holds ` +
+                        "a member that is no syntax node, name, figure or tuple of them");
+      }
+      let number = this.#numbers.get(part);
+      if (number === undefined) {
+        number = this.#numbers.size;
+        this.#numbers.set(part, number);
+      }
+      return `#${number}`;
+    }).join(",");
+  }
+
+  /** The keys of an answer's members. */
+  #keys(query: Query, answer: unknown): Set<string> {
+    return new Set(query.kind.members(answer).map((each) => this.#keyOf(each, query)));
   }
 
   #queue(query: Query): void {
@@ -295,18 +323,11 @@ class Solver {
   #solve(stratum: number): void {
     for (;;) {
       const list = this.#lists.slice(0, stratum + 1).find((each) => each.length > 0);
-      const query = list?.pop();
+      const query = this.order === "newest" ? list?.pop() : list?.shift();
       if (query === undefined) {
         return;
       }
       query.queued = false;
-      this.#runs += 1;
-      if (this.#runs > RUNS_PER_QUERY * this.#asked) {
-        throw new Error(`the limits guard's solver ran ${this.#runs} bodies for ${this.#asked} ` +
-                        `queries, past ${RUNS_PER_QUERY} a query, at ${query.kind.name} of ` +
-                        `${whereOf(query.key)}: a body run again for no growth ` +
-                        "(limits-guard-values.md)");
-      }
       const asker = this.#running;
       this.#running = query;
       let answer: unknown;
@@ -315,15 +336,17 @@ class Solver {
       } finally {
         this.#running = asker;
       }
-      const size = query.kind.size(answer);
-      if (size < query.size) {
-        throw new Error(`the limits guard's ${query.kind.name} of ${whereOf(query.key)} ` +
-                        `shrank from ${query.size} to ${size}: a body whose answer does not only ` +
-                        "grow (limits-guard-values.md)");
+      const keys = this.#keys(query, answer);
+      const lost = [...query.members].find((each) => !keys.has(each));
+      if (lost !== undefined) {
+        throw new Error(`the limits guard's ${query.kind.name} of ${whereOf(query.key)} lost ` +
+                        `a member it held (${lost}): a body whose answer does not only gain ` +
+                        "(limits-guard-values.md)");
       }
-      if (size > query.size) {
+      // No member was lost, so a key more is a member gained.
+      if (keys.size > query.members.size) {
+        keys.forEach((each) => query.members.add(each));
         query.answer = answer;
-        query.size = size;
         query.readers.forEach((reader) => this.#queue(reader));
       }
     }
@@ -335,7 +358,7 @@ class Modules {
   readonly #read: Read;
   readonly #parsed = new Map<string, Module | null>();
   /** The searches below: `origin`, `value` and `delegates`. */
-  readonly #solver = new Solver();
+  readonly #solver = new Solver("newest");
 
   constructor(read: Read) {
     this.#read = read;
@@ -439,7 +462,7 @@ class Modules {
    */
   readonly #origin: (key: string) => readonly [string, string] | null | undefined =
     this.#solver.kind("origin", 0, undefined as readonly [string, string] | null | undefined,
-      foundOnce, (key: string): readonly [string, string] | null | undefined => {
+      once, (key: string): readonly [string, string] | null | undefined => {
         const [file, name] = key.split("\n") as [string, string];
         const module = this.module(file);
         if (module === null || module.constants.has(name) || module.classes.has(name)) {
@@ -470,7 +493,7 @@ class Modules {
    * can read: each operand and each name's definition its own query, so a constant defined
    * through itself is none.
    */
-  readonly value = this.#solver.kind("value", 0, undefined as number | undefined, foundOnce,
+  readonly value = this.#solver.kind("value", 0, undefined as number | undefined, once,
     (expression: ts.Expression): number | undefined => {
       const at = bare(expression);
       const file = at.getSourceFile().fileName;
@@ -522,7 +545,8 @@ class Modules {
    * that its own module declares so.
    */
   readonly delegates = this.#solver.kind("delegates", 0, new Map() as Delegates,
-    (answer) => [...answer.values()].reduce((sum, each) => sum + each.size, 0),
+    (answer) => [...answer].flatMap(([name, indexes]) =>
+      [...indexes].map((index) => [name, index])),
     (file: string): Delegates => {
       const module = this.module(file);
       const found = new Map<string, Set<number>>();
@@ -1176,7 +1200,7 @@ function nameOf(at: ts.SignatureDeclaration): string {
  * cut's end and a clamp, the library's own parameter (a radix, a buffer's size, a timer).
  * And a range quantifier's bound spelled in a pattern (`{1,128}`, `{8,}`).
  */
-function literalCaps(files: ReadonlyMap<string, string>):
+function literalCaps(files: ReadonlyMap<string, string>, order: Order):
     (read: ReadonlySet<string>) => Literal[] {
   const program = programOf(files);
   const checker = program.getTypeChecker();
@@ -1238,7 +1262,7 @@ function literalCaps(files: ReadonlyMap<string, string>):
    * stratum `READ` (`value`, `declaration`, `returns`), which count a value only where no other
    * is a measure, so read the searches solved.
    */
-  const solver = new Solver();
+  const solver = new Solver(order);
   const SEARCH = 0;
   const READ = 1;
   /**
@@ -1251,7 +1275,7 @@ function literalCaps(files: ReadonlyMap<string, string>):
    * its callers, and the members a change gives them (`changes`: `caps.push(128)`). A field is
    * its declaration, an element its expression.
    */
-  const fieldsAt = solver.kind("fieldsAt", SEARCH, [] as readonly ts.Node[], listed,
+  const fieldsAt = solver.kind("fieldsAt", SEARCH, [] as readonly ts.Node[], elements,
     (access: ts.ElementAccessExpression): readonly ts.Node[] => {
       const key = checker.getTypeAtLocation(access.argumentExpression);
       const literals = (key.isUnion() ? key.types : [key]).map((each) =>
@@ -1542,7 +1566,7 @@ function literalCaps(files: ReadonlyMap<string, string>):
    * heritage clause its name ends (`heritage`), resolved by the checker to `at`.
    */
   const heirs = solver.kind("heirs", SEARCH,
-    [] as readonly (ts.ClassLikeDeclaration | ts.InterfaceDeclaration)[], listed,
+    [] as readonly (ts.ClassLikeDeclaration | ts.InterfaceDeclaration)[], elements,
     (at: ts.Node): readonly (ts.ClassLikeDeclaration | ts.InterfaceDeclaration)[] => {
       const direct = (heritage.get(label(at) ?? "") ?? []).filter((each) =>
         (each.heritageClauses ?? []).some((clause) =>
@@ -1582,7 +1606,7 @@ function literalCaps(files: ReadonlyMap<string, string>):
    * literals it reads that count (the caps).
    */
   const valueRead = (counted: boolean) => solver.kind(counted ? "value (counted)" : "value",
-    READ, NONE, listed, (node: ts.Node): readonly ts.Node[] => {
+    READ, NONE, elements, (node: ts.Node): readonly ts.Node[] => {
       if (ts.isNumericLiteral(node)) {
         return counted ? [node] : NONE;
       }
@@ -1629,7 +1653,7 @@ function literalCaps(files: ReadonlyMap<string, string>):
    * `return wide ? MOST : 8;`.
    */
   const returnsRead = (counted: boolean) => solver.kind(
-    counted ? "returns (counted)" : "returns", READ, NONE, listed,
+    counted ? "returns (counted)" : "returns", READ, NONE, elements,
     (at: ts.SignatureDeclaration): readonly ts.Node[] => {
       const body = (at as ts.FunctionLikeDeclaration).body;
       const returned: ts.Expression[] = [];
@@ -1677,7 +1701,7 @@ function literalCaps(files: ReadonlyMap<string, string>):
    * name read through to the declaration it names.
    */
   const recordsOf = solver.kind("recordsOf", SEARCH,
-    [] as readonly (ts.ArrayLiteralExpression | ts.ObjectLiteralExpression)[], listed,
+    [] as readonly (ts.ArrayLiteralExpression | ts.ObjectLiteralExpression)[], elements,
     (at: ts.Node): readonly (ts.ArrayLiteralExpression | ts.ObjectLiteralExpression)[] =>
       [...new Set([...ts.isParameter(at) ? [at.initializer, ...passed(at)] : [], ...heldBy(at)]
         .flatMap((each) => {
@@ -1708,7 +1732,7 @@ function literalCaps(files: ReadonlyMap<string, string>):
    * adds (`ADDS`: `caps.push(128)`), and each field `Object.assign` copies into it
    * (`Object.assign(o, { most: 64 })`). A field is its declaration, an element its expression.
    */
-  const changes = solver.kind("changes", SEARCH, [] as readonly ts.Node[], listed,
+  const changes = solver.kind("changes", SEARCH, [] as readonly ts.Node[], elements,
     (at: ts.Node): readonly ts.Node[] => {
       const members: ts.Node[] = audits(at) ? [] : [...given(at).members];
       for (const [into, call] of audits(at) ? [] : changing.get(label(at) ?? "") ?? []) {
@@ -1830,35 +1854,61 @@ function literalCaps(files: ReadonlyMap<string, string>):
    * (`run(fn)` calling `fn(128)`), a member it is given as (`givenAs`: `o.agentsAt(epoch, 4)`),
    * a name or a field `=` gives it, each call of a function returning it, `.call`, `.apply` and
    * `.bind`, and a tagged template; and each call of a library's function it is handed to
-   * (`calledBack`). Its own work list takes each holder and each place once, by its node; a
-   * returned function's callers are asked (`callers`), as are `fieldsAt` and `heirs`.
+   * (`calledBack`). A holder, a place and a call keep every list of arguments `.bind` gave
+   * the value they are reached with, each cut at `at`'s parameters, past which an argument
+   * binds none: so the lists are finite, drawn from the arguments the source binds, and the
+   * answer only gains, whichever is reached first (`limits-guard-values.md`). Its own work list
+   * takes each holder and each place once a list; a returned function's callers are asked
+   * (`callers`), as are `fieldsAt` and `heirs`.
    */
   const callers = solver.kind("callers", SEARCH, UNCALLED,
-    (answer) => answer.calls.length + answer.calledBack.length,
+    (answer) => [...answer.calls.map(([call, given]) => [call, ...given]),
+                 ...answer.calledBack],
     (at: ts.SignatureDeclaration): Callers => {
       const own = ts.isConstructorDeclaration(at) ? at.parent : at;
-      /** Each holder `at` may be called through, with the arguments `.bind` gave it. */
-      const known = new Map<ts.Node, readonly ts.Expression[]>();
+      /** The lists of arguments a holder, a place or a call is reached with, by its node. */
+      type Reached = Map<ts.Node, (readonly (ts.Expression | undefined)[])[]>;
+      /**
+       * Add `list`, cut at `at`'s parameters, to `node`'s in `reached`, and give it, cut, if it
+       * is new there.
+       */
+      const add = <T extends ts.Expression | undefined>(
+        reached: Reached, node: ts.Node, list: readonly T[]): readonly T[] | null => {
+        const cut = list.slice(0, at.parameters.length);
+        const lists = reached.get(node) ?? [];
+        if (lists.some((each) => each.length === cut.length
+                       && each.every((one, i) => one === cut[i]))) {
+          return null;
+        }
+        reached.set(node, [...lists, cut]);
+        return cut;
+      };
+      /** Each holder `at` may be called through, with each list of arguments `.bind` gave it. */
+      const known: Reached = new Map();
       const names = new Set<string | undefined>([(ts.getCombinedModifierFlags(own as ts.Declaration)
         & ts.ModifierFlags.Default) !== 0 ? "default" : undefined]);
-      const fresh: ts.Node[] = [];
+      const fresh: (readonly [ts.Node, readonly ts.Expression[]])[] = [];
       const places: (readonly [ts.Node, readonly ts.Expression[]])[] = [];
-      /** Each place a value of `at` stands, each placed once, by its node (`.bind`'s too). */
-      const placed = new Set<ts.Node>();
-      const found = new Map<ts.Node, readonly (ts.Expression | undefined)[]>();
+      /** Each place a value of `at` stands, with each list it stands there with. */
+      const placed: Reached = new Map();
+      /** Each call found, with each list of arguments it binds. */
+      const found: Reached = new Map();
       const backs: Back[] = [];
       const hold = (each: ts.Node, before: readonly ts.Expression[]): void => {
-        if (!known.has(each)) {
-          known.set(each, before);
+        const cut = add(known, each, before);
+        if (cut !== null) {
           names.add(ts.isExportAssignment(each) ? "default" : label(each));
-          fresh.push(each);
+          fresh.push([each, cut]);
         }
       };
       const reach = (node: ts.Node, before: readonly ts.Expression[]): void => {
-        if (!placed.has(node)) {
-          placed.add(node);
-          places.push([node, before]);
+        const cut = add(placed, node, before);
+        if (cut !== null) {
+          places.push([node, cut]);
         }
+      };
+      const call = (node: ts.Node, given: readonly (ts.Expression | undefined)[]): void => {
+        add(found, node, given);
       };
       /** Each read of the record `member` sits in by a key that reads it and hands it on. */
       const keyedAt = (member: ts.Node, before: readonly ts.Expression[]): void => {
@@ -1880,7 +1930,7 @@ function literalCaps(files: ReadonlyMap<string, string>):
         const index = given.indexOf(slot as ts.Expression);
         if ((ts.isCallExpression(parent) || ts.isNewExpression(parent))
             && parent.expression === slot) {
-          found.set(parent, [...before, ...given]);
+          call(parent, [...before, ...given]);
         } else if (index >= 0 && !given.slice(0, index).some(ts.isSpreadElement)) {
           const called = declared(parent as ts.CallExpression);
           const parameter = called?.parameters[index];
@@ -1891,17 +1941,18 @@ function literalCaps(files: ReadonlyMap<string, string>):
           }
         } else if (ts.isPropertyAccessExpression(parent) && FORWARDS.has(parent.name.text)
                    && ts.isCallExpression(parent.parent) && parent.parent.expression === parent) {
-          const call = parent.parent;
-          const list = call.arguments[1] === undefined ? undefined : bare(call.arguments[1]);
+          const forward = parent.parent;
+          const list = forward.arguments[1] === undefined ? undefined
+            : bare(forward.arguments[1]);
           if (parent.name.text === "bind") {
-            reach(call, [...before, ...call.arguments.slice(1)]);
+            reach(forward, [...before, ...forward.arguments.slice(1)]);
           } else if (parent.name.text === "call") {
-            found.set(call, [...before, ...call.arguments.slice(1)]);
+            call(forward, [...before, ...forward.arguments.slice(1)]);
           } else if (list !== undefined && ts.isArrayLiteralExpression(list)) {
-            found.set(call, [...before, ...list.elements]);
+            call(forward, [...before, ...list.elements]);
           }
         } else if (ts.isTaggedTemplateExpression(parent) && parent.tag === slot) {
-          found.set(parent, [...before, undefined, ...ts.isTemplateExpression(parent.template)
+          call(parent, [...before, undefined, ...ts.isTemplateExpression(parent.template)
             ? parent.template.templateSpans.map((span) => span.expression) : []]);
         } else if (((ts.isVariableDeclaration(parent) || ts.isPropertyDeclaration(parent)
                      || ts.isPropertyAssignment(parent)) && parent.initializer === slot)
@@ -1924,7 +1975,7 @@ function literalCaps(files: ReadonlyMap<string, string>):
             returner = returner.parent;
           }
           callers(returner as ts.SignatureDeclaration).calls
-            .forEach(([call]) => reach(call, before));
+            .forEach(([returned]) => reach(returned, before));
         }
       };
       hold(own, []);
@@ -1934,13 +1985,13 @@ function literalCaps(files: ReadonlyMap<string, string>):
         reach(own, []);
       }
       while (fresh.length > 0 || places.length > 0) {
-        const each = fresh.pop();
-        if (each === undefined) {
+        const next = fresh.pop();
+        if (next === undefined) {
           const [node, before] = places.pop()!;
           place(node, before);
           continue;
         }
-        const before = known.get(each)!;
+        const [each, before] = next;
         givenAs(each).forEach((member) => hold(member, before));
         for (const name of names) {
           for (const copy of copies.get(name ?? "") ?? []) {
@@ -1948,9 +1999,8 @@ function literalCaps(files: ReadonlyMap<string, string>):
               ? named(bare(copy.initializer!))
               : ts.isBindingElement(copy) ? fieldOf(copy.parent, name!)
               : named((copy as ts.NamedDeclaration).name!);
-            if (copied !== undefined && known.has(copied)) {
-              hold(copy, known.get(copied)!);
-            }
+            (copied === undefined ? [] : known.get(copied) ?? [])
+              .forEach((list) => hold(copy, list as readonly ts.Expression[]));
           }
         }
         const scope = local(each);
@@ -1965,21 +2015,19 @@ function literalCaps(files: ReadonlyMap<string, string>):
           keyedAt(each, before);
         }
       }
-      for (const call of [...names].flatMap((name) => calls.get(name ?? "") ?? [])) {
-        const through = named(bare(call.expression));
-        if (declared(call) === at || (through !== undefined && known.has(through))) {
-          found.set(call, [...through === undefined ? [] : known.get(through) ?? [],
-                           ...argumentsOf(call)]);
-        }
+      for (const byName of [...names].flatMap((name) => calls.get(name ?? "") ?? [])) {
+        const through = named(bare(byName.expression));
+        const lists = through === undefined ? undefined : known.get(through);
+        (lists ?? (declared(byName) === at ? [[]] : []))
+          .forEach((list) => call(byName, [...list, ...argumentsOf(byName)]));
       }
-      for (const call of keyed) {
-        const field = fieldsAt(bare(call.expression) as ts.ElementAccessExpression)
-          .find((each) => known.has(holding(each)));
-        if (field !== undefined) {
-          found.set(call, [...known.get(holding(field))!, ...argumentsOf(call)]);
-        }
+      for (const by of keyed) {
+        fieldsAt(bare(by.expression) as ts.ElementAccessExpression)
+          .flatMap((field) => known.get(holding(field)) ?? [])
+          .forEach((list) => call(by, [...list, ...argumentsOf(by)]));
       }
-      return { calls: [...found], calledBack: backs };
+      return { calls: [...found].flatMap(([node, lists]) =>
+        lists.map((list) => [node, list] as const)), calledBack: backs };
     });
   /** Whether `one` stands before `other` in the source: by its file's path, then its place. */
   const first = (one: ts.Node, other: ts.Node): boolean => {
@@ -1990,11 +2038,11 @@ function literalCaps(files: ReadonlyMap<string, string>):
    * Each argument the calls in `files` pass `parameter` (`callers`), no spread before it, each
    * bound to the first parameter in the source it binds (`binds`).
    */
-  const passed = solver.kind("passed", SEARCH, [] as readonly ts.Expression[], listed,
+  const passed = solver.kind("passed", SEARCH, [] as readonly ts.Expression[], elements,
     (parameter: ts.ParameterDeclaration): readonly ts.Expression[] => {
       const index = parameter.parent.parameters.indexOf(parameter);
       return parameter.dotDotDotToken !== undefined ? []
-        : callers(parameter.parent).calls.flatMap(([, given]) => {
+        : [...new Set(callers(parameter.parent).calls.flatMap(([, given]) => {
           const each = given[index];
           if (each === undefined || given.slice(0, index + 1).some((one) =>
             one !== undefined && ts.isSpreadElement(one))) {
@@ -2005,7 +2053,7 @@ function literalCaps(files: ReadonlyMap<string, string>):
             binds.set(each, parameter);
           }
           return [each];
-        });
+        }))];
     });
   /**
    * Read the declaration `at` a read resolves to: a parameter is a bound, so its default, each
@@ -2017,7 +2065,7 @@ function literalCaps(files: ReadonlyMap<string, string>):
    * checker types by it (`typed`).
    */
   const declarationRead = (counted: boolean) => solver.kind(
-    counted ? "declaration (counted)" : "declaration", READ, NONE, listed,
+    counted ? "declaration (counted)" : "declaration", READ, NONE, elements,
     (at: ts.Node): readonly ts.Node[] => {
       const found: ts.Node[] = [];
       for (const each of [...overriding(at), ...typed(at)]) {
@@ -2120,7 +2168,7 @@ function literalCaps(files: ReadonlyMap<string, string>):
    * name for the parameter of the function it is handed (`calledBack`), written in place or
    * not. A counter (`i++`, `at += 1`) is given no measure.
    */
-  const measured = solver.kind("measured", SEARCH, false, Number, (held: ts.Node): boolean => {
+  const measured = solver.kind("measured", SEARCH, false, truth, (held: ts.Node): boolean => {
     const fn = held.parent;
     return ts.isVariableDeclaration(held)
       ? [held.initializer, ...given(held).values].some((each) => each !== undefined
@@ -2159,7 +2207,8 @@ function literalCaps(files: ReadonlyMap<string, string>):
    * (`spelledOut`).
    */
   const spelled = solver.kind("spelled", SEARCH,
-    undefined as (readonly [string | ts.Expression, ts.Node])[] | undefined, foundOnce,
+    undefined as (readonly [string | ts.Expression, ts.Node])[] | undefined,
+    (answer) => answer === undefined ? [] : ["spelled", ...answer],
     (source: ts.Expression): (readonly [string | ts.Expression, ts.Node])[] | undefined => {
       const out: (readonly [string | ts.Expression, ts.Node])[] = [];
       for (const part of parts(source)) {
@@ -3213,7 +3262,7 @@ describe("the limits guard", () => {
   // (`limits-guard-values.md`). A workspace's test leaves a stale excuse to the whole's.
   const tree = sources();
   let net: ((read: ReadonlySet<string>) => Literal[]) | undefined;
-  const treeCaps = (read: ReadonlySet<string>) => (net ??= literalCaps(tree))(read);
+  const treeCaps = (read: ReadonlySet<string>) => (net ??= literalCaps(tree, "newest"))(read);
   for (const workspace of [...new Set([...tree.keys()].map((file) => file.split("/")[0]!))]
     .sort()) {
     it(`finds no literal cap the places in ${workspace}'s source bound but those named, or ` +
@@ -3496,9 +3545,21 @@ describe("the limits guard", () => {
         "  if (wide) { return n; } return m; };",
         "export const cutMost = (v: string) => v.slice(0, most(v, v.length, true));",
       ].join("\n")],
+      ["w/src/j.ts", [
+        "export const cut = (from: number, max = 0) => 'a long text'.slice(from, max);",
+        "const run = (fn: (n: number) => string) => fn(510);",
+        "run(cut.bind(null, 3)); const maker = () => cut; run(maker()); maker()(1);",
+      ].join("\n")],
+      ["w/src/m.ts", [
+        "export const cut = (from: number, max = 0) => 'a long text'.length > max;",
+        "const run = (fn: (n: number) => boolean) => fn(512);",
+        "run(cut.bind(null, 3)); const maker = () => cut; run(maker()); maker()(1);",
+      ].join("\n")],
     ]);
-    expect(literalCaps(files)(new Set(files.keys())).map((each) =>
-      `${each.file}:${each.line} ${each.figure} ${each.how}`)).toEqual([
+    const found = (order: Order): string[] => literalCaps(files, order)(new Set(files.keys()))
+      .map((each) => `${each.file}:${each.line} ${each.figure} ${each.how}`);
+    expect(found("oldest")).toEqual(found("newest"));
+    expect(found("newest")).toEqual([
       "w/src/a.ts:5 128 binds printable's bound max",
       "w/src/a.ts:6 80 binds cut's bound room",
       "w/src/a.ts:6 64 binds passes's bound most",
@@ -3657,12 +3718,15 @@ describe("the limits guard", () => {
       "w/src/i.ts:5 504 is compared with n",
       "w/src/i.ts:7 506 is held by caps, a bound",
       "w/src/i.ts:9 508 is held by m, a bound",
+      "w/src/j.ts:2 510 binds cut's bound max",
+      "w/src/m.ts:2 512 binds cut's bound max",
     ]);
   });
 
-  it("finds the same literal caps whichever place it reads first, each search solved to its " +
-     "fixpoint whichever query is asked first: a record's field read by a key (`fieldsAt`), a " +
-     "returned function's calls (`callers`) or a field `Object.assign` copies (`changes`), " +
+  it("finds the same literal caps whichever place it reads first and whichever end of its " +
+     "work list the solver takes, each search solved to its least fixpoint: a record's field " +
+     "read by a key (`fieldsAt`), a returned function's calls (`callers`), a field " +
+     "`Object.assign` copies (`changes`), a function reached both bound and unbound (`.bind`), " +
      "and saying the same, a parameter it binds named by its place in the source", () => {
     /** Each case: a function in one file, its call in another, and what both orders find. */
     const cases: readonly (readonly [readonly string[], readonly string[], readonly string[]])[] = [
@@ -3703,27 +3767,40 @@ describe("the limits guard", () => {
         "class B implements Fits { fits(v: string, most: number) { return v.length > most; } }",
         "export const b = new B(); check(b);",
       ], ["w/src/k.ts:3 386 binds fits's bound max"]],
+      [[
+        "export const cut = (from: number, max = 0) => 'a long text'.slice(from, max);",
+        "export const maker = () => cut;",
+      ], [
+        "import { cut, maker } from './k';",
+        "const run = (fn: (n: number) => string) => fn(388);",
+        "run(cut.bind(null, 3)); run(maker()); maker()(1);",
+      ], ["w/src/l.ts:3 388 binds cut's bound max"]],
     ];
     for (const [defined, called, all] of cases) {
       const files = new Map([
         ["w/src/k.ts", defined.join("\n")],
         ["w/src/l.ts", ["import { check } from './k';", ...called].join("\n")]]);
-      /** Every cap the places read so far bound, after a read of each file in `order`. */
-      const found = (order: readonly string[]): string[] => {
-        const net = literalCaps(files);
-        return order.map((file) => net(new Set([file]))).at(-1)!.map((each) =>
+      /**
+       * Every cap the places read so far bound, after a read of each file in `read`, the
+       * work list taken in `order`.
+       */
+      const found = (read: readonly string[], order: Order): string[] => {
+        const net = literalCaps(files, order);
+        return read.map((file) => net(new Set([file]))).at(-1)!.map((each) =>
           `${each.file}:${each.line} ${each.figure} ${each.how}`).sort();
       };
-      expect(found(["w/src/k.ts", "w/src/l.ts"])).toEqual(all);
-      expect(found(["w/src/l.ts", "w/src/k.ts"])).toEqual(all);
+      for (const order of ["newest", "oldest"] as const) {
+        expect(found(["w/src/k.ts", "w/src/l.ts"], order)).toEqual(all);
+        expect(found(["w/src/l.ts", "w/src/k.ts"], order)).toEqual(all);
+      }
     }
   });
 
   it("solves each search that may meet itself on the one work list, a query read again only " +
-     "when one it read grows, its runs bounded by its queries (`RUNS_PER_QUERY`): a function " +
+     "when one it read gains a member, so each ends within the solver's bound: a function " +
      "returning its own call or another's that returns it, a record passed on through " +
-     "recursive calls, many parameters, a chain or a table of many functions, a cycle of many " +
-     "functions", () => {
+     "recursive calls, many parameters, a chain or a table of many functions, a chain passed " +
+     "many records, a function bound again and again, a cycle of many functions", () => {
     const fits = "Record<string, (v: string, max: number) => boolean>";
     const made = "(v: string, max: number) => boolean";
     const shapes: readonly (readonly [string, readonly string[]])[] = [
@@ -3773,6 +3850,21 @@ describe("the limits guard", () => {
         "t9({ a: (v, max) => v.length > max }, 'a', '');",
       ].join("\n"), ["w/src/a.ts:2 399 binds a's bound max"]],
       [[
+        `type Fits = ${fits};`,
+        "export const p0 = (on: Fits, k: string, v: string): boolean => on[k]!(v, 401);",
+        ...Array.from({ length: 5 }, (_, i) => `const p${i + 1} = (on: Fits, k: string, ` +
+          `v: string): boolean => p${i}(on, k, v);`),
+        "export const all = () => {",
+        ...Array.from({ length: 40 }, (_, i) =>
+          `  const r${i}: Fits = { a: (v, max) => v.length > max }; p5(r${i}, 'a', '');`),
+        "};",
+      ].join("\n"), ["w/src/a.ts:2 401 binds a's bound max"]],
+      [[
+        "export const f = (a: number, b: number, max: number) => 'a long text'.slice(a, max);",
+        "let g = f.bind(null, 1); g = g.bind(null, 1);",
+        "g(403);",
+      ].join("\n"), ["w/src/a.ts:3 403 binds f's bound max"]],
+      [[
         ...Array.from({ length: 10 }, (_, i) => `export const f${i} = (n: number): boolean => ` +
           `${i === 0 ? "n > 396 || " : ""}${Array.from({ length: 10 }, (_, j) => j)
             .filter((j) => j !== i).map((j) => `f${j}(n - 1)`).join(" || ")};`),
@@ -3791,15 +3883,16 @@ describe("the limits guard", () => {
     ];
     for (const [source, found] of shapes) {
       const files = new Map([["w/src/a.ts", source]]);
-      expect(literalCaps(files)(new Set(files.keys())).map((each) =>
+      expect(literalCaps(files, "newest")(new Set(files.keys())).map((each) =>
         `${each.file}:${each.line} ${each.figure} ${each.how}`)).toEqual(found);
     }
   });
 
   it("reaches every search of the net only through the solver: no function of the net " +
-     "(`literalCaps`, `Modules`, `Solver`) calls itself, directly or through another, but a " +
-     "syntax tree's walk (`ts.forEachChild`), and each kind's body is written where it is " +
-     "registered, so only the solver runs it", () => {
+     "(`literalCaps`, `Modules`, `Solver`), a declaration, a method or an accessor, or a " +
+     "function a variable, a field, an object's field or an `=` holds, reaches itself through " +
+     "the functions it names, but a syntax tree's walk (`ts.forEachChild`); and each kind's " +
+     "body is written where it is registered, so only the solver runs it", () => {
     const file = join(PLATFORM, "ci", "guards", "limits.test.ts");
     const program = ts.createProgram([file], { noResolve: true, noLib: true, types: [] });
     const checker = program.getTypeChecker();
@@ -3807,19 +3900,38 @@ describe("the limits guard", () => {
     const nets = source.statements.filter((each) =>
       (ts.isFunctionDeclaration(each) && each.name?.text === "literalCaps")
       || (ts.isClassDeclaration(each) && ["Modules", "Solver"].includes(each.name?.text ?? "")));
-    /** A function's name: a declaration's or a method's, or its holder's. */
-    const nameOf = (node: ts.Node): ts.Node | undefined =>
-      ts.isFunctionDeclaration(node) || ts.isMethodDeclaration(node) ? node.name
-      : (ts.isArrowFunction(node) || ts.isFunctionExpression(node))
-        && (ts.isVariableDeclaration(node.parent) || ts.isPropertyDeclaration(node.parent))
-        && node.parent.initializer === node ? node.parent.name : undefined;
+    /**
+     * A function's name: a declaration's, a method's or an accessor's, or its holder's: a
+     * variable, a field or an object's field it initialises, or the target an `=` gives it to.
+     */
+    const nameOf = (node: ts.Node): ts.Node | undefined => {
+      if (ts.isFunctionDeclaration(node) || ts.isMethodDeclaration(node)
+          || ts.isAccessor(node)) {
+        return node.name;
+      }
+      if (!ts.isArrowFunction(node) && !ts.isFunctionExpression(node)) {
+        return undefined;
+      }
+      const holder = node.parent;
+      if ((ts.isVariableDeclaration(holder) || ts.isPropertyDeclaration(holder)
+           || ts.isPropertyAssignment(holder)) && holder.initializer === node) {
+        return holder.name;
+      }
+      return ts.isBinaryExpression(holder) && holder.right === node
+        && holder.operatorToken.kind === ts.SyntaxKind.EqualsToken
+        ? ts.isPropertyAccessExpression(holder.left) ? holder.left.name : holder.left
+        : undefined;
+    };
     const functions = new Map<ts.Symbol, ts.Node>();
+    /** Each function by the declaration naming it, which an object's type's field points to. */
+    const declared = new Map<ts.Node, ts.Node>();
     const bodies: ts.Node[] = [];
     const collect = (node: ts.Node): void => {
       const name = ts.isFunctionLike(node) ? nameOf(node) : undefined;
       const symbol = name === undefined ? undefined : checker.getSymbolAtLocation(name);
       if (symbol !== undefined) {
         functions.set(symbol, node);
+        declared.set(name!.parent, node);
       }
       if (ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression)
           && node.expression.name.text === "kind") {
@@ -3834,7 +3946,9 @@ describe("the limits guard", () => {
     const refer = (node: ts.Node): void => {
       const symbol = ts.isIdentifier(node) || ts.isPrivateIdentifier(node)
         ? checker.getSymbolAtLocation(node) : undefined;
-      const callee = symbol === undefined ? undefined : functions.get(symbol);
+      const callee = symbol === undefined ? undefined : functions.get(symbol)
+        ?? symbol.declarations?.map((each) => declared.get(each))
+          .find((each) => each !== undefined);
       let from = node.parent;
       while (from !== undefined && !named.has(from)) {
         from = from.parent;
@@ -3903,7 +4017,7 @@ describe("the limits guard", () => {
       "const SOURCE = '^[a-z]{1,96}$';",
       "export const named = (v: string) => new RegExp(SOURCE).test(v);",
     ].join("\n")]]);
-    expect(literalCaps(files)(new Set(files.keys())).map((each) =>
+    expect(literalCaps(files, "newest")(new Set(files.keys())).map((each) =>
       `${each.file}:${each.line} ${each.figure} ${each.how}`)).toEqual([
       "w/src/q.ts:4 64 limits a query's rows (LIMIT 64)",
       "w/src/q.ts:5 32 limits a query's rows (LIMIT ?)",
@@ -3931,9 +4045,9 @@ describe("the limits guard", () => {
       ["w/src/b.ts", "export const b = (v: string) => v.slice(0, 64);"],
       ["w/src/limits.ts", "export const WIDE_MAX = 300;"],
     ]);
-    const found = literalCaps(files)(new Set(files.keys()));
+    const found = literalCaps(files, "newest")(new Set(files.keys()));
     // A read in parts reads only the places in the files it is handed; the next, the rest.
-    const read = literalCaps(files);
+    const read = literalCaps(files, "newest");
     expect(read(new Set(["w/src/b.ts"]))).toEqual([found[1]]);
     expect(read(new Set(files.keys()))).toEqual(found);
     const sourced = new Set(files.keys());
