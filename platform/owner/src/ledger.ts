@@ -133,7 +133,7 @@ import {
   admittedMethods, eventKind, kindFor, ringingMethods, wakeKinds,
 } from "../../contract/src/wake-records";
 import {
-  BODY_BYTES_MAX, SUBSCRIPTIONS_PER_AGENT,
+  BODY_BYTES_MAX, CLIENT_REF_CHARS, SUBSCRIPTIONS_PER_AGENT,
 } from "../../contract/src/limits";
 import { type Change, CHANGES, type Follows, follows } from "../../contract/src/wake-kinds";
 import type { Archive } from "./archive";
@@ -815,7 +815,7 @@ export function registrant(source: unknown, origin: Origin | null): Source {
       throw new Refusal("refused", "the origin is not this API key's");
     }
   }
-  return { kind, ref: printable(ref, 512, "source_ref") };
+  return { kind, ref: printable(ref, CLIENT_REF_CHARS, "source_ref") };
 }
 
 /** A doorbell's answer as the sender gave it, or refused. */

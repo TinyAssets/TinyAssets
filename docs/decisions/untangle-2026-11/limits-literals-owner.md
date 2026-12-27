@@ -3,7 +3,9 @@
 `untangle/limits-literals-owner`, the owner's line of `limits-literals.md` (split by #6163,
 `untangle/limits-literals-split`): name, or remove where no fact forces it, every literal cap
 the limits guard's net (`ci/guards/limits.test.ts` `literalCaps`) finds in the owner's
-twenty-one files. Read at main 33580e163 (#6153): 63 findings in those files.
+twenty-one files. Read at main 33580e163 (#6153): 63 findings in those files. Merged with
+main at e14c5902f (#6163, #6169 and #6171 on it, 2026-12-27): one finding left,
+`sandbox-time.ts`' sandbox id, which waits on #6166 (Landing order, below).
 
 ## Research (Fact 14)
 
@@ -59,21 +61,18 @@ spells (`owner/src/schema.ts`, read at 33580e163); "costed" is a width the owner
   reaches that table but never the files plane (`postmaster/guards/rules.ts` `IMPORTS`,
   `isolation.test.ts`): read from `files.ts`, as `import * as FILES`, it named the files
   binding and drew `files.ts` into the postmaster's closure, which CI's postmaster
-  isolation found at 39d310314. #6169's sync module imports it from `files.ts`; the merge
-  that takes #6169 reads it from `limits.ts`. The
-  copy in `owner/src/files.ts` (`BATCH_CHUNKS`) is #6169's to remove, landing first: this
-  branch leaves that file's line as main has it and takes #6169's text at the merge. The
+  isolation found at 39d310314. #6169's sync module and main's owner files test imported it
+  from `files.ts`; at the merge of main e14c5902f both read it from `limits.ts`. #6169
+  removed the copy in `owner/src/files.ts` (`BATCH_CHUNKS`). The
   door's shape refusal in `contract/doors.json`
   said the same count in words ("one or two"), a copy no guard ties: it now spells it by
   name, `1 to {GET_READS} sha256s`, as a tool's description spells a bound
   (`contract/src/doors.ts` `spelled`, now on a row's refusal too), so both refusals tell a
-  caller the count from its one constant. The sandbox's
-  slice (#6169) reads `GET_READS` in its sync module and the owner's chunk read door, rather
-  than adding a `BATCH_CHUNKS` to the contract, drops its Not caps entry, and corrects the
-  frozen log's account in
-  `limits-literals.md` (its lines on the files plane's count): after it, no `BATCH_CHUNKS`
-  exists, and that account says the count is the files plane's `GET_READS`, with
-  `BATCH_CHUNKS` removed as its copy (checked when this slice merges main, below).
+  caller the count from its one constant. The sandbox's slice (#6169) read `GET_READS` in
+  its sync module and the owner's chunk read door, rather than adding a `BATCH_CHUNKS` to the
+  contract, dropped its Not caps entry, and corrected the frozen log's account in
+  `limits-literals.md` (its lines on the files plane's count), which now cites `GET_READS` at
+  `contract/src/limits.ts`: no `BATCH_CHUNKS` is left.
 - **`file-search.ts`, 2; `pages.ts`, 4, 2, 2; `files.ts`, 8 (`room < 8`)**: JSON's own sizes:
   an empty string's quotes, `null`'s four letters, the widest one character a JSON string
   holds (`"\u0000"`, eight bytes); `room - meta + 2 < 2` is `room < meta`. Written with no
@@ -85,7 +84,10 @@ spells (`owner/src/schema.ts`, read at 33580e163); "costed" is a width the owner
   and 16**: how much a receipt or a cut answer shows (three agents, a client id's head, a
   frontmatter's fields when they do not fit one answer). Shown: `AGENTS_SHOWN`,
   `CLIENT_SHOWN`, `FRONT_SHOWN`; the agents read are `AGENTS_SHOWN + 1`, so "and others" is
-  known, a copy no longer.
+  known, a copy no longer. #6185 (`limits-guard-values.md`) widens the net to find four of
+  this file's figures on main that main's net misses (`agentsAt`'s 4, `index < 16` and two
+  `room < 8`): each is named or written with no figure here, and #6185's net finds none in
+  this file on this tree (M15), so whichever of the two lands second finds nothing new.
 - **`files.ts`, 16**: a client's readable set's digest, `sandbox_leases.readable`'s frozen
   `length(readable) = 16`: an id's length, which `SHARED` keeps as a shape its grammar holds.
   Layout: `READABLE_HEX`.
@@ -107,14 +109,15 @@ spells (`owner/src/schema.ts`, read at 33580e163); "costed" is a width the owner
   `slice(0, 80)` after the check is dead (dropping characters only shortens): removed.
 - **`ledger.ts`, 512 (`source_ref`)**: a twin of the contract's binding's MCP client ref
   (512), which the rest's slice names `CLIENT_REF_CHARS` in the contract's limits module
-  (#6171, a technical ceiling: room for a client id metadata document's URL). This slice's
-  to settle: it reads that name once #6171 is on main (below), with no constant of its own.
+  (#6171, a technical ceiling: room for a client id metadata document's URL). It reads that
+  name since the merge of main e14c5902f, with no constant of its own. The owner-bound guard
+  costs the kept ref at 64 bytes, not its width: #6168's, as `limits-literals-rest-2.md` owes.
 - **`ledger.ts`, 100 and 599**: an HTTP status's range (RFC 9110 §15: three digits, 1xx to
   5xx), a twin of `owner/src/egress.ts`' and the frozen SQL's `BETWEEN 100 AND 599`:
   `HTTP_STATUS_LEAST`, `HTTP_STATUS_MOST` in `contract/src/refusal.ts`, protocol. The rest's
   slice (#6171) names an HTTP error's range in the sources' check module from the same
-  section (400 to 599): once it is on main, that module reads `HTTP_STATUS_MOST` and names
-  only its 400, so 599 has one name (below).
+  section (400 to 599): since the merge of main e14c5902f, that module reads
+  `HTTP_STATUS_MOST` and names only its 400 (`HTTP_ERROR_LEAST`), so 599 has one name.
 - **`ledger.ts`, 200**: the reason the owner gives an agent's disabling, kept in
   `outside_agents.disabled_reason` (no CHECK): costed, so a width: `DISABLE_REASON_CHARS`.
   The guard costed it at 64 bytes, below the 800 a 200-point reason takes: now at its width.
@@ -174,14 +177,15 @@ spells (`owner/src/schema.ts`, read at 33580e163); "costed" is a width the owner
   source text and spelling a display name's and a disabling reason's widths (the reason at
   64, below its 200).
 - Fixed: each named, written with no figure, or removed as Research says; one helper for the
-  UTC day (`clock.ts`); the copies gone but `BATCH_CHUNKS`, which #6169 removes (landing
-  order, below); the guard reads every width by name and costs a room and a parent at what
-  is kept. The audit's names row, two frozen rows and Not caps
-  changed with them; the worst case is restated (4,589,940,507 bytes, 45.90%).
-- Left until the PRs before it land (this slice lands last, below): `ledger.ts`' source
-  ref reads #6171's `CLIENT_REF_CHARS`; `sandbox-time.ts`' sandbox id reads #6166's
-  `SANDBOX_ID_CHARS`; the overlaps with #6168 and #6171 on the guards, and with #6171 on an
-  HTTP status's 599, are reconciled as each lands.
+  UTC day (`clock.ts`); the copies gone (`BATCH_CHUNKS` by #6169); `ledger.ts`' source ref
+  reads #6171's `CLIENT_REF_CHARS`, and 599 has one name; the guard reads every width by name
+  and costs a room and a parent at what is kept. The audit's names row, two frozen rows and
+  Not caps changed with them; the worst case is restated with main's (4,616,051,007 bytes,
+  46.16%).
+- Left until #6166 and #6168 land (this slice lands last, below): `sandbox-time.ts`' sandbox
+  id reads #6166's `SANDBOX_ID_CHARS`, the one cap of the line left, owed on its remainder in
+  `limits-literals.md`; the overlap with #6168 on the owner-bound guard is reconciled as it
+  lands.
 - The diff adds no hidden link, needless link, surplus or special case: each width it adds is
   a constant its guard ties or the audit lists, each in one place. `DISPLAY_NAME_CHARS` and
   `DISABLE_REASON_CHARS` are exported for the owner-bound guard's own read of them, as
@@ -202,7 +206,9 @@ Each recorder diff is intended, named in the PR body's `Recorders-Differ:` line:
 Each behaviour change applied back alone on the built tree, its tests run, the file restored
 by `git checkout`: M1 to M3 and M5 to M9 at ef876f9fd; M4 (at both lookups), M10 and M11 at
 72f494f38, and M10 again at 615bee171 against its 129-character test; M12 at 6ce15ec5c; M13
-at 615bee171; M14 at 8b05c4ca6.
+at 615bee171; M14 at 8b05c4ca6; M15 on the merge of main e14c5902f, with #6185's
+`ci/guards/limits.test.ts` (at its head) put in alone, this branch out of its `LITERALS` so
+the owed line excuses nothing, both files restored after.
 
 | # | Mutation (the old line back) | Test that failed |
 |---|---|---|
@@ -220,67 +226,71 @@ at 615bee171; M14 at 8b05c4ca6.
 | M12 | `doors.json` `exportChunks`' refusal with no count ("its sha256s") | `export.test.ts` "lives under the garbage grace" (the count in both refusals) |
 | M13 | `sandbox-time.ts` `billedEvent`'s sandbox id with no width | `sandbox-time.test.ts` "… and a sandbox's id to its column's width" (129 characters refused) |
 | M14 | `contract/src/doors.ts` as at 39d310314, spelling from `files.ts` too (`import * as FILES`) | postmaster `guards/isolation.test.ts` "finds nothing over the whole import closure" (`doors.ts:71` and `:496` name `FILES`) |
+| M15 | `files.ts` `agentsAt(…, 4)`, `index < 16` and `room < 8` (three lines), main's figures | #6185's `limits.test.ts` "finds no literal cap in Worker and runner source…": five findings in `files.ts`; with this branch's names, none |
 
 M4 at the post's lookup alone failed nothing: the door finds the recipient first
 (`recipient`, the same room looked up), so both lookups are the one change. The rest change
-no answer: names for the same figures, shapes written with no figure, the dead cut
+no answer: names for the same figures (the merge's `CLIENT_REF_CHARS` and `HTTP_STATUS_MOST`
+too), shapes written with no figure, the dead cut
 (`displayName` cuts nothing a checked name holds), the cookie's width (a cookie of any width
 that is not one the object minted finds no row and is refused alike) and `everyRunEnded`
 (the erasure tests cover it unchanged).
 
-## The image moves
+## The image
 
-`GET_READS` in `contract/src/limits.ts` moves the engines' install bundle, which the image
-bakes in and which carries `limits.ts` whole: staged at 39d310314 and at 8b05c4ca6, the one
-file that differs is `install-engines.mjs`, by one line (`var GET_READS = BATCH_BYTES /
-CHUNK_BYTES;`). So `sandbox/guards/template.test.ts` `RECIPE` moves from `1f104491…` to
-`ee919074…`, and the image's tag from `s5a015cb6e45fe005` to `s6b09a71ddef1fd1a`; the
-runner's bundle does not move. Keeping `GET_READS` in `files.ts` would keep the image, but
-the doors' table, which the postmaster reads, could then spell it only by reaching the
-files plane. #6169 moves `RECIPE` too; the test holds it alone at each merge, and the
-merge that takes #6169 prints the figure again.
-
-- [ ] `sandbox-template.yml mode=build` on `main`, after this PR's merge, builds the tree's
-  image tag and passes its standing checks; then its `passed-json` artifact, byte for byte,
-  as `template/passed.json`'s new entry, the pin in `sandbox/wrangler.jsonc`, and the next
-  `deploy/platform.json` `forward.changes` entry naming the sandbox, in `template-pin.md`'s
-  section for it (`land/template-pin-limits-literals-owner`). The build runs on `main` alone
-  with the `production` environment's E2B key, and spends: a small spend the agent dispatches
-  (Fact 4), which one build can share with every recipe change of the limits PRs before it.
+At 8b05c4ca6, `GET_READS` in `contract/src/limits.ts` moved the engines' install bundle,
+which then carried `limits.ts` whole, so `sandbox/guards/template.test.ts` `RECIPE` moved
+(`ee919074…`) and a build and pin were owed. Since #6167 (on main) the install takes only
+what it reads of the contract, and it reads no `GET_READS`: on the merge of main e14c5902f
+the template guard passes at main's `RECIPE` (`6252a614…`), the runner's sync reading
+`GET_READS` from `limits.ts` included, so this slice moves no image and owes no build or pin.
 
 ## Landing order: this slice lands last
 
 The six limits PRs land in one order, each merging main and reconciling with those before it
 (the coordinator, review 6173): #6163 (the split), #6169 (sandbox), #6171 (rest), #6166
 (doors), #6168 (owner-bound widths), then this. This slice owes nothing to another: what it
-waits on, it does as each lands, merging main (never rebasing):
+waits on, it does as each lands, merging main (never rebasing). The first three are on main,
+and the merge of main e14c5902f did their part:
 
-- **#6163**: tick this slice's line in `limits-literals.md` (or close it in part, naming what
-  stays), and take this branch out of the guard's `LITERALS`.
-- **#6169**: no `BATCH_CHUNKS` anywhere; the frozen log's account of the files plane's count
-  (`limits-literals.md`) says it is `GET_READS`, `BATCH_CHUNKS` removed as its copy; its
-  sync module reads `GET_READS` from `contract/src/limits.ts`, where it now lives.
-- **#6171**: `ledger.ts`' `source_ref` reads `CLIENT_REF_CHARS`; the sources' check module
-  reads `HTTP_STATUS_MOST`, naming only its 400; the frozen-bounds guard's `SHARED` and its
-  places recounted with #6171's (its 256s from 10 to 3, its places plus 7) and this slice's
-  (64 from 314 to 313, 200 twice, places plus 2).
-- **#6166**: `sandbox-time.ts`' `billedEvent` reads `SANDBOX_ID_CHARS` for the sandbox id,
-  the one id a frozen column holds (`sandbox_live.sandbox_id`), and drops the other two
-  widths (done here: the event's id is not kept, the execution's only as its digest; the
-  doors bound the body, `HOOK_BODY_MAX`), as #6166's own line says; the frozen-bounds counts
-  again with its `SPELLED` place. #6166 also adds `#exactDays` and `dayParts` to
-  `sandbox-time.ts`: at the merge, a UTC day is one helper (`clock.ts`' `utcDay`, or #6166's,
-  whichever the merged file keeps), never two.
+- **#6163** (done): the owner's line in `limits-literals.md` closed in part, its one cap
+  left (`sandbox-time.ts`' sandbox id) owed on a new line of this branch, which stays in the
+  guard's `LITERALS` while that line is open.
+- **#6169** (done): no `BATCH_CHUNKS` anywhere; `limits-literals.md`'s account of the files
+  plane's count cites `GET_READS` at `contract/src/limits.ts`; the runner's sync module and
+  the owner's files test read it there.
+- **#6171** (done): `ledger.ts`' `source_ref` reads `CLIENT_REF_CHARS`; the sources' check
+  module reads `HTTP_STATUS_MOST`, naming only its 400; the frozen-bounds guard's `SHARED`
+  and places recounted with both (64: 314, 200: 2, 256: 3, 4096: 364; 917 places, main's
+  915 and this slice's 2), and the worst case restated.
+- **#6166**: it ticks the owner's old line, owes all twenty-one files again on a new one
+  (its `sandbox-time.ts` clause: the sandbox id reads `SANDBOX_ID_CHARS`, an event's and an
+  execution's id lose the width) and leaves `LITERALS` holding only this branch. At that
+  merge, this branch keeps its closed-in-part line and drops #6166's re-owed one, whose
+  other twenty files hold no cap; `billedEvent` reads `SANDBOX_ID_CHARS` for the sandbox
+  id, the one id a frozen column holds (`sandbox_live.sandbox_id`), the other two widths
+  already gone here; its remaining line is ticked and the branch leaves `LITERALS`, which
+  is then empty, so the guard's own tests that take `LITERALS[0]` get a branch of their
+  own; `docs/commitments.md`'s `limits` row drops both literals branches; the frozen bounds
+  are counted again with its `SPELLED` place. #6166 also adds `#exactDays` and `dayParts`
+  to `sandbox-time.ts`: at the merge, a UTC day is one helper (`clock.ts`' `utcDay`, or
+  #6166's, whichever the merged file keeps), never two.
 - **#6168**: it rewrites the owner-bound guard's `ledger_messages` and `message_bodies` as
-  `record({...})` and reads a room's width from `ledger.ts`' text (`inline`), which this
-  slice removes. On its record: a room costed at `ROOM_ID` and a parent at `MESSAGE_ID`
-  (what is kept), a disabling reason at `4 * DISABLE_REASON_CHARS` and a display name at
-  `4 * DISPLAY_NAME_CHARS`, each by name; the worst case restated.
+  `record({...})` and reads widths from source text (`inline`) that this slice removes or
+  names: a room's, a parent's, a client message id's, a scope field's, a display name's and
+  a disabling reason's. On its record: a room costed at `ROOM_ID` and a parent at
+  `MESSAGE_ID` (what is kept), a client message id at `RETRY_KEY_CHARS`, a disabling reason
+  at `4 * DISABLE_REASON_CHARS` and a display name at `4 * DISPLAY_NAME_CHARS`, each by
+  name; the worst case restated.
+- **#6185** (`untangle/limits-guard-values`, outside this order): its net finds four
+  figures in `owner/src/files.ts` on main that this slice already names (M15), so whichever
+  of the two lands second finds none there and changes nothing for them.
 
 ## Sources
 
 - RFC 9110 §15 (status codes: three digits, 1xx to 5xx) and §10.2.3 (`Retry-After`:
   `delay-seconds = 1*DIGIT`), read 2026-12-20.
 - POSIX `crontab` (each field an unsigned decimal integer, ranges and lists), read 2026-12-20.
-- Figures tied to commits: 63 findings at 33580e163; the worst case at ef876f9fd;
+- Figures tied to commits: 63 findings at 33580e163; the worst case at ef876f9fd, and
+  again on the merge of main e14c5902f;
   `SANDBOX_ID_CHARS` at #6166's 21f3a51a3; the owed line at #6163's 0455a175b.

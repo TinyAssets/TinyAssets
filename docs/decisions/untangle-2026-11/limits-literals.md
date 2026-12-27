@@ -101,9 +101,9 @@ What decided the build, each claim about our code read at that commit:
   scope found nine refusals more, ten copied figures (`ringText` holds two), fixed here (Fact 17):
   `contract/src/envelope.ts` `ringText` (`KIDS_MAX`, `KEY_BYTES`),
   `owner/src/files.ts` (a conflict copy's width, `MAX_PATH_BYTES`; a chunk read's count,
-  `BATCH_CHUNKS` here, a copy of the files plane's `GET_READS` (`contract/src/files.ts`), which
-  the owner's door and the runner's sync read since `limits-literals-sandbox.md` (#6169),
-  `BATCH_CHUNKS` removed),
+  `BATCH_CHUNKS` here, a copy of the files plane's `GET_READS` (`contract/src/limits.ts`,
+  moved from `contract/src/files.ts` by #6173), which the owner's door and the runner's sync
+  read since `limits-literals-sandbox.md` (#6169), `BATCH_CHUNKS` removed),
   `owner/src/sandbox-time.ts` (a days read's most, `DAYS_KEPT`, its check too), and five
   unnamed CLI-record caps in `sources/src/check.ts`, now `CLI_FILES_MAX`,
   `INERT_SCRIPTS_MAX`, `MATCHERS_MAX` and `MATCH_PATHS_MAX`, listed operator (an owner's
@@ -415,7 +415,7 @@ from a constant. Then each mutation, run once on the built tree, restored by `se
   `AGENT_ID_CHARS`). Done when the guard's "finds no literal cap in Worker and runner source" passes
   with this line ticked and its branch out of `LITERALS` (`ci/guards/limits.test.ts`); the guard,
   not this list, says what is left.
-- [ ] `untangle/limits-literals-owner`: name, or remove where no fact forces it, every literal cap
+- [x] ~~`untangle/limits-literals-owner`: name, or remove where no fact forces it, every literal cap
   the limits guard's net finds in these files, as follows: a cap with its row, as a constant the
   guard ties; a shape (a digest's prefix, a date's parts, an address's octets, a list's arity) as a
   constant the audit's Not caps lists under its kind, or written with no figure. A twin in another
@@ -434,7 +434,14 @@ from a constant. Then each mutation, run once on the built tree, restored by `se
   caps of the owner's files module the net cannot see are owed in `limits-literals-guard.md`
   (decision 4), not here. Done when the guard's "finds no literal cap in Worker and runner source"
   passes with this line ticked and its branch out of `LITERALS` (`ci/guards/limits.test.ts`); the
-  guard, not this list, says what is left.
+  guard, not this list, says what is left.~~ Done in part in #6173
+  (`limits-literals-owner.md`): every cap the net finds in these files named or removed
+  but `billedEvent`'s sandbox id, owed below.
+- [ ] `untangle/limits-literals-owner`: the one literal cap left of the line above,
+  `owner/src/sandbox-time.ts` (`billedEvent`'s E2B sandbox id's 128, the one id a frozen
+  column holds), read as the frozen bound the doors' slice (#6166) names for `ID` once that
+  lands. Done when the guard's "finds no literal cap in Worker and runner source" passes with
+  this line ticked and its branch out of `LITERALS` (`ci/guards/limits.test.ts`).
 - [x] ~~`untangle/limits-literals-sandbox`: name, or remove where no fact forces it, every literal
   cap the limits guard's net finds in these files, as follows: a cap with its row, as a constant the
   guard ties; a shape (a digest's prefix, a date's parts, an address's octets, a list's arity) as a

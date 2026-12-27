@@ -883,7 +883,7 @@ added later too, so a record is listed by name only where every field it may hol
 | `sources/records/openrouter.json` | `credit.none_when`, `credit.refused` | protocol |
 | `sources/src/check.ts` | `TEMPLATE_MAX`, `CITATION_MAX`, `PATTERN_MAX`, `CLI_FILES_MAX`, `INERT_SCRIPTS_MAX`, `MATCHERS_MAX`, `MATCH_PATHS_MAX`, `REASON_MAX`, `STATUSES_MAX`, `ROUTERS_MAX`, `LIMIT_VALUE_MAX`, `LIMIT_VALUES_MAX` | operator |
 | `sources/src/check.ts` | `RECORD_BOUNDS` | operator |
-| `sources/src/check.ts` | `HTTP_ERROR_LEAST`, `HTTP_ERROR_MOST` | protocol |
+| `sources/src/check.ts` | `HTTP_ERROR_LEAST` | protocol |
 | `sources/src/signin.ts` | `JWT_PART_LEAST` | tuning |
 | `sources/src/model-ranking.json` | `version` | protocol |
 | `starter/starter.json` | `version` | protocol |
