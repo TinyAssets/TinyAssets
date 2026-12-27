@@ -133,18 +133,34 @@ export function sourcesOf(worker: string,
 export const TREE: readonly string[] = Object.freeze(["platform", ".github"]);
 
 /**
- * Every text file under `roots` (`TREE`, or `["."]` for the whole repository), by path from
- * the repository root, with its text: what git tracks, and any new file it does not ignore.
+ * Every file under `roots` (`TREE`, or `["."]` for the whole repository), by path from the
+ * repository root: what git tracks, and any new file it does not ignore, a binary one too.
  */
-export function treeFiles(roots: readonly string[] = TREE): Map<string, string> {
+export function treePaths(roots: readonly string[] = TREE): string[] {
   const paths = execFileSync("git", ["ls-files", "-z", "--cached", "--others",
                                      "--exclude-standard", "--", ...roots],
                              { cwd: REPO, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 })
     .split("\0").filter((path) => path !== "");
-  return new Map([...new Set(paths)].flatMap((path) => {
-    const bytes = statSync(join(REPO, path), { throwIfNoEntry: false })?.isFile() === true
-      ? readFileSync(join(REPO, path)) : null;
-    return bytes === null || bytes.includes(0) ? [] : [[path, bytes.toString("utf8")] as const];
+  return [...new Set(paths)].filter((path) =>
+    statSync(join(REPO, path), { throwIfNoEntry: false })?.isFile() === true);
+}
+
+/**
+ * Every file under `platform/` (`treePaths`, a binary one too), by path from there, listed
+ * once: what a load may land on, a data file (`.json`, `.png`) the code a guard reads never
+ * holds.
+ */
+let PLATFORM_FILES: ReadonlySet<string> | undefined;
+export function platformFiles(): ReadonlySet<string> {
+  return PLATFORM_FILES ??= new Set(treePaths(["platform"])
+    .map((path) => path.slice("platform/".length)));
+}
+
+/** Every text file of `treePaths(roots)` (one with no NUL byte), with its text. */
+export function treeFiles(roots: readonly string[] = TREE): Map<string, string> {
+  return new Map(treePaths(roots).flatMap((path) => {
+    const bytes = readFileSync(join(REPO, path));
+    return bytes.includes(0) ? [] : [[path, bytes.toString("utf8")] as const];
   }));
 }
 
