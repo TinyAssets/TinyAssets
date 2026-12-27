@@ -300,8 +300,12 @@ All five are on main: the merge of main e14c5902f did the first three's part, bf
   `4 * DISPLAY_NAME_CHARS` and a client's name at `F.KEY_NAME_MAX`, each by name; this
   slice's two frozen bounds read by their tables (`connections`' provider, `ledger_usage`
   as its one row, above); the worst case restated (4,643,253,916 bytes, 46.43%). The room
-  and parent narrow `ledger_messages`' record (1,326 bytes against about 2,269), but both
-  spill past a page's share into one overflow page, so only `ledger_usage` moves the sum.
+  and parent narrow `ledger_messages`' record (1,326 bytes against about 2,269), but the sum
+  does not move: a rowid table keeps up to `TABLE_KEPT` (4,061) bytes in place
+  (`owner/src/manifest.ts`), so `recordLayout` gives neither width an overflow page, and
+  `termBytes` (`owner/guards/owner-bound.test.ts`) caps a row's in-place share at worst
+  fill at one whole page, which both reach (half a page and a whole one in place, each over
+  the page at worst fill). Only `ledger_usage` moves the sum.
 - **#6185** (`untangle/limits-guard-values`, outside this order; done, merged at
   fbd5958b4): its net found four figures in `owner/src/files.ts` that this slice already
   names (M15). This slice lands second of the two: with its net, the guard's "finds no

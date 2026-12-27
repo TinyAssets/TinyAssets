@@ -2491,6 +2491,15 @@ function literalCaps(files: ReadonlyMap<string, string>):
 }
 
 /**
+ * The branches that owe literals, as a message names them; with none, that owing a cap also
+ * needs its branch put in `LITERALS`.
+ */
+function owers(branches: readonly string[]): string {
+  return branches.length > 0 ? branches.join(", ")
+    : "a branch put in LITERALS, which names none now";
+}
+
+/**
  * Each literal cap of `found` in no file an unticked owed line of a `LITERALS` branch names
  * (`owed`, by `owedBranches`), each `LITERALS` branch no unticked owed line owes, each source
  * file more than one branch owes (its slice could finish with the file's caps left), and each
@@ -2517,7 +2526,7 @@ function unnamedCaps(found: readonly Literal[], owed: ReadonlyMap<string, Readon
     ...found.filter((each) => !files.has(each.file)).map((each) =>
       `platform/${each.file}:${each.line}: ${each.figure} ${each.how}: name it, a constant ` +
       "the limits audit ties or lists as no cap, or owe its file on an unticked owed line of " +
-      branches.join(", ")),
+      owers(branches)),
   ];
 }
 
@@ -3052,7 +3061,7 @@ function problems(found: readonly Finding[], audit: Audit, modules: Modules,
                "source"}, but ties ${ties}`);
     } else if (literal && (row.files.length === 0 || unowed.length > 0)) {
       out.push(`${at(row.line)}: declares a literal owed its name, but no owed line of ` +
-               `${literals.join(", ")} names ${unowed.join(", ") || "a file of it"}`);
+               `${owers(literals)} names ${unowed.join(", ") || "a file of it"}`);
     } else if (declared === null && !literal && unique.length === 0 && out.length === before) {
       out.push(`${at(row.line)}: ties no number: name its constant or key path, or declare ` +
                `"a literal, owed its name: " (its file on an owed line of a LITERALS branch) or ` +
@@ -4115,6 +4124,13 @@ describe("the limits guard", () => {
           "code span names it",
         expect.stringMatching(/^platform\/w\/src\/b\.ts:1: 64 ends a cut \(slice\): /),
       ]);
+    // With no branch owing literals, the advice says that owing a cap needs one put in.
+    expect(unnamedCaps(found, owing(all), sourced, [])).toEqual([
+      expect.stringMatching(/^platform\/w\/src\/a\.ts:1: 128 is compared with v\.length: /),
+      "platform/w/src/b.ts:1: 64 ends a cut (slice): name it, a constant the limits audit " +
+        "ties or lists as no cap, or owe its file on an unticked owed line of a branch put " +
+        "in LITERALS, which names none now",
+    ]);
     // A source file two branches owe: one slice could finish with the file's caps left.
     expect(unnamedCaps(found, owing(["- [ ] untangle/x: `w/src/a.ts`",
                                      "- [ ] untangle/y: `w/src/a.ts`, `w/src/b.ts`"]), sourced,
@@ -4494,8 +4510,8 @@ describe("the limits guard", () => {
       "LITERALS branch) or \"none in source (<kind>, <what>): \"";
     const misread = (line: number) => `${at(line)}: its declaration reads no "none in source ` +
       "(<kind>, <what>): \", a kind of vendor, measured, standard, behaviour";
-    const unowed = (line: number, file: string) => `${at(line)}: declares a literal owed its ` +
-      `name, but no owed line of ${literals.join(", ")} names ${file}`;
+    const unowed = (line: number, file: string, of = literals.join(", ")) =>
+      `${at(line)}: declares a literal owed its name, but no owed line of ${of} names ${file}`;
     expect(check(owned, new Map(), text, () => null, new Map(), owed, literals)
       .filter((each) => each.startsWith(AUDIT_PATH))).toEqual([
       // A file that is none, the owed line not naming it either; a row naming only a method; a
@@ -4521,5 +4537,8 @@ describe("the limits guard", () => {
     // With no owed line, the literal's row is owed by none.
     expect(check(owned, new Map(), text, () => null, new Map(), new Map(), literals)
       .filter((each) => each.startsWith(AUDIT_PATH))[0]).toBe(unowed(12, "owner/src/m.ts"));
+    // With no branch owing literals, it says that owing one needs a branch put in LITERALS.
+    expect(check(owned, new Map(), text, () => null, new Map(), owed, []))
+      .toContain(unowed(12, "owner/src/m.ts", "a branch put in LITERALS, which names none now"));
   });
 });
