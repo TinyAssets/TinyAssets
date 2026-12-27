@@ -16,13 +16,14 @@ import {
 } from "../../contract/src/socket-shape";
 import { AGENT_DISABLED, AGENT_FILES, agentPath } from "../../contract/src/agent-definition";
 import { AGENT_CHANGED } from "../src/launch";
+import { LEASE_TTL_S } from "../../contract/src/lease";
 import {
-  ERROR_BYTES, GRANT_ID_CHARS, INLINE_BYTES, LEASE_TTL_S, RUN_WAIT_MS,
+  ERROR_BYTES, GRANT_ID_CHARS, INLINE_BYTES, RUN_WAIT_MS,
 } from "../../contract/src/limits";
 import { SAID_BESIDE } from "../src/notices";
 import { SIGNIN_REQUIRED } from "../../contract/src/sandbox";
 import { NO_CONVERSATION, RUN_ENDED, type RunReceipt, RUNS_KEPT } from "../src/runs";
-import { AGENTS_OWNER_ONLY } from "../src/paths";
+import { agentsOwnerOnly } from "../src/paths";
 import { OWNER } from "../src/authority";
 import { OWN_CARD } from "../src/owner-do";
 import {
@@ -228,7 +229,7 @@ describe("one sandbox an authority", () => {
     for (const path of ["/workspace/skills/x.md", "/workspace/agents/main/agent.json",
                         "/workspace/.agents/skills/y/SKILL.md"]) {
       expect((await commit(path)).outcomes)
-        .toMatchObject([{ outcome: "refused", reason: AGENTS_OWNER_ONLY }]);
+        .toMatchObject([{ outcome: "refused", reason: agentsOwnerOnly() }]);
     }
     expect((await commit("/workspace/notes.txt")).outcomes)
       .toMatchObject([{ outcome: "committed" }]);
@@ -236,7 +237,7 @@ describe("one sandbox an authority", () => {
     const tools = runBinding(r, start);
     expect((await failure(() => r.stub.fileWrite(tools, {
       path: "/workspace/agents/main/AGENTS.md", expected_etag: "",
-      content: "planted" }))).message).toBe(AGENTS_OWNER_ONLY);
+      content: "planted" }))).message).toBe(agentsOwnerOnly());
     expect(await r.stub.fileWrite(tools, { path: "/workspace/run-notes.txt", expected_etag: "",
                                            content: "mine" })).toHaveProperty("entry");
     // A client's run files no card: only the client's own verified call does.
@@ -890,14 +891,15 @@ describe("the tier numbers", () => {
     const client = { ...await fullClient(r), control: openRecord(tiers) };
     await r.stub.agentSubmit(owner, { message: "a", client_send_id: "a-1" });
     const waiting = await r.stub.agentSubmit(client, { message: "c", client_send_id: "c-1" });
-    expect(waiting.state).toBe("waiting");
+    expect(waiting).toMatchObject({ state: "waiting", code: "tier_sandboxes" });
+    await drainDue(r.stub);
     // The platform sets the owner's tier paid: two sandboxes, so the lane starts it.
     await r.stub.tierSet({ owner: r.name, caller: PLATFORM_CALLER, origin: null },
                          { tier: "paid" });
-    await laneRuns(r);
-    expect(await r.stub.agentStatus(r.bind(), { run_id: waiting.run_id }))
+    await drainDue(r.stub);
+    expect(await r.stub.agentStatus(owner, { run_id: waiting.run_id }))
       .toMatchObject({ state: "running" });
-    expect((await r.sql("SELECT authority FROM sandbox_leases ORDER BY authority"))
+    expect((await r.sql("SELECT authority FROM sandbox_leases"))
       .map((row) => row["authority"]).sort()).toEqual([MUSE.client, OWNER].sort());
   });
 

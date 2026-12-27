@@ -364,7 +364,12 @@ An agent's register, disable, delete or file change, a policy write, a wake-limi
 - **THEN** it is refused as having no session
 
 ### Requirement: Every agent may change the agent trees unless the owner narrowed it
-A change under `OWNER_TREES` (agents' `agent.json`, instructions and skills, the goals, the owner's profile `/workspace/USER.md`, whose directives every agent follows, and the owner's model ranking `/workspace/model-ranking.json`) SHALL be taken from every agent of the owner by default (founder, 2026-11-03): an outside client under a full grant, a run, and a sandbox sync. A grant the owner narrowed (`scoped`), its runs and its sandbox's sync SHALL be refused there (`AGENTS_OWNER_ONLY`). The owner's own app token SHALL change them only in the live session, receipted when refused.
+A change under `OWNER_TREES` (agents' `agent.json`, instructions and skills, the goals, the owner's
+profile `/workspace/USER.md`, whose directives every agent follows, and the owner's model ranking
+`/workspace/model-ranking.json`) SHALL be taken from every agent of the owner by default (founder,
+2026-11-03): an outside client under a full grant, a run, and a sandbox sync. A grant the owner
+narrowed (`scoped`), its runs and its sandbox's sync SHALL be refused there (`agentsOwnerOnly`). The
+owner's own app token SHALL change them only in the live session, receipted when refused.
 
 #### Scenario: A default-grant agent edits another agent's agent.json
 - **WHEN** an outside client under its default full grant widens `/workspace/agents/other/agent.json`
@@ -372,7 +377,7 @@ A change under `OWNER_TREES` (agents' `agent.json`, instructions and skills, the
 
 #### Scenario: A narrowed agent edits an agent.json
 - **WHEN** the owner narrowed a client's grant to `scoped` and it, its run or its sandbox writes an agent's `agent.json`
-- **THEN** it is refused `AGENTS_OWNER_ONLY` and the file is unchanged
+- **THEN** it is refused `agentsOwnerOnly` and the file is unchanged
 
 #### Scenario: The owner's token alone renames an agent's folder
 - **WHEN** the owner's first-party token, with no session, renames `/workspace/agents/main`
@@ -1083,11 +1088,12 @@ A change under `/workspace/agents`, `/workspace/.agents`, `/workspace/skills`, `
 
 #### Scenario: A narrowed client renames a skill
 - **WHEN** a client whose grant the owner narrowed renames a file under `/workspace/skills`
-- **THEN** it is refused `AGENTS_OWNER_ONLY`
+- **THEN** it is refused `agentsOwnerOnly`
 
 #### Scenario: A goal under a narrowed grant
 - **WHEN** a client under the default (full) grant writes `/workspace/goals/a-goal.md`, and then the owner narrows its grant and it writes, moves or removes a goal
-- **THEN** the first write lands as that client's, each later change is refused `AGENTS_OWNER_ONLY` and the goal is unchanged, and the owner in its session still writes it
+- **THEN** the first write lands as that client's, each later change is refused `agentsOwnerOnly`
+  and the goal is unchanged, and the owner in its session still writes it
 
 ### Requirement: Erasing the owner ends every run before the owner is wiped
 Erasing the owner SHALL mark it erasing, after which every door refuses and no lane runs; end every run (the sandbox's in-flight egress streams, the owner app's sockets, and each live run's cancel through the sandbox; the sandbox slice adds the sandbox's kill and the session files' purge), recorded as the erasure's second step; wait for the doors' confirmation of the outside record (the erasure queue, sent by the erasure's own job at the mark and at each attempt until confirmed); delete every chunk its rows name from R2, its files' and its placed bodies' (ADR-035), and every generation (each root a copy of the owner's wrapped data key), repeatable; then `deleteAll()` the owner and leave one `erased` admission row, the tombstone, in the wiped database. Each step SHALL resume after a crash from the step the mark records. An object holding the tombstone SHALL migrate nothing, start no Lifecycle and refuse every door.

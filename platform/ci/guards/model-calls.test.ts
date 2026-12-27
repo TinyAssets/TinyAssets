@@ -23,7 +23,8 @@
  *   the members its objects have; MCP's sampling request), found by name and kept only where
  *   the compiler resolves it to that package's own declaration, so `rules.stream` or the
  *   redaction's `stream` is none; the sampling request's method spelled; and in a file that
- *   reaches one of those packages, a member of such a name read on a receiver the compiler
+ *   reaches one of those packages by its loads as `"compiles"` asks them (`LoadQuestion`,
+ *   `reachesCalls`), a member of such a name read on a receiver the compiler
  *   cannot resolve (`any`, an unresolved import), which no table allows. A call the guard
  *   allows hands pi-ai a `fetch` of ours, so it reaches no network.
  * - **The network**, by the compiler's types. A reach is an expression (a name, a member or
@@ -134,17 +135,20 @@ import { openAICompletionsApi } from "@earendil-works/pi-ai/api/openai-completio
 import { openAIResponsesApi } from "@earendil-works/pi-ai/api/openai-responses.lazy";
 import { createModels } from "@earendil-works/pi-ai/models";
 import { builtinProviders } from "@earendil-works/pi-ai/providers/all";
-import { extname } from "node:path";
+import { readFileSync } from "node:fs";
+import { extname, join, posix, sep } from "node:path";
 
 import ts from "typescript";
 import { describe, expect, it } from "vitest";
 
 import { readerProgram, SERVED } from "../kit/answer-reads";
 import {
-  closure, relativeLoads, unwrapped, walk, wrapper,
+  closure, loadsOf, unwrapped, walk, wrapper,
 } from "../kit/imports";
 import { type Hit, type Site, siteProblems, where } from "../kit/sites";
-import { KINDS, parse, platformConfigs, treeFiles, workerSources } from "../kit/sources";
+import { KINDS, parse, platformConfigs, platformFiles, treeFiles, workerSources }
+  from "../kit/sources";
+import { PLATFORM } from "../paths";
 import { workerFolders } from "../wrangler";
 
 const PI_AI = "@earendil-works/pi-ai";
@@ -273,6 +277,9 @@ const NETWORK_SITES: readonly Site[] = Object.freeze([
   { file: "desktop/helper/helper.ts", count: 4,
     reason: "the device token's poll, and each fetch the runner relays up: the fetch handed in " +
             "or else the runtime's, each" },
+  { file: "desktop/helper/peer.ts", count: 1,
+    reason: "a client's accepted local socket, handed to the service tool, which reads its " +
+            "peer's audit token and sends nothing (`device-install-macos-signed.md`)" },
   { file: "desktop/install/install.ts", count: 1,
     reason: "an engine's packages from its lock's registry, by the runtime's fetch" },
   { file: "desktop/install/runtime.ts", count: 1, reason: "the pinned Node runtime's download" },
@@ -371,15 +378,17 @@ function sources(): ReadonlyMap<string, string> {
 }
 
 /**
- * Whether a module `path` reaches by relative imports in `all`, itself among them, names one
- * of `CALLS`' packages: only there can the compiler resolve a member to that package's own.
+ * Whether a module `path` reaches by its loads over the files `has` holds, each script's text
+ * by `read` (none for a data file), itself among them, names one of `CALLS`' packages, as far
+ * as `"compiles"` follows (`LoadQuestion`): a type import can type a member as pi-ai's.
  */
-function reachesCalls(path: string, all: ReadonlyMap<string, string>): boolean {
+function reachesCalls(path: string, read: (path: string) => string | undefined,
+                      has: (path: string) => boolean): boolean {
   const seen = new Set<string>();
   const queue = [path];
   while (queue.length > 0) {
     const at = queue.pop()!;
-    const text = all.get(at);
+    const text = read(at);
     if (seen.has(at) || text === undefined) {
       continue;
     }
@@ -387,7 +396,7 @@ function reachesCalls(path: string, all: ReadonlyMap<string, string>): boolean {
     if ([...CALLS.keys()].some((name) => text.includes(name))) {
       return true;
     }
-    queue.push(...relativeLoads(at, text, (each) => all.has(each)));
+    queue.push(...loadsOf(at, text, has, "platform", "compiles").paths);
   }
   return false;
 }
@@ -574,11 +583,32 @@ function modelCalls(files: ReadonlyMap<string, string>, at: Compiled): Call[] {
   const calls: Call[] = [];
   const all = new Map([...sources(), ...files]);
   const { checker } = at;
+  // A reached script that is no source (a declaration beside a Worker's `.mjs`): the program's
+  // text, else, for a file of the tree, the disk's; else it fails loudly. A file a Worker's
+  // config imports as data (`dataFiles`) has no text here, as in `bundles`.
+  const data = workerFolders().flatMap(dataFiles);
+  const compiler = new Map(at.program.getSourceFiles().map((file) =>
+    [posix.relative(PLATFORM.split(sep).join("/"), file.fileName.split(sep).join("/")),
+     file.text] as const).filter(([each]) => !/(?:^|\/)(?:\.\.|node_modules)\//.test(each)));
+  const textOf = (each: string): string | undefined => {
+    if (all.has(each) || !(extname(each) in KINDS)
+        || data.some((pattern) => pattern.test(each))) {
+      return all.get(each);
+    }
+    if (compiler.has(each)) {
+      return compiler.get(each);
+    }
+    if (!platformFiles().has(each)) {
+      throw new Error(`${each} is reached, but no source, program or file of the tree holds it`);
+    }
+    return readFileSync(join(PLATFORM, each), "utf8");
+  };
   for (const [path, file] of at.files) {
     if (!files.has(path)) {
       continue;
     }
-    const reaches = reachesCalls(path, all);
+    const reaches = reachesCalls(path, textOf, (each) => all.has(each) || compiler.has(each)
+                                                       || platformFiles().has(each));
     const visit = (node: ts.Node): void => {
       if (ts.isStringLiteralLike(node) && node.text === SAMPLING) {
         calls.push({ file: path, line: lineOf(file, node), what: SAMPLING, pkg: "sampling",
@@ -1669,6 +1699,69 @@ describe("the no-model-call guard", () => {
     expect(calls.map((call) => call.pkg)).toEqual([
       PI_AI, PI_AI, PI_AI, PI_AI, PI_AI, UNRESOLVED, UNRESOLVED, UNRESOLVED,
       "@modelcontextprotocol/", "sampling"]);
+  });
+
+  it("finds a call on a receiver it cannot resolve where the module reaches pi-ai by a " +
+     "landed script's declaration, which no source holds, and never by a Worker's data", () => {
+    const output = `${["sandbox", "dist", "runner"].join("/")}.mjs`;
+    const files = new Map(Object.entries({
+      "gateway/src/ask.ts": 'import { make } from "./x.mjs";\n' +
+        "const loose: any = make; void loose.complete(1);",
+      "gateway/src/x.mjs": "export const make = 1;",
+      "gateway/src/bytes.ts": `import bytes from "../../${output}";\n` +
+        "const loose: any = bytes; void loose.complete(1);",
+    }));
+    const overlay = { ...Object.fromEntries(files), "gateway/src/x.d.mts":
+      'import type { Model } from "@earendil-works/pi-ai";\n' +
+      "export declare const make: Model<any>;",
+      [output]: 'import { complete } from "@earendil-works/pi-ai";\nexport default complete;' };
+    expect(modelCalls(files, compiled(files, overlay))
+      .map((call) => `${call.file}:${call.line}: ${call.what} ${call.pkg}`))
+      .toEqual(["gateway/src/ask.ts:2: complete unresolved"]);
+  });
+
+  it("finds a call on a receiver it cannot resolve where the module reaches pi-ai by a path, " +
+     "its workspace's package's too, by a load of types alone too, and only there", () => {
+    const loose = "const loose: any = {}; void loose.complete(1);";
+    const overlay = {
+      "gateway/src/probe-named.ts": `import "@tinyassets/gateway/src/catalog";\n${loose}`,
+      "gateway/src/probe-relative.ts": `import "./catalog";\n${loose}`,
+      "gateway/src/probe-types.ts": `import type { Catalog } from "./catalog";\n${loose}`,
+      "gateway/src/probe-none.ts": loose,
+    };
+    const files = new Map(Object.entries(overlay));
+    expect(modelCalls(files, compiled(files, overlay))
+      .map((call) => `${call.file}:${call.line}: ${call.what} ${call.pkg}`)).toEqual([
+      "gateway/src/probe-named.ts:2: complete unresolved",
+      "gateway/src/probe-relative.ts:2: complete unresolved",
+      "gateway/src/probe-types.ts:2: complete unresolved"]);
+  });
+
+  it("follows a module's loads past a data file of the tree (`.json`, a binary `.png`), which " +
+     "it reads as no code", () => {
+    const overlay = {
+      "gateway/src/probe-data.ts": [
+        'import kinds from "../../contract/wake-kinds.json" with { type: "json" };',
+        'import "./catalog";',
+        "const loose: any = kinds; void loose.complete(1);",
+      ].join("\n"),
+      "sandbox/runner/probe-beside.ts": [
+        'import speaks from "./speaks.json" with { type: "json" };',
+        'import "../../gateway/src/catalog";',
+        "const loose: any = speaks; void loose.complete(1);",
+      ].join("\n"),
+      "desktop/app/probe-binary.ts": [
+        'import "./tray/trayTemplate.png";',
+        'import "../../gateway/src/catalog";',
+        "const loose: any = {}; void loose.complete(1);",
+      ].join("\n"),
+    };
+    const files = new Map(Object.entries(overlay));
+    expect(modelCalls(files, compiled(files, overlay))
+      .map((call) => `${call.file}:${call.line}: ${call.what} ${call.pkg}`)).toEqual([
+      "gateway/src/probe-data.ts:3: complete unresolved",
+      "sandbox/runner/probe-beside.ts:3: complete unresolved",
+      "desktop/app/probe-binary.ts:3: complete unresolved"]);
   });
 
   it("finds each reach of the network by its type: a fetch whose body it does not read, called " +

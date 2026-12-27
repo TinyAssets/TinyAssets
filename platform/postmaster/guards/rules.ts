@@ -54,7 +54,11 @@ export const OBJECTS = Object.freeze({
  * Its source names no other binding of the owner's world (`FILES`, `GATEWAY`, `BLOBS`,
  * `CODEMODE_VM`, `SANDBOX`), nor `storage` (it keeps nothing), nor `process`, over its whole
  * import closure; the control record it cannot bind (`CONFIG` admits the directory's
- * namespace alone). What it may import is the layer table's (`ci/kit/layers.ts`).
+ * namespace alone). Nor does that closure hold the module of each banned name that the
+ * owner's door types leave unreached (`unreached`): the gateway's and the sandbox's
+ * contracts it reaches by those types alone (`env.ts` types `OWNER` by the owner's doors,
+ * whose answers carry their values), so their names hold them. What it may import is the
+ * layer table's (`ci/kit/layers.ts`).
  */
 export const IMPORTS: ImportRules = Object.freeze({
   worker: "postmaster",
@@ -63,4 +67,12 @@ export const IMPORTS: ImportRules = Object.freeze({
     pattern: /^(?:FILES|GATEWAY|BLOBS|CODEMODE_VM|SANDBOX|storage|process|node:process)$/,
     says: "names %s",
   }]),
+  unreached: Object.freeze([
+    { path: "contract/src/files.ts",
+      reason: "the files Worker's contract (`FILES`, its `BLOBS` keys), which it never binds" },
+    { path: "contract/src/codemode.ts",
+      reason: "the codemode Worker's contract (`CODEMODE_VM`), which it never binds" },
+    { path: "contract/src/migrate.ts",
+      reason: "an object's tables' migrations (`storage`): it keeps nothing" },
+  ]),
 });

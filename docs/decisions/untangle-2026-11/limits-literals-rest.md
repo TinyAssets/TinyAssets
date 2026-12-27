@@ -52,8 +52,9 @@ The gateway's (5, on 1b148735d) and the sources' (`sources/src/check.ts`,
 - Left, owed (each on the new open `untangle/limits-literals-rest` line): `acts.ts`
   `TOOL_MATCHER`'s 64 and 128, `binding.ts`' `ref` 512 (a twin of `owner/src/ledger.ts`'
   `source_ref`), `gateway.ts` `MODEL_NAME`'s 256 (a frozen bound, which #6150
-  (`untangle/limits-literals-frozen`, merged) owes to this branch on its log's open line, with
-  an E2B sandbox id's 128 in `doors/src/e2b-hooks.ts`). Each needs research this slice did not
+  (`untangle/limits-literals-frozen`, merged) owed to this branch on its log's open line, with
+  an E2B sandbox id's 128 in `doors/src/e2b-hooks.ts`, which #6163 owes to the doors' line,
+  its copy to the owner's). Each needs research this slice did not
   do (Fact 14): the MCP specification's names and each engine's bound on them; what bounds an
   OAuth client's id; which of the ids an E2B `ID` bounds a fact forces, and each frozen twin's
   columns.
@@ -226,9 +227,11 @@ The sealed route's figure (review 6153a), `contract/guards/wire.test.ts`:
 
 ## Owed
 
-On the new open `untangle/limits-literals-rest` line in `limits-literals.md`: the contract's
-four left, in three files (Untangle check), the gateway's and the sources' (the next slice),
-then the rest it names. And the image (decision 6):
+On the open lines `limits-literals.md` now holds, the one this slice left split by workspace
+(#6163): the contract's four left, in three files (Untangle check), the gateway's and the
+sources' on `untangle/limits-literals-rest`; the doors', the owner's and the sandbox's on
+`untangle/limits-literals-doors`, `-owner` and `-sandbox`. The E2B id's 128 went to the doors'
+line (its `ID`) and the owner's (its copy). And the image (decision 6):
 
 - [x] ~~`sandbox-template.yml mode=build` on `main`, a build after #6150's (run 50562968932),
   builds the tree's image tag at this PR's merge, or a later recipe's, and passes its standing

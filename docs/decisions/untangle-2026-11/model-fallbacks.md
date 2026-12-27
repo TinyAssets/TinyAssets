@@ -32,7 +32,7 @@ does not make the run succeed).
 
 The list reaches the engine on the run's start document, which is the runner protocol's. A
 recorded protocol is frozen (`state-format.test.ts`), so a new field is protocol 8, and the
-protocol rule (`sandbox/runner/protocol.ts`) ships it in two deploys while a run can live
+protocol rule (`sandbox/runner/state-format.ts`) ships it in two deploys while a run can live
 across one: the deploy kit refuses a tree whose runner speaks a protocol the serving sandbox
 Worker does not (`deploy/handed.ts`, and CI against the base branch,
 `deploy/guards/handed.test.ts`). As `runner-protocol-7.md` split protocol 7's step out, this

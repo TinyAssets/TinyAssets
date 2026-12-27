@@ -289,7 +289,7 @@ async function installed(runner: string): Promise<void> {
     await install({ root: ROOT, state: STATE, user: USER, node: NODE, release: standInRelease(),
                     bundles: { helper: `${bundles}/helper.mjs`,
                                runner: `${bundles}/helped-runner.mjs` },
-                    engines: [ENGINE], service: false });
+                    engines: [ENGINE], service: false, signing: null });
   } finally {
     process.umask(was);
   }

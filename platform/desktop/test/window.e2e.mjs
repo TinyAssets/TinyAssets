@@ -77,8 +77,8 @@ function showsTheKey(text) {
   assert.ok(text.includes(`This computer's protected copy of TinyAssets has the key ${
     KEY.fingerprint}. TinyAssets shows the key it was asked with beside the code: approve only ${
     ""}if the two are the same.`), text);
-  assert.ok(text.includes(`This window is only as sound as this app's own files, until ${
-    ""}TinyAssets installs from its signed releases, so read the key there too: cat ${
+  assert.ok(text.includes(`This window is only as sound as this app's own files, which an ${
+    ""}agent running as you could change, so read the key there too: cat ${
     KEY.file}, a file only an administrator can write.`), text);
 }
 

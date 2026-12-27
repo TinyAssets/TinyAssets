@@ -25,8 +25,8 @@ import { ERASURE_SOURCES } from "../erasure";
 import { TAR_MEMBER_MAX } from "../tar";
 import { newTree, walkUser } from "../survey";
 import {
-  ALICE, BAD_NAME, bindUniverse, BOB, BRANCH_VERSIONS, branchVersion, deletionJob, DORA, ERASED,
-  ERASING,
+  ALICE, BAD_NAME, bigBytes, bindUniverse, BOB, BRANCH_VERSIONS, branchVersion, deletionJob, DORA,
+  ERASED, ERASING,
   type Fixture, fixture, FOUNDER, keyOf, makeStore, NEWBIE, NEWBIE_UID, sha, sparse, unmergedStore,
 } from "./fixture";
 
@@ -1101,6 +1101,38 @@ describe("each owner's fit", () => {
     }
     // Bob's: imported/, main/, MEMORY.md, workspace/, workspace/a.txt and README.md.
     expect(entries).toBe(6 + starter.size);
+  });
+
+  it("measures an owner holding the same content at many paths, empty content included, as " +
+     "the files plane keeps one copy of each", () => {
+    const f = fresh();
+    const center = join(f.tree(ALICE), "novel");
+    // What #6160 settled at alice's center (`census-settle.md`), so the census measures her.
+    makeStore(join(center, ".effector_consents.db.premigration"),
+              "CREATE TABLE effector_consents (x)", {});
+    for (const name of ["branch_tasks.json.lock", "auto_ship_attempts.jsonl.lock"]) {
+      writeFileSync(join(center, name), "");
+    }
+    writeFileSync(join(f.tree(ALICE), ".agent-sessions", "novel",
+                       `${sha("thread 1").slice(0, 32)}.lock`), "");
+    // Each content twice: empty, inline, chunked, and a row's placed body a file's bytes too.
+    const body = JSON.stringify({ t: "x".repeat(5000) });
+    const bodies = new DatabaseSync(join(f.account(ALICE), "conversations.db"));
+    bodies.prepare("INSERT INTO collection_rows VALUES (?, ?, 1, 3, 'e3', ?, 0, ?, 3.0, ?)")
+      .run("board", "b3", ALICE, body, ALICE);
+    bodies.close();
+    const workspace = join(center, "workspace");
+    mkdirSync(workspace, { recursive: true });
+    for (const [name, bytes] of [["empty", ""], ["small", "same"], ["big", bigBytes()],
+                                 ["placed", body]] as const) {
+      writeFileSync(join(workspace, `${name}-1`), bytes);
+      writeFileSync(join(workspace, `${name}-2`), bytes);
+    }
+    const { report, table, ready } = census(f.copy, TIERS);
+    expect([report["problems"], ready]).toEqual([{}, true]);
+    const [written, writes] = new RegExp(`${keyOf(ALICE)}\\tindex_writes\\t(\\d+) of (\\d+)`)
+      .exec(table)!.slice(1).map(Number);
+    expect(written).toBe(writes);
   });
 
   it("refuses a file past what a tar member holds, ignored or refused, read by size", () => {

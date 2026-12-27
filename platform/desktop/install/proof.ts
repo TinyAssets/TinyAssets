@@ -13,7 +13,9 @@
  *      user (root) and writable by no one else, so no user-writable parent can swap it;
  *   2. every file and folder in the root is the trusted user's, writable by no one else (on
  *      macOS, by no ACL either), and each link resolves inside the root;
- *   3. each file the helper or a run executes first matches the manifest;
+ *   3. each file the helper or a run executes first matches the manifest, and on macOS each
+ *      signed piece's signature holds strictly, on a Developer ID install against the Team ID
+ *      its manifest records (`device-install-macos-signed.md`);
  *   4. no process of the user's (the runner's parent is the helper, root) can read or change
  *      the runner's memory (§7): on Linux, `kernel.yama.ptrace_scope` is 1 or more; on macOS,
  *      SIP is wholly on and the runtime is signed with the hardened runtime, without
@@ -22,21 +24,39 @@
  *   Anything else is a state that holds nothing (`InstallState`), and the device names no
  *   engine in `parent_tier`, so ruled and hooked runs go to the sandbox (§6).
  */
+import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync } from "node:fs";
 import { dirname, join, relative, sep } from "node:path";
 
 import type { InstallState } from "../../contract/src/device.ts";
 
-import { installSystem } from "./system.ts";
+import {
+  type InstallSigning, installSystem, rootEnv, SERVICE, signedPieces,
+} from "./system.ts";
 
 /** The manifest's name in the root. */
 export const MANIFEST = "manifest.json";
 
-/** The manifest: each file's SHA-256 by its path in the root. */
+/**
+ * The manifest: each file's SHA-256 by its path in the root, and, on a system whose code is
+ * signed (macOS), how the install is signed; absent there, ad hoc (an install from before it
+ * was recorded).
+ */
 export interface Manifest {
   readonly version: 1;
   readonly files: Readonly<Record<string, string>>;
+  readonly signing?: InstallSigning;
+}
+
+/** How the install whose manifest is `manifest` is signed: as recorded, or ad hoc. */
+export function signingOf(manifest: Manifest): InstallSigning {
+  return manifest.signing ?? { kind: "ad-hoc", team: null };
+}
+
+/** Whether the install whose manifest is `manifest` holds the service bundle (`SERVICE`). */
+export function bundled(manifest: Manifest): boolean {
+  return Object.keys(manifest.files ?? {}).some((rel) => rel.startsWith(`${SERVICE.bundle}/`));
 }
 
 /** The files the proof hashes at each start, by their path in the root. */
@@ -164,6 +184,18 @@ export function proveInstall(root: string, options: ProofOptions = {}): Proof {
       }
       if (fileDigest(resolved) !== want) {
         return { state: "tampered", why: `${rel} is not the file installed` };
+      }
+    }
+    // Each signed piece's signature, as a start would trust it.
+    if (system.signed !== null) {
+      for (const piece of signedPieces(signingOf(manifest), PROVEN.runtime, bundled(manifest))) {
+        const argv = system.signed.verify(join(real, piece.path), piece.requirement, piece.deep);
+        const done = spawnSync(argv[0]!, argv.slice(1), { encoding: "utf8", env: rootEnv() });
+        if (done.status !== 0) {
+          return { state: "tampered", why: `${piece.path}'s signature does not hold${
+            piece.requirement === null ? "" : " as its Team ID's"}: ${(done.stderr ?? "").trim()
+            || done.error?.message || `status ${done.status}`}` };
+        }
       }
     }
   } catch (error) {

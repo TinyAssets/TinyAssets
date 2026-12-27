@@ -13,6 +13,7 @@ import { describe, expect, it, onTestFinished } from "vitest";
 
 import { sqlIn } from "../../ci/workerd";
 import { BODY_BYTES_MAX } from "../../contract/src/limits";
+import { utf8Bytes } from "../../contract/src/text";
 import { OWNER_POOL_UNITS, OWNER_RESERVE_UNITS, ownerSlots } from "../src/holds";
 import { refusalOf } from "../../contract/src/refusal";
 import { SLOT_WAIT_MS } from "../../contract/src/limits";
@@ -151,9 +152,10 @@ describe("a body of control characters", () => {
      { tags: ["large"] }, async () => {
     const r = await seeded();
     const muse = await r.register(MUSE);
-    // A body at the cap, every byte a control character (which JSON escapes six times over), placed
-    // in R2 as any large body is.
-    const body = "\u0001".repeat(BODY_BYTES_MAX);
+    // The leading byte order mark belongs to the message. Fill the rest of the byte cap
+    // with control characters that JSON would escape sixfold.
+    const prefix = "\uFEFF";
+    const body = prefix + "\u0001".repeat(BODY_BYTES_MAX - utf8Bytes(prefix));
     const posted = await r.post(null, dm(muse), { cmid: "ctl", body });
     await r.ack(MUSE, (await r.read(MUSE)).messages.at(-1)!.seq);
     await sentAndAcked(r, MUSE, dm(muse), 4);

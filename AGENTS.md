@@ -44,17 +44,17 @@ Map, why: `docs/architecture.md`, `docs/decisions/`.
     connector edits, run the handles canary.
 13. Prove a path is pushed or in history before destroying it; never switch
     a dirty worktree to `main`.
-14. Research comes before building, as its own step. How to do a thing is never
-    decided before its research, nor left to a builder to settle: the design
-    is chosen from the research, checked against the intent, then built.
-    Research again when a build grows past its plan, or when it needs patches
-    that suggest a bad shape (founder, 2026-11-03).
+14. Research before building. Reuse settled decisions. Choose new designs
+    from evidence and check intent before implementation. Revisit the design
+    if scope grows or patches suggest a bad shape.
 15. The only limits: the tier's simultaneous sandboxes and storage (the
     platform control record), the owner's own settings (off by default),
     vendors' limits, and recorded technical ceilings, each with its reason.
     Every path honours the owner's limits.
-16. Every builder and reviewer runs the untangle skill
-    (`.agents/skills/untangle/SKILL.md`) as its "How this project uses it" says.
+16. At start and before dispatch, read main's untangle, steward and peer-agents
+    skills under `.agents/skills/`. Follow their work limits and review rules.
+    Any AI family can supply builder and fresh independent reviewer.
+    Apply steward transfers on every coordinator pass.
 17. A known fix lands on discovery, in the PR at hand or its own, never as a
     note. A process change counts only once merged (a skill, gate or doc),
     with its retro-check: the built, planned or open work it would have

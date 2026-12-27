@@ -22,6 +22,7 @@ import { PLATFORM } from "../paths";
 import { gate, methodsOf } from "../gate";
 import { bucketTypeProblems, type ConfigRules, dateProblems, everyWorkerProblems }
   from "../kit/config";
+import { unreachedProblems } from "../kit/imports";
 import { ruleLists } from "../kit/owed";
 import { configFiles, platformConfigs, scriptsIn, workerSources } from "../kit/sources";
 import { configBindings, declaredSecrets, fake, hostSecrets, main, objectBindings, once,
@@ -42,6 +43,17 @@ describe("the guard kit", () => {
     }
     expect(bucketTypeProblems(new Map([["files/src/a.ts", "type B = R2Bucket;"]]), rules))
       .toEqual([]);
+  });
+
+  it("refuses a module a workspace never reaches that is no file: a folder, or no path",
+     () => {
+    expect(unreachedProblems({
+      worker: "postmaster", called: "the postmaster", banned: [],
+      unreached: [{ path: "contract/src", reason: "a folder" },
+                  { path: "contract/src/filez.ts", reason: "no path" },
+                  { path: "contract/src/files.ts", reason: "a file" }],
+    })).toEqual(["contract/src, which the postmaster never reaches, is no file",
+                 "contract/src/filez.ts, which the postmaster never reaches, is no file"]);
   });
 
   it("holds every Worker's config to Workers Logs on", () => {

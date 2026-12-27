@@ -43,7 +43,7 @@ each owner, should be one for each sandbox.
    look resumes it again, billing one window per window while the release is lost.
 6. **Where the bound can live without asking the owner.** Only the job sees its heartbeat.
    The rule the owner applies, no post taken for a lease's TTL, is the contract's
-   (`LEASE_TTL_S`, `contract/src/limits.ts`). Applied by the job to itself, it never ends a
+   (`LEASE_TTL_S`, `contract/src/lease.ts`). Applied by the job to itself, it never ends a
    run the owner still holds. The runner's last taken post is no earlier than the owner's
    `beat_at`, and its own start is after the run's admission. The guest clock after a
    memory resume can only be behind real time, which errs late, never early. `state` is the

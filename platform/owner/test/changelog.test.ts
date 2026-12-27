@@ -5,7 +5,7 @@
  * write lands and the generation fails with one notice.
  */
 import { runInDurableObject } from "cloudflare:test";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { sqlIn } from "../../ci/workerd";
 import { MANIFEST_LOG_OVERFLOW } from "../src/backup";
@@ -262,17 +262,31 @@ describe("the change log", () => {
     expect(await sqlIn(o.stub, "SELECT COUNT(*) AS n FROM change_log")).toEqual([{ n: 0 }]);
   });
 
-  it("past LOG_BYTES lands the write and fails the generation with one notice", async () => {
-    for (const how of ["full"] as const) {
+  it("past LOG_BYTES lands the write and fails the generation with one notice",
+     async ({ onTestFinished }) => {
+    onTestFinished(() => { vi.useRealTimers(); });
+    for (const attempt of ["first", "later", "restarted", "overdue"]) {
       const o = await owner();
       await sqlIn(o.stub, "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n " +
         "WHERE i < 200) INSERT INTO owner_notices (at, type, detail) SELECT 0, 'x', " +
         "printf('%.1000c', 'a') FROM n");
+      const previous = attempt === "first" ? undefined : (await generate(o.stub)).gen;
+      const started = await generate(o.stub, { onePass: true });
+      if (attempt === "overdue") {
+        // The sweep after overflow also owes a new nightly generation.
+        vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + 2 * 86_400_000 });
+      }
+      if (attempt === "restarted") {
+        await sqlIn(o.stub, "UPDATE owner_backups SET schema = ? WHERE gen = ?",
+                    MIGRATIONS.length - 1, started.gen);
+      }
+      let writing: string | null = null;
       const made = await generate(o.stub, {
         duringCall: async ({ gate, n }) => {
           if (n !== 1) {
             return;
           }
+          writing = new ChangeLog(gate.storage).state().gen;
           // As R2 refused puts long enough.
           await gate.write(() => {
             gate.storage.sql.exec("UPDATE log_capture SET bytes = ?", LOG_BYTES);
@@ -281,7 +295,15 @@ describe("the change log", () => {
           });
         },
       });
-      expect([how, made.notices]).toEqual([how, [MANIFEST_LOG_OVERFLOW]]);
+      expect(made.notices).toEqual([attempt === "restarted" ? "manifest_schema"
+                                                             : MANIFEST_LOG_OVERFLOW]);
+      expect(made.gen).toBe(writing);
+      expect(made.lines).toEqual([]);
+      expect(made.e).toBe(-1);
+      if (attempt === "overdue") {
+        expect(await sqlIn(o.stub, "SELECT gen FROM owner_backups WHERE state = 'done' " +
+                                   "AND gen <> ?", previous!)).toHaveLength(1);
+      }
       // The write that passed it landed.
       expect(await sqlIn(o.stub, "SELECT COUNT(*) AS n FROM owner_notices WHERE type = " +
                                  "'agent'")).toEqual([{ n: 1 }]);

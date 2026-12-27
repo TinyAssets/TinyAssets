@@ -15,7 +15,7 @@ import {
 import { describe, expect, it, vi } from "vitest";
 
 import {
-  CODE_COMPUTE_LIMIT, CODE_VM_LIMIT, type CodemodeService, codemodeSandbox, metLimit,
+  codeComputeLimit, CODE_VM_LIMIT, type CodemodeService, codemodeSandbox, metLimit,
 } from "../src/codemode";
 import { sha256Hex } from "../../contract/src/digest";
 import { DEFAULT_POLICY_JSON, validate } from "../../contract/src/policy-document";
@@ -104,7 +104,7 @@ describe("code mode's executor", () => {
         "const all = []; for (;;) { all.push('x'.repeat(1 << 20) + all.length); }");
       const thrown = await sandbox.execute("throw new Error('boom');");
       expect([looped, held, thrown].map((end) => end.ok ? null : metLimit(end.error))).toEqual([
-        { kind: "timeout", message: CODE_COMPUTE_LIMIT },
+        { kind: "timeout", message: codeComputeLimit() },
         { kind: "script", message: `out of memory: ${CODE_VM_LIMIT}` },
         { kind: "script", message: "boom" }]);
     } finally {
@@ -112,7 +112,7 @@ describe("code mode's executor", () => {
       await sandbox.close();
     }
     expect(CODE_VM_LIMIT).toMatch(/32 MiB at once.*a file past 4 MiB is uploaded/);
-    expect(CODE_COMPUTE_LIMIT).toMatch(/50,000 interrupt polls in one script.*Date\.now\(\)/);
+    expect(codeComputeLimit()).toMatch(/50,000 interrupt polls in one script.*Date\.now\(\)/);
   });
 
   it("spends its compute budget on computing, never on waiting: a long script of tool calls " +

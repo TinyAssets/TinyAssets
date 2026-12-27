@@ -499,6 +499,42 @@ def build_review(spec: object, *, earlier: list[Earlier], lines: dict[str, set[i
     return Review("\n\n".join(parts) + "\n", inline, fixed)
 
 
+def connected_review(*, repo: str, pr: int, commit: str, pull: dict, reviews: list,
+                     threads: list, comments: list, permissions: dict[str, str],
+                     patches: list, spec: dict) -> dict:
+    """Build add_review_to_pr arguments for the connector's first review.
+
+    Use fresh, complete GitHub responses. The connector lacks the edit timeline
+    needed to account for prior reviews, so those need the full reader.
+    """
+    if (not _REPO_RE.fullmatch(repo) or not _SHA_RE.fullmatch(commit)
+            or pull.get("number") != pr or pull.get("state") != "open"
+            or pull.get("head_repo_full_name") != repo or pull.get("base") != "main"
+            or pull.get("head_sha") != commit):
+        raise Refused("the open PR must match the repository, base and commit read")
+    if (reviews != [] or threads != [] or not isinstance(comments, list)
+            or any(not isinstance(c, dict) or c.get("review") is not None
+                   or c.get("pull_request_review_id") is not None
+                   or c.get("path") is not None for c in comments)):
+        raise Refused("a follow-up requires the complete review and edit history")
+    author = _login(pull)
+    if not author or permissions.get(author) not in _WRITER_ROLES:
+        raise Refused("connected review requires a verified writer's branch")
+    for c in comments:
+        login = _login(c)
+        if not login or permissions.get(login) not in _WRITER_ROLES | {"read", "triage", "none"}:
+            raise Refused("unverified comment author")
+    if (not patches or len(patches) != pull.get("changed_files")
+            or any(not isinstance(f, dict) or not f.get("patch") for f in patches)):
+        raise Refused("read every changed file before reviewing")
+    lines = commentable(patches)
+    if len(lines) != len(patches):
+        raise Refused("duplicate file in the patch")
+    review = build_review(spec, earlier=[], lines=lines)
+    return {"repo_full_name": repo, "pr_number": pr, "commit_id": commit,
+            "action": "COMMENT", "review": review.body, "file_comments": review.comments}
+
+
 Get = Callable[[str], object]
 Post = Callable[[str, dict | None], object]
 
