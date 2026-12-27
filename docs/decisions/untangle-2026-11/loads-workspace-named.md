@@ -269,8 +269,9 @@ alone, in each root's keys: …", by its row; "entry" its "take a folder's entry
 `main` alone, never its types, …"; "types" its "leave a load of types alone out of what
 runs, keep it and a script's declaration in what compiles, …". Review 6184k's rows were run
 on its fix by `mutate-k.py` (`mutate-k.log`), each killed by the cases named; "pi-ai by a
-type" is the model-calls guard's "finds a call on a receiver it cannot resolve where the module reaches
-pi-ai by a path, …, by a load of types alone too, and only there". Review 6184l's rows were
+type" is the model-calls guard's "finds a call on a receiver it cannot resolve where the
+module reaches pi-ai by a path, …, by a load of types alone too, and only there". Review
+6184l's rows were
 run on its fix by `mutate-l.py` (`mutate-l.log`), each killed by the cases named; "dry run" is
 the ci isolation guard's "read the repository's loads as the dry run asks them: …". Review
 6184m's rows were run on its fix by `mutate-m.py` (`mutate-m.log`), each killed by the
