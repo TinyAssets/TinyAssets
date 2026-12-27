@@ -586,10 +586,11 @@ export function termsFor(bounds: Bounds = {}): Readonly<Record<string, Term>> {
     connections: { rows: CN.maxConnections + CN.maxRevokedKept,
                    ...record({
                      id: 25, source: 64, kind: 7, display_name: 4 * F.CONNECTION_NAME_CHARS,
-                     provider: F.PROVIDER_CHARS, models: F.MODELS_JSON_MAX, status: 7, version: NUMBER,
-                     expires_at: NUMBER, lease_id: 24, lease_until: NUMBER, created_at: NUMBER,
-                     pending_until: NUMBER, revoked_at: NUMBER, revoke_due: NUMBER,
-                     revoke_tries: NUMBER, revocable: NUMBER, egress: F.EGRESS_JSON_MAX }),
+                     provider: F.PROVIDER_CHARS, models: F.MODELS_JSON_MAX, status: 7,
+                     version: NUMBER, expires_at: NUMBER, lease_id: 24, lease_until: NUMBER,
+                     created_at: NUMBER, pending_until: NUMBER, revoked_at: NUMBER,
+                     revoke_due: NUMBER, revoke_tries: NUMBER, revocable: NUMBER,
+                     egress: F.EGRESS_JSON_MAX }),
                    by: "connections and revoked kept, each its every column: the owner's name " +
                      "for it (any printable code point), the schema's models and egress scope " +
                      "ceilings",

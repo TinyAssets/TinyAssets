@@ -85,10 +85,11 @@ spells (`owner/src/schema.ts`, read at 33580e163); "costed" is a width the owner
   and 16**: how much a receipt or a cut answer shows (three agents, a client id's head, a
   frontmatter's fields when they do not fit one answer). Shown: `AGENTS_SHOWN`,
   `CLIENT_SHOWN`, `FRONT_SHOWN`; the agents read are `AGENTS_SHOWN + 1`, so "and others" is
-  known, a copy no longer. #6185 (`limits-guard-values.md`) widens the net to find four of
-  this file's figures on main that main's net misses (`agentsAt`'s 4, `index < 16` and two
-  `room < 8`): each is named or written with no figure here, and #6185's net finds none in
-  this file on this tree (M15), so whichever of the two lands second finds nothing new.
+  known, a copy no longer. #6185 (`limits-guard-values.md`, landed first) widened the net
+  to find four of this file's figures that the net before it missed (`agentsAt`'s 4,
+  `index < 16` and two `room < 8`): each is named or written with no figure here, and its
+  net finds none in this file on this tree (M15; and the merge of main fbd5958b4, where the
+  owner's open line names only `sandbox-time.ts`, passes its guard).
 - **`files.ts`, 16**: a client's readable set's digest, `sandbox_leases.readable`'s frozen
   `length(readable) = 16`: an id's length, which `SHARED` keeps as a shape its grammar holds.
   Layout: `READABLE_HEX`.
@@ -254,9 +255,10 @@ the template guard passes at main's `RECIPE` (`6252a614…`), the runner's sync 
 
 The six limits PRs land in one order, each merging main and reconciling with those before it
 (the coordinator, review 6173): #6163 (the split), #6169 (sandbox), #6171 (rest), #6166
-(doors), #6168 (owner-bound widths), then this; #6168 landed before #6166. This slice owes nothing to another: what it
-waits on, it does as each lands, merging main (never rebasing). Four are on main: the merge
-of main e14c5902f did the first three's part, and bf93ea0f4's #6168's:
+(doors), #6168 (owner-bound widths), then this; #6168 landed before #6166. This slice owes
+nothing to another: what it waits on, it does as each lands, merging main (never rebasing).
+Four are on main: the merge of main e14c5902f did the first three's part, and bf93ea0f4's
+#6168's:
 
 - **#6163** (done): the owner's line in `limits-literals.md` closed in part, its one cap
   left (`sandbox-time.ts`' sandbox id) owed on a new line of this branch, which stays in the
@@ -290,9 +292,10 @@ of main e14c5902f did the first three's part, and bf93ea0f4's #6168's:
   as its one row, above); the worst case restated (4,643,253,916 bytes, 46.43%). The room
   and parent narrow `ledger_messages`' record (1,326 bytes against about 2,269), but both
   spill past a page's share into one overflow page, so only `ledger_usage` moves the sum.
-- **#6185** (`untangle/limits-guard-values`, outside this order): its net finds four
-  figures in `owner/src/files.ts` on main that this slice already names (M15), so whichever
-  of the two lands second finds none there and changes nothing for them.
+- **#6185** (`untangle/limits-guard-values`, outside this order; done, merged at
+  fbd5958b4): its net found four figures in `owner/src/files.ts` that this slice already
+  names (M15). This slice lands second of the two: with its net, the guard's "finds no
+  literal cap" passes on the merged tree, the owner's open line naming only `sandbox-time.ts`.
 
 ## Sources
 
