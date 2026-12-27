@@ -72,8 +72,8 @@ What else the reading found:
 - **A twin across slices.** The owner's `proofOf` (`owner/src/sessions.ts`) holds a presented
   cookie to the same 32 to 512, on `untangle/limits-literals-owner`'s line. It is the object's
   own check of what it minted, so the doors' copy goes and the owner's stays that slice's.
-  (Done in #6173, 2026-12-27: `proofOf` holds a cookie to no width; one of any other width
-  matches no session's hash.)
+  (Done in #6173, 2026-12-27: `proofOf` holds a cookie to no width; a cookie the object did
+  not mint matches no session's hash.)
 - **The doors' only pattern for an app's id** was a hand copy of the contract's route part
   (`ids.ts` `APP_ROUTE`): the same class and width, written twice.
 - **The E2B ids' twin.** The owner's `billedEvent` (`owner/src/sandbox-time.ts`) holds the same
