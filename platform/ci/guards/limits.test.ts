@@ -1864,8 +1864,11 @@ function literalCaps(files: ReadonlyMap<string, string>):
    * arguments the source binds. A call the checker resolves to `at` binds the empty list
    * too, beside each list its holder is known with, so no list a call binds is replaced by
    * another once a holder is reached: the answer only gains, whichever is reached first
-   * (`limits-guard-values.md`). Its own work list takes each holder and each place once a
-   * list; a returned function's callers are asked (`callers`), as are `fieldsAt` and `heirs`.
+   * (`limits-guard-values.md`). That reads a call typed as `at` as unbound even where only a
+   * bound value reaches it, since its type admits `at` itself: an argument may be found
+   * binding a parameter it does not, a loud finding, never a silent miss. Its own work list
+   * takes each holder and each place once a list; a returned function's callers are asked
+   * (`callers`), as are `fieldsAt` and `heirs`.
    */
   const callers = solver.kind("callers", SEARCH, UNCALLED,
     (answer) => [...answer.calls.map(([call, given]) => [call, ...given]),
@@ -3745,8 +3748,9 @@ describe("the limits guard", () => {
   it("finds the same literal caps whichever place it reads first, so whichever query the " +
      "solver is asked first, each search solved to its least fixpoint: a record's field read " +
      "by a key (`fieldsAt`), a returned function's calls (`callers`), a field " +
-     "`Object.assign` copies (`changes`), a function reached both bound and unbound (`.bind`), " +
-     "a parameter it binds named by its place in the source", () => {
+     "`Object.assign` copies (`changes`), a function reached both bound and unbound through " +
+     "a function returning it or a field typed as it (`.bind`), a parameter it binds named by " +
+     "its place in the source", () => {
     /** Each case: a function in one file, its call in another, and what both orders find. */
     const cases: readonly (readonly [readonly string[], readonly string[], readonly string[]])[] = [
       [[
@@ -3792,8 +3796,19 @@ describe("the limits guard", () => {
         "const run = (fn: (n: number) => string) => fn(388);",
         "run(cut.bind(null, 3)); run(maker(1)); maker(1)(1);",
       ], [
+        "import { cut } from './k';",
         "export const maker = (most: number) => { 'a long text'.slice(0, most); return cut; };",
       ], ["w/src/k.ts:3 388 binds cut's bound max"]],
+      [[
+        "export const cut = (from: number, max = 0) => 'a long text'.slice(from, max);",
+        "export interface Tools { cut: typeof cut }",
+        "export const use = (t: Tools) => t.cut(389);",
+      ], [
+        "import { cut, use } from './k';",
+        "const bound = (most: number): typeof cut => {",
+        "  'a long text'.slice(0, most); return cut.bind(null, 3); };",
+        "use({ cut: bound(1) });",
+      ], ["w/src/k.ts:3 389 binds cut's bound max"]],
     ];
     for (const [defined, called, all] of cases) {
       const files = new Map([

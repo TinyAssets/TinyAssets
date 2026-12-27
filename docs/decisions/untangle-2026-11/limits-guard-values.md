@@ -81,7 +81,7 @@ the compiler probed on TypeScript 6.0.3, the ci workspace's:
 | an argument of a call through a parameter's function (`run(fn)` calling `fn(128)`) | read | `callers`: each call through the parameter its value is passed to |
 | through a returned function (`maker()('', 8)`, `const made = maker()`) | read | `callers`: each call of the function that returns it, and its holders, each holder and place once in its own work list; the returning function's callers asked of the solver, so a function returning its own call (`make(n - 1)`) or another's that returns it ends (reviews 6185c and 6185d) |
 | through an interface's or a type's method or function-typed field (`o.agentsAt(epoch, 4)`) | read | `givenAs`: the member an object literal's field or a class's member is given as |
-| through `.call`, `.apply`, `.bind` | read | `.call`'s arguments after the first, `.apply`'s list literal, `.bind`'s bound first: a holder, a place and a call keep every list of bound arguments they are reached with, each cut at the parameters an argument binds (an explicit `this` none), and a call the checker resolves to the function binds the empty list too, beside each list its holder is known with, so a function reached bound and unbound (`run(cut.bind(null, 3))`, `run(maker())`, `t.cut(514)` through a field given `bound()`) binds each way, whichever is reached first, and one bound again and again (`g = g.bind(null, 1)`) ends (reviews 6185e and 6185f) |
+| through `.call`, `.apply`, `.bind` | read | `.call`'s arguments after the first, `.apply`'s list literal, `.bind`'s bound first: a holder, a place and a call keep every list of bound arguments they are reached with, each cut at the parameters an argument binds (an explicit `this` none), and a call the checker resolves to the function binds the empty list too, beside each list its holder is known with, so a function reached bound and unbound (`run(cut.bind(null, 3))`, `run(maker())`) binds each way, whichever is reached first, and one bound again and again (`g = g.bind(null, 1)`) ends (reviews 6185e and 6185f). A call typed as the function (`t.cut(514)` through `Tools.cut: typeof cut`, given `bound()`) is read as unbound too, since its type admits the function itself, though only the bound value reaches it here: an over-approximation, so an argument may be found binding a parameter it does not (`from`, were `from` the bound), loud, never a silent miss (review 6185g) |
 | through a tagged template | read | the tag's arguments after its strings, each template span |
 | through a chosen branch (`apply(w ? big : small)`) or a record's member read by a key | read | `chosen`, and `keyedAt`: the key's reads (`fieldsAt`) |
 | a value a later plain `=` gives a name, a parameter or a field, or only its constructor | read | `given`: each value an alternative, counted unless another is a measure; a parameter's beside its default and its callers' arguments, in its read, its measure and the records it holds (`if (max === undefined) { max = 500; }`, review 6185d) |
@@ -134,9 +134,14 @@ the compiler probed on TypeScript 6.0.3, the ci workspace's:
   So no body runs inside another of its stratum: the stack holds one body a stratum, never a
   path; each search ends, its answers finite and only gaining; nothing restarts from none;
   the fixpoint is the same whichever query is asked first, so the order test reads its
-  files in both orders, each in its own net, and a case whose first query matters (a
-  returning function's callers or the returned one's, review 6185e's order) has a bounding
-  place in each file; the work list is taken from its end; and the bodies run at most
+  files in both orders, each in its own net, and two cases whose first query matters have a
+  bounding place in each file, so each file's read asks its own search first: review
+  6185e's (`callers(cut)` or the returning `maker`'s, 388) and review 6185f's (`callers(cut)`
+  or the binding `bound`'s, 389). Each mutation those reviews found fails the order test,
+  and in a way that differs with the order (review 6185g): keeping the first list throws a
+  lost member when `k.ts` is read first and misses 388 silently when `l.ts` is; the empty
+  list kept only while a holder is unknown throws when `k.ts` is read first and passes when
+  `l.ts` is. The work list is taken from its end; and the bodies run at most
   Q + Σ growths(q) × readers(q) times (Q queries, each run once and again each time one it
   read gains): the answers' heights times the reads between them, not paths or rounds. No
   ceiling of runs is kept (review 6185e: a ceiling of 8 a query failed the 40-table chain,
@@ -437,7 +442,8 @@ that it does not expect. Each mutation was run once on the built tree, and resto
 | a parameter's later values no measure | fails: the fixture, `n`'s 504 unfound |
 | a parameter's later records not read | fails: the fixture, `caps`' 506 unfound |
 | a finding names the first parameter read | fails: the order test, `binds fits's bound most` when `l.ts` is read first |
-| a call resolved to the function binds the empty list only while its holder is unknown (as 2385753be, review 6185f) | fails: the fixture, `callers of w/src/n.ts:1 lost a member it held` |
+| a call resolved to the function binds the empty list only while its holder is unknown (as 2385753be, review 6185f) | fails: the fixture, `callers of w/src/n.ts:1 lost a member it held`; and the order test (review 6185g), `callers of w/src/k.ts:1 lost a member it held` when `k.ts` is read first, passing when `l.ts` is |
+| `callers` keeps the first list, against the order test alone (review 6185g) | fails: `callers of w/src/k.ts:2 lost a member it held` when `k.ts` is read first, and 388 unfound, silently, when `l.ts` is |
 | an explicit `this` taken as an argument's parameter (as main) | fails: the fixture, `o.ts`' 516 unfound |
 | a read reads every file, not those handed it | fails: the read in parts, `a.ts`' cap given by a read of `b.ts` |
 | a read keeps every number literal, not the caps | fails: the fixture |
