@@ -146,9 +146,9 @@ its own step, and replaced (decision 2).
    what a module loads, as its reader asks it, split as the layer table splits them (`parted`):
    the paths `pathOf` lands, the packages named, and `<computed in <file>>` for a file that
    computes one, as `packagesOf` names it. `asks` is a `LoadQuestion`, `"runs"` or `"compiles"`,
-   defined in its doc comment as a rule, not a list of exceptions, and nowhere else: every other
-   place names the question and points there (reviews 6184j to 6184n: each round found another
-   place describing a question in its own words, claiming more than it did). Every reader states
+   defined in its doc comment as a rule, not a list of exceptions (reviews 6184j to 6184n: each
+   round found another place describing a question in its own words, claiming more than it
+   did); other places may state a case. Every reader states
    which it asks: the exits guard and the release-signing walk `"runs"`; the model-calls guard
    (`reachesCalls`), since a type import can type a member as pi-ai's, and the dry run
    (`treeLoads`, which `dry-run.ts` calls and a fixture holds), since its checks typecheck the
@@ -157,12 +157,10 @@ its own step, and replaced (decision 2).
    reached (review 6184l). The model-calls guard reads a reached script no source holds (a
    declaration in a Worker's `src/`) from the program, else the disk, else it fails, and a file
    a Worker's config imports as data from neither, by its one test of data, `dataFiles` (reviews
-   6184m, 6184n). What the rule does not follow could reach a cutover by a declaration beside a
-   file that is no script (`x.css.d.ts`): a kept file's load of `./x.css` whose `x.css` and
-   declaration the cutover deletes is refused as a load of no file, and one whose declaration
-   alone goes fails the dry run's typecheck, each loudly. No tracked file has such a declaration
-   today. Both questions land by the same `pathOf`, so a load of types alone of a lone
-   declaration names it (`./t.d.ts`) or is refused. The layer table holds every specifier, a
+   6184m, 6184n). The rule does not follow a declaration beside a file that is no script
+   (`x.css.d.ts`); no tracked file has such a declaration. Both questions land by the same
+   `pathOf`, so a load of types alone of a lone declaration names it (`./t.d.ts`) or is refused.
+   The layer table holds every specifier, a
    type's too, as an edge. `root` is the folder the caller keys from (`""` or `"platform"`), and
    `pathOf` alone, the per-specifier form `loadsOf` and the walk's `resolved` are built on,
    moves `from`, `has`'s questions and its answers between the caller's keys and the root: the
