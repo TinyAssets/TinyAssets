@@ -2116,9 +2116,12 @@ export class SandboxControl extends DurableObject<SandboxEnv> {
     }
   }
 
-  /** The owner waits for a sandbox no more: out of the platform's line, whose next is rung. */
-  async unwait(): Promise<void> {
-    await this.#slots().leave(this.#owner);
+  async waitTicket(): Promise<string | null> {
+    return this.#slots().waitTicket(this.#owner);
+  }
+
+  async unwait(ticket: string): Promise<void> {
+    await this.#slots().unwait(this.#owner, ticket);
   }
 
   /**

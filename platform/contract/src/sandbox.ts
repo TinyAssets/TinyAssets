@@ -286,8 +286,10 @@ export interface SandboxService {
    * its vendor hosts. A paused sandbox applies it as it resumes.
    */
   network(owner: string, request: NetworkReapply): Promise<NetworkApplied>;
-  /** The owner waits for a sandbox no more: out of the platform's line. */
-  unwait(owner: string): Promise<void>;
+  /** Observe a registration before checking for remaining work. Null if absent. */
+  waitTicket(owner: string): Promise<string | null>;
+  /** Release only that registration. New waits invalidate even a ticket for the same place. */
+  unwait(owner: string, ticket: string): Promise<void>;
   /** The owner erased: each of their sandboxes killed, the Worker's state of them deleted. */
   erase(owner: string): Promise<{ readonly killed: number }>;
   /** The log after `after`: at most `METER_BATCH` entries, and the cursor past them. */

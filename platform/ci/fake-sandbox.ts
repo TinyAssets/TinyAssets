@@ -127,7 +127,14 @@ export default class FakeSandbox extends WorkerEntrypoint implements SandboxServ
     return answered(owner, { cancelled: true });
   }
 
-  async unwait(owner: string): Promise<void> {
+  async waitTicket(owner: string): Promise<string> {
+    return answered(owner, owner);
+  }
+
+  async unwait(owner: string, ticket: string): Promise<void> {
+    if (ticket !== owner) {
+      throw new Error("cleanup did not carry this owner's ticket");
+    }
     recordOf(owner).unwaits.push(owner);
     answered(owner, null);
   }

@@ -29,8 +29,8 @@
  *   `unknown` if the runner is lost.
  * - `release`: the lease ended, so the sandbox is paused once nothing lives in it, unless a
  *   job launched in it since (zero idle tail).
- * - `unwait`: the owner has no run waiting for a sandbox any more, so it leaves
- *   the platform's line and the next owner in it is rung.
+ * - `waitTicket`, then `unwait`: if the owner still has no work for this turn,
+ *   release the observed registration and ring the next owner.
  * - `erase` (the erasure's step 2): every sandbox of the owner killed, paused ones
  *   included, and the sandbox Worker's own state of the owner deleted.
  *
@@ -77,7 +77,8 @@ export function boundSandbox(service: SandboxService, id: DurableObjectId): Owne
     signinInput: (request) => service.signinInput(owner(), request),
     signinCancel: (request) => service.signinCancel(owner(), request),
     network: (request) => service.network(owner(), request),
-    unwait: () => service.unwait(owner()),
+    waitTicket: () => service.waitTicket(owner()),
+    unwait: (ticket) => service.unwait(owner(), ticket),
     erase: () => service.erase(owner()),
     meter: (request) => service.meter(owner(), request),
   };

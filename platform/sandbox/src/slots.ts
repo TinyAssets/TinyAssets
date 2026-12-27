@@ -121,7 +121,9 @@ export interface SlotLine {
   wait(owner: string, ceilingS: number): Promise<void>;
   /** `owner`'s start got its sandbox: it leaves the line, and the next is rung. */
   took(owner: string): Promise<void>;
-  /** `owner` waits no more (no run of its waits, or it is erased); the next is rung. */
+  waitTicket(owner: string): Promise<string | null>;
+  unwait(owner: string, ticket: string): Promise<void>;
+  /** Erasure unconditionally removes this owner. */
   leave(owner: string): Promise<void>;
   /** A sandbox of the platform's paused or was killed: the first in line is rung. */
   freed(): Promise<void>;
@@ -131,6 +133,9 @@ export interface SlotLine {
 
 export class SandboxSlots extends DurableObject<SandboxEnv> implements SlotLine {
   readonly #sql: SqlStorage;
+  // Only observed registrations need tickets. Eviction invalidates them all:
+  // the durable row and alarm survive, so the next ring can try cleanup again.
+  readonly #tickets = new Map<string, string>();
 
   constructor(ctx: DurableObjectState, env: SandboxEnv) {
     super(ctx, env);
@@ -160,7 +165,23 @@ export class SandboxSlots extends DurableObject<SandboxEnv> implements SlotLine 
     }
   }
 
+  async waitTicket(owner: string): Promise<string | null> {
+    if (!this.#sql.exec("SELECT 1 FROM waiting WHERE owner = ?", owner).toArray().length) {
+      return null;
+    }
+    const ticket = this.#tickets.get(owner) ?? crypto.randomUUID();
+    this.#tickets.set(owner, ticket);
+    return ticket;
+  }
+
+  async unwait(owner: string, ticket: string): Promise<void> {
+    if (typeof ticket === "string" && this.#tickets.get(owner) === ticket) {
+      await this.leave(owner);
+    }
+  }
+
   async wait(owner: string, ceilingS: number): Promise<void> {
+    this.#tickets.delete(owner);
     const line = this.#sql.exec<{ next_seq: number }>("SELECT next_seq FROM line").toArray()[0];
     const seq = line?.next_seq ?? 1;
     this.#sql.exec("INSERT INTO line (only, next_seq, ceiling_s) VALUES (1, ?, ?) ON CONFLICT " +
@@ -172,6 +193,7 @@ export class SandboxSlots extends DurableObject<SandboxEnv> implements SlotLine 
   }
 
   async took(owner: string): Promise<void> {
+    this.#tickets.delete(owner);
     const wasHead = this.#head()?.owner === owner;
     if (this.#sql.exec("DELETE FROM waiting WHERE owner = ? RETURNING owner", owner)
       .toArray().length > 0) {
@@ -180,6 +202,7 @@ export class SandboxSlots extends DurableObject<SandboxEnv> implements SlotLine 
   }
 
   async leave(owner: string): Promise<void> {
+    this.#tickets.delete(owner);
     const wasHead = this.#head()?.owner === owner;
     this.#sql.exec("DELETE FROM waiting WHERE owner = ?", owner);
     if (wasHead) {

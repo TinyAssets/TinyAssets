@@ -68,8 +68,12 @@ export class Sandbox extends WorkerEntrypoint<SandboxEnv> implements SandboxServ
     return this.#owner(owner).network(request);
   }
 
-  async unwait(owner: string): Promise<void> {
-    await this.#owner(owner).unwait();
+  async waitTicket(owner: string): Promise<string | null> {
+    return this.#owner(owner).waitTicket();
+  }
+
+  async unwait(owner: string, ticket: string): Promise<void> {
+    await this.#owner(owner).unwait(ticket);
   }
 
   async erase(owner: string): Promise<{ killed: number }> {

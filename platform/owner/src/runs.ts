@@ -1372,6 +1372,13 @@ export function agentsAt(storage: OwnerStorage, epoch: number, most: number): st
 export class Runs {
   readonly #storage: OwnerStorage;
   readonly #host: RunHost;
+  // A start and its reply live in this instance. A ring between them is already
+  // the run's permission to retry. Commit that fact with its input, before eviction.
+  #ring = Symbol();
+
+  get sandboxRing(): symbol {
+    return this.#ring;
+  }
 
   constructor(storage: OwnerStorage, host: RunHost) {
     this.#storage = storage;
@@ -1852,8 +1859,8 @@ export class Runs {
    * admitted whole and placed again. The app reads it as
    * waiting to start (`code` `sandbox_waiting`). False when it was no longer queued.
    */
-  waitForSandbox(runId: string, prompt: string): boolean {
-    return this.#unplace(runId, prompt, "line", SANDBOX_WAITING);
+  waitForSandbox(runId: string, prompt: string, sent: symbol): boolean {
+    return this.#unplace(runId, prompt, sent === this.#ring ? "line" : null, SANDBOX_WAITING);
   }
 
   /**
@@ -1993,18 +2000,25 @@ export class Runs {
     return offered;
   }
 
-  /** How many runs wait for a sandbox now. A read. */
-  waitingForSandbox(): number {
-    return this.#sql.exec<{ n: number }>(
-      "SELECT COUNT(*) AS n FROM runs WHERE held = 'line'").one().n;
+  /** A start can already be in the line before its wait reply. A run woken
+   * by an earlier ring keeps its position until the lane tries it again. */
+  needsSandboxTurn(): boolean {
+    // A fresh hold still needs its ring. Once woken, a suspended owner retains
+    // its input but cannot use the head of the line.
+    const admitted = this.#host.unadmitted() === null && this.#host.tiers() !== null;
+    return this.#sql.exec(
+      "SELECT 1 FROM runs WHERE held = 'line' OR (state = 'queued' AND place = 'sandbox') OR " +
+        "(? AND state = 'waiting' AND code = ? AND held IS NULL) LIMIT 1",
+      Number(admitted), SANDBOX_WAITING).toArray().length > 0;
   }
 
   /**
    * In a unit: the platform's line rang the owner (a sandbox freed): every run waiting for
    * a sandbox may start again, oldest first, through its whole admission. How many there
-   * were: none, and the owner leaves the line.
+   * were. With none, recheck before leaving the line.
    */
   sandboxRung(): number {
+    this.#ring = Symbol();
     return this.#sql.exec("UPDATE runs SET held = NULL WHERE held = 'line' RETURNING id")
       .toArray().length;
   }
@@ -4208,8 +4222,8 @@ export const runsDoors = Object.freeze({
    * through its whole admission, oldest first (`held = 'line'` cleared). It takes no binding
    * and grants nothing, and answers how many were held: the doors reach it only through the
    * binder's `sandboxRungBy`, from a message of the ring queue's batch, which only the sandbox
-   * Worker puts, and drop that answer. With no run waiting the owner leaves the line, so the
-   * next owner is rung.
+   * Worker puts, and drop that answer. If no work still needs this turn, release
+   * the observed registration so the next owner is rung.
    * An erased or erasing owner does nothing (its erasure takes it out of the line).
    */
   async sandboxRung(o: RunsDoorNeeds, door: Door<undefined, "none">):
@@ -4218,10 +4232,15 @@ export const runsDoors = Object.freeze({
       return { waiting: 0 };
     }
     const waiting = await o.door(() => o.runs.sandboxRung());
-    if (waiting === 0) {
-      await o.sandbox.unwait();
-    }
     await o.sync();
+    if (waiting === 0) {
+      // Observe before checking for new work. Registration after the check
+      // invalidates the ticket even when the owner's FIFO position is unchanged.
+      const ticket = await o.sandbox.waitTicket();
+      if (ticket !== null && await o.door(() => !o.gone() && !o.runs.needsSandboxTurn())) {
+        await o.sandbox.unwait(ticket);
+      }
+    }
     return { waiting };
   },
 });
