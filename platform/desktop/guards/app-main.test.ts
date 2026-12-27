@@ -7,13 +7,14 @@
  * hosted Macs run the real one against Electron's framework (`test/packaged.mjs` `launch`).
  * And it is held to Electron's own `main` at the pinned version, which the decision log quotes
  * whole (`device-install-macos-signed.md` research §5): each call the quote makes in the app's
- * binary (its helper apps' blocks compiled out) is made by `app-main.c` in the same order or
- * named there as not made. A helper block that might hold a step of the app's binary (another
- * branch, a nested conditional, any other condition) fails, for a person to read. The quote's
- * label and its source URL must both name the Electron `package.json` pins, so bumping
- * Electron fails until the quote names the new version. The guard reads only the repository:
- * it cannot fetch the file, so the SHA-256 the log records beside the URL is for a person to
- * check against it.
+ * binary (its helper apps' blocks compiled out), a name before `(` with any template arguments
+ * between, is made by `app-main.c` in the same order or named there as not made. A `>(` not
+ * read so (nested template arguments), and a helper block that might hold a step of the app's
+ * binary (another branch, a nested conditional, any other condition), fail, for a person to
+ * read. The quote's label and its source URL must both name the Electron `package.json` pins,
+ * so bumping Electron fails until the quote names the new version. The guard reads only the
+ * repository: it cannot fetch the file, so the SHA-256 the log records beside the URL is for a
+ * person to check against it.
  */
 import { spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -33,9 +34,15 @@ const { ARGUMENTS_REFUSED } = await import(join(BUILD, "mac.mjs")) as {
 const LOG = join(import.meta.dirname, "..", "..", "..", "docs", "decisions", "untangle-2026-11",
                  "device-install-macos-signed.md");
 
-/** The calls `code` makes, each named once, in the order first made; `main` and keywords not. */
+/**
+ * The calls `code` makes, each named once, in the order first made; `main` and keywords not.
+ * A call is a name before `(`, template arguments (`<…>`) allowed between them. Any other `>(`
+ * may be a call not read (nested template arguments), so it fails, for a person to read.
+ */
 function calls(code: string): string[] {
-  return [...new Set([...code.matchAll(/([A-Za-z_]\w*)\s*\(/g)].map((at) => at[1]!)
+  const call = /([A-Za-z_]\w*)\s*(?:<[^<>()]*>\s*)?\(/g;
+  expect(code.replace(call, "").match(/>\s*\(.*/g), "a `>(` not read as a call").toBeNull();
+  return [...new Set([...code.matchAll(call)].map((at) => at[1]!)
     .filter((name) => !["main", "if", "for", "while", "return", "sizeof"].includes(name)))];
 }
 

@@ -67,15 +67,15 @@ name: Platform desktop release (manual, founder-approved)
 #                 writes SHA256SUMS, and attests every file (`actions/attest`,
 #                 SHA-pinned, GitHub's own), the attestation saved beside them as
 #                 `release.json.sigstore.json`.
-#   verify      - `needs: attest`, no token beyond reading: the pinned tools installed with no
-#                 scripts, then `verify-release.mjs` verifies the attestation against the
-#                 committed Sigstore trusted root by the policy a device verifies by. One a
-#                 device would refuse fails here, and nothing is published.
-#   publish     - `needs: verify`, the only job that may write a release: it installs and builds
-#                 nothing, checks the version is still one above the last `desktop-v` release,
-#                 and publishes the files as `desktop-v<version>`, the notes giving the app's
-#                 install line, the protected install's (the package on a Mac) and every file's
-#                 SHA-256, the fresh-download installer's first.
+#   verify      - `needs: [version, attest]`, no token beyond reading: the pinned tools
+#                 installed with no scripts, then `verify-release.mjs` verifies the attestation
+#                 against the committed Sigstore trusted root by the policy a device verifies
+#                 by. One a device would refuse fails here, and nothing is published.
+#   publish     - `needs: [version, verify]`, the only job that may write a release: it
+#                 installs and builds nothing, checks the version is still one above the last
+#                 `desktop-v` release, and publishes the files as `desktop-v<version>`, the
+#                 notes giving the app's install line, the protected install's (the package on
+#                 a Mac) and every file's SHA-256, the fresh-download installer's first.
 #
 # The root trials run the same builder, checker and verifier on every pull request, attested by
 # a stand-in Sigstore, and upload nothing (platform/desktop/test/root-trials.ts); the package

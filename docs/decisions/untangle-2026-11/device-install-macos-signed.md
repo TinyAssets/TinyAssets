@@ -483,6 +483,8 @@ against `system.test.ts`; M is `sign-app.mjs` or `sign-install.mjs` against
 | F15 the quote's URL left at v45.3.1, its label at the pinned v45.3.2 | the same |
 | F16 an `#else` holding a call in a quoted helper block | `app-main.test.ts`'s two tests that read the quote, "is compared with …" and "makes each call …" |
 | F17 a quoted helper block's condition `defined(HELPER_EXECUTABLE) \|\| IS_MAS_BUILD()` | the same two |
+| F18 the quote gaining `auto x = std::make_unique<Foo>(argc);` outside any helper block | `app-main.test.ts` "makes each call of Electron's `main` in its order, or names it not made" (`make_unique` neither made nor named; it passed before the reader took template arguments) |
+| F19 the same with `std::make_unique<std::vector<int>>(argc)`, nested template arguments | `app-main.test.ts`'s two tests that read the quote, failing "a `>(` not read as a call" |
 
 ## Owed
 
