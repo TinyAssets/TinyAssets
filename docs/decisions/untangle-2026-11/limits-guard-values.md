@@ -476,9 +476,16 @@ solver replaced what they mutated.
   function of that type and a real call `cut(3)`, `t.cut(v.length)` still resolves to `cut`,
   so 500 is missed, though `cut` is never reached with `v.length`; a fix made only for bound
   lists does not close this line. The fix needs the net to tell which values reach a call
-  typed as the function. It can wait: no Worker or runner source calls `.bind(`, and review
-  6203a found in it no field typed as a function, so no cap is missed on the tree, and it
-  gates no commitments row (review 6203).
+  typed as the function. It can wait: no Worker or runner source calls `.bind(`, and none
+  types a field, parameter or variable as a named function (`typeof f`, as `Tools.cut: typeof
+  cut`), so no cap is missed on the tree, and it gates no commitments row (review 6203).
+  Searched (review 6204): `grep -E '(:|<|\||&|,)\s*typeof\s+<name>'` over `.ts` in the `src`
+  of `contract`, `owner`, `doors`, `gateway`, `sources`, `files`, `postmaster`, `codemode` and
+  `starter`, `sandbox/src` and `sandbox/runner`, test files and `test/` and `guards/` left
+  out. Each direct hit names a constant or `door.ts`' `unique symbol` (`minted`); the rest are a
+  generic's arguments (`ReturnType<typeof f>`, `Parameters<typeof f>` and the like), which
+  type no call as the function. A field with a plain function type (`files.ts`' `agentsAt`)
+  resolves to a signature with no body, so it misses nothing here (review 6204).
 
 Nothing else of this branch. `untangle/limits-guard-step` is #6169's line
 (`limits-literals-sandbox.md`), done here: #6169 merged first (6b3d70798), so this branch,

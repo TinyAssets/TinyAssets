@@ -231,7 +231,7 @@ from git:
 | `spelledTables` not throwing | fails: "expected [Function] to throw" |
 | `agent_cards.request` at a byte a character | fails: the doc's worst case (4,614,494,807) |
 | `limits-audit.md` at ffa3c38e5's worst case | fails: "is the worst case limits-audit.md states" |
-| `outside_agents.source_ref` the figure 64 | survives, and stays unheld: `CLIENT_REF_CHARS` (#6171) is spelled in no migration, so `unmoved` never doubles it, and the figure moves no cost, the row taking a whole page at worst fill either way. What held the reconciliation loudly was `SOURCE_REF_CHARS`' read, `inline("ledger", /printable\(ref, ([0-9]+), "source_ref"\)/)`, which threw once `ledger.ts` spelled the bound by name (Review, 5). Superseded by Main merged, 3: both terms read `4 * F.CLIENT_REF_CHARS`, and nothing reads `ledger.ts`' 512 |
+| `outside_agents.source_ref` the figure 64 | survives, and stays unheld: `CLIENT_REF_CHARS` (#6171) is spelled in no migration, so `unmoved` never doubles it, and the figure moves no cost, the row taking a whole page at worst fill either way. What held the reconciliation loudly was `SOURCE_REF_CHARS`' read, `inline("ledger", /printable\(ref, ([0-9]+), "source_ref"\)/)`, which would have thrown once `ledger.ts` spelled the bound by name (Review, 5). Superseded by Main merged, 3: both terms read `4 * F.CLIENT_REF_CHARS`, and nothing reads `ledger.ts`' 512 |
 | `outside_agents.disabled_reason` not named | fails: `outside_agents: disabled_reason is not named` |
 
 ## Checked and left
@@ -369,14 +369,15 @@ Mutations of its guard change, each alone on 929b4c755, restored from git:
 `AGENT_NAME_CHARS` read with `inline` moves no figure (80 either way), so it has no mutation of
 its own: "counts the bounds the sources hold" holds the read at 80.
 
-Not done: 46 uncharged terms of tables no frozen bound is spelled in (`rooms`,
-`ledger_wakes`, `archive_segments` and the rest) still spell their rows as
-sums. `unnamed` holds any term that
-names its columns, so naming them is the guard's reach widening, not a new check: owed below.
+Not done: 46 uncharged terms name no columns and still spell their rows as sums. 44 of them
+cover a table no frozen bound is spelled in (`rooms`, `ledger_wakes`, `archive_segments` and
+the rest); two cover none (`tables: []`): `archive_segments_small`, an index's entry, and
+`owner_backups_kept`, more rows of `owner_backups`. `unnamed` holds any term that names its
+columns, so naming them is the guard's reach widening, not a new check: owed below.
 
 ## Main merged (main 5d1f48fac, 2026-12-27)
 
-Merged after #6163, #6169, #6171, #6162 and #6167 landed; #6166 is not in yet.
+Merged after #6163, #6169, #6171, #6162 and #6167 landed; #6166 was not in at that merge.
 
 1. **`outbox.request`** (#6162, migration 60, `POST_REQUEST_BYTES`, a frozen bound): main
    counted it inside the row's sum, from the frozen bound (`ROW + 32 + 4 * PRINCIPAL_CHARS +
