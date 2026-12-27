@@ -7,11 +7,14 @@
 import { expect, onTestFinished } from "vitest";
 
 import { sqlIn } from "../../ci/workerd";
+import { sha256Hex } from "../../contract/src/digest";
 import { BODY_BYTES_MAX } from "../../contract/src/limits";
+import { utf8Text } from "../../contract/src/text";
 import { LEDGER_LIMITS, type Ledger } from "../src/ledger";
 import type { Origin } from "../../contract/src/binding";
 import { RESULT_CHARS } from "../../contract/src/encoded";
 import { MoveTable, parseTrailer, recordRows } from "../src/segments";
+import { exportFrom, replay } from "./generation-support";
 import { ballast, type MUSE, type Rig, rig } from "./ledger-support";
 import { drainDue } from "./support";
 
@@ -103,58 +106,55 @@ export async function overlaps(r: Rig): Promise<unknown[]> {
 }
 
 /**
- * The owner's export, paged to its end, and its archived records read by v3's rule: each
- * `archive_segments` row's chunks from the export, each record's rows with its raw body
- * decoded back into its column. Its lines, and the archived records' rows by table.
+ * Read v3 at the export's end, even when the owner has since replaced a segment. Replay
+ * the base and log before choosing segments, chunk order and rooms awaiting erasure.
  */
-export async function exportArchived(r: Rig): Promise<{
-    lines: Record<string, unknown>[];
-    archived: Record<string, Record<string, unknown>>[] }> {
-  const lines: Record<string, unknown>[] = [];
-  let exportId: string | undefined;
-  for (let next: string | null = null, waits = 0; ;) {
-    const page = await r.stub.ownerExport(r.session(null), next === null ? { cursor: null }
-      : { cursor: next, export_id: exportId! });
-    exportId = page.export_id;
-    if (page.pending) {
-      if (++waits > 400) {
-        throw new Error("the export's generation did not go on");
-      }
-      await drainDue(r.stub);
-      next = page.next;
-      continue;
-    }
-    lines.push(...page.lines.map((line: string) => JSON.parse(line)));
-    if (page.next === null) {
-      break;
-    }
-    next = page.next;
-  }
-  const chunkNames = new Set(lines.filter((line) => line["t"] === "chunk")
+export async function exportArchived(r: Rig) {
+  const { lines, exportId } = await exportFrom({
+    name: r.owner, stub: r.stub, session: () => r.session(null),
+    bind: (origin = null, extra) => r.bind(origin, extra),
+  }, null);
+  expect(lines.at(-1)?.t).toBe("end");
+  const atE = replay(lines);
+  const rows = (table: string) => Object.values(atE[table]!)
+    .map((row) => JSON.parse(row) as Record<string, unknown>);
+  const purged = new Set(rows("archive_purges").map((row) => row["room_id"]));
+  const links = Map.groupBy(rows("file_content_chunks"), (row) => row["content_id"]);
+  // The base names chunks directly. A chunk added during capture is named in the log.
+  const chunkNames = new Set(lines.filter((line) => line.t === "chunk")
     .map((line) => line["sha256"]));
+  for (const line of lines) {
+    if (line.t === "row" && line["table"] === "file_chunks" && "seq" in line) {
+      chunkNames.add((line["row"] as Record<string, unknown>)["sha256"]);
+    }
+  }
   const archived: Record<string, Record<string, unknown>>[] = [];
-  for (const fence of lines.filter((line) => line["t"] === "row"
-                                   && line["table"] === "archive_segments")) {
-    const row = fence["row"] as Record<string, unknown>;
-    const shas = (await sqlIn(r.stub, "SELECT sha256 FROM file_content_chunks WHERE " +
-                                      "content_id = ? ORDER BY idx", row["content_id"] as string))
+  for (const row of rows("archive_segments")) {
+    const shas = links.get(row["content_id"])!
+      .sort((a, b) => (a["idx"] as number) - (b["idx"] as number))
       .map((chunk) => chunk["sha256"] as string);
     const parts: Uint8Array[] = [];
     for (const sha of shas) {
       expect(chunkNames.has(sha)).toBe(true);
       const { chunks } = await r.stub.exportChunks(r.session(null), {
-        export_id: exportId!, sha256s: [sha] });
-      parts.push(Uint8Array.from(Buffer.from(chunks[0]!.data, "base64")));
+        export_id: exportId, sha256s: [sha] });
+      expect(chunks.map((chunk) => chunk.sha256)).toEqual([sha]);
+      const part = Buffer.from(chunks[0]!.data, "base64");
+      expect(sha256Hex(part)).toBe(sha);
+      parts.push(part);
     }
     const whole = Buffer.concat(parts);
     const at = row["trailer_offset"] as number;
-    const trailer = parseTrailer(new TextDecoder().decode(whole.subarray(
-      at, at + (row["trailer_bytes"] as number))));
+    const trailer = parseTrailer(utf8Text(whole.subarray(
+      at, at + (row["trailer_bytes"] as number)), "keep"));
     for (const [, offset, length] of trailer.keys) {
-      archived.push(Object.fromEntries(recordRows(whole.subarray(offset, offset + length))));
+      const record = Object.fromEntries(recordRows(whole.subarray(offset, offset + length)));
+      if (!purged.has(record["ledger_messages"]!["room_id"])) {
+        archived.push(record);
+      }
     }
   }
-  return { lines, archived };
+  return { lines, atE, rows, archived };
 }
 
 /**

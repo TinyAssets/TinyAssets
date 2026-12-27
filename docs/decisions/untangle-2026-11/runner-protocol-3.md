@@ -6,7 +6,7 @@ deploy, as `r5-hooks-speaks.md` (#5706) was protocol 2's.
 
 ## What the rule and its guard require
 
-- **The rule** (`sandbox/runner/protocol.ts`'s header): a protocol change ships in two deploys.
+- **The rule** (`sandbox/runner/state-format.ts`'s header): a protocol change ships in two deploys.
   The first Worker speaks both protocols while its runner speaks the old one. The second runner
   speaks the new one.
 - **The guard** (`sandbox/runner/state-format.test.ts`) holds that every record is frozen by its
@@ -34,7 +34,7 @@ deploy, as `r5-hooks-speaks.md` (#5706) was protocol 2's.
    - the sign-in document loses `region`.
    One record carries both, because a record is frozen once recorded.
 2. **The Worker speaks 1, 2 and 3; its runner still speaks 2** (`SPEAKS`, `PROTOCOL`).
-3. **The Worker writes what each protocol it speaks reads** (`protocol.ts`'s header):
+3. **The Worker writes what each protocol it speaks reads** (`state-format.ts`'s header):
    - the start document carries `mcp_servers: {}`. No admission keeps a server until D4, and a
      protocol 2 runner does not read the field;
    - the sign-in document keeps `region: null` for protocols 1 and 2. A protocol 3 runner does

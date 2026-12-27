@@ -46,7 +46,7 @@ import {
   EGRESS_PATH_MAX, ENGINE_SIGNINS, ERROR_BYTES, IMAGE_MAX, INBOUND_ROUTE_MAX, INBOUND_SECRET_MAX,
   INPUT_BYTES, KEY_NAME_MAX, LOG_BYTES, LOG_ROW_BYTES, MANIFEST_PARTS, MAX_LIST, MAX_PATH_BYTES,
   MESSAGE_ID_CHARS, MODEL_RECORD_MAX, MODELS_JSON_MAX, NATIVE_ID_CHARS, NOTICE_DETAIL,
-  PART_ENTRY, PLACE_BYTES, PLACE_CHARS, PRINCIPAL_CHARS,
+  PART_ENTRY, PLACE_BYTES, PLACE_CHARS, POST_REQUEST_BYTES, PRINCIPAL_CHARS,
   QUEUE_BYTES, QUEUE_ROWS, RESULT_BYTES, RUN_CONNECTORS_CHARS, RUN_ID_CHARS, SCHEDULE_ID_CHARS,
   SCHEDULES_KEPT,
   SCOPES_JSON_MAX, SEGMENT_ENTRY, SIGNIN_CODE_MAX,
@@ -575,9 +575,10 @@ export function termsFor(bounds: Bounds = {}): Readonly<Record<string, Term>> {
     model_spend: { rows: SPEND_KEPT, bytes: ROW, by: "SPEND_KEPT day and month counters" },
     // The messages in flight to other owners: `Outbox.post` posts none past MAX_LIST, and
     // each lives only while its act waits on its answer.
-    outbox: { rows: MAX_LIST, bytes: ROW + 32 + 4 * PRINCIPAL_CHARS + 4 * 64 + 8,
-              by: "MAX_LIST in flight, each its id, recipient and door at the schema's widest, " +
-                  "and its mark",
+    outbox: { rows: MAX_LIST, bytes: ROW + 32 + 4 * PRINCIPAL_CHARS + 4 * 64 + 8
+                + POST_REQUEST_BYTES,
+              by: "MAX_LIST in flight, each its id, recipient, door and request at the " +
+                  "schema's widest, and its mark",
               indexes: { sqlite_autoindex_outbox_1: key(32) } },
     // The sandbox's egress: its lease is `file_space`'s one row; each request a row.
     egress_reservations: { rows: E.receiptsKept + E.refusalsKept + E.open,

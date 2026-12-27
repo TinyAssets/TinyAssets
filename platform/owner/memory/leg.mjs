@@ -58,6 +58,7 @@ import { RUNNER } from "../../ci/classes.ts";
 import { installed } from "../../ci/deps.ts";
 import { keyring } from "../../ci/fixtures.ts";
 import { freePorts, legFolder, ownWorkerd, WORKERD } from "../../ci/own-workerd.mjs";
+import { exitDrained } from "../../sandbox/runner/core/exit.ts";
 import { CPU_LIMIT_MS } from "../guards/cpu.ts";
 
 installed();
@@ -515,5 +516,5 @@ try {
 }
 if (problems.length > 0) {
   console.error(problems.join("\n"));
-  process.exit(1);
+  exitDrained(1);
 }

@@ -52,7 +52,8 @@ export const KEYRING_HOME = "gateway/src/keyring.ts";
  *   identifier, a string such as `globalThis["process"]`, or the `node:process` module), so
  *   the env handed to a call is the only way to the keyring;
  * - no source names `OWNER` or `getByName`: the gateway is handed the owner and never looks
- *   one up, and its config binds no namespace to look one up in.
+ *   one up, and its config binds no namespace to look one up in; nor does the closure hold
+ *   the owner object's contract, which a stub of it is typed by (`unreached`).
  */
 export const IMPORTS: ImportRules = Object.freeze({
   worker: "gateway",
@@ -62,5 +63,11 @@ export const IMPORTS: ImportRules = Object.freeze({
       says: "names GATEWAY_KEYRING outside keyring.ts" },
     { pattern: /^(?:process|node:process)$/, says: "names process, whose env the gateway never reads" },
     { pattern: /\bOWNER\b|getByName/, says: "names %s" },
+  ]),
+  unreached: Object.freeze([
+    { path: "contract/src/owner-doors.ts",
+      reason: "the owner object's doors, which a stub of it is typed by: it calls none" },
+    { path: "contract/src/owner.ts",
+      reason: "the owner object's door types, which build on the gateway's own (`Metering`)" },
   ]),
 });

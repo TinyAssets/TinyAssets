@@ -34,7 +34,7 @@ import {
   providerVendor, withOwnerRecords,
 } from "../src/catalog";
 import {
-  PATTERN_MAX, REASON_MAX, sealedSource, sealedValues, sourceRecord, TEXT_MAX,
+  PATTERN_MAX, REASON_MAX, RECORD_BOUNDS, sealedSource, sealedValues, sourceRecord, TEXT_MAX,
 } from "../src/check";
 import { LOCKS as LOCK_JSON } from "../src/locks";
 import { lockDigest, scriptProblems } from "../src/lock";
@@ -46,6 +46,7 @@ import { supportedApis } from "../../contract/src/api-rules";
 import { DECLARED_PROVIDER, source } from "../../contract/src/egress-scope";
 import { Refusal } from "../../contract/src/refusal";
 import { answerAfter, MATCH_TEXT_MAX, NO_ANSWER, readEvent } from "../../contract/src/run-events";
+import { NAME_UNITS } from "../../contract/src/model-record";
 import { CREDENTIAL_NAME, forbids } from "../../contract/src/text";
 import { RECORDS_DIR, recordFiles } from "../write-records";
 
@@ -182,6 +183,40 @@ describe("the source records", () => {
     expect(() => sourceRecord(login(PATTERN_MAX))).not.toThrow();
     expect(refused(login(PATTERN_MAX + 1)))
       .toContain(`url_pattern is a regular expression of 1 to ${PATTERN_MAX} units`);
+  });
+
+  it("hold a session folder's marker folders to a home path's width, as every path under " +
+     "{home} is", () => {
+    // `{home}/`, then segments of 99 characters and a slash, to `width` in all.
+    const deep = (width: number) => {
+      let path = "{home}/";
+      while (width - path.length > 100) {
+        path += `${"a".repeat(99)}/`;
+      }
+      return `${path}${"b".repeat(width - path.length - 1)}/`;
+    };
+    const folder = (dir: string) => cli((s) => {
+      at(s, "session_folder.markers")["dirs"] = [dir]; }, geminiRecord);
+    expect(deep(RECORD_BOUNDS.homePath)).toHaveLength(RECORD_BOUNDS.homePath);
+    expect(() => sourceRecord(folder(deep(RECORD_BOUNDS.homePath)))).not.toThrow();
+    expect(refused(folder(deep(RECORD_BOUNDS.homePath + 1))))
+      .toContain("cli.session_folder.markers.dirs' each <id>/<file>");
+  });
+
+  it("take a login's model as wide as a model's id, and each credential once", () => {
+    const model = (width: number) => cli((s) => {
+      at(s, "login.model")["id"] = "m".repeat(width); });
+    expect(() => sourceRecord(model(NAME_UNITS))).not.toThrow();
+    expect(refused(model(NAME_UNITS + 1))).toContain("cli.login.model.id is invalid");
+    expect(refused(cli((s) => { s["credential"] = ["vendor_login", "api_key", "api_key"]; })))
+      .toContain("cli.credential lists vendor_login and api_key, at least one, each once");
+  });
+
+  it("refuse a flag more riding each folder's grant by the grant's shape, a flag then the " +
+     "folder", () => {
+    expect(refused(cli((s) => {
+      at(s, "folders")["argv_each"] = ["--add-dir", "{folder}", "--yolo"]; })))
+      .toContain("cli.folders.argv_each is a flag then {folder}");
   });
 
   it("mark models not interactive only as a gateway source's list of model patterns", () => {
@@ -879,6 +914,9 @@ describe("the engine records", () => {
       expect(signinShape(codex, "sandbox", page(port), null)).toBe("url");
     }
     expect(signinShape(codex, "device", page(1456), null)).toBe("url");
+    // A free value of any width the URL's own bound holds (`SIGNIN_URL_MAX`): a signed state.
+    const signed = page(1455).replace("s".repeat(43), "s".repeat(600));
+    expect(signinShape(codex, "device", signed, null)).toBeNull();
     expect(signinShape(codex, "device", `${page(1455)}&allowed_workspace_id=w`, null))
       .toBe("url");
     // The sandbox's device-code page is no page a device's login shows.
@@ -1089,6 +1127,56 @@ describe("the engine records", () => {
       expect(readEvent(events, event).finished, JSON.stringify(event)).toBe(false);
     }
     expect(Object.keys(FINISHED).sort()).toEqual(engines.map((record) => record.id).sort());
+  });
+
+  // Each as its pinned CLI prints it (`untangle-2026-11/claude-quiet-stop.md`, read
+  // 2026-12-20): its word that it sends its model a request, and what it prints between.
+  const REQUEST: Record<string, { request: unknown[]; not: unknown[] }> = {
+    "claude-code": {
+      // Its main thread's request; a subagent's prompt and its tool's result, the input of the
+      // subagent's next request (its requests print no status).
+      request: [{ type: "system", subtype: "status", status: "requesting" },
+                { type: "user", parent_tool_use_id: "toolu_1",
+                  message: { content: [{ type: "text", text: "run it" }] } },
+                { type: "user", parent_tool_use_id: "toolu_1",
+                  message: { content: [{ type: "tool_result", tool_use_id: "toolu_2" }] } }],
+      not: [{ type: "system", subtype: "status", status: null, permissionMode: "auto" },
+            { type: "stream_event", parent_tool_use_id: null, event: { type: "message_stop" } },
+            { type: "system", subtype: "task_started", tool_use_id: "toolu_1" },
+            { type: "tool_progress", tool_use_id: "bash-progress-0" },
+            { type: "result", subtype: "success", is_error: false, result: "done" }],
+    },
+    codex: {
+      request: [{ type: "turn.started" }],
+      not: [{ type: "item.started", item: { type: "command_execution", command: "ls" } },
+            { type: "turn.completed", usage: { input_tokens: 3 } }],
+    },
+    gemini: {
+      request: [{ type: "message", role: "user", content: "do it" },
+                { type: "tool_result", tool_id: "t1", status: "success" }],
+      not: [{ type: "message", role: "assistant", content: "all", delta: true },
+            { type: "tool_use", tool_name: "ls", tool_id: "t1" },
+            { type: "result", status: "success", stats: { total_tokens: 3 } }],
+    },
+    pi: {
+      request: [{ type: "turn_start" }, { type: "compaction_start", reason: "threshold" }],
+      not: [{ type: "tool_execution_start", toolName: "bash" },
+            { type: "tool_execution_update", toolName: "bash" }, { type: "turn_end" },
+            { type: "message_end", message: { role: "assistant", stopReason: "toolUse",
+                                              content: [] } }],
+    },
+  };
+
+  it.each(Object.keys(REQUEST))("read as %s's request only its own word that it sends one",
+                                (id) => {
+    const events = engines.find((record) => record.id === id)!.cli!.engine.events;
+    for (const event of REQUEST[id]!.request) {
+      expect(readEvent(events, event).request, JSON.stringify(event)).toBe(true);
+    }
+    for (const event of REQUEST[id]!.not) {
+      expect(readEvent(events, event).request, JSON.stringify(event)).toBe(false);
+    }
+    expect(Object.keys(REQUEST).sort()).toEqual(engines.map((record) => record.id).sort());
   });
 
   it("read pi's own retries, and only those, as withdrawing the error it reported", () => {
@@ -1308,6 +1396,8 @@ describe("an engine record that does not fit", () => {
     ["no final text", cli((s) => { at(s, "engine.events")["final_text"] = []; })],
     ["no word that an answer finished", cli((s) => {
       at(s, "engine.events")["finished"] = []; })],
+    ["no word that a request is sent", cli((s) => {
+      at(s, "engine.events")["request"] = []; })],
     ["an event matcher with no match", cli((s) => {
       at(s, "engine.events")["usage"] = [{ match: {}, path: "usage" }]; })],
     ["an event match on a value that is not a scalar or null", cli((s) => {

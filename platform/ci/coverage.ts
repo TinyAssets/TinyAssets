@@ -22,6 +22,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
+import { exitDrained } from "../sandbox/runner/core/exit.ts";
 import { REPO } from "./paths.ts";
 import { type Place, platformGuards } from "./timeouts.ts";
 import { type Data, workflow } from "./workflows.ts";
@@ -191,15 +192,16 @@ if (import.meta.main) {
   const [dir] = process.argv.slice(2);
   if (dir === undefined) {
     console.error("usage: node ci/coverage.ts <the run's reports, a folder an artifact>");
-    process.exit(2);
+    exitDrained(2);
+  } else {
+    const { reports, found } = readReports(dir, workflow("tests.yml").jobs);
+    const tracked = trackedTests();
+    found.push(...ranProblems(reports, tracked, runsIn));
+    for (const problem of found) {
+      console.error(`::error::${problem}`);
+    }
+    console.log(`${reports.length} reports, ${tracked.length} test files: ` +
+                `${found.length === 0 ? "every test ran" : `${found.length} problems`}`);
+    exitDrained(found.length === 0 ? 0 : 1);
   }
-  const { reports, found } = readReports(dir, workflow("tests.yml").jobs);
-  const tracked = trackedTests();
-  found.push(...ranProblems(reports, tracked, runsIn));
-  for (const problem of found) {
-    console.error(`::error::${problem}`);
-  }
-  console.log(`${reports.length} reports, ${tracked.length} test files: ` +
-              `${found.length === 0 ? "every test ran" : `${found.length} problems`}`);
-  process.exit(found.length === 0 ? 0 : 1);
 }

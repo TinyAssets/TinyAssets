@@ -15,17 +15,16 @@ import { READ_TRIES } from "../src/bodies";
 import { RESULT_CHARS } from "../../contract/src/encoded";
 import { BODY_BYTES_MAX, PLACE_BYTES } from "../../contract/src/limits";
 import { refusalOf } from "../../contract/src/refusal";
-import type { Ledger } from "../src/ledger";
+import { Ledger } from "../src/ledger";
 import type { OwnerDO } from "../src/owner-do";
-import { makeChunk, parseTrailer, planSegment, recordRows } from "../src/segments";
+import { makeChunk, planSegment } from "../src/segments";
 import { exported } from "../src/export";
 import { orderedId } from "../src/ordered";
-import type { ChunkStore } from "../../contract/src/files";
 import {
   batchOf, chained, EVE, exportArchived, hotSources, noRead, sealed, seeded, sentAndAcked,
   seqOf, settle, unballast,
 } from "./archive-support";
-import { digest, generate, replay } from "./generation-support";
+import { digest, generate } from "./generation-support";
 import { MUSE, rig, dm } from "./ledger-support";
 import { drainDue, failure, gateFor, spaceOf, storesOn } from "./support";
 
@@ -336,17 +335,18 @@ describe("the export, version 3", () => {
     await unballast(r);
     const fences = await sqlIn(r.stub, "SELECT * FROM archive_segments ORDER BY segment");
     expect(fences.length).toBeGreaterThan(0);
-    // The export's pages: the fence rows among its tables, the segment's chunks named.
-    const { lines, archived } = await exportArchived(r);
+    // Only the first of these unread messages belongs to the exported generation.
+    const unread = await r.post(null, dm(muse), { cmid: "before", body: "before" });
+    const { lines, rows: captured, archived } = await exportArchived(r);
+    await r.post(null, dm(muse), { cmid: "after", body: "after" });
     expect(lines[0]).toMatchObject({ t: "header", version: 3 });
     expect(lines.filter((line) => line["t"] === "row" && line["table"] === "archive_segments")
       .length).toBe(fences.length);
     // Each archived message is the owner's mail whole: its row, its body inline, its acked
     // recipient; with the hot ones, every message sent, once.
-    const hot = (await sqlIn(r.stub, "SELECT message_id FROM ledger_messages"))
-      .map((row) => row["message_id"]);
+    const hot = captured("ledger_messages").map((row) => row["message_id"]);
     expect([...hot, ...archived.map((rows) => rows["ledger_messages"]!["message_id"])].sort())
-      .toEqual([...ids, seal].sort());
+      .toEqual([...ids, seal, unread.message_id].sort());
     const bodies = new Map([...ids.map((id, n) => [id, `m ${n}`] as const),
                             [seal, "seal 0".padEnd(BODY_BYTES_MAX, "x")] as const]);
     for (const rows of archived) {
@@ -364,6 +364,8 @@ describe("an export across a move", () => {
     const r = await rig();
     onTestFinished(() => r.letGo());
     const muse = await r.register(MUSE);
+    const eve = await r.register(EVE, "Eve");
+    await sentAndAcked(r, EVE, dm(eve), 1, "removed");
     // Acked mail of bodies as large as the object keeps inline, past a seal's worth.
     const body = (i: number) => `body ${i} `.padEnd(2_000, "x");
     const ids = await r.inLedger((ledger: Ledger) => {
@@ -403,50 +405,36 @@ describe("an export across a move", () => {
           first_key: plan.first, last_key: plan.last, first_at: 1, last_at: 1,
           records: plan.records.count, bytes: plan.size,
           trailer_offset: plan.trailer_offset, trailer_bytes: plan.trailer_bytes,
-          rooms: "0".repeat(128) } }], 1)));
+          rooms: Ledger.rooms([dm(eve), dm(muse)]) } }], 1)));
+      // The segment holds both rooms, but Eve's deletion is in the log before E.
+      expect(await gate.write(() => ledger.remove(eve))).toMatchObject({ messages: 0 });
     } });
     expect(moved).toBe(true);
-    const lines = generated.lines as unknown as Record<string, unknown>[];
-    expect(lines.filter((line) => line["t"] === "gone" && line["table"] === "ledger_messages")
-      .length).toBeGreaterThan(0);  // the move ran inside the window
-    // Base and log, last line per key: exactly the owner's rows at E (hot and fences).
-    const atE = replay(generated.lines);
+    // Retire the segment and finish the purge after E. Its chunks still have their garbage
+    // grace, but only the export says which hashes to fetch and which room to omit.
+    const [retired] = await sqlIn(r.stub, "DELETE FROM archive_segments RETURNING content_id");
+    expect(await sqlIn(r.stub, "DELETE FROM archive_purges RETURNING room_id"))
+      .toEqual([{ room_id: dm(eve) }]);
+    expect(await sqlIn(r.stub, "SELECT 1 FROM file_content_chunks WHERE content_id = ?",
+                       retired!["content_id"] as string)).toEqual([]);
+    const { lines, atE, rows, archived } = await exportArchived(r);
+    expect(lines[0]!["gen"]).toBe(generated.gen);
+    expect(lines.some((line) => line.t === "gone" && line["table"] === "ledger_messages"))
+      .toBe(true);  // the move ran inside the window
+    // Compare the replayed export with the owner's rows at E before applying its segments.
     expect(digest(atE)).toBe(generated.atE);
-    // Then each segment standing at E, its rows applied over that, after the log.
+    expect(Object.keys(atE["archive_segments"]!)).toHaveLength(1);
     const tables = exported();
-    const fences = Object.values(atE["archive_segments"]!).map((row) =>
-      JSON.parse(row) as Record<string, unknown>);
-    expect(fences.length).toBe(1);
-    for (const fence of fences) {
-      const shas = (await sqlIn(r.stub, "SELECT sha256 FROM file_content_chunks WHERE " +
-                                        "content_id = ? ORDER BY idx",
-                                fence["content_id"] as string)).map((row) => row["sha256"]);
-      const whole = Buffer.from(await runInDurableObject(r.stub, async (_i: OwnerDO, state) => {
-        const space = state.storage.sql.exec<{ ns: string; data_key: string }>(
-          "SELECT ns, data_key FROM file_space").one();
-        const parts: Buffer[] = [];
-        for (const sha of shas) {  // a get moves at most a chunk's bytes at once
-          const [part] = await (env.FILES as ChunkStore).getChunks(space.ns, space.data_key,
-                                                                   [{ sha256: sha as string }]);
-          parts.push(Buffer.from(part!));
-        }
-        return Buffer.concat(parts).toString("base64");
-      }), "base64");
-      const trailer = parseTrailer(whole.subarray(fence["trailer_offset"] as number,
-        (fence["trailer_offset"] as number) + (fence["trailer_bytes"] as number)).toString());
-      for (const [, offset, length] of trailer.keys) {
-        for (const [table, row] of recordRows(whole.subarray(offset, offset + length))) {
-          atE[table]![JSON.stringify(tables[table]!.key.map((column) => row[column]))] =
-            JSON.stringify(row);
-        }
+    for (const record of archived) {
+      for (const [table, row] of Object.entries(record)) {
+        atE[table]![JSON.stringify(tables[table]!.key.map((column) => row[column]))] =
+          JSON.stringify(row);
       }
     }
     // Every message the owner held at E, once: the moved ones from their segment.
-    const read = Object.values(atE["ledger_messages"]!).map((row) =>
-      (JSON.parse(row) as Record<string, unknown>)["message_id"]);
+    const read = rows("ledger_messages").map((row) => row["message_id"]);
     expect(read.sort()).toEqual([...ids].sort());
-    const bodies = Object.values(atE["message_bodies"]!).map((row) =>
-      (JSON.parse(row) as Record<string, unknown>)["body"]).sort();
+    const bodies = rows("message_bodies").map((row) => row["body"]).sort();
     expect(bodies).toEqual(ids.map((_id, i) => body(i)).sort());
   });
 });

@@ -66,7 +66,7 @@ What a Worker of this tree could still meet that speaks or holds an older protoc
    no longer go on, unchecked, with a runner that could not say its protocol. An adoption's
    own failure still keeps the runner (`sandbox_runner_adopt_failed`), which is then held
    to `SPEAKS`.
-3. **`state` is the one answer that never moves** (`protocol.ts`, `state-format.ts`): the
+3. **`state` is the one answer that never moves** (`state-format.ts`): the
    guard (`state-format.test.ts`) holds that every recorded protocol has the `state` command,
    the same answer, and the same loader path and the exit codes the Worker reads around it.
    That is what lets item 2 read `live` from a runner it does not speak.

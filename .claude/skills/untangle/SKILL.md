@@ -15,40 +15,54 @@ Untangle the code a change touches, or a whole area, and finish the job.
   parameter, test-only hook, optional binding or special case. A stale test,
   guard or rule never blocks a fix: change or delete it in the same PR. It is
   the PR's steward (the steward skill).
-- **Process first.** A fix to how we build (CI, gates, guards, skills, briefs,
-  tooling, review), a cost every PR pays (`scripts/pr_times.py` times them) or
-  rework that repeats goes ahead of product work, whose lanes keep running:
-  the next free slot, its own PR or the process PR at hand, with Fact 17's
-  retro-check now. A reviewer blocks deferring one. Next before the cutover:
-  untangling, security and what code or a stored record builds on. The cutover
-  rule never defers a process fix; any other fix waits past the cutover only
-  when nothing builds on it, it works after the window closes, and its failure
-  is rare, loud and recoverable with what exists: Fact 17's one exception,
-  listed with its branch in `tasks.md`'s "After the cutover".
+- **Admission.** Freeze the cutover backlog at the approved plan. Run
+  `python3 scripts/cutover_backlog.py` on main. Pass `--baseline` the plan
+  saved from the last approved scope to compare. Read linked work, including
+  open decision items and commitments. Follow §10 order and explicit deferrals.
+  Tie each PR to one existing outcome in its body. Add work only for founder
+  direction, a required gate, a shared blocker or a demonstrated material risk
+  to data, access, recovery, migration or uptime. Give the failure and exit
+  test. Track additions separately from completions. Leave unrelated cleanup
+  outside the release. Keep all gates and holds. Check changed evidence on
+  integrated main, then use the authorized stage and canary before release.
 - **The PR body** is the one document. Its **Untangle check** says what was
   found, fixed and left (and why), and that the diff adds none of the four kinds.
-  Decisions go in `docs/decisions/<log>/<pr>.md`, headed
-  `# <PR> as built (<date>)`; a shared log is only corrected. Anything found
-  and left, by builder or reviewer, is fixed in place or owed there: a `- [ ]`
-  line naming its fix (PR, branch or `live:` wait; `review_checks.py --owed`
-  lists them), ticked when done, or as `- [x] ~~<text>~~` and what was done,
-  the rest owed anew. The PR ticks its own `tasks.md` line, adding none
-  but owed lines beside or under it.
+  Record only lasting choices and owed work in `docs/decisions/<log>/<pr>.md`.
+  For each item left use a `- [ ]` naming its fix PR, branch or `live:` wait.
+  Tick it on completion. Update existing task lines when applicable.
   `review_checks.py --untangle-check` allows the body before each push; edit it
   on the open PR, for CI.
 - **Every reviewer**, whatever engine built the PR, follows `REVIEW.md`,
-  which includes this skill: it reviews every head and never fixes.
-- After each batch of merges, a step-5 search across everything merged and
-  open looks for drift between PRs.
+  which includes this skill. Review every head. Attack authorization, secrets,
+  erasure, migrations, restore and delivery controls in depth. Target races
+  and failure paths in queues, backups and billing. Check normal behavior
+  against tests, mechanical changes for equivalence and evidence against
+  deterministic checks. Keep the independent verdict and required CI for all.
+- After merges, check for drift against open work in the affected paths and callers.
 - CI is the one full run; a coordinator's prompt adds or drops no check this
   section names. Push a draft once it compiles, having run once only what the
   diff can break (the done-check: `docs/reference/executable-gates.md`), one
   mutation per declared change. Read only what applies.
-- **Parallel by default:** every PR sharing no file with open work starts now,
-  from `main`, never stacked; one blocked on some files starts now without
-  them, naming its part 2. Each coordinating session owns a lane, never pushes
-  to another's branch, and leaves no branch without a PR: opened, folded
-  in, or owed.
+- **Finish first.** Check active claims and open PR files before starting.
+  Claim a PR on GitHub with role, session, head and time. Reread before acting.
+  Earliest live claim wins. Release on completion or verified handoff.
+  Every coordinator pass automatically reassign stale drafts per
+  `docs/decisions/untangle-2026-11/stale-work.md` on main. A verified
+  transfer changes the branch owner. Only the current owner may push.
+  New work branches from main. Never stack. Target six unfinished PRs,
+  cap at eight across all builders.
+  Limit building to two per subscription, reviews to three total and fixes to two
+  total. At capacity drain existing work, including fixes and shared blockers.
+  Prioritize approved merges, findings, failed checks and oldest ready work.
+- **Overlap.** A shared path alone blocks neither review nor landing.
+  Compare edits, callers, contracts and live claims. Review stable heads
+  in parallel. For conflicting changes, serialize writes and landing in
+  dependency order, then live claim order, then oldest PR. Record the
+  predecessor on the later PR. Only the later PR waits for that dependency.
+  Before ready, recheck head, claims, dependencies, mergeability, CI and
+  independent approval. Stop on unknowns or cycles and escalate to the coordinator.
+  Reconcile on the later branch after its predecessor lands. A changed head
+  needs fresh CI and review. Keep queue integration mandatory.
 - An agent runs git only in worktrees it made; a reviewer reads the PR as git
   objects from its own worktree of `origin/main` and never runs its code (the
   peer-agents skill). On a shared host, heavy runs (`test:root`,
@@ -63,7 +77,7 @@ Untangle the code a change touches, or a whole area, and finish the job.
 
 ## 1. Scope
 
-Comments and Tests are both in scope, every time (step 4).
+Check the change, its callers, comments and tests. Bound the search to this outcome and its dependencies.
 
 ## 2. List every problem
 
@@ -116,7 +130,7 @@ that change together end up together, pieces that don't aren't tied, and
 everything depends on what changes less. Write each fix above the problems it
 solves, as in the example.
 
-## 4. Fix everything on the list
+## 4. Fix the scoped problems
 
 Remove the special cases the redesign makes unnecessary, and keep the ones the
 system still needs. Don't go looking for bugs separately. A structural fix may
@@ -135,41 +149,16 @@ a regression, and only then:
 - Tests tied to internals break when the code changes but behavior doesn't, so they change for the wrong reason. Rewrite them to depend on behavior, which changes less.
 - Tests that can't fail, whatever the code does, check nothing: remove them.
 
-## 5. Check, and repeat until done
+## 5. Check the outcome
 
-Have subagents search for all four kinds. **Do not stop until there is nothing worth fixing left.**
+Have subagents check the four kinds in scope. Stop when the outcome and
+its regression checks hold, the diff adds none of the four, and all in-scope
+findings are resolved or explicitly owed where allowed. Keep behavior apart
+from intended changes, checked by CI's recorders (`ci/record.ts`). Repeat
+only for affected code after a change or new evidence. The required §10
+re-check and all existing obligations still apply.
 
-You're done when:
+## Decision records
 
-- **As few special cases are left in the system as possible.** How many remain is the best measure of how close you are.
-- A typical change lands in one place.
-- Every import is reasonable, and nothing imports anything more volatile than itself.
-- Subagents have no issues left that are worth fixing.
-- Intended behavior is the same as when you started, apart from bugs the refactor fixed. CI's recorders test this (`ci/record.ts`).
-
-**Tips**
-
-- **Start from a skeleton:** script away the function bodies, so the codebase fits in context.
-- **Summarize with subagents:** so you can reason across the whole codebase at once.
-- **Check the dependency graph often:** script it, and rerun it as you go.
-- **Enter where leverage is highest.**
-- **Keep a decision log:** it outlasts compaction.
-- **Use Git as evidence:** for how often pieces change, and what changes together.
-
-## Decision log example
-
-The list of problems, each under the fix that removes it:
-
-```md
-- Make the general `Dialog` give focus back to whatever had it before it opened, so the wait and the flag can both go.
-  - `ui/LogoutDialog.tsx:30` waits 100ms after closing and hopes the message input can take focus by then.
-  - `ui/SettingsDialog.tsx:61` sets a global `skipRefocus` flag to stop the logout dialog it opens from sending focus to the message input.
-- Define a `PaymentProvider` interface that Stripe and PayPal both implement, so checkout and refunds no longer know which one they're using.
-  - `checkout/submit.ts:9` depends directly on `payments/stripe.ts`.
-  - `refunds/refund.ts:22` wraps every Stripe call in `if (order.provider === "paypal")`.
-- Make every user action a command with a name, a handler and an undo, so the toolbar, menu, shortcuts, palette and undo history all run from one list.
-  - `ui/Toolbar.tsx:40` and `ui/Menu.tsx:22` call the same actions, each with its own check for when they're disabled.
-  - `shortcuts/keymap.ts:18` has a switch with one case per action, separate from the menu's list.
-  - `ui/CommandPalette.tsx:55` keeps its own list of actions, and it's missing the newer ones.
-  - `history/undo.ts:30` has a special case for every action that can be undone.
-```
+Keep evidence on the PR. For a lasting decision, group the observed
+problems under the fix that removes them, with paths and reasons.

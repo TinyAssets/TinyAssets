@@ -1,16 +1,16 @@
 /**
  * The runner's on-disk format, its protocol, and their rollback rule (`state-format.ts`,
- * `protocol.ts`): each recorded format and protocol is frozen (its digest pinned here, so a
- * past entry is never edited, only a new one added); what this runner writes is exactly
- * its format's record (the mirror here, the run's and sign-in's `state.json` and the kept
- * snapshot in `runner.test.ts`, written by the real runner), and it reads every format it
- * says it reads, as recorded. The runner one deploy away passed the same reading test
- * against the same frozen record, so it reads what this one writes. The rule itself: a
- * runner reads its format and the ones either side at most, the marker is never lowered,
- * and a rollback across a format change starts. The protocol: the commands the runner
- * takes and the Worker sends, the exit codes, the paths and the answers the Worker reads
- * are the recorded ones (the documents the Worker writes and the answers the real runner
- * gives are held to the same record by the Worker's tests and `runner.test.ts`).
+ * `protocol.ts`): each recorded format and protocol is frozen (its digest pinned here, so a past
+ * entry is never edited, only a new one added); what this runner writes is exactly its format's
+ * record (the mirror here, the run's and sign-in's `state.json` and the kept snapshot in
+ * `runner.test.ts`, written by the real runner), and it reads every format it says it reads, as
+ * recorded. The rule is `state-format.ts`'s (the one copy, with its contract deploy that ships
+ * alone); what this file holds of it: a runner reads at most one format ahead of the one it writes,
+ * format 1 is kept (`READS`), the marker is never lowered, and a rollback across an expand and its
+ * contract starts. The protocol: the commands the runner takes and the Worker sends, the exit
+ * codes, the paths and the answers the Worker reads are the recorded ones (the documents the Worker
+ * writes and the answers the real runner gives are held to the same record by the Worker's tests
+ * and `runner.test.ts`).
  */
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync }
@@ -38,7 +38,8 @@ import { FORMATS, PROTOCOLS, sample, shapeProblems, type Format } from "./test/s
  */
 const FROZEN = Object.freeze({
   formats: { "1": "a19128179e56fbfc00a07a0aec3a84aa274a692db344bf2b042e56cab0f07263",
-             "2": "5f02a16dd4a6685627097767309b32800cfaa89fa94daeec41752c5c14b1fff7" },
+             "2": "5f02a16dd4a6685627097767309b32800cfaa89fa94daeec41752c5c14b1fff7",
+             "3": "3c72c3666c79c4d674b706828e729b634ae5e0c0564769fdf66a8a9a6208279b" },
   protocols: { "1": "aa417ab2b758c766a2278a57f2437bb570fa6ece2cd3ced66b20f684eb42c8b2",
                "2": "c38091d43b77abc01243f22e52285771355d6680a9d0ae3cce9ac438c5440fc0",
                "3": "f46e144d6b9eaa1cd38a394722a8135501755a85a5e79020246a06957a79d5ff",
@@ -83,9 +84,12 @@ describe("the recorded formats and protocols", () => {
       [key, digest(entry)]))).toEqual(FROZEN.protocols);
   });
 
-  it("are read and spoken one deploy either side at most, and each is recorded", () => {
+  it("are read one deploy ahead and spoken one either side at most, each recorded", () => {
+    // Read back past the one before too: format 1, which a sandbox paused since before
+    // format 2 may hold, its runner speaking no protocol the Worker does (`READS`).
     expect(READS).toContain(STATE_FORMAT);
-    expect(READS.every((format) => Math.abs(format - STATE_FORMAT) <= 1)).toBe(true);
+    expect(READS).toContain(1);
+    expect(READS.every((format) => format - STATE_FORMAT <= 1)).toBe(true);
     expect(SPEAKS).toContain(PROTOCOL);
     expect(SPEAKS.every((each) => Math.abs(each - PROTOCOL) <= 1)).toBe(true);
     for (const format of READS) {
@@ -110,11 +114,12 @@ describe("the runner's on-disk format", () => {
 
   it("reads every format's mirror it reads, as each was recorded", () => {
     // A synced row and a marked one, as each format wrote them: format 1's mark was its hash
-    // `""`, format 2's is a column of its own, the hash kept.
+    // `""`, format 2's and 3's a column of its own, the hash kept.
     const hash = "0".repeat(64);
     const rows: Record<string, string> = {
       "1": `('/workspace/a.md', 3, 5, 1, '${hash}'), ('/workspace/b.md', 4, 0, 0, '')`,
       "2": `('/workspace/a.md', 3, 5, 1, '${hash}', 0), ('/workspace/b.md', 4, 0, 0, '', 1)`,
+      "3": `('/workspace/a.md', 3, 5, 1, '${hash}', 0), ('/workspace/b.md', 4, 0, 0, '', 1)`,
     };
     for (const format of READS) {
       const path = join(temp(), "mirror.db");
@@ -160,6 +165,15 @@ describe("the marker and the caches", () => {
     writeFileSync(cacheOf(state), "{}");
     checkFormat(state, [cacheOf(state)]);
     expect(existsSync(cacheOf(state))).toBe(true);
+  });
+
+  it("adopts a format 1 disk: its caches dropped, its marker raised to this format", () => {
+    const state = temp();
+    writeFileSync(join(state, "format"), "1\n");
+    writeFileSync(cacheOf(state), "{}");
+    checkFormat(state, [cacheOf(state)]);
+    expect(existsSync(cacheOf(state))).toBe(false);
+    expect(marker(state)).toBe(`${STATE_FORMAT}\n`);
   });
 
   it("refuses loudly a format it does not read, and changes nothing", () => {

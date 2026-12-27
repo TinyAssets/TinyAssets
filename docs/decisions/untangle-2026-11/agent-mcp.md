@@ -75,12 +75,12 @@ What the research left open, from each pinned version's own source or docs:
    sign-in document's `region`, which `drop-kimi.md` owed to protocol 3: one record carries both,
    since a record is frozen once recorded. The runner speaks 3, and the Worker 2 and 3
    (`SPEAKS`); each document the Worker writes holds every field a protocol it speaks reads
-   (`protocol.ts`), so a protocol 2 runner reads the start (it ignores `mcp_servers`) and a
+   (`state-format.ts`), so a protocol 2 runner reads the start (it ignores `mcp_servers`) and a
    protocol 3 runner the sign-in (it ignores the null `region`). The sandbox Worker's test holds
    each document to the joined shape of the protocols it speaks (`spokenShape`), and the fake E2B's
    runner speaks the runner's own protocol unless a test scripts another, not a stale 1.
-   - **Two deploys (`protocol.ts`).** The expand, a Worker speaking 1, 2 and 3 beside protocol 2's
-     runner, with protocol 3's record exactly as recorded here, is `untangle/runner-protocol-3`
+   - **Two deploys (`state-format.ts`).** The expand, a Worker speaking 1, 2 and 3 beside protocol
+     2's runner, with protocol 3's record exactly as recorded here, is `untangle/runner-protocol-3`
      (`runner-protocol-3.md`, which says what the rule and its guard require); this branch is the
      second deploy, merged on top of it. As for P-hooks (`r5-hooks.md` item 5), the order matters
      only to a rollback past this deploy, which the dark platform has none to make. The contract

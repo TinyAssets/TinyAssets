@@ -9,7 +9,7 @@ clean-sheet-platform`, and `test_hygiene_gate.py` on the body
 After merging main, a change to a file the manifest
 names runs `guards/cutover.test.ts`.
 
-To land, a review as `REVIEW.md` says; auto-merge, armed at open, queues
+To land, a review as `REVIEW.md` says; auto-merge, armed when ready, queues
 it. A verdict carries across only the same change. Two counted queue failures on one head
 disarm auto-merge (`queue-handoff`): fix the head or drop the label.
 Rerunning a scope guard run replays its old body:

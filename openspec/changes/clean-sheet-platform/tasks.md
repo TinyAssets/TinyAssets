@@ -1070,9 +1070,9 @@ platform's tests, and `platform/deploy/` is release-critical (d3 §B2–§B4, §
     (`untangle/package-directory-2`, `package-directory.md`).~~ Split by
     `untangle/package-directory-2` (`package-directory-2.md`): the sender's half and the listing
     of another owner's packages landed; the copy is owed on the line below.
-  - [ ] 9, its copy: `package_copy` from another owner through the outbox, landing whole,
+  - [x] 9, its copy: `package_copy` from another owner through the outbox, landing whole,
     verbatim and the installer's own, its staging researched first
-    (`untangle/package-directory-3`, `package-directory-2.md`).
+    (`untangle/package-directory-3`, `package-directory-2.md`). Done: `package-directory-3.md`.
   - [x] 10. Code mode off by default until H2 passes (§5; `untangle/codemode-off`): the owner's
     switch off by default, `code` withheld and refused saying why (`codemode-off.md`).
   - [ ] 11. Fact 15: each retention an owner setting, off keeping forever, or a ceiling with its

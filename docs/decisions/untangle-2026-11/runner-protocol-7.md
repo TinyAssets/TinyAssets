@@ -11,7 +11,7 @@ each command its runner takes (`state-format.test.ts` "names every command the r
 and a record never changes once recorded, so the runner that takes `forward` speaks a new
 protocol, 7.
 
-The protocol rule (`sandbox/runner/protocol.ts`) ships such a change in two deploys while a run
+The protocol rule (`sandbox/runner/state-format.ts`) ships such a change in two deploys while a run
 can live across one, and the stage owner has a sandbox, so it can. The deploy kit holds the rule
 (`deploy/handed.ts`): it refuses a tree whose runner speaks a protocol the serving sandbox Worker
 does not. So a Worker speaking 7 deploys first, by itself.

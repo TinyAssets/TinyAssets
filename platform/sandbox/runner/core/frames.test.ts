@@ -8,9 +8,8 @@
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { LEASE_TTL_S } from "../../../contract/src/limits";
+import { HEARTBEAT_MS, LEASE_TTL_S } from "../../../contract/src/lease";
 
-import { HEARTBEAT_MS } from "../../../contract/src/limits";
 import {
   answerFields, EVENTS_BODY_MAX, FRAME_UNITS_MAX, MATCH_TEXT_MAX, readEvent,
 } from "../../../contract/src/run-events";

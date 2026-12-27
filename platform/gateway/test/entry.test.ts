@@ -356,6 +356,14 @@ describe("the gateway Worker", () => {
         .toMatchObject({ error: { code: "invalid_request" } });
     }
     expect(asked).toEqual([]);
+    // The length as RFC 9110 writes it, any run of digits: leading zeros reach the reserve.
+    const padded = await egress.forward("alice", C1, 1, blob, new Request(
+      "https://egress/v1/responses", { method: "POST", body: new Blob([text]).stream(),
+                                       headers: { "content-length": `${"0".repeat(16)}${
+                                         text.length}` } }), refusing, new ReadableStream());
+    expect(await padded.response.json())
+      .toMatchObject({ error: { code: "egress_reserve_refused" } });
+    expect(asked.splice(0)).toHaveLength(1);
     // A coded body is not what the parse reads: refused before it is read.
     const coded = await egress.forward("alice", C1, 1, blob, posted("/v1/responses", text, {
       "content-encoding": "gzip", ...steer({ mode: "echo" }) }), granting(asked),

@@ -13,8 +13,9 @@
  * What an event changes durably is read here too, once, by the same matchers: the
  * conversation's session id (`init`), the run's answer (`final_text`, of a list of blocks its
  * text blocks' alone; cut, when the runner cut it to fit a frame, its `ta_cut`), whether the
- * engine said that answer finished (`finished`; the two read together by `answerAfter`), its
- * first error,
+ * engine said that answer finished (`finished`; the two read together by `answerAfter`) and
+ * whether it sends its model a request (`request`; the runner's `quiet` reads the two between
+ * them), its first error,
  * and whether the engine stopped at a tool call it deferred (`deferred`: Claude Code's
  * `defer`, the turn ended `tool_deferred`), which a resume of its session answers, and whether
  * the vendor refused it for its own rate limit, quota or billing (`vendor_limit`, ADR-034
@@ -60,6 +61,11 @@ export interface EngineEvents {
    * output cap stopped it, or its CLI exited before its output drained.
    */
   readonly finished: readonly EventMatcher[];
+  /**
+   * The engine's word that it sends its model a request: a `finished` word before it no
+   * longer stands for a pause between its model's requests (the runner's `quiet`).
+   */
+  readonly request: readonly EventMatcher[];
   /**
    * The engine's stop at a tool call its pre-tool hook deferred, the call left pending in its
    * session for a resume (none for an engine that cannot defer).
@@ -300,6 +306,8 @@ export interface Read {
   readonly error: string | null;
   /** Whether it is the engine's word that its answer finished. */
   readonly finished: boolean;
+  /** Whether it is the engine's word that it sends its model a request. */
+  readonly request: boolean;
   /** Whether it is the engine's stop at a deferred tool call. */
   readonly deferred: boolean;
   /** The vendor's limit it reports, and the reset the vendor stated (seconds), or null. */
@@ -339,6 +347,7 @@ export function readEvent(events: EngineEvents, event: unknown): Read {
     error: error === undefined ? null
       : textAt(event, error.path)?.text ?? "the engine reported an error",
     finished: first(events.finished, event) !== undefined,
+    request: first(events.request, event) !== undefined,
     deferred: first(events.deferred, event) !== undefined,
     vendor_limit: limit === undefined ? null : { reset: resetAt(event, limit.path) },
     retry: first(events.retry, event) !== undefined,

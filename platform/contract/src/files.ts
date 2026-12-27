@@ -169,8 +169,8 @@ function manifestSegment(value: unknown): ManifestSegment | null {
 
 /**
  * A root's lists, checked: 1 or more base parts and the segments, `MANIFEST_PARTS` objects at
- * most, each a hash and a size of 1 to `CHUNK_BYTES` (a segment its span of whole seqs, its
- * first before its last), and the log's span; null for anything else. The files Worker holds
+ * most, each a hash and a size of 1 to `CHUNK_BYTES`. The segments must cover the log's
+ * span in order, with no gaps or overlap. Null for anything else. The files Worker holds
  * a root's lists to it as it seals them and as it opens them.
  */
 export function manifestLists(value: unknown): ManifestLists | null {
@@ -181,12 +181,21 @@ export function manifestLists(value: unknown): ManifestLists | null {
     return null;
   }
   const parts = (value["parts"] as unknown[]).map(manifestObject);
-  const segments = (value["segments"] as unknown[]).map(manifestSegment);
-  if (parts.includes(null) || segments.includes(null)) {
+  const segments: ManifestSegment[] = [];
+  let through = value["s"] - 1;
+  for (const entry of value["segments"]) {
+    const segment = manifestSegment(entry);
+    if (segment === null || segment.a !== through) {
+      return null;
+    }
+    segments.push(segment);
+    through = segment.b;
+  }
+  if (parts.includes(null) || through !== value["e"]) {
     return null;
   }
   return Object.freeze({ parts: Object.freeze(parts as ManifestObject[]),
-                         segments: Object.freeze(segments as ManifestSegment[]),
+                         segments: Object.freeze(segments),
                          s: value["s"], e: value["e"], at: value["at"] });
 }
 

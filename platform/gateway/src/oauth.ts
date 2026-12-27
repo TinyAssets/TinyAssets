@@ -31,9 +31,15 @@ import { type Binding, type KeyringEnv, open, reseal, seal } from "./keyring";
 /** How long one token-endpoint call may take. */
 const TOKEN_DEADLINE_MS = 15 * 1000;
 
-const CODE = /^[\x21-\x7e]{1,2048}$/;
-/** RFC 7636 §4.1. */
-const VERIFIER = /^[A-Za-z0-9._~-]{43,128}$/;
+/**
+ * An authorization code, visible ASCII: of no width of ours, since RFC 6749 fixes none
+ * (§4.1.2, Appendix A.11) and the doors' callback that carries it is bounded already.
+ */
+const CODE = /^[\x21-\x7e]+$/;
+/** A PKCE code verifier's least and most characters (RFC 7636 §4.1). */
+const VERIFIER_LEAST = 43;
+const VERIFIER_MOST = 128;
+const VERIFIER = new RegExp(`^[A-Za-z0-9._~-]{${VERIFIER_LEAST},${VERIFIER_MOST}}$`);
 
 /** Whether `value` passes the credential's own check of it (`egress-scope.ts`), as it is sealed. */
 function sealable(check: (value: unknown) => string, value: unknown): value is string {

@@ -46,9 +46,9 @@
  * - `cancel <run>`: SIGTERM to the CLI, a kill after `KILL_GRACE_MS`; 3 when not live.
  * - `status <run>`: 0 while its runner runs, else 3.
  * - `state`: the live runs, whether every CLI is quiet, and the protocol (`StateAnswer`).
- * - `quiet-wait <until_ms>`: until every live CLI is quiet (between turns, as its events
- *   show) or `until`, then the live runs and whether they are quiet (`QuietAnswer`): the
- *   renewal's look for a quiet moment, signalling nothing.
+ * - `quiet-wait <until_ms>`: until every live CLI is quiet (between its model's requests, as
+ *   its events show) or `until`, then the live runs and whether they are quiet
+ *   (`QuietAnswer`): the renewal's look for a quiet moment, signalling nothing.
  * - `renew-wait <deadline_ms>`: each live run's runner, told on its channel at once (`tell`;
  *   the Worker's look chose the moment), posts `ta.renewing` and holds its posts, its answer
  *   waited for until the deadline; `renewed`: each posts `ta.renewed` and goes on.
@@ -93,14 +93,16 @@ import { spawnSync } from "node:child_process";
 import { chmodSync, closeSync, existsSync, lchownSync, lstatSync, mkdirSync, mkdtempSync,
          openSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join, relative } from "node:path";
-import { createConnection, createServer, type Server } from "node:net";
+import { createConnection, createServer, isIPv4, type Server } from "node:net";
 
 import { CODE_LOADING_ENV, RUN_BASICS } from "../../sources/src/run-env";
 import type { Definition } from "../../sources/src/schema";
 import { type Served, served, signsIn } from "../../sources/src/served";
 import { SIGNIN_REFUSALS, type SigninRefusal, signinShape } from "../../sources/src/signin";
 import { DECIDE_HEADER, decideDoor, RUNNER_HEADER, SYNC_HEADER } from "../../contract/src/egress";
-import { CHUNK_BYTES, HEARTBEAT_MS, SIGNIN_PASTE_MAX } from "../../contract/src/limits";
+import { TIMER_MOST_MS } from "../../contract/src/deadline";
+import { HEARTBEAT_MS } from "../../contract/src/lease";
+import { CHUNK_BYTES, SIGNIN_PASTE_MAX } from "../../contract/src/limits";
 import { WORKSPACE } from "../../contract/src/paths";
 import { answerFields, FRAME_UNITS_MAX, readEvent } from "../../contract/src/run-events";
 
@@ -180,7 +182,8 @@ interface RunState extends JobState {
   cli_pid: number | null;
   seq: number;
   session_id: string | null;
-  last_kind: string | null;
+  /** Whether its CLI is between its model's requests, as its events show (`quiet`). */
+  between: boolean;
   renewing: boolean;
 }
 
@@ -190,9 +193,8 @@ const KINDS = Object.freeze({
     id: RUN_ID,
     refused: "a run id is run_ and 32 hex",
     started: (prior: () => JobState | null, pid: number | undefined): unknown => ({
-      ...((prior() as RunState | null) ?? { seq: 0, session_id: null, last_kind: null,
-                                            cli_pid: null }),
-      pid, ended: false, renewing: false }),
+      ...((prior() as RunState | null) ?? { seq: 0, session_id: null, cli_pid: null }),
+      pid, between: false, ended: false, renewing: false }),
   },
   signin: {
     id: SIGNIN_ID,
@@ -515,8 +517,7 @@ async function signedIn(rec: Served): Promise<boolean> {
 // -- prepare --------------------------------------------------------------------------
 
 async function prepare(servers: readonly string[]): Promise<number> {
-  if (servers.length === 0 || !servers.every((server) => /^[0-9]{1,3}(?:\.[0-9]{1,3}){3}$/
-    .test(server))) {
+  if (servers.length === 0 || !servers.every((server) => isIPv4(server))) {
     throw new Error("prepare takes the network's resolvers, IPv4");
   }
   writeFileSync("/etc/resolv.conf",
@@ -703,11 +704,12 @@ const CARRY_PID = `${STATE}/carry.pid`;
 /**
  * A carry command's budget (ms, its argument), counted on this process's own clock from its
  * start, never on the sandbox's wall clock, which lags after a resume: its deadline on
- * `performance.now()`. One not a count of ms is refused.
+ * `performance.now()`. One not a count of ms, or past the most a timer waits (`TIMER_MOST_MS`:
+ * a carry's sync agent stops on one, `atUntil`), is refused.
  */
 function withinOf(arg: string): number {
-  const ms = /^[0-9]{1,9}$/.test(arg) ? Number(arg) : 0;
-  if (ms <= 0) {
+  const ms = /^[0-9]+$/.test(arg) ? Number(arg) : 0;
+  if (ms <= 0 || ms > TIMER_MOST_MS) {
     throw new Error("a carry command takes its budget, a count of ms");
   }
   return performance.now() + ms;
@@ -824,12 +826,15 @@ function ownersNotHeld(archive: string, until: number): string | null {
   return null;
 }
 
+/** How many of a refused carry's largest parts its refusal names. */
+const LARGEST_SHOWN = 3;
+
 /**
  * A carry of `bytes` past the cap refused, its largest parts named first, so its owner knows
  * what to remove: nothing is carried.
  */
 function tooLarge(bytes: number, parts: readonly { name: string; size: number }[]): number {
-  const largest = [...parts].sort((a, b) => b.size - a.size).slice(0, 3)
+  const largest = [...parts].sort((a, b) => b.size - a.size).slice(0, LARGEST_SHOWN)
     .map((each) => `${each.name} (${each.size} bytes)`).join(", ");
   process.stderr.write(`ta-runner: the carry is ${bytes} bytes, past ${CARRY_MAX_BYTES}; its ` +
                        `largest: ${largest}: nothing is carried\n`);
@@ -1126,14 +1131,14 @@ async function carryDropCommand(): Promise<number> {
 // -- launch, cancel, state, renewal ---------------------------------------------------
 
 /**
- * Whether a run's CLI is between turns, as its events show: none running (its runner is
- * syncing, or between a renewal's resume and its CLI's), or its last event a tool call, a
- * result or a usage report (its model call answered). A CLI that is never quiet is renewed
- * at the ceiling's edge regardless.
+ * Whether a run's CLI has no model call in flight: none running (its runner is syncing, or
+ * between a renewal's resume and its CLI's), or between its model's requests (`between`). A
+ * live run is always read by its own runner (the Worker adopts another only when nothing
+ * lives), so a run state without it is met only by a fault, and reads not quiet as a
+ * fail-safe. A CLI never quiet is renewed at the ceiling's edge regardless.
  */
 function quiet(state: RunState): boolean {
-  return !alive(state.cli_pid) || state.last_kind === "tool_call"
-    || state.last_kind === "result" || state.last_kind === "usage";
+  return !alive(state.cli_pid) || state.between === true;
 }
 
 function answer(value: StateAnswer | QuietAnswer | CarryAnswer): number {
@@ -1644,7 +1649,7 @@ async function runCommand(run: string, recovering: boolean): Promise<number> {
   const prior = jobState<RunState>("run", run);
   const state: RunState = { pid: process.pid, cli_pid: null, seq: prior?.seq ?? 0,
                             session_id: prior?.session_id ?? start.session_id,
-                            last_kind: null, ended: false, renewing: false };
+                            between: false, ended: false, renewing: false };
   // A full disk never stops the runner: its reserve goes first, and a write that still
   // fails leaves the state in memory, the run going on and reporting its end.
   const save = () => {
@@ -1784,6 +1789,7 @@ async function runCommand(run: string, recovering: boolean): Promise<number> {
           // Its doors up before each start of the CLI, a resume's too, as at its start check.
           await forwarderUp();
           process.umask(0o002);
+          state.between = false;
           const cliRun = spawnFollowed(asUser(as, [shared()], call.argv), {
             cwd: call.cwd, env: call.env, stdin: call.stdin === null ? "ignore" : "pipe" },
           Number.POSITIVE_INFINITY, stdoutOf(SANDBOX, run), (line) => {
@@ -1796,7 +1802,8 @@ async function runCommand(run: string, recovering: boolean): Promise<number> {
             if (read.session_id !== null) {
               state.session_id = read.session_id;
             }
-            state.last_kind = read.kind;
+            // From its model's reply's end (its record's `finished`) to its next request.
+            state.between = !read.request && (read.finished || state.between);
             state.seq = outbox.seq;
             save();
           });

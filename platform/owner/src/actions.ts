@@ -55,7 +55,9 @@
  * Every change runs in one `transactionSync`; a refusal is thrown once what it receipts is
  * written, in the caller's unit, so the card and its receipt stand.
  */
-import { actNamed, COMMAND_KIND, type HookKind, toolPatterns } from "../../contract/src/acts";
+import {
+  actNamed, COMMAND_KIND, hookAlternative, type HookKind, matchesTool, toolPatterns,
+} from "../../contract/src/acts";
 import type { Origin } from "../../contract/src/binding";
 import { canonical } from "../../contract/src/canonical";
 import { actDoors } from "../../contract/src/doors";
@@ -356,14 +358,14 @@ export class Actions {
   }
 
   /**
-   * The patterns of the CLI's tool names `hook` matches for the owner's rules, every act a
-   * rule names: none when no rule is on an act its hook sees.
+   * The alternatives of the matcher of `hook` for the owner's rules (`hookAlternative`),
+   * every act a rule names: none when no rule is on an act its hook sees.
    */
   hookTools(hook: Hook): { tools: string[]; generation: number } {
     const { document, generation } = this.#policy();
     const acts = new Set((document.actions ?? []).map((rule) => rule.act));
-    return { tools: [...new Set([...acts].flatMap((act) => actTools(document, act, hook)))].sort(),
-             generation };
+    return { tools: [...new Set([...acts].flatMap((act) => actTools(document, act, hook))
+      .map(hookAlternative))].sort(), generation };
   }
 
   /**
@@ -373,8 +375,8 @@ export class Actions {
    */
   decideTool(actor: Actor, hook: Hook, tool: string, input: unknown, now: number): void {
     const { document } = this.#policy();
-    this.#decideAs(document, (act) => actTools(document, act, hook).some((pattern) =>
-      new RegExp(`^(?:${pattern})$`).test(tool)), actor, { door: tool, request: input }, now);
+    this.#decideAs(document, (act) => matchesTool(actTools(document, act, hook), tool), actor,
+                   { door: tool, request: input }, now);
   }
 
   /**

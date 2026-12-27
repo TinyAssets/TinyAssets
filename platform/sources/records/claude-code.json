@@ -237,6 +237,22 @@
             "path": ""
           }
         ],
+        "request": [
+          {
+            "match": {
+              "type": "system",
+              "subtype": "status",
+              "status": "requesting"
+            },
+            "path": ""
+          },
+          {
+            "match": {
+              "type": "user"
+            },
+            "path": ""
+          }
+        ],
         "error": [
           {
             "match": {

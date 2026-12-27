@@ -20,6 +20,7 @@ import { realpathSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { exitDrained } from "../sandbox/runner/core/exit.ts";
 import { anchored, MANIFEST, type Manifest } from "./kit/cutover.ts";
 import { type Owed, rulesOf } from "./kit/owed.ts";
 import { REPO } from "./paths.ts";
@@ -64,8 +65,9 @@ if (realpathSync(process.argv[1] ?? "") === fileURLToPath(import.meta.url)) {
                          "scripts/commitments.py names each owed row; platform/ci/guards/" +
                          "rules.ts' OWED, the cutover guard's; platform/cutover.json, each entry " +
                          "marked anchors)\n");
-    process.exit(1);
+    exitDrained(1);
+  } else {
+    process.stdout.write("the window may open: no commitment or cutover row owed, no " +
+                         "manifest entry marked anchors\n");
   }
-  process.stdout.write("the window may open: no commitment or cutover row owed, no manifest " +
-                       "entry marked anchors\n");
 }

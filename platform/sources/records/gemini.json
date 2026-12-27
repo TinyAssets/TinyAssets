@@ -197,6 +197,21 @@
             "path": ""
           }
         ],
+        "request": [
+          {
+            "match": {
+              "type": "message",
+              "role": "user"
+            },
+            "path": ""
+          },
+          {
+            "match": {
+              "type": "tool_result"
+            },
+            "path": ""
+          }
+        ],
         "error": [
           {
             "match": {

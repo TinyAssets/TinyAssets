@@ -68,7 +68,7 @@
 import { keyed } from "../../contract/src/checks";
 import { hand } from "../../contract/src/handed";
 import {
-  OUTSIDE_HOST_WORDS, secret, SECRET_MAX, SERVICE_PROVIDER, serviceSource,
+  outsideHostWords, secret, SECRET_MAX, SERVICE_PROVIDER, serviceSource,
 } from "../../contract/src/egress-scope";
 import { navigation } from "../../contract/src/navigation";
 import { sourceFile } from "../../contract/src/paths";
@@ -299,7 +299,7 @@ async function connectConnector(context: ConnectContext) {
     checkDestination({ host: url.hostname, port: Number(url.port || 443) });
   } catch {
     throw new Refusal("invalid", "the url is an https URL with no query, at " +
-                                  `${OUTSIDE_HOST_WORDS}, ` +
+                                  `${outsideHostWords()}, ` +
                                   "written as a URL parser writes it; the header a lower-case " +
                                   "header name; the scheme a word, or empty");
   }

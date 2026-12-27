@@ -30,7 +30,7 @@ import {
   type ErasureFacts, erasureFacts, imageTombstones, names, withImageFacts,
 } from "./erasure";
 import {
-  ACCOUNT, ACCOUNT_NAME, CENTER, CENTER_NAME, type EntryRule, type Level, ownerNamed,
+  ACCOUNT, ACCOUNT_NAME, CENTER, CENTER_NAME, type EntryRule, type Level, moveLeft, ownerNamed,
   platformNamed, PUBLISHED, PUBLISHED_APPS, published, ROOT, ruleOf, SESSIONS, SHARED, SIDECAR,
   type RowOwner, type StoreRule, tableUse, type Use,
 } from "./rules";
@@ -415,7 +415,7 @@ function visitLevel(dir: Buffer, rules: Level, where: string, visit: LevelVisit,
       problems.push(refusedEntry("unknown_entry", unknownAt(where, name), path, rules, backup));
       continue;
     }
-    const rule: EntryRule | null = ruleOf(rules, value);
+    const rule: EntryRule | null = ruleOf(rules, value) ?? leftByMove(rules, path);
     if (rule === null) {
       if (visit.other === undefined) {
         problems.push(refusedEntry("unknown_entry", unknownAt(where, name), path, rules, backup));
@@ -473,6 +473,18 @@ function hollowFiles(path: Buffer, where: string, level: Level | null, problems:
       problems.push(refusedEntry("unknown_entry", unknownAt(where, name), child, null, backup));
     }
   }
+}
+
+/** `MOVE_LEFT` for a folder of folders where `level` takes it, else null. */
+function leftByMove(level: Level, path: Buffer): EntryRule | null {
+  const left = moveLeft(level);
+  return left !== null && foldersAlone(path) ? left : null;
+}
+
+/** Whether `path` is a folder every entry below which, at any depth, is a folder (`MOVE_LEFT`). */
+function foldersAlone(path: Buffer): boolean {
+  return lstatSync(path).isDirectory()
+    && entriesOf(path).every((name) => foldersAlone(at(path, name)));
 }
 
 /** The visit of a folder inside a level: its stores named by their path from the level. */

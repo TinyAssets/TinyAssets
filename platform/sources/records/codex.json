@@ -234,6 +234,14 @@
             "path": ""
           }
         ],
+        "request": [
+          {
+            "match": {
+              "type": "turn.started"
+            },
+            "path": ""
+          }
+        ],
         "error": [
           {
             "match": {
