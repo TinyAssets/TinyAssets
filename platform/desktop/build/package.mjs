@@ -3,14 +3,16 @@
 // the Electron the workspace pins, its zip checked against that package's own SHA-256s, its
 // fuses flipped from `mac.mjs`'s table (`@electron/fuses`), its files in `app.asar` but the
 // runner's bundle, which `app.asar.unpacked` holds (`app/main.ts`), the archive's digest
-// embedded in Electron's framework, and the release's pinned Node beside them as a helper tool
-// (`Contents/Helpers/node`, `node.mjs`), which the runner runs its hooks and engines on. It runs
-// on a Mac: only there does packager embed that digest. Nothing here signs: `sign-app.mjs`
-// does, in a job of its own.
+// embedded in Electron's framework, the release's pinned Node beside them as a helper tool
+// (`Contents/Helpers/node`, `node.mjs`), which the runner runs its hooks and engines on, and
+// its own binary, which refuses any argument, in place of Electron's (`app-main.mjs`). It runs
+// on a Mac: only there does packager embed that digest. Beside it, the protected install's
+// service bundle (`service.mjs`, `device-install-macos-signed.md`). Nothing here signs:
+// `sign-app.mjs` does, in a job of its own.
 //
 //   node desktop/build/package.mjs --version <n> --system darwin-arm64|darwin-x64 --out <dir>
 //
-// writes `<dir>/TinyAssets.app`, `<dir>` emptied first.
+// writes `<dir>/TinyAssets.app` and `<dir>/<SERVICE.bundle>`, `<dir>` emptied first.
 import { mkdtempSync, realpathSync, renameSync, rmSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
@@ -21,9 +23,12 @@ import { flipFuses, FuseV1Options, FuseVersion } from "@electron/fuses";
 import { packager } from "@electron/packager";
 
 import { APP_NODE, RUNNER_BUNDLE } from "../app/runner-bundle.ts";
+import { APP_BUNDLE_ID } from "../install/system.ts";
+import { placeAppMain } from "./app-main.mjs";
 import { stageApp } from "./app.mjs";
-import { BUNDLE_ID, FUSES, ICON, PRODUCT } from "./mac.mjs";
+import { FUSES, ICON, MAC_MINIMUM, PRODUCT } from "./mac.mjs";
 import { placeNode } from "./node.mjs";
+import { packageService } from "./service.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repo = join(here, "..", "..", "..");
@@ -57,7 +62,9 @@ export async function packageApp({ version, system, out }) {
       dir: staged, out: built, platform, arch, overwrite: true, prune: false, quiet: true,
       electronVersion: require("electron/package.json").version,
       download: { checksums: require("electron/checksums.json") },
-      appBundleId: BUNDLE_ID,
+      appBundleId: APP_BUNDLE_ID,
+      // The app's oldest macOS, its service bundle's too, not Electron's template's.
+      extendInfo: { LSMinimumSystemVersion: MAC_MINIMUM },
       icon: join(repo, ICON),
       asar: { unpack: `**/${RUNNER_BUNDLE}` },
       // `buildPath` is the app's folder in `Electron.app/Contents/Resources/`.
@@ -69,6 +76,8 @@ export async function packageApp({ version, system, out }) {
     });
     rmSync(out, { recursive: true, force: true });
     renameSync(made, out);
+    placeAppMain({ system, app: join(out, `${PRODUCT}.app`) });
+    packageService({ version, system, out });
   } finally {
     rmSync(staged, { recursive: true, force: true });
     rmSync(built, { recursive: true, force: true });

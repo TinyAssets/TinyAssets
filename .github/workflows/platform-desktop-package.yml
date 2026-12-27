@@ -2,7 +2,9 @@ name: Desktop app package (macOS)
 
 # The installable Mac app (docs/decisions/untangle-2026-11/desktop-release.md), packaged and
 # signed on each system's own runner by the scripts the release workflow runs, then checked:
-# its signature, its fuses, its archive, its launch, where it keeps its data, the pinned
+# its signature, its fuses, its archive, its launch, where it keeps its data, the protected
+# install's service bundle beside it and its installer package
+# (device-install-macos-signed.md), the pinned
 # Node it carries in place of its own binary as Node (device-node.md), each engine
 # installed as its runner installs it, run on that Node (device-install.md), and each one's
 # sign-in started as the runner starts it, on the Mac's own `script`, its page shown and
@@ -94,7 +96,7 @@ jobs:
         if: ${{ !cancelled() && steps.packaged.outcome == 'success' }}
         run: node desktop/test/packaged.mjs archive --packaged "$RUNNER_TEMP/app"
 
-      - name: "4. It opens its own page, signed out, with no error"
+      - name: "4. It opens its page and tray, and refuses any argument, --type= among them"
         if: ${{ !cancelled() && steps.packaged.outcome == 'success' }}
         run: node desktop/test/packaged.mjs launch --packaged "$RUNNER_TEMP/app"
 
@@ -124,3 +126,27 @@ jobs:
       - name: "9. Its signature seals its runner, and refuses it rewritten"
         if: ${{ !cancelled() && steps.packaged.outcome == 'success' }}
         run: node desktop/test/packaged.mjs sealed --kind ad-hoc --packaged "$RUNNER_TEMP/app"
+
+      # The service bundle as signed ad hoc beside the app: its daemon found where SMAppService
+      # looks, and its check of a client's signature run on this runner's Node, Node's own
+      # Developer ID release, and an ad-hoc copy of it. Developer ID's is the release's.
+      - name: "10. The service bundle's daemon, and its check of a client's signature"
+        if: ${{ !cancelled() && steps.packaged.outcome == 'success' }}
+        run: node desktop/test/packaged.mjs service --kind ad-hoc --packaged "$RUNNER_TEMP/app"
+
+      # The installer package, unsigned as ad hoc's is, from a dev build's installer: its scripts
+      # are that installer and the postinstall that runs it, which `sh` reads. Signing it, and
+      # Gatekeeper's assessment, are the release's.
+      - name: "11. The installer package runs the release's installer"
+        if: ${{ !cancelled() && steps.packaged.outcome == 'success' }}
+        run: |
+          set -euo pipefail
+          node desktop/install/build-release.mjs --version 1 --dev --out "$RUNNER_TEMP/release"
+          node desktop/build/sign-install.mjs --kind ad-hoc --version 1 \
+            --release "$RUNNER_TEMP/release" --out "$RUNNER_TEMP/pkg"
+          pkgutil --expand "$RUNNER_TEMP/pkg/TinyAssets-Install.pkg" "$RUNNER_TEMP/expanded"
+          cmp "$RUNNER_TEMP/release/tinyassets-install" \
+            "$RUNNER_TEMP/expanded/Scripts/tinyassets-install"
+          test -x "$RUNNER_TEMP/expanded/Scripts/postinstall"
+          sh -n "$RUNNER_TEMP/expanded/Scripts/postinstall"
+          ls -l "$RUNNER_TEMP/expanded/Scripts"
