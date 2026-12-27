@@ -189,7 +189,10 @@ agent at four bytes a character, as it was: more than its ASCII needs, never les
    `conversations`' share, `connection_flows`' share, `REDIRECT_URI_MAX` and
    `SIGNIN_LIST_CHARS` (frozen text alone since migration 38) are corrected. The room left
    holds: `limits-audit.test.ts` passes (STORE's quarter, the hot ceiling, the log's share).
-6. **No owner source, contract file or migration changes**: the sandbox recipe does not move.
+6. **No owner source, contract value or migration changes**, and the sandbox recipe does not
+   move. Main's merge edits one contract comment, `contract/src/limits.ts`'
+   `SIGNIN_LIST_CHARS` (Main merged, 4), which moves no recipe: the image's install does not
+   read that comment (#6167).
 
 ## Mutations
 
@@ -228,7 +231,7 @@ from git:
 | `spelledTables` not throwing | fails: "expected [Function] to throw" |
 | `agent_cards.request` at a byte a character | fails: the doc's worst case (4,614,494,807) |
 | `limits-audit.md` at ffa3c38e5's worst case | fails: "is the worst case limits-audit.md states" |
-| `outside_agents.source_ref` the figure 64 | survives, and stays unheld: `CLIENT_REF_CHARS` (#6171) is spelled in no migration, so `unmoved` never doubles it, and the figure moves no cost, the row taking a whole page at worst fill either way. What holds the reconciliation loudly is `SOURCE_REF_CHARS`' read, `inline("ledger", /printable\(ref, ([0-9]+), "source_ref"\)/)`, which throws once `ledger.ts` spells the bound by name (5, above) |
+| `outside_agents.source_ref` the figure 64 | survives, and stays unheld: `CLIENT_REF_CHARS` (#6171) is spelled in no migration, so `unmoved` never doubles it, and the figure moves no cost, the row taking a whole page at worst fill either way. What held the reconciliation loudly was `SOURCE_REF_CHARS`' read, `inline("ledger", /printable\(ref, ([0-9]+), "source_ref"\)/)`, which threw once `ledger.ts` spelled the bound by name (Review, 5). Superseded by Main merged, 3: both terms read `4 * F.CLIENT_REF_CHARS`, and nothing reads `ledger.ts`' 512 |
 | `outside_agents.disabled_reason` not named | fails: `outside_agents: disabled_reason is not named` |
 
 ## Checked and left
@@ -246,7 +249,8 @@ from git:
 - Importing `SPELLED` runs the frozen-bounds guard's tests inside the owner-bound file, as
   `limits-audit.test.ts` runs the owner-bound one's: the three files run in 4.5 s (vitest's
   duration, 67 tests), 7.8 s with start-up.
-- The other builders, in the order they landed (#6163, #6169, #6171, #6168, #6166, #6173):
+- The other builders: the first five landed in this order (#6163, #6169, #6171, #6168,
+  #6166), and #6173 is to land last:
   #6171 (`untangle/limits-literals-rest`) is in, and main's merge reads its bounds (Main
   merged, below); #6166 (`untangle/limits-literals-doors`) landed after this branch
   (2026-12-27) and swapped `sandbox_live`'s two 128s for its `SANDBOX_ID_CHARS`; #6173
@@ -285,7 +289,8 @@ The review blocked on four findings, each fixed in 5a76a5a08; a fifth came from 
    - **Columns with no CHECK**, each bounded by its one writer and named in the term's comment:
      `connections.lease_id` (`randomHex(12)`, 24), `connection_secrets.connection_id` (a
      connection's id), `agent_cards.source_ref` (the binder's source's reference, 64 as
-     `outside_agents` counts it) and `digest` (SHA-256 hex), `outside_clients.name`
+     `outside_agents` counted it; superseded by Main merged, 3: `4 * F.CLIENT_REF_CHARS`) and
+     `digest` (SHA-256 hex), `outside_clients.name`
      (`grants.ts`, CLIENT_NAME code points), `egress_reservations.day` and `month`
      (`money.ts` `periods`, 10 and 7), `wake_callbacks.agent_id` (the ledger's own id),
      `ledger_messages`' ids, room, client message id, parent and body's hash, and
@@ -316,20 +321,22 @@ The review blocked on four findings, each fixed in 5a76a5a08; a fifth came from 
 5. **An agent's source reference** (#6171's finding, which names its bound
    `CLIENT_REF_CHARS`): `outside_agents.source_ref` was counted at 64 bytes, and
    `agent_cards.source_ref` at 64 "as `outside_agents` counts it"; no column checks it, and
-   `ledger.ts`' `source` takes 512 printable code points. Both now read the validator's figure
-   (`SOURCE_REF_CHARS`, read from `ledger.ts` as the room and message ids are), four bytes a
-   character, and `outside_agents` names its every column (`record`). Naming them found one
-   more: `disabled_reason`, counted at 64, is 200 code points (`ledger.ts`' `disable`, no
-   CHECK), now `4 * REASON_CHARS`. `outside_agents` moves 4.1 to 5.1 MB, the worst case to
-   4,617,977,157 bytes (46.18%, 382.0 MB under half): its row (863 to 3,647 bytes) now takes a
-   whole page at worst fill, which the reason alone does; the source reference moves no cost by
-   itself, nor in `agent_cards` (its row past a page already). `limits-audit.md` states it,
-   and its `maxAgentRows` row (`outside_agents` 5.1 MB, `native_agents` 1.3 MB, stale at 1.5
-   since 061520ec6). #6171 lands before this branch, so it merges main once #6171 is in and
-   makes both terms read `F.CLIENT_REF_CHARS` in place of `SOURCE_REF_CHARS`; #6166 landed
-   after this branch (2026-12-27) and made `sandbox_live` read `F.SANDBOX_ID_CHARS` in both
-   its 128s. Until then `SOURCE_REF_CHARS`' `inline` read throws
-   once `ledger.ts` spells the bound by name, so the swap cannot be missed.
+   `ledger.ts`' `source` takes 512 printable code points. Both then read the validator's figure
+   (`SOURCE_REF_CHARS`, read from `ledger.ts` as the room and message ids are; superseded by
+   Main merged, 3: both read `4 * F.CLIENT_REF_CHARS`, and nothing reads `ledger.ts`' 512),
+   four bytes a character, and `outside_agents` names its every column (`record`). Naming them
+   found one more: `disabled_reason`, counted at 64, is 200 code points (`ledger.ts`'
+   `disable`, no CHECK), now `4 * REASON_CHARS`. `outside_agents` moves 4.1 to 5.1 MB, the
+   worst case to 4,617,977,157 bytes (46.18%, 382.0 MB under half): its row (863 to 3,647
+   bytes) now takes a whole page at worst fill, which the reason alone does; the source
+   reference moves no cost by itself, nor in `agent_cards` (its row past a page already).
+   `limits-audit.md` states it, and its `maxAgentRows` row (`outside_agents` 5.1 MB,
+   `native_agents` 1.3 MB, stale at 1.5 since 061520ec6). #6171 landed before this branch,
+   and this branch's merge of main after it made both terms read `4 * F.CLIENT_REF_CHARS` in
+   place of `SOURCE_REF_CHARS`, which went (Main merged, 3). Until that merge
+   `SOURCE_REF_CHARS`' `inline` read would have thrown once `ledger.ts` spelled the bound by
+   name, so the swap could not be missed. #6166 landed after this branch (2026-12-27) and made
+   `sandbox_live` read `F.SANDBOX_ID_CHARS` in both its 128s.
    `4 * REASON_CHARS`, read from `ledger.ts`, stands until #6173
    (`untangle/limits-literals-owner`), which lands after this branch, replaces it with its named
    `DISABLE_REASON_CHARS`: #6173 rebuilds the room, parent, client message id, disabled reason
@@ -372,13 +379,16 @@ names its columns, so naming them is the guard's reach widening, not a new check
 Merged after #6163, #6169, #6171, #6162 and #6167 landed; #6166 is not in yet.
 
 1. **`outbox.request`** (#6162, migration 60, `POST_REQUEST_BYTES`, a frozen bound): main
-   counted it as a figure beside the row's sum; the term is a `record` and names it,
-   `request: F.POST_REQUEST_BYTES`. `outbox`'s cost is main's, 30.5 MB.
+   counted it inside the row's sum, from the frozen bound (`ROW + 32 + 4 * PRINCIPAL_CHARS +
+   4 * 64 + 8 + POST_REQUEST_BYTES`); the merge adds the column's name and the read through
+   `F`: the term is a `record`, `request: F.POST_REQUEST_BYTES`. `outbox`'s cost is main's,
+   30.5 MB.
 2. **A model's 256** is #6171's `MODEL_NAME_CHARS`, in `SPELLED` at its seven places, so
    `unmoved` doubles it: `runs.model`, `egress_reservations.served` and
-   `connection_records.model` read `F.MODEL_NAME_CHARS` in place of the guard's
-   `MODEL_NAME_BYTES = 256`, which goes. Every writer takes visible ASCII (`gateway.ts`
-   `MODEL_NAME`, `model-record.ts` `MODEL_ID`), so a character is a byte.
+   `connection_records.model` read `F.MODEL_NAME_CHARS` in place of main's
+   `MODEL_ID_BYTES = 256` and its bare 256s in `runs` and `egress_reservations` (this branch
+   had named the figure `MODEL_NAME_BYTES`), which go. Every writer takes visible ASCII
+   (`gateway.ts` `MODEL_NAME`, `model-record.ts` `MODEL_ID`), so a character is a byte.
 3. **An agent's source reference** reads #6171's `CLIENT_REF_CHARS`: `outside_agents` and
    `agent_cards` take `4 * F.CLIENT_REF_CHARS` (the binder holds a ref to it, `binding.ts`),
    in place of `SOURCE_REF_CHARS` read from `ledger.ts`, which goes; this ticks
@@ -408,7 +418,9 @@ row and its index key `sandbox_live_by_age` read `F.SANDBOX_ID_CHARS` in place o
 
 - [ ] `untangle/owner-bound-columns`: the owner-bound guard's terms of the tables no frozen
   bound is spelled in name every column too (`record`), and `unnamed` requires every
-  uncharged term to, so no table's columns can drift from its term (Review, above).
+  uncharged term that covers a table to (44 of the 46: `archive_segments_small` and
+  `owner_backups_kept` cover none, `tables: []`), so no table's columns can drift from its
+  term (Review, above).
 - [x] ~~Its next contract change (`untangle/limits-literals-doors` adds a bound beside it): the
   doc comment of `contract/src/limits.ts` `SIGNIN_LIST_CHARS` names `platform_signins`, a table
   migration 28 dropped, and a lease's list migration 38 dropped; it bounds frozen text alone.
