@@ -398,7 +398,7 @@ from a constant. Then each mutation, run once on the built tree, restored by `se
   when the guard's "finds no literal cap in Worker and runner source" passes with this line ticked
   and its branch out of `LITERALS` (`ci/guards/limits.test.ts`); the guard, not this list, says what
   is left.~~ Done in #6171 (`limits-literals-rest-2.md`).
-- [ ] `untangle/limits-literals-doors`: name, or remove where no fact forces it, every literal cap
+- [x] `untangle/limits-literals-doors`: name, or remove where no fact forces it, every literal cap
   the limits guard's net finds in these files, as follows: a cap with its row, as a constant the
   guard ties; a shape (a digest's prefix, a date's parts, an address's octets, a list's arity) as a
   constant the audit's Not caps lists under its kind, or written with no figure. A twin in another
@@ -415,6 +415,9 @@ from a constant. Then each mutation, run once on the built tree, restored by `se
   `AGENT_ID_CHARS`). Done when the guard's "finds no literal cap in Worker and runner source" passes
   with this line ticked and its branch out of `LITERALS` (`ci/guards/limits.test.ts`); the guard,
   not this list, says what is left.
+  Done in #6166 (`limits-literals-doors.md`): the doors' 27 findings named or removed, none
+  left; an E2B sandbox's id is the frozen `SANDBOX_ID_CHARS`, an event's and an execution's id
+  hold no width; the branch is out of `LITERALS`. The owner's copy is on the owner's line.
 - [x] ~~`untangle/limits-literals-owner`: name, or remove where no fact forces it, every literal cap
   the limits guard's net finds in these files, as follows: a cap with its row, as a constant the
   guard ties; a shape (a digest's prefix, a date's parts, an address's octets, a list's arity) as a
@@ -437,11 +440,37 @@ from a constant. Then each mutation, run once on the built tree, restored by `se
   guard, not this list, says what is left.~~ Done in part in #6173
   (`limits-literals-owner.md`): every cap the net finds in these files named or removed
   but `billedEvent`'s sandbox id, owed below.
-- [ ] `untangle/limits-literals-owner`: the one literal cap left of the line above,
+- [x] ~~`untangle/limits-literals-owner`: the one literal cap left of the line above,
   `owner/src/sandbox-time.ts` (`billedEvent`'s E2B sandbox id's 128, the one id a frozen
   column holds), read as the frozen bound the doors' slice (#6166) names for `ID` once that
   lands. Done when the guard's "finds no literal cap in Worker and runner source" passes with
-  this line ticked and its branch out of `LITERALS` (`ci/guards/limits.test.ts`).
+  this line ticked and its branch out of `LITERALS` (`ci/guards/limits.test.ts`).~~ Done in
+  #6173 (`limits-literals-owner.md`): `billedEvent` holds a sandbox's id to
+  `SANDBOX_ID_CHARS` and an event's and an execution's id to no width, as #6166's doors do;
+  #6166's re-owed line for the twenty-one files is closed below, the other twenty holding no
+  cap; the branch is out of `LITERALS`, which is empty.
+- [x] ~~`untangle/limits-literals-owner`: name, or remove where no fact forces it, every literal cap
+  the limits guard's net finds in these files, as follows: a cap with its row, as a constant the
+  guard ties; a shape (a digest's prefix, a date's parts, an address's octets, a list's arity) as a
+  constant the audit's Not caps lists under its kind, or written with no figure. A twin in another
+  slice's file is named there without a code span, so each file is owed on one line:
+  `owner/src/actions.ts`, `owner/src/archive.ts`, `owner/src/backup.ts`, `owner/src/collections.ts`,
+  `owner/src/connections.ts`, `owner/src/cron.ts`, `owner/src/erase.ts`, `owner/src/export.ts`
+  (128), `owner/src/file-search.ts`, `owner/src/files.ts`, `owner/src/grants.ts`,
+  `owner/src/ledger.ts` (a twin of the contract's binding `ref`, and a display name's 80, a dead
+  cut), `owner/src/money.ts`, `owner/src/ordered.ts`, `owner/src/pages.ts`, `owner/src/policy.ts`,
+  `owner/src/runs.ts`, `owner/src/sandbox-time.ts` (`billedEvent`'s copy of the E2B ids' 128: an
+  E2B sandbox's id reads `SANDBOX_ID_CHARS`, and an event's and an execution's id, kept by no
+  column, lose the width, as the doors' `ID` did), `owner/src/sandbox.ts`, `owner/src/sessions.ts`,
+  `owner/src/wakes.ts`. The validators' widths among them (`owner/src/grants.ts`,
+  `owner/src/collections.ts`, `owner/src/policy.ts`, `owner/src/sessions.ts`) take the contract's
+  names where one holds the same thing (`NAME_CHARS`, `PRINCIPAL_CHARS`, `AGENT_ID_CHARS`). The two
+  caps of the owner's files module the net cannot see are owed in `limits-literals-guard.md`
+  (decision 4), not here. Done when the guard's "finds no literal cap in Worker and runner source"
+  passes with this line ticked and its branch out of `LITERALS` (`ci/guards/limits.test.ts`); the
+  guard, not this list, says what is left.~~ Done in #6173
+  (`limits-literals-owner.md`), at its merge of #6166: every cap of these files named or
+  removed, as the two owner lines above say, so none of the twenty-one holds one.
 - [x] ~~`untangle/limits-literals-sandbox`: name, or remove where no fact forces it, every literal
   cap the limits guard's net finds in these files, as follows: a cap with its row, as a constant the
   guard ties; a shape (a digest's prefix, a date's parts, an address's octets, a list's arity) as a

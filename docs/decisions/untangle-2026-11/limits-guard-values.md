@@ -81,7 +81,7 @@ the compiler probed on TypeScript 6.0.3, the ci workspace's:
 | an argument of a call through a parameter's function (`run(fn)` calling `fn(128)`) | read | `callers`: each call through the parameter its value is passed to |
 | through a returned function (`maker()('', 8)`, `const made = maker()`) | read | `callers`: each call of the function that returns it, and its holders, each holder and place once in its own work list; the returning function's callers asked of the solver, so a function returning its own call (`make(n - 1)`) or another's that returns it ends (reviews 6185c and 6185d) |
 | through an interface's or a type's method or function-typed field (`o.agentsAt(epoch, 4)`) | read | `givenAs`: the member an object literal's field or a class's member is given as |
-| through `.call`, `.apply`, `.bind` | read | `.call`'s arguments after the first, `.apply`'s list literal, `.bind`'s bound first: a holder, a place and a call keep every list of bound arguments they are reached with, each cut at the parameters an argument binds (an explicit `this` none), and a call the checker resolves to the function binds the empty list too, beside each list its holder is known with, so a function reached bound and unbound (`run(cut.bind(null, 3))`, `run(maker())`) binds each way, whichever is reached first, and one bound again and again (`g = g.bind(null, 1)`) ends (reviews 6185e and 6185f). A call typed as the function (`t.cut(514)` through `Tools.cut: typeof cut`, given `bound()`) is read as unbound too, since its type admits the function itself, though only the bound value reaches it here: an over-approximation, so an argument may be found binding a parameter it does not (`from`, were `from` the bound), loud, never a silent miss (review 6185g) |
+| through `.call`, `.apply`, `.bind` | read | `.call`'s arguments after the first, `.apply`'s list literal, `.bind`'s bound first: a holder, a place and a call keep every list of bound arguments they are reached with, each cut at the parameters an argument binds (an explicit `this` none), and a call the checker resolves to the function binds the empty list too, beside each list its holder is known with, so a function reached bound and unbound (`run(cut.bind(null, 3))`, `run(maker())`) binds each way, whichever is reached first, and one bound again and again (`g = g.bind(null, 1)`) ends (reviews 6185e and 6185f). A call typed as the function (`t.cut(514)` through `Tools.cut: typeof cut`, given `bound()`) is read as unbound too, since its type admits the function itself, though only the bound value reaches it here: an over-approximation, so an argument may be found binding a parameter it does not (`from`, were `from` the bound) (review 6185g). That may add a finding, or, where the argument is a measure, hide a figure that is an alternative to the parameter (`declaration`, `returns`): `cut = (n, max = 0) => { let lim = 500; if (max > 0) { lim = n; } return 'a long text'.length > lim; }` reached through `Tools.cut` as `t.cut(v.length)` and through `bound()`'s `cut.bind(null, 3)` reads `n` as holding `v.length`, so 500 is missed; `t.cut(5)` finds it (review 6185h, probed at fbd5958b4) |
 | through a tagged template | read | the tag's arguments after its strings, each template span |
 | through a chosen branch (`apply(w ? big : small)`) or a record's member read by a key | read | `chosen`, and `keyedAt`: the key's reads (`fieldsAt`) |
 | a value a later plain `=` gives a name, a parameter or a field, or only its constructor | read | `given`: each value an alternative, counted unless another is a measure; a parameter's beside its default and its callers' arguments, in its read, its measure and the records it holds (`if (max === undefined) { max = 500; }`, review 6185d) |
@@ -458,7 +458,16 @@ solver replaced what they mutated.
 
 ## Owed
 
-Nothing of this branch. `untangle/limits-guard-step` is #6169's line
+- [ ] `untangle/limits-guard-bind`: the `.bind` row's miss. A call typed as a function
+  binds the empty list beside a holder's lists, so where its argument is a measure,
+  `declaration` and `returns` drop a figure that is an alternative to the parameter. Failing
+  case: the row's input, where 500 goes unfound (`t.cut(5)` finds it). The fix needs the net
+  to tell which values reach a call typed as the function. It can wait: no Worker or runner
+  source passes a figure through `.bind` (the only `.bind(` outside tests is in
+  `platform/ci`, binding none), so no cap is missed on the tree, and it gates no
+  commitments row (review 6203).
+
+Nothing else of this branch. `untangle/limits-guard-step` is #6169's line
 (`limits-literals-sandbox.md`), done here: #6169 merged first (6b3d70798), so this branch,
 merged with main 84ea6e281, closes that line as `- [x] ~~…~~` with what was done, and drops
 its name, and this branch's own, from the commitments table's `limits` row.

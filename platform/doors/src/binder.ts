@@ -210,7 +210,8 @@ export function mcpOrigin(clientId: string, redirectUri: string):
   };
 }
 
-const LOOPBACK_V4 = /^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/;
+/** A loopback IPv4 host as a `URL` serializes one: four decimal parts, each 0 to 255. */
+const LOOPBACK_V4 = /^127(?:\.\d+){3}$/;
 
 /**
  * Whether a redirect is a local client's, whose port names no installation of its `Origin`:
@@ -232,6 +233,9 @@ export function installationOf(redirectUri: string): string {
   }
   return redirectUri;
 }
+
+/** A foreign issuer's mark in its owners' names: its SHA-256's first hex, kept once minted. */
+const ISSUER_HEX = 32;
 
 /**
  * The owner a verified upstream sign-in names, from its issuer and subject, against an
@@ -256,7 +260,7 @@ export async function ownerOf(env: DoorsEnv, issuer: string, subject: string): P
     throw new Error(`the sign-in's issuer ${JSON.stringify(issuer)} is neither the owner ` +
                     "issuer nor a listed one");
   }
-  return principal(`${FOREIGN_OWNER}${sha256Hex(issuer).slice(0, 32)}-${
+  return principal(`${FOREIGN_OWNER}${sha256Hex(issuer).slice(0, ISSUER_HEX)}-${
     encodeURIComponent(principal(subject))}`);
 }
 

@@ -905,7 +905,11 @@ describe("the file door's bytes", () => {
     const longer = new Uint8Array(pieces[1]!.byteLength + 1);
     longer.set(pieces[1]!);
     expect((await put(app.access_token, intent_id, 1, longer)).status).toBe(400);
-    expect((await put(app.access_token, intent_id, 2, pieces[1]!)).status).toBe(404);
+    for (const index of [2, 10 ** 6]) {
+      const none = await put(app.access_token, intent_id, index, pieces[1]!);
+      expect([none.status, await none.json()])
+        .toEqual([404, { error: "the upload has 2 chunks" }]);
+    }
   });
 
   it("answers a refusal mid-upload with its fixed code, and refuses an outside credential",

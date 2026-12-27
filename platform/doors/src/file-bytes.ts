@@ -33,7 +33,7 @@ import type { Bound } from "./binder";
 import type { DoorsEnv } from "./env";
 import { answer, boundedBytes, failure, mediaType } from "./kit";
 
-const CHUNK_PATH = /^([0-9a-f]{32})\/(0|[1-9][0-9]{0,5})$/;
+const CHUNK_PATH = /^([0-9a-f]{32})\/(0|[1-9][0-9]*)$/;
 
 /** A `Content-Digest` member for SHA-256 (RFC 9530): `sha-256=:<base64>:`. */
 export function contentDigest(digest: Buffer): string {

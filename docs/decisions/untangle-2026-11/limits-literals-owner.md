@@ -5,8 +5,8 @@
 the limits guard's net (`ci/guards/limits.test.ts` `literalCaps`) finds in the owner's
 twenty-one files. Read at main 33580e163 (#6153): 63 findings in those files. Merged with
 main at e14c5902f (#6163, #6169 and #6171 on it, 2026-12-27), then at bf93ea0f4 (#6168,
-landed ahead of #6166): one finding left, `sandbox-time.ts`' sandbox id, which waits on #6166
-(Landing order, below).
+landed ahead of #6166), then at 7a1299423 (#6166 and #6203): no finding left, and no branch
+owes literals (`LITERALS` empty; Landing order, below).
 
 ## Research (Fact 14)
 
@@ -150,9 +150,9 @@ spells (`owner/src/schema.ts`, read at 33580e163); "costed" is a width the owner
   `sandbox_spans.authority`'s width holds: that one pattern.
 - **`sandbox-time.ts` `billedEvent`, 128 for three ids**: an E2B event's id and execution id
   are kept by no column (the execution only as its digest), so no fact forces their width:
-  removed. Its sandbox id is kept (`sandbox_live.sandbox_id`, frozen 128): it takes the frozen
-  bound the doors' slice makes for its E2B `ID`, `SANDBOX_ID_CHARS` in the contract's limits
-  module (#6166 at 21f3a51a3), read once #6166 is on main (below). The authority
+  removed. Its sandbox id is kept (`sandbox_live.sandbox_id`, frozen 128): it reads the
+  frozen bound the doors' slice made for an E2B sandbox's id, `SANDBOX_ID_CHARS` in the
+  contract's limits module (#6166, merged at 7a1299423). The authority
   was its own pattern (`[A-Za-z0-9._:-]{1,64}`), wider than what the sandbox Worker holds a
   lease's authority to (`sandbox/src/control.ts`, the contract's): now that one.
 - **`sandbox.ts`, 31**: a value shown in a log only in a contract code's shape: shown,
@@ -189,9 +189,11 @@ spells (`owner/src/schema.ts`, read at 33580e163); "costed" is a width the owner
   frozen bound; it is now that one row, each column named, the error at
   `4 * F.ARCHIVE_ERROR_CHARS`, and the provider at `F.PROVIDER_CHARS`, as #6168's guard asks
   of every frozen bound's table.
-- Left until #6166 lands (this slice lands last, below): `sandbox-time.ts`' sandbox id reads
-  #6166's `SANDBOX_ID_CHARS`, the one cap of the line left, owed on its remainder in
-  `limits-literals.md`.
+- Found and fixed at #6166's merge: `sandbox-time.ts`' sandbox id, the line's last cap, reads
+  #6166's `SANDBOX_ID_CHARS`; #6166's `dayParts` had its own copy of the UTC day (`dayOf`),
+  a fourth: it now reads `clock.ts`' `utcDay`. The remaining owed line is ticked and
+  `LITERALS` is empty, so the guard's tests that took its first branch name a branch of their
+  own, and `problems` takes the branches that owe literals as `unnamedCaps` does.
 - The diff adds no hidden link, needless link, surplus or special case: each width it adds is
   a constant its guard ties or the audit lists, each in one place. `DISPLAY_NAME_CHARS` and
   `DISABLE_REASON_CHARS` are exported for the owner-bound guard's own read of them, as
@@ -215,7 +217,7 @@ by `git checkout`: M1 to M3 and M5 to M9 at ef876f9fd; M4 (at both lookups), M10
 at 615bee171; M14 at 8b05c4ca6; M15 on the merge of main e14c5902f, with #6185's
 `ci/guards/limits.test.ts` (at its head) put in alone, this branch out of its `LITERALS` so
 the owed line excuses nothing, both files restored after; M16 on the merge of main
-bf93ea0f4, the guard as #6168 left it.
+bf93ea0f4, the guard as #6168 left it; M17 to M20 on the merge of main 7a1299423.
 
 | # | Mutation (the old line back) | Test that failed |
 |---|---|---|
@@ -235,6 +237,10 @@ bf93ea0f4, the guard as #6168 left it.
 | M14 | `contract/src/doors.ts` as at 39d310314, spelling from `files.ts` too (`import * as FILES`) | postmaster `guards/isolation.test.ts` "finds nothing over the whole import closure" (`doors.ts:71` and `:496` name `FILES`) |
 | M15 | `files.ts` `agentsAt(…, 4)`, `index < 16` and `room < 8` (three lines), main's figures | #6185's `limits.test.ts` "finds no literal cap in Worker and runner source…": five findings in `files.ts`; with this branch's names, none |
 | M16 | `owner-bound.test.ts` as #6168's merge left it: `connections`' provider at `64`, `ledger_usage` a bare row an agent | `owner-bound.test.ts` "reads each width a frozen bound names from that bound…" (`ARCHIVE_ERROR_CHARS: ledger_usage`, `PROVIDER_CHARS: connections`) and "names every column of a table a frozen bound is spelled in…" (`ledger_usage names no columns`) |
+| M17 | `billedEvent`'s sandbox id one wider (`SANDBOX_ID_CHARS + 1`) | `sandbox-time.test.ts` "holds an event's and an execution's id to a shape only, … a sandbox's id to its column's width" |
+| M18 | `billedEvent`'s event id held to 128 again | the same test (its 129-character event id) |
+| M19 | `dayParts` keying a part by the ms before it (`utcDay(at - 1)`) | `sandbox-time.test.ts` "keeps a day's sums exact to the safe integers' end, …" |
+| M20 | this branch back in `LITERALS` (`limits.test.ts`), its line ticked | `limits.test.ts` "finds no literal cap in Worker and runner source…": "LITERALS names untangle/limits-literals-owner, which no unticked owed line owes: take it out" |
 
 M4 at the post's lookup alone failed nothing: the door finds the recipient first
 (`recipient`, the same room looked up), so both lookups are the one change. The rest change
@@ -259,8 +265,8 @@ The six limits PRs land in one order, each merging main and reconciling with tho
 (the coordinator, review 6173): #6163 (the split), #6169 (sandbox), #6171 (rest), #6166
 (doors), #6168 (owner-bound widths), then this; #6168 landed before #6166. This slice owes
 nothing to another: what it waits on, it does as each lands, merging main (never rebasing).
-Four are on main: the merge of main e14c5902f did the first three's part, and bf93ea0f4's
-#6168's:
+All five are on main: the merge of main e14c5902f did the first three's part, bf93ea0f4's
+#6168's, and 7a1299423's #6166's:
 
 - **#6163** (done): the owner's line in `limits-literals.md` closed in part, its one cap
   left (`sandbox-time.ts`' sandbox id) owed on a new line of this branch, which stays in the
@@ -272,18 +278,20 @@ Four are on main: the merge of main e14c5902f did the first three's part, and bf
   module reads `HTTP_STATUS_MOST`, naming only its 400; the frozen-bounds guard's `SHARED`
   and places recounted with both (64: 314, 200: 2, 256: 3, 4096: 364; 917 places, main's
   915 and this slice's 2), and the worst case restated.
-- **#6166**: it ticks the owner's old line, owes all twenty-one files again on a new one
-  (its `sandbox-time.ts` clause: the sandbox id reads `SANDBOX_ID_CHARS`, an event's and an
-  execution's id lose the width) and leaves `LITERALS` holding only this branch. At that
-  merge, this branch keeps its closed-in-part line and drops #6166's re-owed one, whose
-  other twenty files hold no cap; `billedEvent` reads `SANDBOX_ID_CHARS` for the sandbox
-  id, the one id a frozen column holds (`sandbox_live.sandbox_id`), the other two widths
-  already gone here; its remaining line is ticked and the branch leaves `LITERALS`, which
-  is then empty, so the guard's own tests that take `LITERALS[0]` get a branch of their
-  own; `docs/commitments.md`'s `limits` row drops both literals branches; the frozen bounds
-  are counted again with its `SPELLED` place. #6166 also adds `#exactDays` and `dayParts`
-  to `sandbox-time.ts`: at the merge, a UTC day is one helper (`clock.ts`' `utcDay`, or
-  #6166's, whichever the merged file keeps), never two.
+- **#6166** (done, merged at 7a1299423): it ticked the owner's old line, owed all twenty-one
+  files again on a new one and left `LITERALS` holding only this branch. The merge keeps this
+  branch's closed-in-part line and closes #6166's re-owed one, whose other twenty files hold
+  no cap, as `- [x] ~~<its text>~~ <what was done>` (an open line from main is closed, never
+  deleted: `review_checks.py` `owed_problems`); `billedEvent` reads `SANDBOX_ID_CHARS` for
+  the sandbox id, the one id a frozen column holds, the other two widths already gone here;
+  its remaining line, and #6166's line to this branch, are ticked and `LITERALS` is empty,
+  the guard's tests that took `LITERALS[0]` naming a branch of their own (M20).
+  `docs/commitments.md`'s `limits` row owes nothing: `proven-by-test-only`. The frozen bounds
+  are counted again with its `SPELLED` place (128: 2; 918 places, main's 916 and this slice's
+  2); the worst case does not move (its `sandbox_live` term reads `F.SANDBOX_ID_CHARS`, still
+  128). `#exactDays` is kept; its `dayParts` keys a part by `clock.ts`' `utcDay`, #6166's
+  `dayOf` gone (M19). #6203 (`untangle/limits-guard-wording`), on main before it, changes
+  comments and its own log only, and merged clean.
 - **#6168** (done, landed ahead of #6166; merged at bf93ea0f4): its guard rebuilt the
   ledger's terms as `record({...})` and read widths from source text (`inline`) that this
   slice removes or names. On its records: a room at `ROOM_ID` and a parent at
@@ -305,5 +313,5 @@ Four are on main: the merge of main e14c5902f did the first three's part, and bf
   `delay-seconds = 1*DIGIT`), read 2026-12-20.
 - POSIX `crontab` (each field an unsigned decimal integer, ranges and lists), read 2026-12-20.
 - Figures tied to commits: 63 findings at 33580e163; the worst case at ef876f9fd, and
-  again on the merges of main e14c5902f and bf93ea0f4;
-  `SANDBOX_ID_CHARS` at #6166's 21f3a51a3; the owed line at #6163's 0455a175b.
+  again on the merges of main e14c5902f, bf93ea0f4 and 7a1299423;
+  `SANDBOX_ID_CHARS` at #6166's 7a1299423; the owed line at #6163's 0455a175b.

@@ -535,12 +535,15 @@ export async function importOne(env: DoorsEnv, body: unknown,
   }
 }
 
+/** How much of a message's prefix its log line shows. */
+const PREFIX_SHOWN = 96;
+
 /** The import queue's consumer: each message's op; a gate's drop or a terminal refusal acked. */
 export async function importQueue(batch: MessageBatch<unknown>, env: DoorsEnv,
                                   bounds: SliceBounds = SLICE): Promise<void> {
   for (const message of batch.messages) {
     const at = (message.body as { prefix?: unknown } | null)?.prefix;
-    const where = typeof at === "string" && at.length <= 96 ? at : "?";
+    const where = typeof at === "string" && at.length <= PREFIX_SHOWN ? at : "?";
     try {
       await importOne(env, message.body, bounds);
       message.ack();

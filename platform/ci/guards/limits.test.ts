@@ -1866,7 +1866,10 @@ function literalCaps(files: ReadonlyMap<string, string>):
    * another once a holder is reached: the answer only gains, whichever is reached first
    * (`limits-guard-values.md`). That reads a call typed as `at` as unbound even where only a
    * bound value reaches it, since its type admits `at` itself: an argument may be found
-   * binding a parameter it does not, a loud finding, never a silent miss. Its own work list
+   * binding a parameter it does not. That may add a finding, or, where the argument is a
+   * measure, hide a figure that is an alternative to the parameter (`declaration`, `returns`):
+   * `t.cut(v.length)` through `Tools.cut: typeof cut`, given only `cut.bind(null, 3)`, with
+   * `lim = 500` and `lim = n` alternatives in `cut`, misses 500. Its own work list
    * takes each holder and each place once a list; a returned function's callers are asked
    * (`callers`), as are `fieldsAt` and `heirs`.
    */
@@ -2663,8 +2666,13 @@ interface Audit {
 /** A class or kind bullet: `- **technical ceiling**: ...`. */
 const BULLET = /^- \*\*([a-z][a-z ]*)\*\*/;
 
+/**
+ * The prefixes of a branch that names a fix, as `scripts/review_checks.py` `FIX_BRANCH`
+ * holds them for an owed line and a commitments row (a test holds the two equal).
+ */
+const FIX_PREFIXES = "untangle|fix|process|land";
 /** A row's class when what it holds is no Fact 15 kind yet: the branch that fixes it. */
-const OWED_CLASS = /^none \(owed to `((?:untangle|fix|process)\/[\w./-]+)`\)$/;
+const OWED_CLASS = new RegExp(`^none \\(owed to \`((?:${FIX_PREFIXES})/[\\w./-]+)\`\\)$`);
 
 /**
  * The kinds of a bound that is no number in our source, each with what its row names and the
@@ -2692,8 +2700,7 @@ const LITERAL_HEAD = /^a literal, owed its name: /;
  * (`unnamedCaps`), passes while an unticked owed line of one names its file. Each goes when its
  * last line is ticked.
  */
-const LITERALS: readonly string[] = Object.freeze([
-  "untangle/limits-literals-doors", "untangle/limits-literals-owner"]);
+const LITERALS: readonly string[] = Object.freeze([]);
 
 /** A code span that is a path: a file a row's names are in. */
 const PATH = /^[\w.{},-]+(?:\/[\w.{},-]+)*\.(?:[cm]?[jt]sx?|jsonc?|toml|py|md)$/;
@@ -2872,11 +2879,13 @@ function plainly(name: string, value: number): string {
 
 /**
  * Every way `findings` and `audit` disagree, `modules` resolving what the rows name, and each
- * owed class's branch held to `owed`, the branches unticked owed lines name.
+ * owed class's branch held to `owed`, the branches unticked owed lines name; a literal owed its
+ * name, to an owed line of one of `literals`.
  */
 function problems(found: readonly Finding[], audit: Audit, modules: Modules,
                   configs: ReadonlySet<string>,
-                  owed: ReadonlyMap<string, ReadonlySet<string>>): string[] {
+                  owed: ReadonlyMap<string, ReadonlySet<string>>,
+                  literals: readonly string[]): string[] {
   const at = (line: number) => `${AUDIT_PATH}:${line}`;
   const key = (file: string, name: string) => `${file}\n${name}`;
   const byKey = new Map(found.map((each) => [key(each.file, each.name), each]));
@@ -3028,7 +3037,7 @@ function problems(found: readonly Finding[], audit: Audit, modules: Modules,
     const declared = NONE_DECLARED.exec(row.where);
     const literal = LITERAL_HEAD.test(row.where);
     const unowed = row.files.filter((file) =>
-      !LITERALS.some((branch) => owed.get(branch)?.has(file)));
+      !literals.some((branch) => owed.get(branch)?.has(file)));
     const ties = unique.map((group) => `${group[0]!.file} ${group[0]!.name}`).join(", ");
     const kind = declared !== null && Object.hasOwn(NONE_IN_SOURCE, declared[1]!)
       ? NONE_IN_SOURCE[declared[1]!]! : null;
@@ -3043,7 +3052,7 @@ function problems(found: readonly Finding[], audit: Audit, modules: Modules,
                "source"}, but ties ${ties}`);
     } else if (literal && (row.files.length === 0 || unowed.length > 0)) {
       out.push(`${at(row.line)}: declares a literal owed its name, but no owed line of ` +
-               `${LITERALS.join(", ")} names ${unowed.join(", ") || "a file of it"}`);
+               `${literals.join(", ")} names ${unowed.join(", ") || "a file of it"}`);
     } else if (declared === null && !literal && unique.length === 0 && out.length === before) {
       out.push(`${at(row.line)}: ties no number: name its constant or key path, or declare ` +
                `"a literal, owed its name: " (its file on an owed line of a LITERALS branch) or ` +
@@ -3166,7 +3175,8 @@ function owedBranches(decisions: Iterable<string>): Map<string, Set<string>> {
         items.push({ branches: [], spans: [] });
       }
       items.at(-1)!.branches.push(...[...line.matchAll(
-        /(?<![\w/-])((?:untangle|fix|process)\/[\w./-]*\w)/g)].map((each) => each[1]!));
+        new RegExp(`(?<![\\w/-])((?:${FIX_PREFIXES})/[\\w./-]*\\w)`, "g"))]
+        .map((each) => each[1]!));
       items.at(-1)!.spans.push(...spans(line));
     }
   }
@@ -3186,11 +3196,12 @@ function owedBranches(decisions: Iterable<string>): Map<string, Set<string>> {
 function check(files: ReadonlyMap<string, string>, configText: ReadonlyMap<string, string>,
                text: string, read: Read = () => null,
                json: ReadonlyMap<string, string> = new Map(),
-               owed: ReadonlyMap<string, ReadonlySet<string>> = new Map()): string[] {
+               owed: ReadonlyMap<string, ReadonlySet<string>> = new Map(),
+               literals: readonly string[] = LITERALS): string[] {
   const modules = new Modules((file) => files.get(file) ?? json.get(file) ?? read(file));
   const found = [...sourceFindings([...files.keys()], modules), ...configFindings(configText),
                  ...jsonFindings(json)];
-  return problems(found, readAudit(text), modules, new Set(configText.keys()), owed);
+  return problems(found, readAudit(text), modules, new Set(configText.keys()), owed, literals);
 }
 
 /** The text of every decision log, where owed lines are. */
@@ -3751,7 +3762,9 @@ describe("the limits guard", () => {
      "`Object.assign` copies (`changes`), a function reached both bound and unbound through " +
      "a function returning it or a field typed as it (`.bind`), a parameter it binds named by " +
      "its place in the source", () => {
-    /** Each case: a function in one file, its call in another, and what both orders find. */
+    /**
+     * Each case: two files, `k.ts` and `l.ts`, and the lines both read orders find.
+     */
     const cases: readonly (readonly [readonly string[], readonly string[], readonly string[]])[] = [
       [[
         "export const check = (kinds: Record<string, (v: string, max: number) => boolean>,",
@@ -4081,19 +4094,21 @@ describe("the limits guard", () => {
     expect(read(new Set(files.keys()))).toEqual(found);
     const sourced = new Set(files.keys());
     const owing = (lines: readonly string[]) => owedBranches([lines.join("\n")]);
-    // The first branch names `w/src/a.ts`, which holds a cap; each names a file that is no source.
-    const first = LITERALS[0]!;
-    const all = LITERALS.map((branch, at) =>
+    // Two branches that owe literals; the first names `w/src/a.ts`, which holds a cap; each
+    // names a file that is no source.
+    const literals = ["untangle/literals-a", "untangle/literals-b"];
+    const first = literals[0]!;
+    const all = literals.map((branch, at) =>
       `- [ ] ${branch}: ${at === 0 ? "\`w/src/a.ts\`, " : ""}\`w/guards/g.ts\``);
-    expect(unnamedCaps(found, owing(all), sourced, LITERALS)).toEqual([
+    expect(unnamedCaps(found, owing(all), sourced, literals)).toEqual([
       "platform/w/src/b.ts:1: 64 ends a cut (slice): name it, a constant the limits audit " +
         "ties or lists as no cap, or owe its file on an unticked owed line of " +
-        LITERALS.join(", "),
+        literals.join(", "),
     ]);
     // A source file a line names for another reason (where widths should go) excuses nothing:
     // it holds no cap, so the line is stale, and a cap written there later would fail.
     expect(unnamedCaps(found, owing([...all, `- [ ] ${first}: name them in ` +
-                                               "`w/src/limits.ts`"]), sourced, LITERALS))
+                                               "`w/src/limits.ts`"]), sourced, literals))
       .toEqual([
         `platform/w/src/limits.ts: an open owed line of ${first} names ` +
           "it, but it holds no literal cap: take it off the line, or write the line so no " +
@@ -4110,8 +4125,8 @@ describe("the limits guard", () => {
     // A ticked line, or another branch's, owes nothing; a branch no line owes is stale.
     expect(unnamedCaps(found, owing([`- [x] ${first}: ` + "`w/src/a.ts`",
                                      "- [ ] untangle/other: `w/src/b.ts`"]), sourced,
-                       LITERALS)).toEqual([
-      ...LITERALS.map((branch) => `LITERALS names ${branch}, which no unticked owed line ` +
+                       literals)).toEqual([
+      ...literals.map((branch) => `LITERALS names ${branch}, which no unticked owed line ` +
                       "owes: take it out"),
       expect.stringMatching(/^platform\/w\/src\/a\.ts:1: 128 is compared with v\.length: /),
       expect.stringMatching(/^platform\/w\/src\/b\.ts:1: 64 ends a cut \(slice\): /),
@@ -4127,9 +4142,13 @@ describe("the limits guard", () => {
 
   it("takes the branches only unticked owed lines name, in backticks or not", () => {
     const text = ["- [ ] a (`untangle/one`) and", "  untangle/two.", "- [x] (untangle/done)",
-                  "- [ ] see `.agents/skills/untangle/SKILL.md`, fix/three"].join("\n");
+                  "- [ ] see `.agents/skills/untangle/SKILL.md`, fix/three",
+                  "- [ ] its pin (`land/four`)"].join("\n");
     expect([...owedBranches([text]).keys()].sort())
-      .toEqual(["fix/three", "untangle/one", "untangle/two"]);
+      .toEqual(["fix/three", "land/four", "untangle/one", "untangle/two"]);
+    // The prefixes are the owed record's own, as the Python gates read them.
+    const python = readFileSync(join(REPO, "scripts/review_checks.py"), "utf8");
+    expect(/^FIX_BRANCH = r"\(\?:([a-z|]+)\)\//m.exec(python)?.[1]).toBe(FIX_PREFIXES);
     // Each branch with the code spans its items name: the files a literal cap is owed in.
     expect([...owedBranches([["- [ ] `untangle/limits-literals`: `owner/src/a.ts` (64),",
                               "  `owner/src/b.ts` (8).", "- [x] `untangle/limits-literals`: " +
@@ -4467,7 +4486,8 @@ describe("the limits guard", () => {
       row("none in source (measured, on a template): a disk", "14 GiB", "vendor limit"),
       row("a literal, owed its name: `owner/src/gone.ts` in `fitted`", "64"),
     ], []);
-    const owed = new Map([[LITERALS[0]!, new Set(["owner/src/m.ts", "owner/src/gone.ts"])]]);
+    const literals = ["untangle/literals-a"];
+    const owed = new Map([[literals[0]!, new Set(["owner/src/m.ts", "owner/src/gone.ts"])]]);
     const at = (line: number) => `${AUDIT_PATH}:${line}`;
     const tiesNone = (line: number) => `${at(line)}: ties no number: name its constant or key ` +
       "path, or declare \"a literal, owed its name: \" (its file on an owed line of a " +
@@ -4475,8 +4495,8 @@ describe("the limits guard", () => {
     const misread = (line: number) => `${at(line)}: its declaration reads no "none in source ` +
       "(<kind>, <what>): \", a kind of vendor, measured, standard, behaviour";
     const unowed = (line: number, file: string) => `${at(line)}: declares a literal owed its ` +
-      `name, but no owed line of ${LITERALS.join(", ")} names ${file}`;
-    expect(check(owned, new Map(), text, () => null, new Map(), owed)
+      `name, but no owed line of ${literals.join(", ")} names ${file}`;
+    expect(check(owned, new Map(), text, () => null, new Map(), owed, literals)
       .filter((each) => each.startsWith(AUDIT_PATH))).toEqual([
       // A file that is none, the owed line not naming it either; a row naming only a method; a
       // row in a file the owed line names that does not declare its literal owed.
@@ -4499,7 +4519,7 @@ describe("the limits guard", () => {
       .toEqual(["NONE_IN_SOURCE's vendor fixes the class \"vendor limit\", none of the " +
                 "audit's classes: name it as the audit does"]);
     // With no owed line, the literal's row is owed by none.
-    expect(check(owned, new Map(), text, () => null, new Map())
+    expect(check(owned, new Map(), text, () => null, new Map(), new Map(), literals)
       .filter((each) => each.startsWith(AUDIT_PATH))[0]).toBe(unowed(12, "owner/src/m.ts"));
   });
 });
