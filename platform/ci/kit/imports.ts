@@ -851,8 +851,9 @@ function typeLoads(path: string, source: string): string[] {
  * (`typeLoads`) left out. `"compiles"`: what `pathOf` lands, loads of types alone kept, plus,
  * beside each landed script, the declaration `TYPED_BY` names for it where `has` holds it, and
  * no other file. Whatever the compiler would resolve otherwise is not followed (for example, a
- * `.ts` beside a named `.js`, or a manifest's `types`). A package named for its types alone is
- * kept or left out the same way; both keep every other package named and `<computed in …>`.
+ * `.ts` beside a named `.js`, or a manifest's `types`). A package imported for its types alone
+ * is kept or left out the same way, and a `/// <reference types>` naming a package is read by
+ * neither question; both keep every other package named and `<computed in …>`.
  */
 export type LoadQuestion = "runs" | "compiles";
 

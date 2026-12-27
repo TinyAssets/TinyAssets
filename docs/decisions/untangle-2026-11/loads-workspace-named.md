@@ -146,9 +146,9 @@ its own step, and replaced (decision 2).
    what a module loads, as its reader asks it, split as the layer table splits them (`parted`):
    the paths `pathOf` lands, the packages named, and `<computed in <file>>` for a file that
    computes one, as `packagesOf` names it. `asks` is a `LoadQuestion`, `"runs"` or `"compiles"`,
-   defined in its doc comment as a rule, not a list of exceptions; other places may state a
-   case (reviews 6184j to 6184n: each round found another
-   place describing a question in its own words, claiming more than it did). Every reader states
+   defined in its doc comment as a rule, not a list of exceptions (reviews 6184j to 6184n: each
+   round found another place describing a question in its own words, claiming more than it
+   did); other places may state a case. Every reader states
    which it asks: the exits guard and the release-signing walk `"runs"`; the model-calls guard
    (`reachesCalls`), since a type import can type a member as pi-ai's, and the dry run
    (`treeLoads`, which `dry-run.ts` calls and a fixture holds), since its checks typecheck the
