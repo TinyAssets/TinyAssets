@@ -209,7 +209,10 @@ of `tasks.md` or a decision log, and each one that is not is named with its row 
 counts by naming the branch, not by owing it: a done branch an open line mentions in passing
 still passes (that matching is older than this PR). The branches read are a fix's, the prefixes
 `review_checks.py` `FIX_BRANCH` holds for an owed line (`land/` among them, which the gate
-missed), one constant both read. The row owes `untangle/limits-literals-owner`,
+missed), one constant both read. The limits guard, which reads owed lines in TypeScript, spells
+them once too (`ci/guards/limits.test.ts` `FIX_PREFIXES`, `land` now among them), and its test
+holds them equal to `FIX_BRANCH` as `review_checks.py` spells it (review 6166c, pre-existing).
+The row owes `untangle/limits-literals-owner`,
 `untangle/limits-guard-values` and `untangle/limits-guard-step`. Test:
 `scripts/tests/test_commitments.py` "an owed row holds only while an open line schedules each
 branch", a row of one scheduled and one ticked branch among its cases, which the old gate
@@ -286,6 +289,8 @@ its test run, the file restored from git; the code's and the E2B event's rows ar
 | one past the safe integers let through (`> MAX_SAFE_INTEGER + 1`) | fails: the same test |
 | the commitments gate's old any-branch rule put back (decision 5) | the old gate found no problem in this branch's table before the row's edit (its stale `limits` row); the rule put back fails "an owed row holds only while an open line schedules each branch" at its three rows of a scheduled and an unscheduled branch |
 | `land/` out of the gate's branches (its old `_BRANCH_RE`) | fails: the same test, at its ticked `land/x` and its scheduled `land/y` |
+| `land` out of the limits guard's `FIX_PREFIXES` (review 6166c, pre-existing) | fails: limits "takes the branches only unticked owed lines name, in backticks or not" (its `land/four`, and the prefixes `review_checks.py` `FIX_BRANCH` holds) |
+| `sandbox_live`'s row back at its figure 128, after #6168's merge | fails: owner-bound "reads each width a frozen bound names from that bound, …", `SANDBOX_ID_CHARS: sandbox_live` |
 
 The removals that change no answer (a tool's name, a route token, a shared app's endpoint and
 secret name) have no test of their own: a name no tool or route holds answers as it did.
