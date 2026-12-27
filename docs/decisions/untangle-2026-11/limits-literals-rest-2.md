@@ -240,11 +240,13 @@ compared only the four split in 94dc56768 (`HOST`, `DOTTED`, `RESUME_SEGMENT`,
   into a `RegExp` on every hook decide inside the owner's Durable Object: 8 stars against a
   60-character name took 36 s (research above), CPU the owner's object spends.~~
   Done in #6176.
-- [ ] `untangle/owner-bound-widths` (#6168): the owner-bound guard
+- [x] ~~`untangle/owner-bound-widths` (#6168): the owner-bound guard
   (`owner/guards/owner-bound.test.ts`) counts an outside agent's row and an agent card's ref
   at its true width, the most the binder hands, not 64 bytes: #6168 lands after this PR and
   makes its terms read `F.CLIENT_REF_CHARS`. The owner's ledger's own copy of
-  the width is the owner slice's, on its line in `limits-literals.md`.
+  the width is the owner slice's, on its line in `limits-literals.md`.~~ Done in #6168
+  (`owner-bound-widths.md`, "Main merged"): `outside_agents` and `agent_cards` read
+  `4 * F.CLIENT_REF_CHARS`, and the runs', served and kept models `F.MODEL_NAME_CHARS`.
 
 ## Sources
 

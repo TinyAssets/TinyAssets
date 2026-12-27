@@ -450,7 +450,8 @@ export const QUEUE_ROWS = 256;
 export const QUEUE_BYTES = 6_291_456;
 /**
  * A sandbox's signed-in engines, comma-joined: each one a served record that signs in, so far
- * past what the records' ids join to. The platform's sign-ins' row (`platform_signins`).
+ * past what the records' ids join to. Frozen text alone: no row keeps it since migration 38
+ * (`limits-audit.md`).
  */
 export const SIGNIN_LIST_CHARS = 256;
 /**

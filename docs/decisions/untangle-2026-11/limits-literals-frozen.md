@@ -156,9 +156,14 @@ on the built tree, restored after:
   `MODEL_NAME`).~~ The model's 256 done: `limits.ts` `MODEL_NAME_CHARS`, `SPELLED` at its
   seven places (`limits-literals-rest-2.md`, #6171). The E2B id's 128 stays on the doors' and
   owner's split lines in `limits-literals.md` (#6166 and #6173).
-- [ ] `untangle/owner-bound-widths`: the owner-bound guard's terms read each width a frozen
+- [x] ~~`untangle/owner-bound-widths`: the owner-bound guard's terms read each width a frozen
   bound names from it (an agent's, a session id's, a grant id's, a connection's name), each
-  figure's column named, so a migration that changes a bound moves its cost.
+  figure's column named, so a migration that changes a bound moves its cost.~~ Done
+  (`owner-bound-widths.md`): every term reads each frozen bound from `termsFor`'s
+  `Bounds.frozen`; the term of every table a frozen bound is spelled in names each column the
+  migrations leave it (`record`), held by the guard's `unnamed` against SQLite's own column
+  list; and `unmoved` doubles every bound `SPELLED` lists and fails each live table whose row
+  does not widen. The worst case is 4,644,087,657 bytes with the columns it had left out.
 - [x] Its image built and pinned: the contract files this change moves are bundled in the
   sandbox image, so `sandbox/guards/template.test.ts` `RECIPE` moves (after #6149, to
   `9802d1ba...`); it rides `fsafe-commit-temp.md`'s owed build, which takes the tag of
