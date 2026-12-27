@@ -479,13 +479,13 @@ solver replaced what they mutated.
   typed as the function. It can wait: no Worker or runner source calls `.bind(`, and none
   types a field, parameter or variable as a named function (`typeof f`, as `Tools.cut: typeof
   cut`), so no cap is missed on the tree, and it gates no commitments row (review 6203).
-  Searched (review 6204): `grep -E '(:|<|\||&|,)\s*typeof\s+<name>'` over `.ts` in the `src`
-  of `contract`, `owner`, `doors`, `gateway`, `sources`, `files`, `postmaster`, `codemode` and
-  `starter`, `sandbox/src` and `sandbox/runner`, test files and `test/` and `guards/` left
-  out. Each direct hit names a constant or `door.ts`' `unique symbol` (`minted`); the rest are a
-  generic's arguments (`ReturnType<typeof f>`, `Parameters<typeof f>` and the like), which
-  type no call as the function. A field with a plain function type (`files.ts`' `agentsAt`)
-  resolves to a signature with no body, so it misses nothing here (review 6204).
+  Searched (reviews 6204 and 6204a): `grep -E '(:|<|\||&|,)\s*typeof\s+<name>'` over the
+  `.ts` of Worker and runner source as the limits guard defines it (every Worker's `src`,
+  `sandbox/runner` and `desktop/runner`), test files and `test/` and `guards/` left out.
+  Runtime `typeof` tests (`|| typeof says !== "string"`) are set aside; every other hit names
+  a constant, `door.ts`' `minted` or a local value, or is a generic's argument
+  (`ReturnType<typeof f>`), and none types a call as a function. A field with a plain function
+  type (`files.ts`' `agentsAt`) resolves to a signature with no body, so it misses nothing.
 
 Nothing else of this branch. `untangle/limits-guard-step` is #6169's line
 (`limits-literals-sandbox.md`), done here: #6169 merged first (6b3d70798), so this branch,
