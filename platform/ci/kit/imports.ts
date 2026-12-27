@@ -715,7 +715,7 @@ function isRelative(specifier: string): boolean {
  * file it names), built or not, whatever its extension.
  */
 let OUTPUTS: readonly RegExp[] | undefined;
-function isBuilt(path: string): boolean {
+export function isBuilt(path: string): boolean {
   OUTPUTS ??= workerFolders().flatMap((folder) =>
     ((readWrangler(join(PLATFORM, folder)).rules ?? []) as { type: string; globs: string[] }[])
       .filter((rule) => rule.type === "Data")
@@ -846,9 +846,12 @@ function typeLoads(path: string, source: string): string[] {
 }
 
 /**
- * What a reader of a module's loads asks: `"runs"`, what a run of it loads, so a load of types
- * alone is none (`typeLoads`); `"compiles"`, what the compiler follows from it: those too, and
- * beside each script a load lands on, the declaration the compiler reads for it (`TYPED_BY`).
+ * What a reader of a module's loads asks, each defined here alone. `"runs"`: the files a run
+ * loads (by `pathOf`), a load of types alone left out (`typeLoads`). `"compiles"`: the files a
+ * run loads (by `pathOf`), with loads of types alone kept and, beside each landed script, the
+ * declaration the compiler reads in its place (`TYPED_BY`). It is not the compiler's own
+ * resolution: a `.ts` beside a named `.js`, a manifest's `types`, and `<file>.<ext>.d.ts`
+ * beside a file that is no script are not followed.
  */
 export type LoadQuestion = "runs" | "compiles";
 

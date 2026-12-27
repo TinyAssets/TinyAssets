@@ -750,9 +750,8 @@ describe("the loads the exits, model-calls and release guards and the dry run re
       .toThrow("WebSite/design-system/package.json has exports");
   });
 
-  it("leave a load of types alone out of what a run loads, keep it and a script's " +
-     "declaration in what the compiler follows, and refuse a value load of a lone declaration",
-     () => {
+  it("leave a load of types alone out of what runs, keep it and a script's declaration in " +
+     "what compiles, and refuse a value load of a lone declaration", () => {
     const text = ['/// <reference path="./w.d.ts" />', 'import type { T } from "./t.d.ts";',
                   'export type { U } from "./u";', 'type V = import("./v").V;',
                   'import type W = require("./w2");'].join("\n");
