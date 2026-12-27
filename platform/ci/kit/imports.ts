@@ -846,12 +846,13 @@ function typeLoads(path: string, source: string): string[] {
 }
 
 /**
- * What a reader of a module's loads asks, defined here alone; every other place names the
- * question and points here. `"runs"`: what `pathOf` lands, loads of types alone (`typeLoads`)
- * left out. `"compiles"`: what `pathOf` lands, loads of types alone kept, plus, beside each
- * landed script, the declaration `TYPED_BY` names for it where `has` holds it, and nothing
- * else. Whatever the compiler would resolve otherwise is not followed (for example, a `.ts`
- * beside a named `.js`, or a manifest's `types`).
+ * What a reader of a module's loads asks, defined here; other places may state a case. The rule
+ * is about the files a load lands on. `"runs"`: what `pathOf` lands, loads of types alone
+ * (`typeLoads`) left out. `"compiles"`: what `pathOf` lands, loads of types alone kept, plus,
+ * beside each landed script, the declaration `TYPED_BY` names for it where `has` holds it, and
+ * no other file. Whatever the compiler would resolve otherwise is not followed (for example, a
+ * `.ts` beside a named `.js`, or a manifest's `types`). A package named for its types alone is
+ * kept or left out the same way; both keep every other package named and `<computed in …>`.
  */
 export type LoadQuestion = "runs" | "compiles";
 

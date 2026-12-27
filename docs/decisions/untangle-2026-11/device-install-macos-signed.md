@@ -127,8 +127,11 @@ never signing ad hoc. The research came first (Fact 14), read from `main` at `d7
   no such call either. `app-main.c` names each departure from the quoted `main`, call by call:
   `FixStdioStreams` made as its own `reopened` (by `open`, not `freopen`), the start as Node
   not made, and one step added before `ElectronMain`, the refusal of any argument.
-  `guards/app-main.test.ts` reads the quote below and holds `app-main.c` to it: each of its
-  calls made in its order or named not made, a helper block failing if it is not a plain
+  `guards/app-main.test.ts` reads the quote below and holds `app-main.c` to it: each call the
+  quote makes in the app's binary, read as a name before `(` with any template arguments
+  between, each name once, made in its order or named not made, and any other `>(` failing (a
+  call with no name before its `(`, such as `(*hook)(argc);`, and a constructor run by a
+  declaration are not read), a helper block failing if it is not a plain
   `#if defined(HELPER_EXECUTABLE)` (`&& !IS_MAS_BUILD()` allowed) with no other branch, and
   the version in the quote's label and in its URL both the Electron pinned in
   `desktop/package.json`, so bumping Electron fails until the quote names the new version.
