@@ -175,7 +175,9 @@ The largest terms: the file manifest 1,208.0 MB (24.16% of the budget), `collect
 **Why each share is what it is** (call 11: "the shares of the 10 GB guard are technical
 ceilings, each with its reason"). Each ceiling's row says which of four kinds its share is
 (its `Share:` clause), and why its number:
-- **The owner's content, held hot** (2,998.5 MB, 59.97% of the half): the file index
+- **The owner's content, held hot** (2,921.8 MB, 58.44% of the half, the sum of these
+  ceilings' terms in the guard's print: `file_manifest`, `collection_rows`,
+  `collection_history`, the hot mail's three and `archive_segments`): the file index
   (`INDEX_BYTES`), the collections' rows and history (`maxRowsCharge`, `maxHistoryCharge`),
   the hot mail (`maxMessages`) and the archive's fence rows (`ARCHIVE_SEGMENTS_MAX`). The room
   is for what the owner makes, so these take most of it. Each is a hot level, past which the
