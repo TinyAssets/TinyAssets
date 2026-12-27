@@ -153,9 +153,9 @@ on the built tree, restored after:
   `owner/src/sandbox-time.ts` `billedEvent`, which also bound an event's and an execution's
   id, kept by no column); and a model's 256, `runs.model`, `model_reservations.model`,
   `egress_reservations.served` and `connection_records.model` (`contract/src/gateway.ts`
-  `MODEL_NAME`).~~ Owed anew, each with its file, on `limits-literals.md`'s split lines: the
-  E2B id's 128 to the doors' slice (its `ID`) and the owner's (its copy), the model's 256 to
-  the rest's.
+  `MODEL_NAME`).~~ The model's 256 done: `limits.ts` `MODEL_NAME_CHARS`, `SPELLED` at its
+  seven places (`limits-literals-rest-2.md`, #6171). The E2B id's 128 stays on the doors' and
+  owner's split lines in `limits-literals.md` (#6166 and #6173).
 - [ ] `untangle/owner-bound-widths`: the owner-bound guard's terms read each width a frozen
   bound names from it (an agent's, a session id's, a grant id's, a connection's name), each
   figure's column named, so a migration that changes a bound moves its cost.

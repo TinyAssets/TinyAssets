@@ -23,14 +23,12 @@ export type HookKind = keyof typeof raw.kinds;
  * hook): one the run starts with no tool call, decided at the run's admission.
  */
 export const COMMAND_KIND: HookKind = "shell";
-/** The characters an MCP server's name holds at most, in a `TOOL_MATCHER` and in `mcp.json`. */
-export const SERVER_NAME_UNITS = 64;
 /**
  * A tool a rule or the agent's own hook names beside the kinds: an MCP server's and its tool's
- * names (`mcp:<server>:<tool>`), `*` matching any run of them.
+ * names (`mcp:<server>:<tool>`), `*` matching zero or more characters. Each engine's model API
+ * bounds the joined name. The pattern has no width limit (`limits-literals-rest-2.md`).
  */
-export const TOOL_MATCHER =
-  new RegExp(`^mcp:[A-Za-z0-9_*-]{1,${SERVER_NAME_UNITS}}:[A-Za-z0-9_.*-]{1,128}$`);
+export const TOOL_MATCHER = /^mcp:[A-Za-z0-9_*-]+:[A-Za-z0-9_.*-]+$/;
 /** When a door's call is its act (`conditions`): every call when its row names none. */
 export type Condition = keyof typeof raw.conditions;
 /** A way an act can be done that nothing of ours sees (`unseen`). */
