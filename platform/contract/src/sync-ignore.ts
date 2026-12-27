@@ -357,7 +357,10 @@ function tokenize(p: Uint8Array, path: boolean): Tokens | null {
           out.loop[state] = true;
         } else {
           // `**\/`: any folders, or none; the `/` after it is its own.
-          j += p[j + 1] === 92 ? 2 : 1;
+          j++;
+          if (p[j] === 92) {
+            j++;
+          }
           if (state === 0) {
             out.leading = true;
           } else {

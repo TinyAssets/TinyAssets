@@ -214,7 +214,8 @@ five being `changelog.ts`' 4096, `ledger.ts`' 2, 256 and 3, and `sandbox-time.ts
 
 Nothing new. agentsAt's 4 stays on `untangle/limits-guard-values`' open line. That line
 says this branch's `LIMIT ?` read reaches it too. It reaches it only through the
-function-value call that line owes (Research, above).
+function-value call that line owes (Research, above). Done, `limits-guard-values.md`: the
+4 is found through both reads.
 
 ## Sources
 
