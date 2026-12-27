@@ -35,7 +35,7 @@ _HEAD = "| Id | Commitment (source) | Proof | State |\n|---|---|---|---|\n"
     ("| b | B. | none yet | owed: the rehearsal (`tasks.md` §9 item 7) |",
      "b: owed names no branch an open line schedules"),
     ("| b | B. | none yet | owed: `untangle/unplanned` |",
-     "b: owed names no branch an open line schedules"),
+     "b: owed names untangle/unplanned, which no open line schedules"),
     ('| a | A again. | `t/a.test.ts` "works" | proven-by-test-only |',
      "a: the id is another row's"),
     ("| b | B. | none yet |", "b: a row has four cells, not 3"),
@@ -67,20 +67,25 @@ def _plan(root: Path) -> None:
         "## Owed\n\n- [ ] D, its line wrapped\n  onto the next (untangle/d).\n", "utf-8")
 
 
-@pytest.mark.parametrize(("state", "scheduled"), [
-    ("owed: `untangle/b` (`tasks.md` Step 5)", True),
-    ("owed: `untangle/d`, a log's open line, wrapped", True),
-    ("owed: `untangle/e`, then `untangle/d`", True),
-    ("owed: `untangle/c`, whose line is ticked", False),
-    ("owed: `untangle/b-2x`, a longer name than the plan's", False),
-    ("owed: `untangle/b-`, a part of the plan's name", False),
+@pytest.mark.parametrize(("state", "unscheduled"), [
+    ("owed: `untangle/b` (`tasks.md` Step 5)", []),
+    ("owed: `untangle/d`, a log's open line, wrapped", []),
+    ("owed: `untangle/b` and `untangle/d`, each on an open line", []),
+    ("owed: `untangle/c`, whose line is ticked", ["untangle/c"]),
+    ("owed: `untangle/b-2x`, a longer name than the plan's", ["untangle/b-2x"]),
+    ("owed: `untangle/b-`, a part of the plan's name", ["untangle/b-"]),
+    # One branch still scheduled holds no other: a slice done (its line ticked) or never
+    # scheduled leaves the row untrue (#6166, the limits row's doors' branch).
+    ("owed: `untangle/e`, then `untangle/d`", ["untangle/e"]),
+    ("owed: `untangle/c` and `untangle/d`, the first's line ticked", ["untangle/c"]),
 ])
-def test_an_owed_row_holds_only_while_an_open_line_schedules_its_branch(
-        tmp_path: Path, state: str, scheduled: bool) -> None:
+def test_an_owed_row_holds_only_while_an_open_line_schedules_each_branch(
+        tmp_path: Path, state: str, unscheduled: list[str]) -> None:
     _plan(tmp_path)
     found = problems(_HEAD + f"| b | B. | none yet | {state} |\n", tmp_path)
-    assert found == ([] if scheduled else ["b: owed names no branch an open line schedules "
-                                           "(an unticked line of tasks.md or a decision log)"])
+    assert found == [f"b: owed names {branch}, which no open line schedules (an unticked line "
+                     "of tasks.md or a decision log): done, or owed elsewhere"
+                     for branch in unscheduled]
 
 
 def _command(root: Path, table: str | None) -> subprocess.CompletedProcess[str]:
@@ -109,7 +114,7 @@ def test_the_command_names_each_owed_row_when_the_table_holds(tmp_path: Path) ->
     (_HEAD, "the table has no rows"),
     (_HEAD + "| b | B. | none yet |\n", "b: a row has four cells, not 3"),
     (_HEAD + "| b | B. | none yet | done |\n", "b: the state 'done' is not proven"),
-    (_HEAD + "| b | B. | none yet | owed: `untangle/c` |\n", "b: owed names no branch"),
+    (_HEAD + "| b | B. | none yet | owed: `untangle/c` |\n", "b: owed names untangle/c,"),
 ])
 def test_the_command_fails_naming_why_when_the_table_does_not_hold(
         tmp_path: Path, table: str | None, says: str) -> None:

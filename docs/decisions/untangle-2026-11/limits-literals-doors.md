@@ -17,6 +17,8 @@ this line at #6163's a86d5a104.
 - Fixed at the source (review 6166a, Fact 8): the owner's meter refuses, before it writes
   anything of it, an execution whose day's billed ms, vCPU-ms or MB-ms would pass
   `Number.MAX_SAFE_INTEGER` (decision 1).
+- Fixed at the source (the review of 7a28d9854): the commitments gate holds each branch an
+  owed row names to an open line, so a finished slice left in a row fails (decision 5).
 - Hidden link held, owed where its other half is another slice's (review 6166): the
   owner-bound guard's `sandbox_live` term, which still costs the id at a literal 128 (owed
   below, to `untangle/owner-bound-widths`).
@@ -44,7 +46,7 @@ Each finding, what bounds it, and the decision (numbers below):
 | `api.ts:25` | a tool's name in `/api/tools/<name>`, `{1,64}` | the key's profile: a name no tool holds is `404 no such tool`, and every name `TOOL_PATH` admits is looked up | removed (2) |
 | `binder.ts:213` | a loopback IPv4 host's octets, `\d{1,3}` three times | the URL parser: a `URL`'s IPv4 host is serialized as four decimal numbers 0 to 255 (WHATWG URL, IPv4 serializer), and a part past 255 fails the parse | shape, no figure (4) |
 | `binder.ts:259` | a foreign issuer's mark in its owners' names, `slice(0, 32)` | its owners' names: an owner's name is kept once minted, so the mark's width is frozen layout | named, layout (3) |
-| `connect.ts:109` | a provider's authorization code, `{1,2048}` | no standard: RFC 6749 §4.1.2 leaves a code's size to its issuer ("The authorization server SHOULD document the size of any value it issues"). On main the gateway holds the code to the same 2,048 (`gateway/src/oauth.ts` `CODE`, in `authorizationGrant`), and refuses a wider one `invalid_request` only after the doors' `flowFinish` has spent the flow (review 6166); #6171, which lands before this PR, removes it | removed (2), with the gateway's |
+| `connect.ts:109` | a provider's authorization code, `{1,2048}` | no standard: RFC 6749 §4.1.2 leaves a code's size to its issuer ("The authorization server SHOULD document the size of any value it issues"). At 33580e163 the gateway held the code to the same 2,048 (`gateway/src/oauth.ts` `CODE`, in `authorizationGrant`), and refused a wider one `invalid_request` only after the doors' `flowFinish` had spent the flow (review 6166); #6171 (de60984cf), merged before this PR, removed it | removed (2), with the gateway's |
 | `e2b-hooks.ts:56` | an event's, an execution's and a sandbox's id, `{1,128}` | a sandbox's: `sandbox_live.sandbox_id`'s frozen CHECK, 128; an execution's is kept as 8 bytes of its SHA-256 (`sandbox_billed`, `sandbox_live.digest`), an event's not at all, each inside `HOOK_BODY_MAX` | a sandbox's a frozen bound (1); the event's and the execution's removed (2, review 6166c) |
 | `e2b-hooks.ts:95` | an execution's billed time, 31 days | the owner's meter, one row written a UTC day an execution ran (`owner/src/sandbox-time.ts` `billed`); E2B's longest session is 24 hours (Pro: "up to 24 hours per sandbox session", e2b.dev/pricing) | named, a technical ceiling (1) |
 | `e2b-hooks.ts:96`, `:97` | an execution's vCPUs, 1,024, and memory, 16 TiB in MB | E2B's plans bound what runs (8 vCPUs and 8 GiB, 32 of each on request or on Enterprise, e2b.dev/pricing), but not what an event says. The owner's meter multiplies each by an execution's ms in a day and adds it into the day's row (`owner/src/sandbox-time.ts` `billed`, `vcpu_ms`, `mb_ms`); a day's sum past the safe integers is refused there, with nothing written (`#exactDays`, review 6166a), so the doors bound neither (review 6166b) | removed (2) |
@@ -189,6 +191,22 @@ What else the reading found:
 - `egress.ts` `bytesOf`: base64's padding is `(?:==?)?` (RFC 4648 §4), as slice 1 wrote it in
   `inbound-proof.ts`.
 - `pages.ts` `listed`: the last item, and the rest before it joined by commas; no count.
+
+### 5. The commitments gate holds each owed branch (the review of 7a28d9854, Fact 17)
+
+The `limits` row of `docs/commitments.md` owed this branch after this PR finished it, and
+`scripts/commitments.py` passed it: an owed row held while any one branch it names was on an
+open line, and the owner's was. Now each branch the row names must be on an unticked line of
+`tasks.md` or a decision log, and each one that is not is named with its row ("owed names
+`<branch>`, which no open line schedules"); a row naming no branch fails as before. The row
+owes `untangle/limits-literals-owner`, `untangle/limits-guard-values` and
+`untangle/limits-guard-step`. Test: `scripts/tests/test_commitments.py` "an owed row holds
+only while an open line schedules each branch", a row of one scheduled and one ticked branch
+among its cases, which the old gate passed; the table's own test failed on this branch's row
+before the edit. Retro-check: on `main` 5d1f48fac the gate fails no row; on this branch before
+the row's edit, the `limits` row alone. Of open work, only #6185
+(`untangle/limits-guard-values`) edits the table; it keeps this branch in the `limits` row, and
+its merge of `main` after this PR is held to dropping it by the gate.
 
 ## Owed
 

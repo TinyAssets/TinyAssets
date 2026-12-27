@@ -292,7 +292,9 @@ export const INBOUND_SECRET_MAX = 4096;
 /**
  * An E2B sandbox's id, in characters, as `sandbox_live` keeps it: the doors take a lifecycle
  * event's sandbox no wider (`doors/src/e2b-hooks.ts` `sandboxId`), and the owner's
- * `billedEvent` holds it the same. An event's and an execution's id have no width.
+ * `billedEvent` holds it the same. An event's and an execution's id have no width at the
+ * doors; the owner's `billedEvent` holds them to this one until its slice drops it
+ * (`untangle/limits-literals-owner`).
  */
 export const SANDBOX_ID_CHARS = 128;
 /** An inbound binding's directory route (`h:<64 hex>` or `i:<app>:<kind>:<64 hex>`). */

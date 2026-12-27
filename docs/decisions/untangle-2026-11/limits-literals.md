@@ -439,8 +439,9 @@ from a constant. Then each mutation, run once on the built tree, restored by `se
   passes with this line ticked and its branch out of `LITERALS` (`ci/guards/limits.test.ts`); the
   guard, not this list, says what is left.~~ Re-scoped in #6166 (`limits-literals-doors.md`): the
   doors' slice bounds an E2B sandbox's id alone, by the frozen `SANDBOX_ID_CHARS`, and an event's
-  and an execution's id by no width, so `billedEvent` takes no bound "for `ID`". Nothing of the
-  owner's files was done; the whole line is owed again below, its `sandbox-time.ts` clause so.
+  and an execution's id by no width, so `billedEvent` takes no bound "for `ID`". None of the
+  owner's literal caps was named or removed (`sandbox-time.ts` gained only the meter's day-sum
+  check, `#exactDays`); the whole line is owed again below, its `sandbox-time.ts` clause so.
 - [ ] `untangle/limits-literals-owner`: name, or remove where no fact forces it, every literal cap
   the limits guard's net finds in these files, as follows: a cap with its row, as a constant the
   guard ties; a shape (a digest's prefix, a date's parts, an address's octets, a list's arity) as a
