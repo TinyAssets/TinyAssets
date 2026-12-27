@@ -8,8 +8,12 @@
  * And it is held to Electron's own `main` at the pinned version, which the decision log quotes
  * whole (`device-install-macos-signed.md` research §5): each call the quote makes in the app's
  * binary (its helper apps' blocks compiled out) is made by `app-main.c` in the same order or
- * named there as not made, and the quote is of the Electron `package.json` pins, so a new
- * Electron fails here until its `main` is quoted and compared again.
+ * named there as not made. A helper block that might hold a step of the app's binary (another
+ * branch, a nested conditional, any other condition) fails, for a person to read. The quote's
+ * label and its source URL must both name the Electron `package.json` pins, so bumping
+ * Electron fails until the quote names the new version. The guard reads only the repository:
+ * it cannot fetch the file, so the SHA-256 the log records beside the URL is for a person to
+ * check against it.
  */
 import { spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -35,14 +39,40 @@ function calls(code: string): string[] {
     .filter((name) => !["main", "if", "for", "while", "return", "sizeof"].includes(name)))];
 }
 
-/** Electron's own `main` as the log quotes it: its version and the calls the app's binary makes. */
-function upstream(): { version: string; made: string[] } {
-  const at = /Electron's own `main` at v(\S+), quoted whole[\s\S]*?```cpp\n([\s\S]*?)\n\s*```/
-    .exec(readFileSync(LOG, "utf8"));
-  expect(at, "the log quotes no `main` of Electron's").not.toBeNull();
-  // The helper apps' steps, compiled out of the app's binary.
-  const app = at![2]!.replace(/^\s*#if defined\(HELPER_EXECUTABLE\)[\s\S]*?^\s*#endif.*$/gm, "");
-  return { version: at![1]!, made: calls(app) };
+/**
+ * The quoted `main` less its helper apps' blocks, compiled out of the app's binary. Each must
+ * be a plain `#if defined(HELPER_EXECUTABLE)`, `&& !IS_MAS_BUILD()` allowed, holding no other
+ * branch or conditional: anything else may run in the app's binary, so it fails.
+ */
+function appOnly(main: string): string {
+  const lines = main.split("\n");
+  const kept: string[] = [];
+  for (let at = 0; at < lines.length; at += 1) {
+    const line = lines[at]!.trim();
+    if (!/^#\s*(if|ifdef|ifndef|elif)\b/.test(line) || !line.includes("HELPER_EXECUTABLE")) {
+      kept.push(lines[at]!);
+      continue;
+    }
+    expect(line, "a helper block's condition").toMatch(
+      /^#if defined\(HELPER_EXECUTABLE\)( && !IS_MAS_BUILD\(\))?$/);
+    const end = lines.findIndex((other, index) => index > at && /^\s*#\s*endif\b/.test(other));
+    expect(end, `${line} has no #endif`).toBeGreaterThan(at);
+    expect(lines.slice(at + 1, end).filter((inner) => /^\s*#\s*(if|else|elif)/.test(inner)),
+           `${line} holds another branch or conditional`).toEqual([]);
+    at = end;
+  }
+  return kept.join("\n");
+}
+
+/** Electron's own `main` as the log quotes it: the version its label and URL name, the calls
+ * the app's binary makes. */
+function upstream(): { label: string; url: string; made: string[] } {
+  const at = new RegExp("Electron's own `main` at v(\\S+), quoted whole\\n\\s*" +
+    "\\(https://raw\\.githubusercontent\\.com/electron/electron/v([^/]+)/shell/app/" +
+    "electron_main_mac\\.cc,\\n\\s*SHA-256 `[0-9a-f]{64}`, read [^\\n]*\\n\\s*\\n" +
+    "\\s*```cpp\\n([\\s\\S]*?)\\n\\s*```").exec(readFileSync(LOG, "utf8"));
+  expect(at, "the log quotes no `main` of Electron's with its URL and SHA-256").not.toBeNull();
+  return { label: at![1]!, url: at![2]!, made: calls(appOnly(at![3]!)) };
 }
 
 /** `app-main.c`'s account of Electron's `main`: each call, made (by its own name) or not. */
@@ -100,7 +130,8 @@ describe("the packaged app's own binary", () => {
                                             "utf8")) as { dependencies?: Record<string, string>;
                      devDependencies?: Record<string, string> });
     const electron = pinned.devDependencies?.electron ?? pinned.dependencies?.electron;
-    expect(upstream().version).toBe(electron);
+    const { label, url } = upstream();
+    expect([label, url]).toEqual([electron, electron]);
   });
 
   it("makes each call of Electron's `main` in its order, or names it not made", () => {

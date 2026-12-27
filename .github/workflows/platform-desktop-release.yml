@@ -56,7 +56,8 @@ name: Platform desktop release (manual, founder-approved)
 #                 installer as its `postinstall`, signed by the certificate's Developer ID
 #                 Installer identity, notarized, stapled and assessed; a certificate holding no
 #                 Installer identity fails it, naming the secret.
-#   attest      - `needs: build`, in the main-only `production` environment (a second refusal
+#   attest      - `needs: [version, build, sign-install]`, `sign-install`'s package among the
+#                 files it attests, in the main-only `production` environment (a second refusal
 #                 of any ref but `main`), the only job with `id-token: write` and
 #                 `attestations: write`. It checks out keeping no token and installs nothing:
 #                 the checker (`check-release.mjs`) loads only `node:` modules and the

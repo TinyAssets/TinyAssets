@@ -15,7 +15,7 @@ release becomes one dispatch once it is stored: where a step needs the Developer
 the notary's key and they are absent, the release fails naming the missing secret (Fact 8),
 never signing ad hoc. The research came first (Fact 14), read from `main` at `d7f5de1df`.
 
-## Research, every source read 2026-12-20
+## Research, every source read 2026-12-20 but §5's, read 2026-12-26
 
 ### 1. What the repository already has
 
@@ -128,8 +128,11 @@ never signing ad hoc. The research came first (Fact 14), read from `main` at `d7
   `FixStdioStreams` made as its own `reopened` (by `open`, not `freopen`), the start as Node
   not made, and one step added before `ElectronMain`, the refusal of any argument.
   `guards/app-main.test.ts` reads the quote below and holds `app-main.c` to it: each of its
-  calls made in its order or named not made, and the quote's version the Electron pinned in
-  `desktop/package.json`, so a new Electron fails until its `main` is quoted again.
+  calls made in its order or named not made, a helper block failing if it is not a plain
+  `#if defined(HELPER_EXECUTABLE)` (`&& !IS_MAS_BUILD()` allowed) with no other branch, and
+  the version in the quote's label and in its URL both the Electron pinned in
+  `desktop/package.json`, so bumping Electron fails until the quote names the new version.
+  The guard cannot fetch the file; the SHA-256 below is recorded for a person to check.
 
   Electron's own `main` at v45.3.2, quoted whole
   (https://raw.githubusercontent.com/electron/electron/v45.3.2/shell/app/electron_main_mac.cc,
@@ -473,10 +476,13 @@ against `system.test.ts`; M is `sign-app.mjs` or `sign-install.mjs` against
 | F8 only `--remote-debugging…` refused, as at `1dc6f0047` | `security.test.ts` "is refused with … any argument …", for `--renderer-cmd-prefix`, `-e`, `--` and a plain argument (run at `b49077e41`; that test is now `app-main.test.ts`, F11) |
 | F9 a run from this tree refused too | `security.test.ts` "is refused with …", each case (run at `b49077e41`; `arguments.ts` is gone, the app's main refusing) |
 | F10 any signal said as the deadline | `helper.test.ts` "refuses a client whose check crashes, saying the signal it ended by" |
-| F11 the app's binary passing arguments on to Electron (`argc < 1`) | `app-main.test.ts` "refuses … any argument, before Electron reads it", 7 of its 8 cases |
+| F11 the app's binary passing arguments on to Electron (`argc < 1`) | `app-main.test.ts` "refuses … any argument, before Electron reads it", 7 of the 8 at `d0970a0dc` |
 | F12 the quoted `main` calling `EarlyMallocZoneRegistration` first | `app-main.test.ts` "makes each call of Electron's `main` in its order, or names it not made" |
 | F13 `app-main.c` no longer naming `FixStdioStreams` | the same |
 | F14 the quote of v45.3.1, not the pinned v45.3.2 | `app-main.test.ts` "is compared with Electron's own `main` at the version pinned" |
+| F15 the quote's URL left at v45.3.1, its label at the pinned v45.3.2 | the same |
+| F16 an `#else` holding a call in a quoted helper block | `app-main.test.ts`'s two tests that read the quote, "is compared with …" and "makes each call …" |
+| F17 a quoted helper block's condition `defined(HELPER_EXECUTABLE) \|\| IS_MAS_BUILD()` | the same two |
 
 ## Owed
 
@@ -494,7 +500,7 @@ against `system.test.ts`; M is `sign-app.mjs` or `sign-install.mjs` against
 - [ ] The helper installing and updating the app (`release.json` gains `app`), the app under
   the root (§3), `untangle/device-install-app`.
 
-## Sources (read 2026-12-20)
+## Sources (read 2026-12-20; E1 to E5 and L1 to L3 read 2026-12-26)
 
 - [A1] Apple, `SMAppService.daemon(plistName:)`:
   https://developer.apple.com/documentation/servicemanagement/smappservice/daemon(plistname:)
