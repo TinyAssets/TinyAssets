@@ -169,10 +169,173 @@ const MATH: Readonly<Record<string, (...values: number[]) => number>> = Object.f
   max: Math.max,
 });
 
+/**
+ * The most bodies a `Solver` may run for each query asked of it. A solver runs each query
+ * once, and once more each time a query it read grows (the bound in `Solver`'s comment): at
+ * most 2.85 a query on the fixtures and 1.12 on the tree (`limits-guard-values.md`), so this
+ * leaves room for denser source and fails a body run again for no growth, or an answer
+ * restarted from none, which would never end, naming the query's file and line.
+ */
+const RUNS_PER_QUERY = 8;
+
+/** One kind of a `Solver`'s queries (`Solver.kind`). */
+interface QueryKind {
+  readonly name: string;
+  readonly stratum: number;
+  readonly none: unknown;
+  readonly size: (answer: unknown) => number;
+  readonly body: (key: unknown) => unknown;
+}
+
+/** One query: its kind and key, its answer so far and how much it holds, who read it. */
+interface Query {
+  readonly kind: QueryKind;
+  readonly key: unknown;
+  answer: unknown;
+  size: number;
+  readonly readers: Set<Query>;
+  queued: boolean;
+}
+
+/** How much a list answer holds: its length. */
+const listed = (answer: readonly unknown[]): number => answer.length;
+
+/** How much an answer found once holds: none while it is unknown (`undefined`), else 1. */
+const foundOnce = (answer: unknown): number => answer === undefined ? 0 : 1;
+
+/** Where a query's key is: a node's file and line, a name's module and name. */
+function whereOf(key: unknown): string {
+  if (typeof key === "string") {
+    return key.replace("\n", " ");
+  }
+  const node = key as ts.Node;
+  const source = node.getSourceFile();
+  const file = source.fileName.startsWith(`${PLATFORM}/`)
+    ? posix.relative(PLATFORM, source.fileName) : source.fileName;
+  return `${file}:${source.getLineAndCharacterOfPosition(node.getStart(source)).line + 1}`;
+}
+
+/**
+ * The one solver of the guard's searches: each search that may reach itself, directly or
+ * through another (the net's and `Modules`'), is a kind of query (`kind`), keyed by a node or a
+ * name, whose answer only grows: a list that only gains members, a measure that only turns
+ * true, a value or a text unknown until found. A body never calls another: it asks, which gives
+ * the asked query's answer so far and records that the asker read it, a query never asked
+ * before going on the work list. When an answer grows, every query that read it goes back on
+ * the work list, and the solver runs until the list is empty: the worklist algorithm for the
+ * least fixpoint of monotone equations (chaotic iteration, Kildall 1973, Cousot and Cousot
+ * 1977; Nielson, Nielson and Hankin, Principles of Program Analysis, 2.4 and 6.1), asked on
+ * demand as salsa's queries are, and a cycle iterated from each query's initial answer to its
+ * fixpoint as salsa's fixpoint cycles are (`cycle_initial`). A kind whose body negates
+ * another's answer (a value counted where no other is a measure) is of a higher stratum, as
+ * stratified Datalog's negation is: it reads a lower stratum's answers only once that stratum
+ * is solved. So no body runs inside another of its stratum (the stack holds at most a body a
+ * stratum); every search ends, its answers drawn from the source's finite nodes and only
+ * growing; nothing restarts from none; and the bodies run at most Q + Σ growths(q) ×
+ * readers(q) times (Q queries, each run once and once more each time one it read grows): the
+ * sum of the answers' heights times the reads between them, never once a path or a round. A
+ * run past `RUNS_PER_QUERY` a query, or an answer that shrinks, fails naming the query.
+ */
+class Solver {
+  /** The queries asked, each kind's by its key. */
+  readonly #queries = new Map<QueryKind, Map<unknown, Query>>();
+  /** The work list, a list a stratum. */
+  readonly #lists: Query[][] = [];
+  /** The query whose body is running, none outside a body. */
+  #running: Query | undefined = undefined;
+  #asked = 0;
+  #runs = 0;
+
+  /**
+   * A kind of query: its body, read for a key, and how it is asked (the function this gives),
+   * from a body or from outside one, which solves it first.
+   */
+  kind<K, A>(name: string, stratum: number, none: A, size: (answer: A) => number,
+             body: (key: K) => A): (key: K) => A {
+    const kind: QueryKind = { name, stratum, none, size: size as (answer: unknown) => number,
+                         body: body as (key: unknown) => unknown };
+    const queries = new Map<unknown, Query>();
+    this.#queries.set(kind, queries);
+    return (key) => this.#ask(kind, queries, key) as A;
+  }
+
+  #ask(kind: QueryKind, queries: Map<unknown, Query>, key: unknown): unknown {
+    let query = queries.get(key);
+    if (query === undefined) {
+      query = { kind, key, answer: kind.none, size: kind.size(kind.none), readers: new Set(),
+                queued: false };
+      queries.set(key, query);
+      this.#asked += 1;
+      this.#queue(query);
+    }
+    const asker = this.#running;
+    if (asker !== undefined && kind.stratum > asker.kind.stratum) {
+      throw new Error(`the limits guard's ${asker.kind.name} of ${whereOf(asker.key)} asks ` +
+                      `${kind.name}, of a higher stratum`);
+    }
+    if (asker === undefined || kind.stratum < asker.kind.stratum) {
+      this.#solve(kind.stratum);
+    } else {
+      query.readers.add(asker);
+    }
+    return query.answer;
+  }
+
+  #queue(query: Query): void {
+    while (this.#lists.length <= query.kind.stratum) {
+      this.#lists.push([]);
+    }
+    if (!query.queued) {
+      query.queued = true;
+      this.#lists[query.kind.stratum]!.push(query);
+    }
+  }
+
+  /** Run the queries on the work list of `stratum` and below until none is left. */
+  #solve(stratum: number): void {
+    for (;;) {
+      const list = this.#lists.slice(0, stratum + 1).find((each) => each.length > 0);
+      const query = list?.pop();
+      if (query === undefined) {
+        return;
+      }
+      query.queued = false;
+      this.#runs += 1;
+      if (this.#runs > RUNS_PER_QUERY * this.#asked) {
+        throw new Error(`the limits guard's solver ran ${this.#runs} bodies for ${this.#asked} ` +
+                        `queries, past ${RUNS_PER_QUERY} a query, at ${query.kind.name} of ` +
+                        `${whereOf(query.key)}: a body run again for no growth ` +
+                        "(limits-guard-values.md)");
+      }
+      const asker = this.#running;
+      this.#running = query;
+      let answer: unknown;
+      try {
+        answer = query.kind.body(query.key);
+      } finally {
+        this.#running = asker;
+      }
+      const size = query.kind.size(answer);
+      if (size < query.size) {
+        throw new Error(`the limits guard's ${query.kind.name} of ${whereOf(query.key)} ` +
+                        `shrank from ${query.size} to ${size}: a body whose answer does not only ` +
+                        "grow (limits-guard-values.md)");
+      }
+      if (size > query.size) {
+        query.answer = answer;
+        query.size = size;
+        query.readers.forEach((reader) => this.#queue(reader));
+      }
+    }
+  }
+}
+
 /** The modules `read` holds, parsed once each, and the values of their constants. */
 class Modules {
   readonly #read: Read;
   readonly #parsed = new Map<string, Module | null>();
+  /** The searches below: `origin`, `value` and `delegates`. */
+  readonly #solver = new Solver();
 
   constructor(read: Read) {
     this.#read = read;
@@ -270,19 +433,25 @@ class Modules {
   }
 
   /**
-   * Where `name`, a constant or a class, as `file` sees it, is defined: its module and name;
-   * none where its imports lead back to one already followed (`within`), a cycle.
+   * Where `name`, a constant or a class, as `file` sees it, is defined: its module and name,
+   * or null; unknown (`undefined`) while an import it follows is, so an import cycle is none.
+   * Keyed by the module and the name, a line apart.
    */
-  origin(file: string, name: string, within: ReadonlySet<string> = new Set()):
-      readonly [string, string] | null {
-    const here = `${file}#${name}`;
-    const module = within.has(here) ? null : this.module(file);
-    if (module === null || module.constants.has(name) || module.classes.has(name)) {
-      return module === null ? null : [file, name];
-    }
-    const imported = module.imports.get(name);
-    return imported === undefined ? null
-      : this.origin(imported[0], imported[1], new Set([...within, here]));
+  readonly #origin: (key: string) => readonly [string, string] | null | undefined =
+    this.#solver.kind("origin", 0, undefined as readonly [string, string] | null | undefined,
+      foundOnce, (key: string): readonly [string, string] | null | undefined => {
+        const [file, name] = key.split("\n") as [string, string];
+        const module = this.module(file);
+        if (module === null || module.constants.has(name) || module.classes.has(name)) {
+          return module === null ? null : [file, name] as const;
+        }
+        const imported = module.imports.get(name);
+        return imported === undefined ? null : this.#origin(imported.join("\n"));
+      });
+
+  /** Where `name`, a constant or a class, as `file` sees it, is defined (`#origin`). */
+  origin(file: string, name: string): readonly [string, string] | null {
+    return this.#origin(`${file}\n${name}`) ?? null;
   }
 
   /** The constant `expression` in `file` only renames (`SEGMENT_MIN_BYTES`, `SLICE.ms`). */
@@ -297,56 +466,102 @@ class Modules {
   }
 
   /**
-   * The number `expression` in `file` is, or undefined where it is none the guard can read: a
-   * name read to its definition, none where that leads back to one already read (`within`).
+   * The number `expression` is, in the module it is in, or undefined where it is none the guard
+   * can read: each operand and each name's definition its own query, so a constant defined
+   * through itself is none.
    */
-  value(file: string, expression: ts.Expression, within: ReadonlySet<ts.Node> = new Set()):
-      number | undefined {
-    const at = bare(expression);
-    if (within.has(at)) {
+  readonly value = this.#solver.kind("value", 0, undefined as number | undefined, foundOnce,
+    (expression: ts.Expression): number | undefined => {
+      const at = bare(expression);
+      const file = at.getSourceFile().fileName;
+      if (ts.isNumericLiteral(at)) {
+        return Number(at.text.replaceAll("_", ""));
+      }
+      if (ts.isPrefixUnaryExpression(at)) {
+        const operand = this.value(at.operand);
+        return operand === undefined ? undefined
+          : at.operator === ts.SyntaxKind.MinusToken ? -operand
+          : at.operator === ts.SyntaxKind.PlusToken ? operand : undefined;
+      }
+      if (ts.isBinaryExpression(at)) {
+        const left = this.value(at.left);
+        const right = this.value(at.right);
+        return left === undefined || right === undefined ? undefined
+          : arithmetic(at.operatorToken.kind, left, right);
+      }
+      if (ts.isIdentifier(at)) {
+        const found = this.defined(file, at.text);
+        return found === null ? undefined : this.value(found[1]);
+      }
+      if (ts.isPropertyAccessExpression(at) && ts.isIdentifier(at.expression)) {
+        if (at.expression.text === "Number" && at.name.text === "MAX_SAFE_INTEGER") {
+          return Number.MAX_SAFE_INTEGER;
+        }
+        const own = this.defined(file, `${at.expression.text}.${at.name.text}`);
+        if (own !== null) {
+          return this.value(own[1]);
+        }
+        const found = this.defined(file, at.expression.text);
+        const field = found === null ? undefined : fieldsOf(found[1]).get(at.name.text);
+        return field === undefined ? undefined : this.value(field);
+      }
+      if (ts.isCallExpression(at) && ts.isPropertyAccessExpression(at.expression)
+          && ts.isIdentifier(at.expression.expression) && at.expression.expression.text === "Math"
+          && Object.hasOwn(MATH, at.expression.name.text)) {
+        const values = at.arguments.map((each) => this.value(each));
+        return values.every((each) => each !== undefined)
+          ? MATH[at.expression.name.text]!(...values) : undefined;
+      }
       return undefined;
-    }
-    const next = new Set([...within, at]);
-    if (ts.isNumericLiteral(at)) {
-      return Number(at.text.replaceAll("_", ""));
-    }
-    if (ts.isPrefixUnaryExpression(at)) {
-      const operand = this.value(file, at.operand, next);
-      return operand === undefined ? undefined
-        : at.operator === ts.SyntaxKind.MinusToken ? -operand
-        : at.operator === ts.SyntaxKind.PlusToken ? operand : undefined;
-    }
-    if (ts.isBinaryExpression(at)) {
-      const left = this.value(file, at.left, next);
-      const right = this.value(file, at.right, next);
-      return left === undefined || right === undefined ? undefined
-        : arithmetic(at.operatorToken.kind, left, right);
-    }
-    if (ts.isIdentifier(at)) {
-      const found = this.defined(file, at.text);
-      return found === null ? undefined : this.value(found[0], found[1], next);
-    }
-    if (ts.isPropertyAccessExpression(at) && ts.isIdentifier(at.expression)) {
-      if (at.expression.text === "Number" && at.name.text === "MAX_SAFE_INTEGER") {
-        return Number.MAX_SAFE_INTEGER;
+    });
+
+  /**
+   * The functions `file` refuses through (`Delegates`): each it declares (a function, or a
+   * constant holding one) that hands a parameter to a refusal's text, directly or through
+   * another such function (its own answer so far, read again as it grows), and each it imports
+   * that its own module declares so.
+   */
+  readonly delegates = this.#solver.kind("delegates", 0, new Map() as Delegates,
+    (answer) => [...answer.values()].reduce((sum, each) => sum + each.size, 0),
+    (file: string): Delegates => {
+      const module = this.module(file);
+      const found = new Map<string, Set<number>>();
+      if (module === null) {
+        return found;
       }
-      const own = this.defined(file, `${at.expression.text}.${at.name.text}`);
-      if (own !== null) {
-        return this.value(own[0], own[1], next);
+      /** Add `i` to the function `name`'s delegated parameters. */
+      const add = (name: string, i: number): void => {
+        found.set(name, new Set([...found.get(name) ?? [], i]));
+      };
+      for (const [local, [from, name]] of module.imports) {
+        (this.delegates(from).get(name) ?? new Set()).forEach((i) => add(local, i));
       }
-      const found = this.defined(file, at.expression.text);
-      const field = found === null ? undefined : fieldsOf(found[1]).get(at.name.text);
-      return field === undefined ? undefined : this.value(found![0], field, next);
-    }
-    if (ts.isCallExpression(at) && ts.isPropertyAccessExpression(at.expression)
-        && ts.isIdentifier(at.expression.expression) && at.expression.expression.text === "Math"
-        && Object.hasOwn(MATH, at.expression.name.text)) {
-      const values = at.arguments.map((each) => this.value(file, each, next));
-      return values.every((each) => each !== undefined)
-        ? MATH[at.expression.name.text]!(...values) : undefined;
-    }
-    return undefined;
-  }
+      const own = this.delegates(file);
+      const collect = (node: ts.Node): void => {
+        const name = ts.isFunctionLike(node) ? calledBy(node) : null;
+        if (name !== null) {
+          const indexes = new Map((node as ts.SignatureDeclaration).parameters
+            .flatMap((parameter, i) =>
+              ts.isIdentifier(parameter.name) ? [[parameter.name.text, i] as const] : []));
+          const visit = (inner: ts.Node): void => {
+            for (const refused of refusing(inner, own)) {
+              for (const piece of pieces(refused)) {
+                const i = typeof piece === "string" || !ts.isIdentifier(bare(piece)) ? undefined
+                  : indexes.get((bare(piece) as ts.Identifier).text);
+                if (i !== undefined) {
+                  add(name, i);
+                }
+              }
+            }
+            ts.forEachChild(inner, visit);
+          };
+          ts.forEachChild(node, visit);
+        }
+        ts.forEachChild(node, collect);
+      };
+      collect(module.source);
+      return found;
+    });
 }
 
 function arithmetic(operator: ts.SyntaxKind, left: number, right: number): number | undefined {
@@ -384,7 +599,7 @@ function sourceFindings(files: readonly string[], modules: Modules): Finding[] {
      * a list, by `name.field` or `name.0`; else null where it holds a number literal unread.
      */
     const walk = (name: string, expression: ts.Expression): Finding[] => {
-      const value = modules.value(file, expression);
+      const value = modules.value(expression);
       const at = bare(expression);
       if (value !== undefined) {
         return [{ file, name, value, line: line(expression),
@@ -447,85 +662,6 @@ function refusing(at: ts.Node, delegates: Delegates): readonly ts.Expression[] {
     : ts.isPropertyAccessExpression(callee) ? callee.name.text : undefined;
   const held = name === undefined ? undefined : delegates.get(name);
   return held === undefined ? [] : given.filter((_, i) => held.has(i));
-}
-
-/** Each module's delegates (`delegatesOf`), per `Modules`, found once. */
-const DELEGATES = new WeakMap<Modules, Map<string, Delegates>>();
-
-/**
- * The functions `file` refuses through (`Delegates`): each it declares (a function, or a
- * constant holding one) that hands a parameter to a refusal's text, directly or through another
- * such function, and each it imports that its own module declares so. Read over the file's
- * import closure, each module once (a work list keyed by file), every module's delegates
- * growing together until none grows: an import cycle reads each side's whole answer.
- */
-function delegatesOf(modules: Modules, file: string): Delegates {
-  const cache = DELEGATES.get(modules) ?? new Map<string, Delegates>();
-  DELEGATES.set(modules, cache);
-  if (cache.has(file)) {
-    return cache.get(file)!;
-  }
-  const closure = new Map<string, Module>();
-  const reach = [file];
-  for (let each = reach.pop(); each !== undefined; each = reach.pop()) {
-    const module = cache.has(each) || closure.has(each) ? null : modules.module(each);
-    if (module !== null) {
-      closure.set(each, module);
-      reach.push(...[...module.imports.values()].map(([from]) => from));
-    }
-  }
-  const found = new Map([...closure.keys()].map((each) =>
-    [each, new Map<string, Set<number>>()] as const));
-  /** Add `i` to the function `name`'s delegated parameters in `delegates`: whether it grew. */
-  const add = (delegates: Map<string, Set<number>>, name: string, i: number): boolean => {
-    if (delegates.get(name)?.has(i) ?? false) {
-      return false;
-    }
-    delegates.set(name, new Set([...delegates.get(name) ?? [], i]));
-    return true;
-  };
-  const functions = new Map([...closure].map(([each, module]) => {
-    const declared: ts.SignatureDeclaration[] = [];
-    const collect = (node: ts.Node): void => {
-      if (ts.isFunctionLike(node) && calledBy(node) !== null) {
-        declared.push(node);
-      }
-      ts.forEachChild(node, collect);
-    };
-    collect(module.source);
-    return [each, declared] as const;
-  }));
-  for (let grown = true; grown;) {
-    grown = false;
-    for (const [each, module] of closure) {
-      const own = found.get(each)!;
-      for (const [local, [from, name]] of module.imports) {
-        for (const i of (cache.get(from) ?? found.get(from))?.get(name) ?? []) {
-          grown = add(own, local, i) || grown;
-        }
-      }
-      for (const at of functions.get(each)!) {
-        const name = calledBy(at)!;
-        const indexes = new Map(at.parameters.flatMap((parameter, i) =>
-          ts.isIdentifier(parameter.name) ? [[parameter.name.text, i] as const] : []));
-        const visit = (node: ts.Node): void => {
-          for (const refused of refusing(node, own)) {
-            for (const piece of pieces(refused)) {
-              const i = typeof piece === "string" || !ts.isIdentifier(bare(piece)) ? undefined
-                : indexes.get((bare(piece) as ts.Identifier).text);
-              if (i !== undefined) {
-                grown = add(own, name, i) || grown;
-              }
-            }
-          }
-          ts.forEachChild(node, visit);
-        };
-        ts.forEachChild(at, visit);
-      }
-    }
-  }
-  found.forEach((delegates, each) => cache.set(each, delegates));
-  return cache.get(file) ?? new Map();
 }
 
 /** The name a function is called by: its declaration's, or the constant's it is the value of. */
@@ -618,7 +754,7 @@ function spelledFigures(files: readonly string[], modules: Modules): string[] {
       if ((ts.isIdentifier(node) || ts.isPropertyAccessExpression(node))
           && ts.isIdentifier(head) && CONSTANT_NAME.test(head.text)) {
         const name = node.getText();
-        const value = modules.value(at, node as ts.Expression);
+        const value = modules.value(node as ts.Expression);
         const built = value === undefined && ts.isIdentifier(node)
           ? modules.defined(at, node.text) : null;
         if (value !== undefined && value > 1 && !values.has(value)) {
@@ -633,7 +769,7 @@ function spelledFigures(files: readonly string[], modules: Modules): string[] {
       ts.forEachChild(node, (child) => reads(at, child));
     };
     reads(file, module.source);
-    const delegates = delegatesOf(modules, file);
+    const delegates = modules.delegates(file);
     const named = refusalNames(module.source, delegates);
     const out: string[] = [];
     const visit = (node: ts.Node): void => {
@@ -997,15 +1133,6 @@ function nameOf(at: ts.SignatureDeclaration): string {
 }
 
 /**
- * The most steps the net may take for each node of the source it reads (`literalCaps`'
- * `step`): each walk that may meet itself ends by construction, read once a round (`settled`)
- * or each node once (a work list), so the net's steps are linear in the source; a walk that
- * fails to end, or ends after exponential work, crosses this and fails. Measured on the tree
- * (`limits-guard-values.md`), with room for its own growth.
- */
-const STEPS_PER_NODE = 8;
-
-/**
  * The net over `files` (by path from `platform/`, Worker and runner source), as a read: each
  * call reads the places in the files it is handed that no call read yet, in path order, and
  * gives every literal cap in `files` the places read so far bound, with each pattern's
@@ -1031,15 +1158,17 @@ const STEPS_PER_NODE = 8;
  * or a getter returns (`returns`), each object's field the checker types by a type's or a
  * class's field (`typed`: `{ max: 64 }` given to `o: { max: number }`), and each heir's field
  * read through a base or an interface (`l.name` of `L`); each value a later `=` or a
- * constructor gives a name or a field, and each member a method adds (`caps.push(128)`,
- * `Object.assign`); a record a parameter takes from its callers, read at a key; and the calls
+ * constructor gives a name, a parameter or a field, and each member a method adds
+ * (`caps.push(128)`, `Object.assign`); a record a parameter takes from its callers, read at a
+ * key; and the calls
  * of a function given as a value (`callers`: `run(fn)` calling `fn(128)`, a returned function,
  * a type's method or function-typed field, `.call`, `.apply`, `.bind`, a tagged template). The
  * logs list every expression kind and every way a call names a function, followed or owed
  * (`limits-literals-guard.md`, review 6140g; `limits-guard-bounds.md`;
- * `limits-guard-values.md`). A declaration the audit reads or module-state refuses
- * (`audits`) ends the read, and a running value's start is none (`given`). An order with no
- * measure bounds a parameter it reads (`max > 0`), never a
+ * `limits-guard-values.md`). Each search and each read is a query of the one solver
+ * (`Solver`): none runs inside another, and each ends. A declaration the audit reads or
+ * module-state refuses (`audits`) ends the read, and a running value's start is none
+ * (`given`). An order with no measure bounds a parameter it reads (`max > 0`), never a
  * literal, as `status >= 400` is no cap. Never one: 0 and 1, every range's ends; a hex, octal
  * or binary spelling (`0o600`, `0xd800`), bits, a mode or a code unit; an equality
  * (`=== 64`), a code or an exact shape; an exact quantifier (`{64}`), a shape; an offset or a
@@ -1103,123 +1232,15 @@ function literalCaps(files: ReadonlyMap<string, string>):
     const at = field?.valueDeclaration ?? field?.declarations?.[0];
     return at !== undefined && ours(at.getSourceFile()) ? at : undefined;
   };
-  /** How much a search's answer holds: a measure 1, none 0, each list its length, summed. */
-  const size = (answer: unknown): number =>
-    typeof answer === "boolean" ? Number(answer)
-    : Array.isArray(answer) ? answer.length
-    : Object.values(answer as object).reduce((sum: number, each) => sum + size(each), 0);
-  /** The nodes of `files`, the measure the net's steps are bounded by (`STEPS_PER_NODE`). */
-  let nodes = 0;
-  const count = (node: ts.Node): void => {
-    nodes += 1;
-    ts.forEachChild(node, count);
-  };
-  sources.forEach(([, source]) => count(source));
-  /** The steps the net has taken: each search asked for, each place a work list takes. */
-  let steps = 0;
   /**
-   * Take a step: past `STEPS_PER_NODE` a node, a search or a work list does not end in time
-   * linear in the source, and the net fails saying so rather than run on (Fact 8).
+   * The net's searches (`Solver`): the searches below of stratum `SEARCH` (`fieldsAt`, `heirs`,
+   * `recordsOf`, `changes`, `callers`, `passed`, `measured`, `spelled`), and the reads of
+   * stratum `READ` (`value`, `declaration`, `returns`), which count a value only where no other
+   * is a measure, so read the searches solved.
    */
-  const step = (): void => {
-    steps += 1;
-    if (steps > STEPS_PER_NODE * nodes) {
-      throw new Error(`the limits guard's net took ${steps} steps over ${nodes} nodes, past ` +
-                      `${STEPS_PER_NODE} a node: a search or a work list that does not end in ` +
-                      "linear time (limits-guard-values.md)");
-    }
-  };
-  /** An answer reached through an open search: what it rests on, outermost (`low`). */
-  type Partial = { readonly answer: unknown; readonly low: number };
-  /**
-   * The searches `settled` has open, outermost first: each its memo, key, answer so far,
-   * whether a search below met it again, and the partial answers that rest on it innermost.
-   */
-  const searching: { readonly memo: Map<ts.Node, unknown>; readonly key: ts.Node;
-                     answer: unknown; met: boolean;
-                     readonly partial: Map<Map<ts.Node, unknown>, Map<ts.Node, Partial>> }[] = [];
-  /** The outermost and the innermost open search the search in progress rests on. */
-  let low = Infinity;
-  let high = -1;
-  /**
-   * The search in progress rests on the open searches from `from` to `to` (`searching`'s
-   * indexes); on itself alone, nothing. Where it rests on itself and one below, the one just
-   * below it stands for the innermost, so a partial answer is never kept past what it rests on.
-   */
-  const rest = (from: number, to: number): void => {
-    const top = searching.length - 1;
-    if (from < top) {
-      low = Math.min(low, from);
-      high = Math.max(high, to < top ? to : top - 1);
-    }
-  };
-  /**
-   * The answer of a search that may meet itself, `search` for `key`, kept in `memo`: every
-   * such search of the net (`fieldsAt`, `heirs`, `changes`, `recordsOf`, `callers`,
-   * `measured`). A search met again within its own read answers what it has found so far
-   * there (`none` at first), and is read again with that answer while it grows: a least
-   * fixpoint, each answer only ever growing (more calls, fields, members, records, heirs or
-   * measures, never fewer). An answer reached through an open search is partial: it is never
-   * kept in `memo` while that search is open, but held beside the innermost open search it
-   * rests on, read again from there while that search reads on, dropped when it is read again,
-   * and kept with it once the outermost search of the cycle is kept, as Tarjan's components
-   * are: each search of a cycle is read once a round, not once a path. So no answer depends
-   * on the order of the reads, and a cycle costs its size (Fact 8).
-   */
-  const settled = <T>(memo: Map<ts.Node, T>, key: ts.Node, none: T, search: () => T): T => {
-    step();
-    if (memo.has(key)) {
-      return memo.get(key)!;
-    }
-    for (let at = searching.length - 1; at >= 0; at -= 1) {
-      const open = searching[at]!;
-      if (open.memo === memo && open.key === key) {
-        open.met = true;
-        rest(at, at);
-        return open.answer as T;
-      }
-      const partial = open.partial.get(memo)?.get(key);
-      if (partial !== undefined) {
-        rest(partial.low, at);
-        return partial.answer as T;
-      }
-    }
-    const outer = [low, high] as const;
-    const entry = { memo: memo as Map<ts.Node, unknown>, key, answer: none as unknown,
-                    met: false, partial: new Map<Map<ts.Node, unknown>, Map<ts.Node, Partial>>() };
-    searching.push(entry);
-    let answer: T;
-    for (;;) {
-      low = Infinity;
-      high = -1;
-      entry.met = false;
-      entry.partial.clear();
-      answer = search();
-      if (!entry.met || size(answer) <= size(entry.answer)) {
-        break;
-      }
-      entry.answer = answer;
-    }
-    searching.pop();
-    const [from, to] = [low, high];
-    [low, high] = outer;
-    if (to < 0) {
-      memo.set(key, answer);
-      entry.partial.forEach((keys, held) => keys.forEach((each, at) => held.set(at, each.answer)));
-      return answer;
-    }
-    const holder = searching[to]!.partial;
-    const hold = (held: Map<ts.Node, unknown>, at: ts.Node, each: Partial): void => {
-      holder.set(held, (holder.get(held) ?? new Map()).set(at, each));
-    };
-    hold(entry.memo, key, { answer, low: from });
-    entry.partial.forEach((keys, held) => keys.forEach((each, at) =>
-      hold(held, at, { answer: each.answer, low: Math.min(each.low, from) })));
-    rest(from, to);
-    return answer;
-  };
-  /** Each index's fields and elements, as `fieldsAt` finds them once. */
-  const indexed = new Map<ts.Node, readonly ts.Node[]>();
+  const solver = new Solver();
+  const SEARCH = 0;
+  const READ = 1;
   /**
    * What an index reads, by the keys its type admits as the checker reads it: for a literal's
    * (`"most"`, `0`, a `const` holding one) or each member of a union of literals
@@ -1230,8 +1251,8 @@ function literalCaps(files: ReadonlyMap<string, string>):
    * its callers, and the members a change gives them (`changes`: `caps.push(128)`). A field is
    * its declaration, an element its expression.
    */
-  const fieldsAt = (access: ts.ElementAccessExpression): readonly ts.Node[] =>
-    settled(indexed, access, [], () => {
+  const fieldsAt = solver.kind("fieldsAt", SEARCH, [] as readonly ts.Node[], listed,
+    (access: ts.ElementAccessExpression): readonly ts.Node[] => {
       const key = checker.getTypeAtLocation(access.argumentExpression);
       const literals = (key.isUnion() ? key.types : [key]).map((each) =>
         each.isStringLiteral() || each.isNumberLiteral() ? String(each.value) : undefined);
@@ -1257,10 +1278,12 @@ function literalCaps(files: ReadonlyMap<string, string>):
    * keep, so the checker resolves only what a declaration's own name could be.
    */
   const ending = (node: ts.Node): string | undefined => {
-    const at = ts.isExpression(node) ? bare(node) : node;
+    let at = ts.isExpression(node) ? bare(node) : node;
+    while (ts.isElementAccessExpression(at)) {
+      at = bare(at.expression);
+    }
     return ts.isIdentifier(at) || ts.isPrivateIdentifier(at) ? at.text
       : ts.isPropertyAccessExpression(at) ? at.name.text
-      : ts.isElementAccessExpression(at) ? ending(at.expression)
       : undefined;
   };
   /** A declaration's own name, by its text. */
@@ -1276,19 +1299,21 @@ function literalCaps(files: ReadonlyMap<string, string>):
    */
   const targets = new Map<string, ts.Node[]>();
   const target = (node: ts.Node): void => {
-    const at = ts.isExpression(node) ? bare(node) : node;
-    if (ts.isArrayLiteralExpression(at)) {
-      at.elements.forEach(target);
-    } else if (ts.isObjectLiteralExpression(at)) {
-      at.properties.forEach((each) => target(ts.isPropertyAssignment(each) ? each.initializer
-        : ts.isSpreadAssignment(each) ? each.expression : each));
-    } else if (ts.isSpreadElement(at)) {
-      target(at.expression);
-    } else if (ts.isBinaryExpression(at) && at.operatorToken.kind === ts.SyntaxKind.EqualsToken) {
-      target(at.left);
-    } else {
-      const name = ts.isShorthandPropertyAssignment(at) ? at.name.text : ending(at);
-      if (name !== undefined) {
+    const pending = [node];
+    for (let each = pending.pop(); each !== undefined; each = pending.pop()) {
+      const at = ts.isExpression(each) ? bare(each) : each;
+      const places = ts.isArrayLiteralExpression(at) ? [...at.elements]
+        : ts.isObjectLiteralExpression(at) ? at.properties.map((one) =>
+          ts.isPropertyAssignment(one) ? one.initializer
+          : ts.isSpreadAssignment(one) ? one.expression : one)
+        : ts.isSpreadElement(at) ? [at.expression]
+        : ts.isBinaryExpression(at) && at.operatorToken.kind === ts.SyntaxKind.EqualsToken
+          ? [at.left] : undefined;
+      const name = places !== undefined ? undefined
+        : ts.isShorthandPropertyAssignment(at) ? at.name.text : ending(at);
+      if (places !== undefined) {
+        pending.push(...places.reverse());
+      } else if (name !== undefined) {
         targets.set(name, [...targets.get(name) ?? [], at]);
       }
     }
@@ -1436,8 +1461,11 @@ function literalCaps(files: ReadonlyMap<string, string>):
       place = place.parent;
     }
     const parent = place.parent;
-    const reads = (node: ts.Node): boolean => (ending(node) === label(at)
-      && (ts.isIdentifier(node) || ts.isPropertyAccessExpression(node)) && named(node) === at)
+    /** Whether `node` reads `at`: a shorthand field (`{ lo }`) the name it copies (`holding`). */
+    const reads = (node: ts.Node): boolean => (ts.isShorthandPropertyAssignment(node)
+      ? holding(node) === at
+      : ending(node) === label(at) && (ts.isIdentifier(node) || ts.isPropertyAccessExpression(node))
+        && named(node) === at)
       || ts.forEachChild(node, reads) === true;
     if (ts.isBinaryExpression(parent) && parent.left === place) {
       const kind = parent.operatorToken.kind;
@@ -1509,15 +1537,13 @@ function literalCaps(files: ReadonlyMap<string, string>):
     }
     return later.get(at)!;
   };
-  /** Each class's or interface's heirs, as `heirs` finds them once. */
-  const descended = new Map<ts.Node, readonly (ts.ClassLikeDeclaration
-    | ts.InterfaceDeclaration)[]>();
   /**
    * Every class or interface in `files` that extends or implements `at`, at any depth: each
    * heritage clause its name ends (`heritage`), resolved by the checker to `at`.
    */
-  const heirs = (at: ts.Node): readonly (ts.ClassLikeDeclaration | ts.InterfaceDeclaration)[] =>
-    settled(descended, at, [], () => {
+  const heirs = solver.kind("heirs", SEARCH,
+    [] as readonly (ts.ClassLikeDeclaration | ts.InterfaceDeclaration)[], listed,
+    (at: ts.Node): readonly (ts.ClassLikeDeclaration | ts.InterfaceDeclaration)[] => {
       const direct = (heritage.get(label(at) ?? "") ?? []).filter((each) =>
         (each.heritageClauses ?? []).some((clause) =>
           clause.types.some((type) => named(type.expression) === at)));
@@ -1545,92 +1571,95 @@ function literalCaps(files: ReadonlyMap<string, string>):
             && label(parameter) === name)),
       ]);
   };
-  /** Each node read so far, by whether a literal it holds counts as a cap. */
-  const reached = new Map<ts.Node, boolean>();
-  /** The literals read where they count: the caps. */
-  const caps = new Set<ts.Node>();
+  /** A read's literals before any is read. */
+  const NONE: readonly ts.Node[] = [];
   /**
    * Read the value `node` down to the literals it holds, each a cap where `counted`: through
    * what carries it, a figure beside another value an offset or a ratio, no cap (`max - 2`);
    * an element or a field an index of a literal type names (`caps[0]`, `o["most"]`,
-   * `o[key]`); and a name or a field, at its declaration (`declaration`).
+   * `o[key]`); and a name or a field, at its declaration (`declaration`). Each read is a query
+   * of stratum `READ`, one where its value counts and one where it does not, its answer the
+   * literals it reads that count (the caps).
    */
-  const value = (node: ts.Node, counted: boolean): void => {
-    const before = reached.get(node);
-    if (before === true || (before === false && !counted)) {
-      return;
-    }
-    reached.set(node, counted);
-    if (ts.isNumericLiteral(node)) {
-      if (counted) {
-        caps.add(node);
+  const valueRead = (counted: boolean) => solver.kind(counted ? "value (counted)" : "value",
+    READ, NONE, listed, (node: ts.Node): readonly ts.Node[] => {
+      if (ts.isNumericLiteral(node)) {
+        return counted ? [node] : NONE;
       }
-      return;
-    }
-    const operands = carried(node);
-    const arithmetic = ts.isBinaryExpression(node) && ARITHMETIC.has(node.operatorToken.kind);
-    for (const each of operands) {
-      value(each, counted && (!arithmetic || operands.every((other) =>
-        other === each || figured(other))));
-    }
-    if (ts.isElementAccessExpression(node)) {
-      fieldsAt(node).forEach((each) => read(each, counted));
-    } else if (ts.isIdentifier(node) || ts.isPropertyAccessExpression(node)) {
-      const held = named(node);
-      if (held !== undefined) {
-        declaration(held, counted);
+      const found: ts.Node[] = [];
+      const operands = carried(node);
+      const arithmetic = ts.isBinaryExpression(node) && ARITHMETIC.has(node.operatorToken.kind);
+      for (const each of operands) {
+        found.push(...value(each, counted && (!arithmetic || operands.every((other) =>
+          other === each || figured(other)))));
       }
-      const record = ts.isPropertyAccessExpression(node) ? named(bare(node.expression))
-        : undefined;
-      (record === undefined ? [] : changes(record))
-        .filter((each) => label(each) === (node as ts.PropertyAccessExpression).name.text)
-        .forEach((each) => read(each, counted));
-    } else if (ts.isCallExpression(node)) {
-      const called = declared(node);
-      if (called !== null) {
-        returns(called, counted);
+      if (ts.isElementAccessExpression(node)) {
+        fieldsAt(node).forEach((each) => found.push(...read(each, counted)));
+      } else if (ts.isIdentifier(node) || ts.isPropertyAccessExpression(node)) {
+        const held = named(node);
+        if (held !== undefined) {
+          found.push(...declaration(held, counted));
+        }
+        const record = ts.isPropertyAccessExpression(node) ? named(bare(node.expression))
+          : undefined;
+        (record === undefined ? [] : changes(record))
+          .filter((each) => label(each) === (node as ts.PropertyAccessExpression).name.text)
+          .forEach((each) => found.push(...read(each, counted)));
+      } else if (ts.isCallExpression(node)) {
+        const called = declared(node);
+        if (called !== null) {
+          found.push(...returns(called, counted));
+        }
       }
-    }
-  };
+      return [...new Set(found)];
+    });
+  const [valueOut, valueIn] = [valueRead(false), valueRead(true)];
+  /** The literals the value `node` holds that count (`valueRead`), where it counts or not. */
+  const value = (node: ts.Node, counted: boolean): readonly ts.Node[] =>
+    (counted ? valueIn : valueOut)(node);
   /**
    * Read what `at` returns: an arrow's expression body, or each `return`'s value in its body
    * (none of a function nested in it), a returned condition's branches each its own, and a
-   * returned local `const` its initializer, as `measure` follows a `const`. These are
-   * alternatives, as a condition's branches are, so each is read whole, not as an operand; but
-   * a function returning a measure in any of them computes one, as a call's result is a
-   * measure (`measure`), so each is counted only where no other is a measure: `valueBytes`'
-   * 4 for `null` beside `String(value).length` is no cap, `limit`'s 8 beside `MOST` is one,
-   * spelled `if (wide) { return MOST; } return 8;` or `return wide ? MOST : 8;`.
+   * returned local `const` its initializer, as `measure` follows a `const`, each followed once
+   * (`followed`, the body's own work list). These are alternatives, as a condition's branches
+   * are, so each is read whole, not as an operand; but a function returning a measure in any of
+   * them computes one, as a call's result is a measure (`measure`), so each is counted only
+   * where no other is a measure: `valueBytes`' 4 for `null` beside `String(value).length` is no
+   * cap, `limit`'s 8 beside `MOST` is one, spelled `if (wide) { return MOST; } return 8;` or
+   * `return wide ? MOST : 8;`.
    */
-  const returns = (at: ts.SignatureDeclaration, counted: boolean): void => {
-    const body = (at as ts.FunctionLikeDeclaration).body;
-    const returned: ts.Expression[] = [];
-    /** The local constants followed, each once: what they return is read already. */
-    const followed = new Set<ts.Node>();
-    const branches = (each: ts.Expression): void => {
-      const at = bare(each);
-      const held = ts.isIdentifier(at) && body !== undefined
-        ? checker.getSymbolAtLocation(at)?.valueDeclaration : undefined;
-      if (ts.isConditionalExpression(at)) {
-        branches(at.whenTrue);
-        branches(at.whenFalse);
-      } else if (held !== undefined && followed.has(held)) {
-        return;
-      } else if (held !== undefined && ts.isVariableDeclaration(held)
-                 && (ts.getCombinedNodeFlags(held) & ts.NodeFlags.Const) !== 0
-                 && held.initializer !== undefined && held.pos >= body!.pos
-                 && held.end <= body!.end) {
-        followed.add(held);
-        branches(held.initializer);
-      } else {
-        returned.push(each);
+  const returnsRead = (counted: boolean) => solver.kind(
+    counted ? "returns (counted)" : "returns", READ, NONE, listed,
+    (at: ts.SignatureDeclaration): readonly ts.Node[] => {
+      const body = (at as ts.FunctionLikeDeclaration).body;
+      const returned: ts.Expression[] = [];
+      const followed = new Set<ts.Node>();
+      const pending = returnedValues(at).reverse();
+      for (let each = pending.pop(); each !== undefined; each = pending.pop()) {
+        const bared = bare(each);
+        const held = ts.isIdentifier(bared) && body !== undefined
+          ? checker.getSymbolAtLocation(bared)?.valueDeclaration : undefined;
+        if (ts.isConditionalExpression(bared)) {
+          pending.push(bared.whenFalse, bared.whenTrue);
+        } else if (held !== undefined && ts.isVariableDeclaration(held)
+                   && (ts.getCombinedNodeFlags(held) & ts.NodeFlags.Const) !== 0
+                   && held.initializer !== undefined && held.pos >= body!.pos
+                   && held.end <= body!.end) {
+          if (!followed.has(held)) {
+            followed.add(held);
+            pending.push(held.initializer);
+          }
+        } else {
+          returned.push(each);
+        }
       }
-    };
-    returnedValues(at).forEach((each) => branches(each));
-    for (const each of returned) {
-      value(each, counted && !returned.some((other) => other !== each && measure(other)));
-    }
-  };
+      return [...new Set(returned.flatMap((each) => value(each, counted
+        && !returned.some((other) => other !== each && measure(other)))))];
+    });
+  const [returnsOut, returnsIn] = [returnsRead(false), returnsRead(true)];
+  /** The literals what `at` returns holds that count (`returnsRead`). */
+  const returns = (at: ts.SignatureDeclaration, counted: boolean): readonly ts.Node[] =>
+    (counted ? returnsIn : returnsOut)(at);
   /**
    * The value `at` holds, where it holds one the net reads: a declaration's initializer (a
    * name's, a field's, an enum member's) or a default export's; none where the audit reads it
@@ -1642,52 +1671,45 @@ function literalCaps(files: ReadonlyMap<string, string>):
       || ts.isEnumMember(at) ? at.initializer
     : ts.isExportAssignment(at) ? at.expression
     : undefined;
-  /** Each declaration's lists and records, as `recordsOf` finds them once. */
-  const recorded = new Map<ts.Node, readonly (ts.ArrayLiteralExpression
-    | ts.ObjectLiteralExpression)[]>();
   /**
    * The lists and records `at` may hold, read at a key (`fieldsAt`): each value it holds
-   * (`heldBy`), or a parameter's default and each argument its callers pass it (`passed`),
-   * each name read through to the declaration it names, each declaration once (`settled`).
+   * (`heldBy`), a parameter's default and each argument its callers pass it (`passed`) too, each
+   * name read through to the declaration it names.
    */
-  const recordsOf = (at: ts.Node):
-      readonly (ts.ArrayLiteralExpression | ts.ObjectLiteralExpression)[] =>
-    settled(recorded, at, [], () => [...new Set((ts.isParameter(at)
-      ? [at.initializer, ...passed(at)] : heldBy(at)).flatMap((each) => {
-      const record = each !== undefined && ts.isExpression(each) ? bare(each) : undefined;
-      const held = record !== undefined
-        && (ts.isIdentifier(record) || ts.isPropertyAccessExpression(record))
-        ? named(record) : undefined;
-      return record !== undefined && (ts.isArrayLiteralExpression(record)
-                                      || ts.isObjectLiteralExpression(record)) ? [record]
-        : held !== undefined ? recordsOf(held) : [];
-    }))]);
-  /** Each declaration's changed members, as `changes` finds them once. */
-  const changed = new Map<ts.Node, readonly ts.Node[]>();
+  const recordsOf = solver.kind("recordsOf", SEARCH,
+    [] as readonly (ts.ArrayLiteralExpression | ts.ObjectLiteralExpression)[], listed,
+    (at: ts.Node): readonly (ts.ArrayLiteralExpression | ts.ObjectLiteralExpression)[] =>
+      [...new Set([...ts.isParameter(at) ? [at.initializer, ...passed(at)] : [], ...heldBy(at)]
+        .flatMap((each) => {
+          const record = each !== undefined && ts.isExpression(each) ? bare(each) : undefined;
+          const held = record !== undefined
+            && (ts.isIdentifier(record) || ts.isPropertyAccessExpression(record))
+            ? named(record) : undefined;
+          return record !== undefined && (ts.isArrayLiteralExpression(record)
+                                          || ts.isObjectLiteralExpression(record)) ? [record]
+            : held !== undefined ? recordsOf(held) : [];
+        }))]);
   /** Each call that changes a list or a record, with its target, by the name that ends in. */
   const changing = new Map<string, (readonly [ts.Expression,
                                               ts.CallExpression | ts.NewExpression])[]>();
+  for (const call of [...Object.keys(ADDS), "assign"].flatMap((name) => calls.get(name) ?? [])) {
+    const callee = call.expression;
+    const into = !ts.isPropertyAccessExpression(callee) ? undefined
+      : Object.hasOwn(ADDS, callee.name.text) ? callee.expression
+      : callee.getText() === "Object.assign" ? argumentsOf(call)[0] : undefined;
+    const name = into === undefined ? undefined : ending(into);
+    if (name !== undefined) {
+      changing.set(name, [...changing.get(name) ?? [], [into!, call]]);
+    }
+  }
   /**
    * The members code in `files` gives the list or record `at` holds after its declaration, but
    * one the audit reads: each element an element's `=` gives it (`given`), each a list method
    * adds (`ADDS`: `caps.push(128)`), and each field `Object.assign` copies into it
    * (`Object.assign(o, { most: 64 })`). A field is its declaration, an element its expression.
    */
-  const changes = (at: ts.Node): readonly ts.Node[] => {
-    if (changing.size === 0) {
-      for (const call of [...Object.keys(ADDS), "assign"].flatMap((name) =>
-        calls.get(name) ?? [])) {
-        const callee = call.expression;
-        const into = !ts.isPropertyAccessExpression(callee) ? undefined
-          : Object.hasOwn(ADDS, callee.name.text) ? callee.expression
-          : callee.getText() === "Object.assign" ? argumentsOf(call)[0] : undefined;
-        const name = into === undefined ? undefined : ending(into);
-        if (name !== undefined) {
-          changing.set(name, [...changing.get(name) ?? [], [into!, call]]);
-        }
-      }
-    }
-    return settled(changed, at, [], () => {
+  const changes = solver.kind("changes", SEARCH, [] as readonly ts.Node[], listed,
+    (at: ts.Node): readonly ts.Node[] => {
       const members: ts.Node[] = audits(at) ? [] : [...given(at).members];
       for (const [into, call] of audits(at) ? [] : changing.get(label(at) ?? "") ?? []) {
         const method = (call.expression as ts.PropertyAccessExpression).name.text;
@@ -1703,18 +1725,17 @@ function literalCaps(files: ReadonlyMap<string, string>):
               .flatMap((one) => ts.isObjectLiteralExpression(one) ? [...one.properties] : []);
           }));
       }
-      return members;
+      return [...new Set(members)];
     });
-  };
   /**
    * Each value `at` holds that the net reads, as alternatives: its initializer (`holds`) and
-   * each value a later `=` gives it, a field's in its constructor too (`given`); none where the
-   * audit reads it or it holds a running value.
+   * each value a later `=` gives it, a field's in its constructor too, a parameter's in its body
+   * (`given`); none where the audit reads it or it holds a running value.
    */
   const heldBy = (at: ts.Node): ts.Node[] => audits(at) || given(at).running ? []
     : [...holds(at) === undefined ? [] : [holds(at)!], ...given(at).values];
-  /** Read `each`, a value (`value`) or a declaration it is (`declaration`). */
-  const read = (each: ts.Node, counted: boolean): void =>
+  /** The literals `each` reads that count: a value's (`value`) or a declaration's. */
+  const read = (each: ts.Node, counted: boolean): readonly ts.Node[] =>
     ts.isExpression(each) ? value(each, counted) : declaration(each, counted);
   /** Each field's contextual field, as `typed` finds it once: the type's field it is given to. */
   const contextual = new Map<ts.Node, readonly ts.Node[]>();
@@ -1736,8 +1757,6 @@ function literalCaps(files: ReadonlyMap<string, string>):
       return contextual.get(each)!.includes(at);
     });
   };
-  /** Each declaration `typed` has read, by whether it counted: each read once a way. */
-  const typings = new Map<ts.Node, boolean>();
   /**
    * Each argument `passed` reads, by the first parameter in the source it binds (its file's
    * path, then its place): what a finding names, whichever was read first.
@@ -1799,8 +1818,6 @@ function literalCaps(files: ReadonlyMap<string, string>):
   type Back = readonly [ts.CallExpression | ts.NewExpression, number, number];
   /** A function's calls, and the library's calls it is handed to (`calledBack`). */
   type Callers = { readonly calls: readonly Call[]; readonly calledBack: readonly Back[] };
-  /** Each function's callers, as `callers` finds them once. */
-  const calling = new Map<ts.Node, Callers>();
   /** A function's callers before any is found. */
   const UNCALLED: Callers = { calls: [], calledBack: [] };
   /**
@@ -1813,156 +1830,157 @@ function literalCaps(files: ReadonlyMap<string, string>):
    * (`run(fn)` calling `fn(128)`), a member it is given as (`givenAs`: `o.agentsAt(epoch, 4)`),
    * a name or a field `=` gives it, each call of a function returning it, `.call`, `.apply` and
    * `.bind`, and a tagged template; and each call of a library's function it is handed to
-   * (`calledBack`). A function met again within its own read answers the calls found so far
-   * (`settled`).
+   * (`calledBack`). Its own work list takes each holder and each place once, by its node; a
+   * returned function's callers are asked (`callers`), as are `fieldsAt` and `heirs`.
    */
-  const callers = (at: ts.SignatureDeclaration): Callers => settled(calling, at, UNCALLED, () => {
-    const own = ts.isConstructorDeclaration(at) ? at.parent : at;
-    /** Each holder `at` may be called through, with the arguments `.bind` gave it. */
-    const known = new Map<ts.Node, readonly ts.Expression[]>();
-    const names = new Set<string | undefined>([(ts.getCombinedModifierFlags(own as ts.Declaration)
-      & ts.ModifierFlags.Default) !== 0 ? "default" : undefined]);
-    const fresh: ts.Node[] = [];
-    const places: (readonly [ts.Node, readonly ts.Expression[]])[] = [];
-    /** Each place a value of `at` stands, each placed once, by its node (`.bind`'s too). */
-    const placed = new Set<ts.Node>();
-    const found = new Map<ts.Node, readonly (ts.Expression | undefined)[]>();
-    const backs: Back[] = [];
-    const hold = (each: ts.Node, before: readonly ts.Expression[]): void => {
-      if (!known.has(each)) {
-        known.set(each, before);
-        names.add(ts.isExportAssignment(each) ? "default" : label(each));
-        fresh.push(each);
-      }
-    };
-    const reach = (node: ts.Node, before: readonly ts.Expression[]): void => {
-      if (!placed.has(node)) {
-        placed.add(node);
-        places.push([node, before]);
-      }
-    };
-    /** Each read of the record `member` sits in by a key that reads it and hands it on. */
-    const keyedAt = (member: ts.Node, before: readonly ts.Expression[]): void => {
-      for (const ref of keyedBy(recordOf(member))) {
-        if (fieldsAt(ref).includes(member)) {
-          reach(ref, before);
+  const callers = solver.kind("callers", SEARCH, UNCALLED,
+    (answer) => answer.calls.length + answer.calledBack.length,
+    (at: ts.SignatureDeclaration): Callers => {
+      const own = ts.isConstructorDeclaration(at) ? at.parent : at;
+      /** Each holder `at` may be called through, with the arguments `.bind` gave it. */
+      const known = new Map<ts.Node, readonly ts.Expression[]>();
+      const names = new Set<string | undefined>([(ts.getCombinedModifierFlags(own as ts.Declaration)
+        & ts.ModifierFlags.Default) !== 0 ? "default" : undefined]);
+      const fresh: ts.Node[] = [];
+      const places: (readonly [ts.Node, readonly ts.Expression[]])[] = [];
+      /** Each place a value of `at` stands, each placed once, by its node (`.bind`'s too). */
+      const placed = new Set<ts.Node>();
+      const found = new Map<ts.Node, readonly (ts.Expression | undefined)[]>();
+      const backs: Back[] = [];
+      const hold = (each: ts.Node, before: readonly ts.Expression[]): void => {
+        if (!known.has(each)) {
+          known.set(each, before);
+          names.add(ts.isExportAssignment(each) ? "default" : label(each));
+          fresh.push(each);
         }
-      }
-    };
-    /** Where the value `node` stands is handed on: to a call, a holder or a caller. */
-    const place = (node: ts.Node, before: readonly ts.Expression[]): void => {
-      let slot = node;
-      while (chosen(slot.parent, slot)) {
-        slot = slot.parent;
-      }
-      const parent = slot.parent;
-      const given = ts.isCallExpression(parent) || ts.isNewExpression(parent)
-        ? argumentsOf(parent) : [];
-      const index = given.indexOf(slot as ts.Expression);
-      if ((ts.isCallExpression(parent) || ts.isNewExpression(parent))
-          && parent.expression === slot) {
-        found.set(parent, [...before, ...given]);
-      } else if (index >= 0 && !given.slice(0, index).some(ts.isSpreadElement)) {
-        const called = declared(parent as ts.CallExpression);
-        const parameter = called?.parameters[index];
-        if (parameter !== undefined && parameter.dotDotDotToken === undefined) {
-          hold(parameter, before);
-        } else if (called === null) {
-          backs.push([parent as ts.CallExpression, index, before.length]);
+      };
+      const reach = (node: ts.Node, before: readonly ts.Expression[]): void => {
+        if (!placed.has(node)) {
+          placed.add(node);
+          places.push([node, before]);
         }
-      } else if (ts.isPropertyAccessExpression(parent) && FORWARDS.has(parent.name.text)
-                 && ts.isCallExpression(parent.parent) && parent.parent.expression === parent) {
-        const call = parent.parent;
-        const list = call.arguments[1] === undefined ? undefined : bare(call.arguments[1]);
-        if (parent.name.text === "bind") {
-          reach(call, [...before, ...call.arguments.slice(1)]);
-        } else if (parent.name.text === "call") {
-          found.set(call, [...before, ...call.arguments.slice(1)]);
-        } else if (list !== undefined && ts.isArrayLiteralExpression(list)) {
-          found.set(call, [...before, ...list.elements]);
-        }
-      } else if (ts.isTaggedTemplateExpression(parent) && parent.tag === slot) {
-        found.set(parent, [...before, undefined, ...ts.isTemplateExpression(parent.template)
-          ? parent.template.templateSpans.map((span) => span.expression) : []]);
-      } else if (((ts.isVariableDeclaration(parent) || ts.isPropertyDeclaration(parent)
-                   || ts.isPropertyAssignment(parent)) && parent.initializer === slot)
-                 || (ts.isExportAssignment(parent) && parent.expression === slot)) {
-        hold(parent, before);
-      } else if (ts.isShorthandPropertyAssignment(slot)) {
-        hold(slot, before);
-      } else if (ts.isBinaryExpression(parent) && parent.right === slot
-                 && parent.operatorToken.kind === ts.SyntaxKind.EqualsToken) {
-        const target = named(bare(parent.left));
-        if (target !== undefined) {
-          hold(target, before);
-        }
-      } else if (ts.isArrayLiteralExpression(parent)) {
-        keyedAt(slot, before);
-      } else if (ts.isReturnStatement(parent)
-                 || (ts.isArrowFunction(parent) && parent.body === slot)) {
-        let returner: ts.Node = parent;
-        while (!ts.isFunctionLike(returner)) {
-          returner = returner.parent;
-        }
-        callers(returner as ts.SignatureDeclaration).calls
-          .forEach(([call]) => reach(call, before));
-      }
-    };
-    hold(own, []);
-    (ts.isConstructorDeclaration(at) ? heirs(own).filter(ts.isClassLike) : [])
-      .forEach((each) => hold(each, []));
-    if (ts.isExpression(own)) {
-      reach(own, []);
-    }
-    while (fresh.length > 0 || places.length > 0) {
-      step();
-      const each = fresh.pop();
-      if (each === undefined) {
-        const [node, before] = places.pop()!;
-        place(node, before);
-        continue;
-      }
-      const before = known.get(each)!;
-      givenAs(each).forEach((member) => hold(member, before));
-      for (const name of names) {
-        for (const copy of copies.get(name ?? "") ?? []) {
-          const copied = ts.isVariableDeclaration(copy) || ts.isPropertyAssignment(copy)
-            ? named(bare(copy.initializer!))
-            : ts.isBindingElement(copy) ? fieldOf(copy.parent, name!)
-            : named((copy as ts.NamedDeclaration).name!);
-          if (copied !== undefined && known.has(copied)) {
-            hold(copy, known.get(copied)!);
+      };
+      /** Each read of the record `member` sits in by a key that reads it and hands it on. */
+      const keyedAt = (member: ts.Node, before: readonly ts.Expression[]): void => {
+        for (const ref of keyedBy(recordOf(member))) {
+          if (fieldsAt(ref).includes(member)) {
+            reach(ref, before);
           }
         }
+      };
+      /** Where the value `node` stands is handed on: to a call, a holder or a caller. */
+      const place = (node: ts.Node, before: readonly ts.Expression[]): void => {
+        let slot = node;
+        while (chosen(slot.parent, slot)) {
+          slot = slot.parent;
+        }
+        const parent = slot.parent;
+        const given = ts.isCallExpression(parent) || ts.isNewExpression(parent)
+          ? argumentsOf(parent) : [];
+        const index = given.indexOf(slot as ts.Expression);
+        if ((ts.isCallExpression(parent) || ts.isNewExpression(parent))
+            && parent.expression === slot) {
+          found.set(parent, [...before, ...given]);
+        } else if (index >= 0 && !given.slice(0, index).some(ts.isSpreadElement)) {
+          const called = declared(parent as ts.CallExpression);
+          const parameter = called?.parameters[index];
+          if (parameter !== undefined && parameter.dotDotDotToken === undefined) {
+            hold(parameter, before);
+          } else if (called === null) {
+            backs.push([parent as ts.CallExpression, index, before.length]);
+          }
+        } else if (ts.isPropertyAccessExpression(parent) && FORWARDS.has(parent.name.text)
+                   && ts.isCallExpression(parent.parent) && parent.parent.expression === parent) {
+          const call = parent.parent;
+          const list = call.arguments[1] === undefined ? undefined : bare(call.arguments[1]);
+          if (parent.name.text === "bind") {
+            reach(call, [...before, ...call.arguments.slice(1)]);
+          } else if (parent.name.text === "call") {
+            found.set(call, [...before, ...call.arguments.slice(1)]);
+          } else if (list !== undefined && ts.isArrayLiteralExpression(list)) {
+            found.set(call, [...before, ...list.elements]);
+          }
+        } else if (ts.isTaggedTemplateExpression(parent) && parent.tag === slot) {
+          found.set(parent, [...before, undefined, ...ts.isTemplateExpression(parent.template)
+            ? parent.template.templateSpans.map((span) => span.expression) : []]);
+        } else if (((ts.isVariableDeclaration(parent) || ts.isPropertyDeclaration(parent)
+                     || ts.isPropertyAssignment(parent)) && parent.initializer === slot)
+                   || (ts.isExportAssignment(parent) && parent.expression === slot)) {
+          hold(parent, before);
+        } else if (ts.isShorthandPropertyAssignment(slot)) {
+          hold(slot, before);
+        } else if (ts.isBinaryExpression(parent) && parent.right === slot
+                   && parent.operatorToken.kind === ts.SyntaxKind.EqualsToken) {
+          const target = named(bare(parent.left));
+          if (target !== undefined) {
+            hold(target, before);
+          }
+        } else if (ts.isArrayLiteralExpression(parent)) {
+          keyedAt(slot, before);
+        } else if (ts.isReturnStatement(parent)
+                   || (ts.isArrowFunction(parent) && parent.body === slot)) {
+          let returner: ts.Node = parent;
+          while (!ts.isFunctionLike(returner)) {
+            returner = returner.parent;
+          }
+          callers(returner as ts.SignatureDeclaration).calls
+            .forEach(([call]) => reach(call, before));
+        }
+      };
+      hold(own, []);
+      (ts.isConstructorDeclaration(at) ? heirs(own).filter(ts.isClassLike) : [])
+        .forEach((each) => hold(each, []));
+      if (ts.isExpression(own)) {
+        reach(own, []);
       }
-      const scope = local(each);
-      for (const ref of handed.get(label(each) ?? "") ?? []) {
-        if ((scope === undefined || (ref.pos >= scope.pos && ref.end <= scope.end
-                                     && ref.getSourceFile() === scope.getSourceFile()))
-            && holding(ref) === each) {
-          reach(ref, before);
+      while (fresh.length > 0 || places.length > 0) {
+        const each = fresh.pop();
+        if (each === undefined) {
+          const [node, before] = places.pop()!;
+          place(node, before);
+          continue;
+        }
+        const before = known.get(each)!;
+        givenAs(each).forEach((member) => hold(member, before));
+        for (const name of names) {
+          for (const copy of copies.get(name ?? "") ?? []) {
+            const copied = ts.isVariableDeclaration(copy) || ts.isPropertyAssignment(copy)
+              ? named(bare(copy.initializer!))
+              : ts.isBindingElement(copy) ? fieldOf(copy.parent, name!)
+              : named((copy as ts.NamedDeclaration).name!);
+            if (copied !== undefined && known.has(copied)) {
+              hold(copy, known.get(copied)!);
+            }
+          }
+        }
+        const scope = local(each);
+        for (const ref of handed.get(label(each) ?? "") ?? []) {
+          if ((scope === undefined || (ref.pos >= scope.pos && ref.end <= scope.end
+                                       && ref.getSourceFile() === scope.getSourceFile()))
+              && holding(ref) === each) {
+            reach(ref, before);
+          }
+        }
+        if (ts.isObjectLiteralExpression(each.parent)) {
+          keyedAt(each, before);
         }
       }
-      if (ts.isObjectLiteralExpression(each.parent)) {
-        keyedAt(each, before);
+      for (const call of [...names].flatMap((name) => calls.get(name ?? "") ?? [])) {
+        const through = named(bare(call.expression));
+        if (declared(call) === at || (through !== undefined && known.has(through))) {
+          found.set(call, [...through === undefined ? [] : known.get(through) ?? [],
+                           ...argumentsOf(call)]);
+        }
       }
-    }
-    for (const call of [...names].flatMap((name) => calls.get(name ?? "") ?? [])) {
-      const through = named(bare(call.expression));
-      if (declared(call) === at || (through !== undefined && known.has(through))) {
-        found.set(call, [...through === undefined ? [] : known.get(through) ?? [],
-                         ...argumentsOf(call)]);
+      for (const call of keyed) {
+        const field = fieldsAt(bare(call.expression) as ts.ElementAccessExpression)
+          .find((each) => known.has(holding(each)));
+        if (field !== undefined) {
+          found.set(call, [...known.get(holding(field))!, ...argumentsOf(call)]);
+        }
       }
-    }
-    for (const call of keyed) {
-      const field = fieldsAt(bare(call.expression) as ts.ElementAccessExpression)
-        .find((each) => known.has(holding(each)));
-      if (field !== undefined) {
-        found.set(call, [...known.get(holding(field))!, ...argumentsOf(call)]);
-      }
-    }
-    return { calls: [...found], calledBack: backs };
-  });
+      return { calls: [...found], calledBack: backs };
+    });
   /** Whether `one` stands before `other` in the source: by its file's path, then its place. */
   const first = (one: ts.Node, other: ts.Node): boolean => {
     const [mine, theirs] = [one.getSourceFile().fileName, other.getSourceFile().fileName];
@@ -1972,96 +1990,92 @@ function literalCaps(files: ReadonlyMap<string, string>):
    * Each argument the calls in `files` pass `parameter` (`callers`), no spread before it, each
    * bound to the first parameter in the source it binds (`binds`).
    */
-  const passed = (parameter: ts.ParameterDeclaration): ts.Expression[] => {
-    const index = parameter.parent.parameters.indexOf(parameter);
-    return parameter.dotDotDotToken !== undefined ? []
-      : callers(parameter.parent).calls.flatMap(([, given]) => {
-        const each = given[index];
-        if (each === undefined || given.slice(0, index + 1).some((one) =>
-          one !== undefined && ts.isSpreadElement(one))) {
-          return [];
-        }
-        const prior = binds.get(each);
-        if (prior === undefined || first(parameter, prior)) {
-          binds.set(each, parameter);
-        }
-        return [each];
-      });
-  };
-  /** Each parameter read so far: its default and its arguments read once. */
-  const parameters = new Set<ts.ParameterDeclaration>();
+  const passed = solver.kind("passed", SEARCH, [] as readonly ts.Expression[], listed,
+    (parameter: ts.ParameterDeclaration): readonly ts.Expression[] => {
+      const index = parameter.parent.parameters.indexOf(parameter);
+      return parameter.dotDotDotToken !== undefined ? []
+        : callers(parameter.parent).calls.flatMap(([, given]) => {
+          const each = given[index];
+          if (each === undefined || given.slice(0, index + 1).some((one) =>
+            one !== undefined && ts.isSpreadElement(one))) {
+            return [];
+          }
+          const prior = binds.get(each);
+          if (prior === undefined || first(parameter, prior)) {
+            binds.set(each, parameter);
+          }
+          return [each];
+        });
+    });
   /**
-   * Read the declaration `at` a read resolves to: a parameter is a bound, so its default and
-   * each call's argument to it count (`printable(v, 128)`), wherever it was read; a
-   * destructured name's default counts as a parameter's does, and its source's field is read
-   * (`const { most } = o`); a shorthand field (`{ max }`) is the name it copies; any other
-   * declaration, the value it holds (`holds`); and a class's or an interface's field, each
-   * heir's field of that name too (`overriding`).
+   * Read the declaration `at` a read resolves to: a parameter is a bound, so its default, each
+   * call's argument to it (`printable(v, 128)`) and each value a later `=` gives it count,
+   * wherever it was read; a destructured name's default counts as a parameter's does, and its
+   * source's field is read (`const { most } = o`); a shorthand field (`{ max }`) is the name it
+   * copies; any other declaration, the value it holds (`heldBy`); a class's or an interface's
+   * field, each heir's field of that name too (`overriding`), and each object's field the
+   * checker types by it (`typed`).
    */
-  const declaration = (at: ts.Node, counted: boolean): void => {
-    for (const each of overriding(at)) {
-      declaration(each, counted);
-    }
-    const typing = typings.get(at);
-    if (typing !== true && (typing === undefined || counted)) {
-      typings.set(at, counted);
-      typed(at).forEach((each) => declaration(each, counted));
-    }
-    if (!audits(at)) {
-      given(at).steps.forEach((each) => value(each, counted));
-    }
-    if (ts.isParameter(at)) {
-      if (!parameters.has(at)) {
-        parameters.add(at);
-        [...at.initializer === undefined ? [] : [at.initializer], ...passed(at)]
-          .forEach((each) => value(each, true));
+  const declarationRead = (counted: boolean) => solver.kind(
+    counted ? "declaration (counted)" : "declaration", READ, NONE, listed,
+    (at: ts.Node): readonly ts.Node[] => {
+      const found: ts.Node[] = [];
+      for (const each of [...overriding(at), ...typed(at)]) {
+        found.push(...declaration(each, counted));
       }
-    } else if (ts.isBindingElement(at) && !given(at).running) {
-      if (at.initializer !== undefined) {
-        value(at.initializer, true);
+      if (!audits(at)) {
+        given(at).steps.forEach((each) => found.push(...value(each, counted)));
       }
-      source(at, counted);
-      given(at).values.forEach((each) => read(each, counted));
-    } else if (ts.isGetAccessorDeclaration(at)) {
-      returns(at, counted);
-    } else if (ts.isShorthandPropertyAssignment(at)) {
-      const held = checker.getShorthandAssignmentValueSymbol(at)?.valueDeclaration;
-      if (held !== undefined && ours(held.getSourceFile())) {
-        declaration(held, counted);
+      if (ts.isParameter(at)) {
+        [...at.initializer === undefined ? [] : [at.initializer], ...passed(at), ...heldBy(at)]
+          .forEach((each) => found.push(...read(each, true)));
+      } else if (ts.isBindingElement(at) && !given(at).running) {
+        if (at.initializer !== undefined) {
+          found.push(...value(at.initializer, true));
+        }
+        found.push(...source(at, counted));
+        given(at).values.forEach((each) => found.push(...read(each, counted)));
+      } else if (ts.isGetAccessorDeclaration(at)) {
+        found.push(...returns(at, counted));
+      } else if (ts.isShorthandPropertyAssignment(at)) {
+        const held = checker.getShorthandAssignmentValueSymbol(at)?.valueDeclaration;
+        if (held !== undefined && ours(held.getSourceFile())) {
+          found.push(...declaration(held, counted));
+        }
+      } else {
+        const values = heldBy(at);
+        for (const each of values) {
+          found.push(...read(each, counted && !values.some((other) => other !== each
+            && ts.isExpression(other) && measure(other))));
+        }
       }
-    } else {
-      const values = heldBy(at);
-      for (const each of values) {
-        read(each, counted && !values.some((other) => other !== each && ts.isExpression(other)
-                                                    && measure(other)));
-      }
-    }
-  };
-  /** Each parameter's destructured name whose callers' objects are read: each read once. */
-  const sourced = new Set<ts.BindingElement>();
+      return [...new Set(found)];
+    });
+  const [declarationOut, declarationIn] = [declarationRead(false), declarationRead(true)];
+  /** The literals the declaration `at` holds that count (`declarationRead`). */
+  const declaration = (at: ts.Node, counted: boolean): readonly ts.Node[] =>
+    (counted ? declarationIn : declarationOut)(at);
   /**
-   * Read the field or element a destructured name takes: an object pattern's field of its
-   * type (`most` of `const { most } = o`, through `o`'s type; of a parameter's
-   * `{ most }: { most?: number }`, each object its callers pass, `typed`), an array
+   * The literals the field or element a destructured name takes holds that count: an object
+   * pattern's field of its type (`most` of `const { most } = o`, through `o`'s type; of a
+   * parameter's `{ most }: { most?: number }`, each object its callers pass, `typed`), an array
    * pattern's element of the list a declaration holds (`a` of `const [a] = [64]`).
    */
-  const source = (element: ts.BindingElement, counted: boolean): void => {
+  const source = (element: ts.BindingElement, counted: boolean): readonly ts.Node[] => {
     const pattern = element.parent;
+    const found: ts.Node[] = [];
     if (ts.isObjectBindingPattern(pattern)) {
       const key = element.propertyName ?? element.name;
       const held = ts.isIdentifier(key) || ts.isStringLiteral(key) ? fieldOf(pattern, key.text)
         : undefined;
       if (held !== undefined && held !== element) {
-        declaration(held, counted);
+        found.push(...declaration(held, counted));
       }
-      if (ts.isParameter(pattern.parent) && !sourced.has(element)) {
-        sourced.add(element);
-        for (const each of passed(pattern.parent)) {
-          const given = ts.isIdentifier(key) || ts.isStringLiteral(key)
-            ? fieldOf(each, key.text) : undefined;
-          if (given !== undefined) {
-            declaration(given, true);
-          }
+      for (const each of ts.isParameter(pattern.parent) ? passed(pattern.parent) : []) {
+        const given = ts.isIdentifier(key) || ts.isStringLiteral(key)
+          ? fieldOf(each, key.text) : undefined;
+        if (given !== undefined) {
+          found.push(...declaration(given, true));
         }
       }
     } else if (ts.isVariableDeclaration(pattern.parent)
@@ -2070,46 +2084,49 @@ function literalCaps(files: ReadonlyMap<string, string>):
       const each = ts.isArrayLiteralExpression(list)
         ? list.elements[pattern.elements.indexOf(element)] : undefined;
       if (each !== undefined && !ts.isSpreadElement(each)) {
-        value(each, counted);
+        found.push(...value(each, counted));
       }
     }
+    return found;
   };
-  /** Whether `expression` is a measure: a size, a call's result, or a name holding one. */
+  /**
+   * Whether `expression` is a measure: a size, a call's result, or a name holding one
+   * (`measured`), through what carries it (its operands, a tree walked with its own list).
+   */
   const measure = (expression: ts.Expression): boolean => {
-    const at = bare(expression);
-    if (ts.isPropertyAccessExpression(at)) {
-      return MEASURES.has(at.name.text);
+    const pending = [expression];
+    for (let each = pending.pop(); each !== undefined; each = pending.pop()) {
+      const at = bare(each);
+      const operands = carried(at);
+      const held = ts.isIdentifier(at) ? checker.getSymbolAtLocation(at)?.valueDeclaration
+        : undefined;
+      if (ts.isPropertyAccessExpression(at) ? MEASURES.has(at.name.text)
+          : ts.isCallExpression(at)
+          || (operands.length === 0 && held !== undefined && measured(held))) {
+        return true;
+      }
+      if (!ts.isPropertyAccessExpression(at)) {
+        pending.push(...operands as ts.Expression[]);
+      }
     }
-    if (ts.isCallExpression(at)) {
-      return true;
-    }
-    const operands = carried(at);
-    if (operands.length > 0) {
-      return operands.some((operand) => measure(operand as ts.Expression));
-    }
-    const held = ts.isIdentifier(at) ? checker.getSymbolAtLocation(at)?.valueDeclaration
-      : undefined;
-    return held !== undefined && measured(held);
+    return false;
   };
-  /** Whether each declaration holds a measure, as `measured` finds it once. */
-  const measuring = new Map<ts.Node, boolean>();
   /**
    * Whether the declaration `held` holds a measure: a name's value is one (its initializer, or
    * a value an assignment gives it, a running name's change too: `bytes += chunk.length`); a
-   * parameter's default or an argument a caller passes it is one (`passed`); or the library
-   * calls it back with an index of the list it is called on (`INDEXES`: `index < 16` cuts the
-   * list as `slice(0, 16)` does), told by the library's own name for the parameter of the
-   * function it is handed (`calledBack`), written in place or not. A counter (`i++`,
-   * `at += 1`) is given no measure. A declaration met again within its own read holds what was
-   * found so far there, none at first (`settled`).
+   * parameter's default, an argument a caller passes it (`passed`) or a value an assignment
+   * gives it is one; or the library calls it back with an index of the list it is called on
+   * (`INDEXES`: `index < 16` cuts the list as `slice(0, 16)` does), told by the library's own
+   * name for the parameter of the function it is handed (`calledBack`), written in place or
+   * not. A counter (`i++`, `at += 1`) is given no measure.
    */
-  const measured = (held: ts.Node): boolean => settled(measuring, held, false, () => {
+  const measured = solver.kind("measured", SEARCH, false, Number, (held: ts.Node): boolean => {
     const fn = held.parent;
     return ts.isVariableDeclaration(held)
       ? [held.initializer, ...given(held).values].some((each) => each !== undefined
         && ts.isExpression(each) && measure(each))
-      : ts.isParameter(held) && ([held.initializer, ...passed(held)].some((each) =>
-        each !== undefined && measure(each))
+      : ts.isParameter(held) && ([held.initializer, ...passed(held), ...given(held).values]
+        .some((each) => each !== undefined && ts.isExpression(each) && measure(each))
         || callers(fn as ts.SignatureDeclaration).calledBack.some(([call, index, bound]) => {
           const slot = checker.getResolvedSignature(call)?.parameters[index];
           const library = slot?.valueDeclaration;
@@ -2137,15 +2154,33 @@ function literalCaps(files: ReadonlyMap<string, string>):
   /**
    * A text's parts as written (`parts`), each value that holds a text (`held`) read in its
    * place: a pattern or a query built apart from where it is used (`new RegExp(SOURCE)`,
-   * `${newest}` in a query, `exec(changedSql(where), ...)`).
+   * `${newest}` in a query, `exec(changedSql(where), ...)`); unknown (`undefined`) until each
+   * text it holds is known, so a text that holds itself stays unknown, read as written
+   * (`spelledOut`).
    */
-  const spelled = (source: ts.Expression, within: ReadonlySet<ts.Node> = new Set()):
-      (readonly [string | ts.Expression, ts.Node])[] =>
-    parts(source).flatMap((part) => {
-      const text = typeof part[0] === "string" ? undefined : held(bare(part[0]));
-      return text === undefined || within.has(text) ? [part]
-        : spelled(text, new Set([...within, text]));
+  const spelled = solver.kind("spelled", SEARCH,
+    undefined as (readonly [string | ts.Expression, ts.Node])[] | undefined, foundOnce,
+    (source: ts.Expression): (readonly [string | ts.Expression, ts.Node])[] | undefined => {
+      const out: (readonly [string | ts.Expression, ts.Node])[] = [];
+      for (const part of parts(source)) {
+        const text = typeof part[0] === "string" ? undefined : held(bare(part[0]));
+        const inner = text === undefined ? [part] : spelled(text);
+        if (inner === undefined) {
+          return undefined;
+        }
+        out.push(...inner);
+      }
+      return out;
     });
+  /** A text's parts, each held text read in its place (`spelled`), or as written. */
+  const spelledOut = (source: ts.Expression): (readonly [string | ts.Expression, ts.Node])[] =>
+    spelled(source) ?? parts(source);
+  /** The literals read where they count: the caps. */
+  const caps = new Set<ts.Node>();
+  /** Read `node` where a value bounds: each literal its value holds that counts is a cap. */
+  const bounds = (node: ts.Node, counted: boolean): void => {
+    value(node, counted).forEach((each) => caps.add(each));
+  };
   /** Each argument bound to a query's `LIMIT ?`, or joined in as its count: how it bounds. */
   const limited = new Set<ts.Node>();
   /** Each figure a query's text spells as a bound, by the node that spells it, read once. */
@@ -2176,7 +2211,7 @@ function literalCaps(files: ReadonlyMap<string, string>):
       return;
     }
     const bound = prepared === undefined ? argumentsOf(call).slice(1) : argumentsOf(call);
-    const written = spelled(text);
+    const written = spelledOut(text);
     const starts: number[] = [];
     let sql = "";
     for (const [part] of written) {
@@ -2199,7 +2234,7 @@ function literalCaps(files: ReadonlyMap<string, string>):
       if (count === HOLE) {
         const [joined] = written[partAt(offset)]!;
         limited.add(joined as ts.Expression);
-        value(joined as ts.Node, true);
+        bounds(joined as ts.Node, true);
       } else if (count !== "?") {
         cap(count, offset, `limits a query's rows (${match[0]})`);
       } else {
@@ -2211,7 +2246,7 @@ function literalCaps(files: ReadonlyMap<string, string>):
                           `the guard cannot tell: ${call.getText().slice(0, 120)}`);
         }
         limited.add(bound[at]!);
-        value(bound[at]!, true);
+        bounds(bound[at]!, true);
       }
     }
     for (const match of sql.matchAll(QUERY_ORDER)) {
@@ -2227,18 +2262,18 @@ function literalCaps(files: ReadonlyMap<string, string>):
   const placesIn = (source: ts.SourceFile): void => {
     const visit = (node: ts.Node): void => {
       if (ts.isBinaryExpression(node) && ORDERS.has(node.operatorToken.kind)) {
-        value(node.left, measure(node.right));
-        value(node.right, measure(node.left));
+        bounds(node.left, measure(node.right));
+        bounds(node.right, measure(node.left));
       } else if (ts.isCallExpression(node) || ts.isNewExpression(node)) {
         const callee = node.expression;
         const cut = ts.isPropertyAccessExpression(callee) && CUTS.has(callee.name.text)
           ? argumentsOf(node)[1] : undefined;
         if (cut !== undefined) {
-          value(cut, true);
+          bounds(cut, true);
         }
         if (CLAMPS.has(callee.getText())) {
           const clamped = argumentsOf(node);
-          clamped.forEach((each) => value(each, clamped.some((other) => other !== each
+          clamped.forEach((each) => bounds(each, clamped.some((other) => other !== each
                                                                      && measure(other))));
         }
         if (ts.isCallExpression(node)) {
@@ -2248,7 +2283,7 @@ function literalCaps(files: ReadonlyMap<string, string>):
       if (ts.isExpression(node) && ((ts.isTemplateSpan(node.parent)
                                      && node.parent.expression === node) || joins(node.parent))
           && quantified(node) !== null) {
-        value(node, true);
+        bounds(node, true);
       }
       ts.forEachChild(node, visit);
     };
@@ -2338,7 +2373,7 @@ function literalCaps(files: ReadonlyMap<string, string>):
     }
     const source = (ts.isNewExpression(node) || ts.isCallExpression(node))
       && node.expression.getText() === "RegExp" ? node.arguments?.[0] : undefined;
-    return source === undefined ? [] : [joined(spelled(source).map(([part]) => part))];
+    return source === undefined ? [] : [joined(spelledOut(source).map(([part]) => part))];
   };
   /**
    * Each file's number literals of 2 or more in decimal, with no minus before them, its texts,
@@ -3448,6 +3483,19 @@ describe("the limits guard", () => {
         "  kind: string, v: string) => kinds[kind]!(v, 370);",
         "check({ wide: (v, max) => v.length > max }, 'wide', '');",
       ].join("\n")],
+      ["w/src/i.ts", [
+        "export const f = (v: string, w: boolean) => { let lo = 2; let hi = 9;",
+        "  if (w) { ({ lo, hi } = { lo, hi: 500 }); } return v.length > lo || v.length > hi; };",
+        "export const cut = (v: string, max?: number) => {",
+        "  if (max === undefined) { max = 502; } return v.length > max; };",
+        "export const m = (v: string, n: number) => { n = v.length; return n < 504; };",
+        "export const r = (v: string, k: number, caps: number[]) => {",
+        "  caps = [506]; return v.length > caps[k]!; };",
+        "export const most = (v: string, n: number, wide: boolean) => {",
+        "  const m = 508; v.slice(0, m);",
+        "  if (wide) { return n; } return m; };",
+        "export const cutMost = (v: string) => v.slice(0, most(v, v.length, true));",
+      ].join("\n")],
     ]);
     expect(literalCaps(files)(new Set(files.keys())).map((each) =>
       `${each.file}:${each.line} ${each.figure} ${each.how}`)).toEqual([
@@ -3603,11 +3651,17 @@ describe("the limits guard", () => {
       "w/src/g.ts:2 370 binds wide's bound max",
       "w/src/g.ts:3 372 binds check's bound most",
       "w/src/h.ts:2 370 binds wide's bound max",
+      "w/src/i.ts:1 9 is held by hi, a bound",
+      "w/src/i.ts:2 500 is held by hi, a bound",
+      "w/src/i.ts:4 502 is held by max, a bound",
+      "w/src/i.ts:5 504 is compared with n",
+      "w/src/i.ts:7 506 is held by caps, a bound",
+      "w/src/i.ts:9 508 is held by m, a bound",
     ]);
   });
 
-  it("finds the same literal caps whichever place it reads first: a search met again within " +
-     "its own read keeps no partial answer, a record's field read by a key (`fieldsAt`), a " +
+  it("finds the same literal caps whichever place it reads first, each search solved to its " +
+     "fixpoint whichever query is asked first: a record's field read by a key (`fieldsAt`), a " +
      "returned function's calls (`callers`) or a field `Object.assign` copies (`changes`), " +
      "and saying the same, a parameter it binds named by its place in the source", () => {
     /** Each case: a function in one file, its call in another, and what both orders find. */
@@ -3665,9 +3719,11 @@ describe("the limits guard", () => {
     }
   });
 
-  it("ends every walk that may meet itself in steps linear in the source, past which the net " +
-     "fails: a function returning its own call or another's that returns it, a record passed " +
-     "on through recursive calls or through many parameters, a cycle of many functions", () => {
+  it("solves each search that may meet itself on the one work list, a query read again only " +
+     "when one it read grows, its runs bounded by its queries (`RUNS_PER_QUERY`): a function " +
+     "returning its own call or another's that returns it, a record passed on through " +
+     "recursive calls, many parameters, a chain or a table of many functions, a cycle of many " +
+     "functions", () => {
     const fits = "Record<string, (v: string, max: number) => boolean>";
     const made = "(v: string, max: number) => boolean";
     const shapes: readonly (readonly [string, readonly string[]])[] = [
@@ -3700,6 +3756,23 @@ describe("the limits guard", () => {
         "p11({ a: (v, max) => v.length > max }, '');",
       ].join("\n"), ["w/src/a.ts:2 394 binds a's bound max"]],
       [[
+        `type Fits = ${fits};`,
+        "export const w1 = (on: Fits, k: string, v: string): boolean => on[k]!(v, 397) || " +
+          "w2(on, k, v);",
+        ...Array.from({ length: 8 }, (_, i) => `const w${i + 2} = (on: Fits, k: string, ` +
+          `v: string): boolean => w${i + 1}(on, k, v) || w${i + 3}(on, k, v);`),
+        "const w10 = (on: Fits, k: string, v: string): boolean => w9(on, k, v);",
+        "w10({ a: (v, max) => v.length > max }, 'a', '');",
+      ].join("\n"), ["w/src/a.ts:2 397 binds a's bound max"]],
+      [[
+        `type Fits = ${fits};`,
+        ...Array.from({ length: 10 }, (_, i) => `${i === 0 ? "export " : ""}const t${i} = ` +
+          `(on: Fits, k: string, v: string): boolean => ${i === 0 ? "on[k]!(v, 399) || " : ""}` +
+          Array.from({ length: 10 }, (_, j) => j).filter((j) => j !== i)
+            .map((j) => `t${j}(on, k, v)`).join(" || ") + ";"),
+        "t9({ a: (v, max) => v.length > max }, 'a', '');",
+      ].join("\n"), ["w/src/a.ts:2 399 binds a's bound max"]],
+      [[
         ...Array.from({ length: 10 }, (_, i) => `export const f${i} = (n: number): boolean => ` +
           `${i === 0 ? "n > 396 || " : ""}${Array.from({ length: 10 }, (_, j) => j)
             .filter((j) => j !== i).map((j) => `f${j}(n - 1)`).join(" || ")};`),
@@ -3721,6 +3794,81 @@ describe("the limits guard", () => {
       expect(literalCaps(files)(new Set(files.keys())).map((each) =>
         `${each.file}:${each.line} ${each.figure} ${each.how}`)).toEqual(found);
     }
+  });
+
+  it("reaches every search of the net only through the solver: no function of the net " +
+     "(`literalCaps`, `Modules`, `Solver`) calls itself, directly or through another, but a " +
+     "syntax tree's walk (`ts.forEachChild`), and each kind's body is written where it is " +
+     "registered, so only the solver runs it", () => {
+    const file = join(PLATFORM, "ci", "guards", "limits.test.ts");
+    const program = ts.createProgram([file], { noResolve: true, noLib: true, types: [] });
+    const checker = program.getTypeChecker();
+    const source = program.getSourceFile(file)!;
+    const nets = source.statements.filter((each) =>
+      (ts.isFunctionDeclaration(each) && each.name?.text === "literalCaps")
+      || (ts.isClassDeclaration(each) && ["Modules", "Solver"].includes(each.name?.text ?? "")));
+    /** A function's name: a declaration's or a method's, or its holder's. */
+    const nameOf = (node: ts.Node): ts.Node | undefined =>
+      ts.isFunctionDeclaration(node) || ts.isMethodDeclaration(node) ? node.name
+      : (ts.isArrowFunction(node) || ts.isFunctionExpression(node))
+        && (ts.isVariableDeclaration(node.parent) || ts.isPropertyDeclaration(node.parent))
+        && node.parent.initializer === node ? node.parent.name : undefined;
+    const functions = new Map<ts.Symbol, ts.Node>();
+    const bodies: ts.Node[] = [];
+    const collect = (node: ts.Node): void => {
+      const name = ts.isFunctionLike(node) ? nameOf(node) : undefined;
+      const symbol = name === undefined ? undefined : checker.getSymbolAtLocation(name);
+      if (symbol !== undefined) {
+        functions.set(symbol, node);
+      }
+      if (ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression)
+          && node.expression.name.text === "kind") {
+        bodies.push(node.arguments.at(-1)!);
+      }
+      ts.forEachChild(node, collect);
+    };
+    nets.forEach(collect);
+    const named = new Set(functions.values());
+    /** Each function's calls of the net's functions; a tree walk's own aside. */
+    const calls = new Map<ts.Node, Set<ts.Node>>();
+    const refer = (node: ts.Node): void => {
+      const symbol = ts.isIdentifier(node) || ts.isPrivateIdentifier(node)
+        ? checker.getSymbolAtLocation(node) : undefined;
+      const callee = symbol === undefined ? undefined : functions.get(symbol);
+      let from = node.parent;
+      while (from !== undefined && !named.has(from)) {
+        from = from.parent;
+      }
+      const walk = ts.isCallExpression(node.parent) && node.parent.arguments[1] === node
+        && node.parent.expression.getText(source) === "ts.forEachChild";
+      if (callee !== undefined && from !== undefined && nameOf(callee) !== node
+          && !(from === callee && walk)) {
+        calls.set(from, (calls.get(from) ?? new Set()).add(callee));
+      }
+      ts.forEachChild(node, refer);
+    };
+    nets.forEach(refer);
+    /** Whether `at` reaches itself through the calls. */
+    const loops = (at: ts.Node): boolean => {
+      const seen = new Set<ts.Node>();
+      const pending = [...calls.get(at) ?? []];
+      for (let each = pending.pop(); each !== undefined; each = pending.pop()) {
+        if (each === at) {
+          return true;
+        }
+        if (!seen.has(each)) {
+          seen.add(each);
+          pending.push(...calls.get(each) ?? []);
+        }
+      }
+      return false;
+    };
+    const line = (node: ts.Node) => source.getLineAndCharacterOfPosition(node.getStart()).line + 1;
+    expect(bodies.length).toBeGreaterThan(10);
+    expect([...named].filter(loops).map((each) => `${nameOf(each)!.getText()}:${line(each)}`))
+      .toEqual([]);
+    expect(bodies.filter((each) => !ts.isArrowFunction(each) && !ts.isFunctionExpression(each))
+      .map((each) => `${each.getText()}:${line(each)}`)).toEqual([]);
   });
 
   it("finds a literal cap a text spells: a query's LIMIT, a figure it compares with a " +
