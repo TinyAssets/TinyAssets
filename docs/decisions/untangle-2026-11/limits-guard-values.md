@@ -81,7 +81,7 @@ the compiler probed on TypeScript 6.0.3, the ci workspace's:
 | an argument of a call through a parameter's function (`run(fn)` calling `fn(128)`) | read | `callers`: each call through the parameter its value is passed to |
 | through a returned function (`maker()('', 8)`, `const made = maker()`) | read | `callers`: each call of the function that returns it, and its holders, each holder and place once in its own work list; the returning function's callers asked of the solver, so a function returning its own call (`make(n - 1)`) or another's that returns it ends (reviews 6185c and 6185d) |
 | through an interface's or a type's method or function-typed field (`o.agentsAt(epoch, 4)`) | read | `givenAs`: the member an object literal's field or a class's member is given as |
-| through `.call`, `.apply`, `.bind` | read | `.call`'s arguments after the first, `.apply`'s list literal, `.bind`'s bound first: a holder, a place and a call keep every list of bound arguments they are reached with, each cut at the function's parameters, so a function reached bound and unbound (`run(cut.bind(null, 3))`, `run(maker())`) binds each way, whichever is reached first, and one bound again and again (`g = g.bind(null, 1)`) ends (review 6185e) |
+| through `.call`, `.apply`, `.bind` | read | `.call`'s arguments after the first, `.apply`'s list literal, `.bind`'s bound first: a holder, a place and a call keep every list of bound arguments they are reached with, each cut at the parameters an argument binds (an explicit `this` none), and a call the checker resolves to the function binds the empty list too, beside each list its holder is known with, so a function reached bound and unbound (`run(cut.bind(null, 3))`, `run(maker())`, `t.cut(514)` through a field given `bound()`) binds each way, whichever is reached first, and one bound again and again (`g = g.bind(null, 1)`) ends (reviews 6185e and 6185f) |
 | through a tagged template | read | the tag's arguments after its strings, each template span |
 | through a chosen branch (`apply(w ? big : small)`) or a record's member read by a key | read | `chosen`, and `keyedAt`: the key's reads (`fieldsAt`) |
 | a value a later plain `=` gives a name, a parameter or a field, or only its constructor | read | `given`: each value an alternative, counted unless another is a measure; a parameter's beside its default and its callers' arguments, in its read, its measure and the records it holds (`if (max === undefined) { max = 500; }`, review 6185d) |
@@ -89,7 +89,7 @@ the compiler probed on TypeScript 6.0.3, the ci workspace's:
 | an element's `=` (`slots[0] = 344`) | read | `given`'s members: the list its name holds |
 | a value a method changes (`caps.push`, `Object.assign`) | read | `changes`: `ADDS`' methods and `Object.assign`'s fields |
 | a record or list a parameter takes from its callers, read at a key | read | `recordsOf`: its default and each caller's argument, names followed |
-| a search that meets itself (`check`'s callers resting on its record's key, `kinds[kind]`; a record passed on through a recursive call; functions calling each other) | read | `Solver`: each search a query of one work-list solver, its answer only growing, read again only when one it read grows, to the least fixpoint whichever is asked first and whichever end of the work list is taken (reviews 6185d and 6185e, in place of reviews 6185b's and 6185c's `settled`); `recordsOf` among them, no depth |
+| a search that meets itself (`check`'s callers resting on its record's key, `kinds[kind]`; a record passed on through a recursive call; functions calling each other) | read | `Solver`: each search a query of one work-list solver, its answer only growing, read again only when one it read grows, to the least fixpoint whichever is asked first (reviews 6185d to 6185f, in place of reviews 6185b's and 6185c's `settled`); `recordsOf` among them, no depth |
 | a running value's step (`first += 2`, `left = left - 8`) | read | `given`'s steps: read where the running value is read as a bound, whatever declares it: a `let`, a running parameter (`at = 0`), a binding element (`let { at } = o`) |
 | a running value's start | decided: no cap | `limits-guard-bounds.md` decision 4, unchanged |
 
@@ -122,21 +122,28 @@ the compiler probed on TypeScript 6.0.3, the ci workspace's:
   until the list is empty. Growth is told by the members, never by a count: an answer that
   loses a member fails, naming the kind and the file and line of the query, so a body that
   is not monotone (review 6185e's `callers`, which kept the first `.bind` list a holder was
-  reached with) fails loudly rather than finding by the order it ran in. The reads (`value`,
+  reached with, and review 6185f's, which bound a call the checker resolves to the function
+  with the empty list only while its holder was unknown) fails loudly rather than finding by
+  the order it ran in. Every body was read for another member replaced rather than added
+  (review 6185f): each kind's answer is a union of the answers it reads, `measured` turns
+  true by a `some`, `spelled` and `Modules`' `origin` and `value` are unknown until found
+  and found once, and the reads negate `measured` only from the stratum above; `callers`'
+  fallback was the one. The reads (`value`,
   `declaration`, `returns`) count a value only where no other is a measure, a negation of
   `measured`, so they are a higher stratum and ask the searches only once those are solved.
   So no body runs inside another of its stratum: the stack holds one body a stratum, never a
   path; each search ends, its answers finite and only gaining; nothing restarts from none;
-  the fixpoint is the same whichever end of its work list the solver takes (`Order`, newest
-  in every read, both in the order test and the fixture); and the bodies run at most
+  the fixpoint is the same whichever query is asked first, so the order test reads its
+  files in both orders, each in its own net, and a case whose first query matters (a
+  returning function's callers or the returned one's, review 6185e's order) has a bounding
+  place in each file; the work list is taken from its end; and the bodies run at most
   Q + Σ growths(q) × readers(q) times (Q queries, each run once and again each time one it
   read gains): the answers' heights times the reads between them, not paths or rounds. No
   ceiling of runs is kept (review 6185e: a ceiling of 8 a query failed the 40-table chain,
   a correct read): a loss fails and a gain is finite. Counted on a copy of the guard: the
   tree's read ran 16,866 bodies for 15,014 queries (1.12 a query, under its bound of 28,796);
   the walk test's shapes 1.54 to 3.03 a query (the 40-table chain 1,034 runs for 341
-  queries, under 2,751); the fixtures at most 2.0. Each read of a value in the tree finds the
-  same 94 caps in either order.
+  queries, under 2,751); the fixtures at most 2.0.
 - **No search inside another, checked** (reviews 6185d and 6185e): the test "reaches every
   search of the net only through the solver" reads `limits.test.ts` with the checker. Its
   nodes are the named functions of `literalCaps`, `Modules` and `Solver`: a declaration, a
@@ -150,8 +157,12 @@ the compiler probed on TypeScript 6.0.3, the ci workspace's:
   as a recursion fails it in each form: a named function (`deep:1575`), an `=`'s
   (`again:1268`), an object's field (`walk:1267`), an accessor (`depth:249`).
 - **A finding names the first parameter in the source** an argument binds (its file's
-  path, then its place), not the first read, so a finding's text is the same in any order
-  (review 6185c: `fits`' `max` in `k.ts`, not `most` in `l.ts` read first).
+  path, then its place) among the parameters the read has asked of it, not the first read
+  (review 6185c: `fits`' `max` in `k.ts`, not `most` in `l.ts` read first). The caps never
+  depend on the order of the reads; a finding's text can, where a read asks only one of two
+  parameters an argument binds (review 6185f's `last = max + q` beside `g(q)`), and the tree
+  is always read in path order. Naming it from every parameter would ask the callers of
+  every function, so the claim is the caps' (review 6185f).
 - **`given`**, in place of `assigned`: what code gives a declaration after it, found once: each
   later `=`'s value (a constructor's too, an assignment pattern's at its place), each element
   an element's `=` gives the list, each step, and whether it is running. `heldBy` reads the
@@ -214,7 +225,10 @@ the compiler probed on TypeScript 6.0.3, the ci workspace's:
   calibration 25.0 to 26.1 ms), each run beside 6e300c14f's: the first workspace's test 2.8
   to 3.1 s against 3.1, the contract's 1.8 to 2.1 s against 2.2 to 2.5, the owner's 1.6 s
   against 1.8, the text test 2.7 to 3.3 s against 3.2 to 3.5; the first is about 2.3 to 2.6 s
-  on the budget's runner, 17 to 19% of its 13.6 s.
+  on the budget's runner, 17 to 19% of its 13.6 s. With review 6185f's `callers` and no
+  `Order`, beside 2385753be's under the same load (5.1 to 6.1, calibration 26.1 to 29.1
+  ms): the first workspace's test 2.8 to 3.1 s against 3.1 to 3.2, the contract's 2.0 to
+  2.2 s against 2.3, the owner's 1.9 s against 1.8 to 1.9; the same 94 caps.
 
 ## Caps found
 
@@ -285,9 +299,11 @@ solver (review 6185d), the same 94 caps, line for line; and with review 6185e's
    answer so far and gains until the list is empty, so a cycle costs its answers' growth
    times its reads, whatever the order or the paths, and nothing is held or dropped. That
    holds only if every body is monotone: review 6185e found `callers` keeping the first
-   `.bind` list a holder was reached with, so its answer changed with the order; every list
-   is kept now, each cut at the function's parameters, and an answer that loses a member
-   fails, so a body that is not monotone cannot pass silently.
+   `.bind` list a holder was reached with, and review 6185f its call resolved to the function
+   bound with the empty list only while the holder was unknown, so its answer changed with
+   the order. Every list is kept now, each cut at the parameters an argument binds, the empty
+   list beside a holder's, and an answer that loses a member fails, so a body that is not
+   monotone cannot pass silently.
 7. **The tree read in parts, not a lighter net** (review 6185, the skill's time rule). The
    profile has no read to index once as `handed` is: the cost is the checker's type work,
    spread over the places. A workspace a test splits it with the read unchanged; a net per
@@ -350,11 +366,13 @@ solver (review 6185d), the same 94 caps, line for line; and with review 6185e's
   in `owner/src/files.ts`, its 19 in `sources/src/check.ts`, the sync's step), so none is left
   once they land. Built work the reads change: `text.ts`, `encoded.ts`, `sync-ignore.ts` and
   `bodies.ts`, here.
-- Special cases removed (review 6185e): `RUNS_PER_QUERY`, a ceiling that was not the
-  solver's bound; and `callers`' first list a holder, a place or a call was reached with.
-  Added: the work list's order (`Order`), a parameter of `literalCaps` and `Solver` that
-  every read passes as newest first and the order test and the fixture flip, to show the
-  answers do not depend on it; the coordinator asked for that test (review 6185e).
+- Special cases removed (reviews 6185e and 6185f): `RUNS_PER_QUERY`, a ceiling that was not
+  the solver's bound; `callers`' first list a holder, a place or a call was reached with, and
+  its empty list kept only while a holder was unknown; and the work list's order as a
+  parameter (`Order`), a test-only hook: the order test varies real inputs, its files' read
+  order. `argued` gives the parameters an argument binds, an explicit `this` none, to each of
+  the five places that indexed `parameters` (`callers`' cut and holder, `passed`,
+  `measured`'s callback index, `Modules.delegates`).
 - Special cases removed (review 6185d): `settled` with its held partial answers; the
   seen-sets `reached`, `parameters`, `typings`, `calling`, `sourced` and `measuring`; the path
   sets (`within`) of `Modules.origin`, `Modules.value` and `spelled`; `delegatesOf` with its
@@ -364,8 +382,8 @@ solver (review 6185d), the same 94 caps, line for line; and with review 6185e's
   `returns`' 8, `spelled`'s 8, `Modules.origin`'s 32 and `value`'s 64, `delegatesOf`'s 32,
   the findings' 32 twice), each a cycle ended by giving up; each walk ends by what it has
   read (decision 8).
-- The diff adds no shim, alias, copy of a value, one-caller parameter or optional binding;
-  its one parameter only tests vary is the work list's order (`Order`, above).
+- The diff adds no shim, alias, copy of a value, one-caller parameter, test-only hook or
+  optional binding.
 
 ## Mutations
 
@@ -411,7 +429,7 @@ that it does not expect. Each mutation was run once on the built tree, and resto
 | no reader put back on the work list when an answer gains | fails: three of the four tests run, the fixture with 27 found of 160 |
 | a read asking a search unsolved (no strata) | fails: the fixture, `returns (counted) of w/src/i.ts:8 lost a member it held`, `most`'s return counted before `n` was solved a measure (`i.ts:9`'s 508) |
 | `callers` keeps the first list a holder, a place or a call is reached with (review 6185e) | fails: the fixture, `callers of w/src/j.ts:1 lost a member it held`, and the walk test, `g`'s 403 unfound |
-| growth and loss told by a count, not the members | passes: equivalent, since every answer only gains, so its count grows whenever its members do; with the first list kept too, it fails, `passed of w/src/j.ts:1 lost a member it held (a count)` |
+| growth and loss told by a count, not the members | passes: equivalent, since every answer only gains (run on 2385753be), so its count grows whenever its members do; with the first list kept too, it fails, `passed of w/src/j.ts:1 lost a member it held (a count)` |
 | a list of bound arguments not cut at the parameters | never ends: `g = g.bind(null, 1)` grows a list a run, and the worker dies out of memory after two minutes; the cut is what makes the lists finite |
 | an answer restarted from none each run (the solver's own code) | never ends: each run gains, so it runs until the job's timeout (300 s); no body can do this, since only the solver adds to `members` and it never takes away |
 | a shorthand's value read by its name (`named`), not resolved as `holding` | fails: the fixture, `lo`'s `2` found at `i.ts:1`, `lo` given itself read as an alternative |
@@ -419,6 +437,8 @@ that it does not expect. Each mutation was run once on the built tree, and resto
 | a parameter's later values no measure | fails: the fixture, `n`'s 504 unfound |
 | a parameter's later records not read | fails: the fixture, `caps`' 506 unfound |
 | a finding names the first parameter read | fails: the order test, `binds fits's bound most` when `l.ts` is read first |
+| a call resolved to the function binds the empty list only while its holder is unknown (as 2385753be, review 6185f) | fails: the fixture, `callers of w/src/n.ts:1 lost a member it held` |
+| an explicit `this` taken as an argument's parameter (as main) | fails: the fixture, `o.ts`' 516 unfound |
 | a read reads every file, not those handed it | fails: the read in parts, `a.ts`' cap given by a read of `b.ts` |
 | a read keeps every number literal, not the caps | fails: the fixture |
 | a read reads a file again | passes: the same caps, read again; the cost alone tells it |
