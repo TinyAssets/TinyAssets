@@ -416,6 +416,11 @@ row and its index key `sandbox_live_by_age` read `F.SANDBOX_ID_CHARS` in place o
 
 ## Owed
 
+- [x] ~~`untangle/owner-bound-columns`: the owner-bound guard's terms of the tables no frozen
+  bound is spelled in name every column too (`record`), and `unnamed` requires every
+  uncharged term to, so no table's columns can drift from its term (Review, above).~~
+  Re-scoped by `untangle/owner-bound-wording` (review 6168c): two of the 46 terms cover no
+  table, so the line below asks it of the 44 that do; nothing of it is done.
 - [ ] `untangle/owner-bound-columns`: the owner-bound guard's terms of the tables no frozen
   bound is spelled in name every column too (`record`), and `unnamed` requires every
   uncharged term that covers a table to (44 of the 46: `archive_segments_small` and

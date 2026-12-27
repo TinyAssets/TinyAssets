@@ -458,6 +458,16 @@ solver replaced what they mutated.
 
 ## Owed
 
+- [x] ~~`untangle/limits-guard-bind`: the `.bind` row's miss. A call typed as a function
+  binds the empty list beside a holder's lists, so where its argument is a measure,
+  `declaration` and `returns` drop a figure that is an alternative to the parameter. Failing
+  case: the row's input, where 500 goes unfound (`t.cut(5)` finds it). The fix needs the net
+  to tell which values reach a call typed as the function. It can wait: no Worker or runner
+  source passes a figure through `.bind` (the only `.bind(` outside tests is in
+  `platform/ci`, binding none), so no cap is missed on the tree, and it gates no
+  commitments row (review 6203).~~ Re-scoped by `untangle/owner-bound-wording` (review
+  6203a): `platform/owner/guards/cpu.ts` binds outside a test file, and the miss needs no
+  `.bind`, so the line below says so and adds that second failing case; nothing of it is done.
 - [ ] `untangle/limits-guard-bind`: the `.bind` row's miss. A call typed as a function
   binds the empty list beside a holder's lists, so where its argument is a measure,
   `declaration` and `returns` drop a figure that is an alternative to the parameter. Failing
