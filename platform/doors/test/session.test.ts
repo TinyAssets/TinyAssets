@@ -60,8 +60,9 @@ describe("the session is attached", () => {
     ["a PUT", { method: "PUT" }],
     ["a DELETE", { method: "DELETE" }],
     ["another cookie beside it", { cookie: `theme=dark; __Host-ta-owner=${COOKIE}` }],
-    ["a 32-character cookie", { cookie: `__Host-ta-owner=${"a".repeat(32)}` }],
-    ["a 512-character cookie", { cookie: `__Host-ta-owner=${"a".repeat(512)}` }],
+    // Of any width: the object, which minted it, keeps only its hash and opens no other.
+    ["a 31-character cookie", { cookie: `__Host-ta-owner=${"a".repeat(31)}` }],
+    ["a 513-character cookie", { cookie: `__Host-ta-owner=${"a".repeat(513)}` }],
   ] as const)("with %s", (_what, change) => {
     expect(sessionOf(probe(change))).toBeDefined();
   });
@@ -95,8 +96,7 @@ describe("the session is not attached", () => {
     ["from a typed address", { site: "none" }],
     ["with no cookie", { cookie: null }],
     ["with the cookie twice", { cookie: `__Host-ta-owner=${COOKIE}; __Host-ta-owner=${COOKIE}` }],
-    ["with a 31-character cookie", { cookie: `__Host-ta-owner=${"a".repeat(31)}` }],
-    ["with a 513-character cookie", { cookie: `__Host-ta-owner=${"a".repeat(513)}` }],
+    ["with an empty cookie", { cookie: "__Host-ta-owner=" }],
     ["with only the sign-in flow's cookie", { cookie: `__Host-ta-owner-login=${COOKIE}` }],
     ["with the name lowercased", { cookie: `__host-ta-owner=${COOKIE}` }],
   ] as const)("%s", (_what, change) => {

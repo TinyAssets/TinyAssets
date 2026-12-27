@@ -25,7 +25,6 @@
 import { ORIGIN } from "../../contract/src/identity";
 import { sha256Hex } from "../../contract/src/digest";
 import { SESSION_TTL_S } from "../../contract/src/limits";
-import { codePoints } from "../../contract/src/text";
 
 import { APP_PATH } from "./config";
 import { mediaType } from "./kit";
@@ -59,7 +58,7 @@ function cookieValue(request: Request): string | undefined {
     return undefined;
   }
   const value = values[0]!;
-  return codePoints(value) >= 32 && codePoints(value) <= 512 ? value : undefined;
+  return value !== "" ? value : undefined;
 }
 
 /** The browser's session cookie for `binding.session`, only when every rule holds. */
@@ -107,13 +106,15 @@ export function clearedCookie(): string {
  * the object (`flowFinish`).
  */
 const CONNECT_COOKIE = "__Host-ta-connect";
+/** The hex of a flow's digest its cookie's name takes. */
+const FLOW_NAME_HEX = 16;
 
 function flowDigest(state: string): string {
   return sha256Hex(`tinyassets-connect\0${state}`);
 }
 
 function connectName(digest: string): string {
-  return `${CONNECT_COOKIE}-${digest.slice(0, 16)}`;
+  return `${CONNECT_COOKIE}-${digest.slice(0, FLOW_NAME_HEX)}`;
 }
 
 /** The binding cookie a flow's begin sets, for `maxAge` seconds. */

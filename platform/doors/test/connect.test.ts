@@ -642,6 +642,23 @@ describe("an OAuth connect", () => {
     await keptFromObject(app.owner, ["good-code", "at-good", "rt-good"], calls, text);
   });
 
+  it("takes a code as wide as the provider issues it through to its exchange (RFC 6749 leaves " +
+     "its size open)", async () => {
+    // The gateway takes a code of any width since #6171 (`gateway/src/oauth.ts` `CODE`).
+    const app = await signedIn();
+    const started = await begin(app, "test_oauth");
+    const code = "c".repeat(4096);
+    const given = handed(await callback("/test_oauth", `code=${code}&state=${started.state}&${ISS}`,
+                                        [started.binding]));
+    expect(given).toEqual({ state: started.state, code, redirect_uri: TEST_CALLBACK });
+    const finished = await post(app, "connections/oauth/finish", given, doorsEnv,
+                                [started.binding]);
+    // The provider's own answer: the code reached its token endpoint whole.
+    expect([finished.status, await finished.json()])
+      .toEqual([502, { error: "oauth_invalid_grant" }]);
+    expect(new URLSearchParams((await received())[0]!.body).get("code")).toBe(code);
+  });
+
   it("takes a hosted preset's key exchange the same way, its state in its callback's path",
      async () => {
     const app = await signedIn();

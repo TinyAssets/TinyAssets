@@ -837,9 +837,10 @@ export function termsFor(bounds: Bounds = {}): Readonly<Record<string, Term>> {
                       by: "BILLED_KEPT E2B executions inside the window, each 8 bytes of " +
                         "its id's digest and the event's time",
                       indexes: { sandbox_billed_by_age: key(8) } },
-    sandbox_live: { rows: LIVE_KEPT, ...record({ sandbox_id: 128, digest: 8, at: NUMBER }),
+    sandbox_live: { rows: LIVE_KEPT,
+                    ...record({ sandbox_id: F.SANDBOX_ID_CHARS, digest: 8, at: NUMBER }),
                     by: "LIVE_KEPT live sandboxes, each its id and its last execution's digest",
-                    indexes: { sandbox_live_by_age: key(128) } },
+                    indexes: { sandbox_live_by_age: key(F.SANDBOX_ID_CHARS) } },
     sandbox_days: { rows: DAYS_KEPT, bytes: ROW + 8 + 5 * 8,
                     by: "DAYS_KEPT days of sandbox seconds" },
     // The owner's admission: one row, its reasons a short fixed list; after the erasure, the

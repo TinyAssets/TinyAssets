@@ -52,8 +52,9 @@ const REFUSAL_CODES: readonly string[] = Object.freeze([
   "mfa_challenge", "email_verification_required", "organization_selection_required",
   "authentication_method_not_allowed", "radar_challenge", "policy_denied", "action_denied",
   "application_consent_required"]);
+const SHOWN_CHARS = 256;
 /** A claim value short and plain enough to name on the page: visible ASCII. */
-const SHOWN = /^[\x21-\x7e]{1,256}$/;
+const SHOWN = new RegExp(`^[\\x21-\\x7e]{1,${SHOWN_CHARS}}$`);
 
 /** One segment of the access token, as its bytes (RFC 7515: unpadded base64url). */
 function segment(text: string): Uint8Array<ArrayBuffer> {

@@ -54,6 +54,7 @@ owed, while `ci/guards/rules.ts` owes the cutover guard a row, or while a manife
    State line says so. Since the rule reads `tasks.md` and the logs until no row is owed, neither
    may become a delete before then: `scheduled`'s docstring, IQ2's line in `manifest-content.md`
    and `untangle/manifest-history`'s in `tasks.md` say so (thread 4903122406).
+   Superseded 2026-12-27 by `limits-literals-doors.md` decision 5: each branch it names, not some.
 5. **`anchored`** is exported from the kit, the one definition the dry run and the gate share.
 6. **The founder's order:** `checklist.md` runs the gate before Stripe or the old stack is
    touched, since those come before the census and no runner step precedes them; that run opens

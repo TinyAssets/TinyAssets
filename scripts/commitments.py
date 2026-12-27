@@ -5,8 +5,8 @@ file. Every one must be in the checkout, so the PR that renames or deletes a cit
 until it updates the row (`scripts/tests/test_commitments.py`). The cutover's dry run runs that
 test on the manifest's tree, so a proof the cutover deletes fails before the window opens. A
 row's state is `proven` (with the `live:` run that proved it), `proven-by-test-only`, or
-`owed:` naming the branch that owes it, which an unticked line of `tasks.md` (`PLAN`) or of a
-decision log schedules, as the table's header says.
+`owed:` naming each branch that owes it, each one an unticked line of `tasks.md` (`PLAN`) or
+of a decision log schedules, as the table's header says.
 
 Run as a command, it prints each owed row's id, a line each, or, when the table does not hold,
 why, and fails: the window's gate, run by hand to open the window and then by the real census,
@@ -26,13 +26,13 @@ import subprocess
 import sys
 from pathlib import Path
 
-from review_checks import open_items, owed_items
+from review_checks import FIX_BRANCH, open_items, owed_items
 
 TABLE = "docs/commitments.md"
 PLAN = "openspec/changes/clean-sheet-platform/tasks.md"
 
 _CITE_RE = re.compile(r'`((?:[\w.-]+/)+[\w.-]+\.\w+)`|"([^"]+)"')
-_BRANCH_RE = re.compile(r"`((?:untangle|fix|process)/[\w./-]+)`")
+_BRANCH_RE = re.compile(rf"`({FIX_BRANCH})`")
 _PROVEN = ("proven", "proven-by-test-only")
 
 
@@ -129,10 +129,15 @@ def problems(text: str, root: Path) -> list[str]:
         else:
             # Read only when a row is owed: once none is, `tasks.md` and the logs may go.
             lines = scheduled(root) if lines is None else lines
-            if not any(re.search(rf"(?<![\w./-]){re.escape(branch)}(?![\w-]|[./]\w)", line)
-                       for branch in _BRANCH_RE.findall(state) for line in lines):
+            branches = _BRANCH_RE.findall(state)
+            if not branches:
                 found.append(f"{ident}: owed names no branch an open line schedules (an "
                              "unticked line of tasks.md or a decision log)")
+            found += [f"{ident}: owed names {branch}, which no open line schedules (an "
+                      "unticked line of tasks.md or a decision log)"
+                      for branch in branches
+                      if not any(re.search(rf"(?<![\w./-]){re.escape(branch)}(?![\w-]|[./]\w)",
+                                           line) for line in lines)]
     return found
 
 

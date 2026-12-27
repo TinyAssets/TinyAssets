@@ -138,10 +138,10 @@ figure that names none (a lump):
   sandbox's id's 128 (`sandbox_live`'s row and its index key) gets its bound,
   `SANDBOX_ID_CHARS`, from #6166 (`untangle/limits-literals-doors`), which closes main's owed
   line for it (`limits-literals-frozen.md`'s `untangle/limits-literals-rest`, which #6171
-  re-owes to the doors, so the line moves with #6166); this branch, landing after #6166, reads
-  it (Review, 1 and 5). A model's 256 (`runs.model`, `egress_reservations.served`,
-  `connection_records.model`) is #6171's `MODEL_NAME_CHARS`, read since main's merge (Main
-  merged, below). Once a bound is in
+  re-owes to the doors, so the line moves with #6166); this branch was to land after #6166 and
+  read it (Review, 1 and 5), but landed first, and #6166 made the swap (2026-12-27). A model's
+  256 (`runs.model`, `egress_reservations.served`, `connection_records.model`) is #6171's
+  `MODEL_NAME_CHARS`, read since main's merge (Main merged, below). Once a bound is in
   `SPELLED`, this check fails until its terms read it, so its builder is shown the terms by the
   guard, not by a note.
 
@@ -246,10 +246,10 @@ from git:
 - Importing `SPELLED` runs the frozen-bounds guard's tests inside the owner-bound file, as
   `limits-audit.test.ts` runs the owner-bound one's: the three files run in 4.5 s (vitest's
   duration, 67 tests), 7.8 s with start-up.
-- The other builders, in the limits PRs' fixed order (#6163, #6169, #6171, #6166, #6168,
-  #6173): #6171 (`untangle/limits-literals-rest`) is in, and main's merge reads its bounds
-  (Main merged, below); #6166 (`untangle/limits-literals-doors`) lands before this branch,
-  which then merges main again and reads its `SANDBOX_ID_CHARS` (Main merged); #6173
+- The other builders, in the order they landed (#6163, #6169, #6171, #6168, #6166, #6173):
+  #6171 (`untangle/limits-literals-rest`) is in, and main's merge reads its bounds (Main
+  merged, below); #6166 (`untangle/limits-literals-doors`) landed after this branch
+  (2026-12-27) and swapped `sandbox_live`'s two 128s for its `SANDBOX_ID_CHARS`; #6173
   (`untangle/limits-literals-owner`) lands after it and reconciles the ledger's widths
   (6168a).
 
@@ -273,8 +273,8 @@ The review blocked on four findings, each fixed in 5a76a5a08; a fifth came from 
      `sandbox_signins`, `socket_tickets`, `starter_receipts`, `vendor_limits` and
      `wake_callbacks`. Two more name theirs too: `sandbox_leases` (its one frozen bound's column
      dropped, decision 4) and `sandbox_live`, which spells an E2B sandbox's id's 128 twice, its
-     row's `sandbox_id` and its index key (`sandbox_live_by_age: key(128)`): merging main after
-     #6166 lands, this branch swaps both for `F.SANDBOX_ID_CHARS`.
+     row's `sandbox_id` and its index key (`sandbox_live_by_age: key(128)`): #6166, landing
+     after this branch (2026-12-27), swaps both for `F.SANDBOX_ID_CHARS`.
    - **A guard holds it** (`unnamed`): it runs the migrations in Node's SQLite (as
      `ci/kit/locks.ts` does) and reads each table's `table_xinfo` (`LIVE_COLUMNS`), then fails
      a named column the table lacks, a column the term does not name, and a table a frozen bound
@@ -325,10 +325,10 @@ The review blocked on four findings, each fixed in 5a76a5a08; a fifth came from 
    whole page at worst fill, which the reason alone does; the source reference moves no cost by
    itself, nor in `agent_cards` (its row past a page already). `limits-audit.md` states it,
    and its `maxAgentRows` row (`outside_agents` 5.1 MB, `native_agents` 1.3 MB, stale at 1.5
-   since 061520ec6). #6171 and #6166 land before this branch (the fixed order: #6163, #6169,
-   #6171, #6166, #6168, #6173), so it merges main once both are in and makes both terms read
-   `F.CLIENT_REF_CHARS` in place of `SOURCE_REF_CHARS`, and `sandbox_live` read
-   `F.SANDBOX_ID_CHARS` in both its 128s. Until then `SOURCE_REF_CHARS`' `inline` read throws
+   since 061520ec6). #6171 lands before this branch, so it merges main once #6171 is in and
+   makes both terms read `F.CLIENT_REF_CHARS` in place of `SOURCE_REF_CHARS`; #6166 landed
+   after this branch (2026-12-27) and made `sandbox_live` read `F.SANDBOX_ID_CHARS` in both
+   its 128s. Until then `SOURCE_REF_CHARS`' `inline` read throws
    once `ledger.ts` spells the bound by name, so the swap cannot be missed.
    `4 * REASON_CHARS`, read from `ledger.ts`, stands until #6173
    (`untangle/limits-literals-owner`), which lands after this branch, replaces it with its named
@@ -400,9 +400,9 @@ Mutations at this merge, each alone, restored after:
 | `outbox.request` the figure 25,000 | fails: `unmoved`, `POST_REQUEST_BYTES: outbox` |
 | `agent_cards.source_ref` at `4 * 512` | survives, unheld as before (Review, 5): `CLIENT_REF_CHARS` is spelled in no migration and moves no cost here |
 
-When #6166 lands, this branch merges main again: `sandbox_live`'s row and its index key
-`sandbox_live_by_age` read `F.SANDBOX_ID_CHARS` in place of their two 128s (`unmoved` names
-the row; the index key it does not read), and the guard and `limits-audit.md` are rerun.
+This branch landed before #6166 (2026-12-27), so #6166's merge of main made `sandbox_live`'s
+row and its index key `sandbox_live_by_age` read `F.SANDBOX_ID_CHARS` in place of their two
+128s (`unmoved` names the row; the index key it does not read), and reran the guard.
 
 ## Owed
 
