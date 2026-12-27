@@ -913,8 +913,10 @@ platform's tests, and `platform/deploy/` is release-critical (d3 §B2–§B4, §
     which it has in `untangle/desktop-folders-told`, `desktop-folders-told.md`); a run's scratch
     on the computer (done in `untangle/device-scratch`, `device-scratch.md`); and the signed
     release (built in `untangle/desktop-release-signed`, `desktop-release-signed.md`: its first
-    release waits on the founder's Developer ID certificate, `live:`; the helper installing the
-    app is `untangle/device-install-macos-signed`).
+    release waits on the founder's Developer ID certificate, `live:`; the protected install's
+    signed path is built in `untangle/device-install-macos-signed`,
+    `device-install-macos-signed.md`, its first install `live:`; the helper installing the app is
+    `untangle/device-install-app`).
     - [x] A device's scratch cleared when its disk is low, by the sandbox's rule, the owner and
       agent told, the pruning taking the place's `Layout` and naming each agent's folder by
       `scratchOf` (`untangle/device-scratch-clear`, owed in `device-scratch.md`). Done:
@@ -942,8 +944,12 @@ platform's tests, and `platform/deploy/` is release-critical (d3 §B2–§B4, §
     - [ ] The first Developer ID release and the founder's signed install, a write into the app
       refused by macOS (`live:` the first Developer ID release, owed in
       `desktop-release-signed.md`, once the founder stores the certificate).
+    - [x] ~~The helper installing and updating the app, `release.json` gaining `app`
+      (`untangle/device-install-macos-signed`, owed in `desktop-release-signed.md`).~~ That
+      branch built the protected install's signed path (`device-install-macos-signed.md`); the
+      helper installing the app moved to its own branch, below.
     - [ ] The helper installing and updating the app, `release.json` gaining `app`
-      (`untangle/device-install-macos-signed`, owed in `desktop-release-signed.md`).
+      (`untangle/device-install-app`, owed in `device-install-macos-signed.md`).
   - [x] PL7, the vendors' own agents take runs: a run handed to a main agent (attended to a
     push one, schedules and mail to the owner's own agents by the unattended orders) as mail
     held until it acks, its reply the run's result, each wake record's `can`, `due`, an unread

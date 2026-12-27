@@ -228,9 +228,17 @@ export async function openWindow(owner: Owner, pairing: Pairing, host: EngineHos
     }
   };
 
+  let viewed = false;
   ipcMain.handle("desktop:view", async (event) => {
     ours(event);
-    return await view();
+    const shown = await view();
+    if (!viewed) {
+      viewed = true;
+      // Said once, so the packaged app's launch check (`test/packaged.mjs`) sees its page's
+      // script and preload run, which it reads no other way.
+      console.log(`the window's page asked for its first view: ${shown.kind}`);
+    }
+    return shown;
   });
   ipcMain.handle("desktop:sign-in", (event) => {
     ours(event);

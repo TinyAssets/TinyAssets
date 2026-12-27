@@ -273,6 +273,9 @@ const NETWORK_SITES: readonly Site[] = Object.freeze([
   { file: "desktop/helper/helper.ts", count: 4,
     reason: "the device token's poll, and each fetch the runner relays up: the fetch handed in " +
             "or else the runtime's, each" },
+  { file: "desktop/helper/peer.ts", count: 1,
+    reason: "a client's accepted local socket, handed to the service tool, which reads its " +
+            "peer's audit token and sends nothing (`device-install-macos-signed.md`)" },
   { file: "desktop/install/install.ts", count: 1,
     reason: "an engine's packages from its lock's registry, by the runtime's fetch" },
   { file: "desktop/install/runtime.ts", count: 1, reason: "the pinned Node runtime's download" },
