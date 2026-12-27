@@ -22,7 +22,7 @@ this line at #6163's a86d5a104.
   below, to `untangle/owner-bound-widths`).
 - Surplus removed: twelve widths no fact forces (decision 2), three with a test that failed
   first. The authorization code's is dropped here and at the gateway (#6171) alike, so neither
-  holds a copy of the other's (review 6166); its end-to-end test needs #6171 on `main`. An
+  holds a copy of the other's (review 6166); its end-to-end test passes with #6171 merged. An
   execution's vCPUs and memory hold no doors' copy of the meter's arithmetic: the meter
   refuses at the source what it cannot keep exact (review 6166b). The event's and the
   execution's id lose the sandbox's width (review 6166c): the event's is kept nowhere, the
@@ -104,8 +104,8 @@ What else the reading found:
   contract's name, and the class is left where it is (no cap).
 - **An E2B sandbox's id** (`contract/src/limits.ts` `SANDBOX_ID_CHARS`, 128; `e2b-hooks.ts`
   `sandboxId`): a frozen bound, `sandbox_live.sandbox_id`'s CHECK, held by
-  `owner/guards/frozen-bounds.test.ts` (`SPELLED`; `SHARED`'s 128 down to 2, its places'
-  count to 907), its row beside `HOOK_BODY_MAX`'s. Only the sandbox's id is held by a column;
+  `owner/guards/frozen-bounds.test.ts` (`SPELLED`; `SHARED`'s 128 down to 2, its places' count
+  one more, 916 on `main` with #6171's `MODEL_NAME_CHARS`), its row beside `HOOK_BODY_MAX`'s. Only the sandbox's id is held by a column;
   the owner's `billedEvent` reads the name for it in its own slice (owed below). One past it
   is refused `400` at the doors. `limits.ts` alone moves no image byte (the recipe test
   passes with it).
@@ -149,11 +149,11 @@ What else the reading found:
   rest`). This relies on #6171 landing first, as the six limits PRs' order fixes it (#6163,
   #6169, #6171, #6166, #6168, #6173): on a `main` without it, a code past 2,048 would spend its
   flow at the gateway. Review 6166 weighed holding the doors to the gateway's width as its twin
-  until then; with #6171 first, no copy is needed. A provider's code past 2,048 characters
-  was handed on as `access_denied`. Test: "takes a code as wide as the provider issues it
-  through to its exchange", end to end: the finish reaches the provider's token endpoint with
-  the whole code. On this branch alone it fails (the gateway's `400 invalid_request`); with
-  #6171's head (73fbfacc2) merged in it passes (on 423a7c0cb, the merge not kept).
+  until then; with #6171 first, no copy is needed. #6171 merged (de60984cf), and this branch
+  merged `main` after it. A provider's code past 2,048 characters was handed on as
+  `access_denied`. Test: "takes a code as wide as the provider issues it through to its
+  exchange", end to end: the finish reaches the provider's token endpoint with the whole code.
+  Before the merge it failed here (the gateway's `400 invalid_request`); merged, it passes.
 - **A call's declared length** (`egress.ts`): any decimal `Content-Length` is read, and one past
   `EGRESS_BODY_MAX` is refused `egress_too_large` at the door, however many digits; a length
   of 16 digits or more was taken as no hint and the call opened. Test: "refuses a declared
@@ -196,22 +196,27 @@ What else the reading found:
   an E2B sandbox's id only, and drops the event's and the execution's id widths, as the
   doors' `ID` does; until #6173 lands there, a wider id gets the owner's plain `Error`, a loud
   5xx E2B retries. #6173 also reconciles `owner/src/sandbox-time.ts` with `#exactDays`.
-- [ ] `untangle/limits-literals-doors`, at its merge of `main` after #6163: #6163's
+- [x] `untangle/limits-literals-doors`, at its merge of `main` after #6163: #6163's
   `untangle/limits-literals-owner` line says `billedEvent` "takes the frozen bound the doors'
   slice makes for `ID`", the opposite of the line above, and an open owed line from `main`
   cannot be reworded. The merge closes it as `- [x] ~~<its text>~~ <what was done>`, by the
   scope-guard rule, with what is left owed on a new line that matches the one above.
+  Done after the merge of `main` (51626322b): `limits-literals.md`'s owner line is closed so,
+  and owed again whole on a new line whose `sandbox-time.ts` clause matches the one above.
 - [ ] `untangle/owner-bound-widths`: `owner/guards/owner-bound.test.ts`' `sandbox_live` term reads
   `SANDBOX_ID_CHARS` (#6168's `F.SANDBOX_ID_CHARS`) in its row (`ROW + 128 + 8 + NUMBER`) and its
   age index (`key(128)`). #6168, and #6173 after it, land after this PR and read
   `SANDBOX_ID_CHARS` there.
 
-The E2B sandbox id's 128, which #6171 owes anew on a line of its own for this branch (closing
-`limits-literals-frozen.md`'s line in part, its model half done there), is this log's
-`SANDBOX_ID_CHARS` (decision 1). #6171 lands first, so this PR, merging `main` after it, ticks
-that new line, citing this log. Both edit `owner/guards/frozen-bounds.test.ts`: this adds
-`SANDBOX_ID_CHARS` to `SPELLED` (`SHARED`'s 128 to 2, places 906 to 907), #6171
-`MODEL_NAME_CHARS` (`SHARED`'s 256, places 906 to 913); the merge recomputes both.
+The E2B sandbox id's 128 is this log's `SANDBOX_ID_CHARS` (decision 1). #6171, merged before
+this PR, closed `limits-literals-frozen.md`'s line with its model half done and the E2B id's
+128 left on the doors' and the owner's lines in `limits-literals.md`, so it owes no line of its
+own: this PR ticks the doors' line, citing this log, and takes its branch out of the limits
+guard's `LITERALS`. Both edit `owner/guards/frozen-bounds.test.ts`: this adds
+`SANDBOX_ID_CHARS` to `SPELLED` (`SHARED`'s 128 from 3 to 2, one place more), #6171
+`MODEL_NAME_CHARS` (`SHARED`'s 256 from 10 to 3, seven places more), and #6162's migration came
+between them (`SHARED`'s 64 to 315 and 4096 to 364, two places more). The merge of `main`
+recomputes them: `SHARED` `{ …, 64: 315, 128: 2, 256: 3, …, 4096: 364 }`, 916 places.
 
 ## Mutations
 
@@ -223,7 +228,7 @@ its test run, the file restored from git; the code's and the E2B event's rows ar
 
 | Mutation | Result |
 |---|---|
-| a code's `{1,2048}` put back (on 423a7c0cb, #6171's 73fbfacc2 merged in uncommitted) | fails: "takes a code as wide as the provider issues it through to its exchange", which passes there unmutated |
+| a code's `{1,2048}` put back (on 423a7c0cb, #6171's 73fbfacc2 merged in uncommitted; again on 51626322b, `main` with #6171 merged in) | fails: "takes a code as wide as the provider issues it through to its exchange", which passes there unmutated |
 | a length's `{1,15}` put back | fails: "reserves the model the gateway's parse read …, or a body too large" |
 | a chunk index's `{0,5}` put back | fails: "refuses bytes that are not the declared chunk, …, and no such index" |
 | the cookie's 32 to 512 put back | fails: "with a 31-character cookie", "with a 513-character cookie" |

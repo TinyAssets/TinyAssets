@@ -1926,8 +1926,7 @@ const LITERAL_HEAD = /^a literal, owed its name: /;
  * (`unnamedCaps`), passes while an unticked owed line of one names its file. Each goes when its
  * last line is ticked.
  */
-const LITERALS: readonly string[] = Object.freeze([
-  "untangle/limits-literals-doors", "untangle/limits-literals-owner"]);
+const LITERALS: readonly string[] = Object.freeze(["untangle/limits-literals-owner"]);
 
 /** A code span that is a path: a file a row's names are in. */
 const PATH = /^[\w.{},-]+(?:\/[\w.{},-]+)*\.(?:[cm]?[jt]sx?|jsonc?|toml|py|md)$/;
