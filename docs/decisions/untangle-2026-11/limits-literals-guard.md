@@ -125,7 +125,7 @@ each kind). Each, by what it can name:
 | `ConditionalExpression` | its branches | `wide ? max : 8` |
 | `CallExpression`, `Math`'s rounding | its first argument | `Math.floor(max / 2)` |
 | `CallExpression`, any other; a getter's read | since `limits-guard-bounds.md`: its declaration's returns, as alternatives (`returns`) | `Got`'s 180, `limit`'s 202 |
-| `TaggedTemplateExpression` | owed (`limits-guard-bounds.md`) | |
+| `TaggedTemplateExpression` | since `limits-guard-values.md`: a call of its tag, each template span an argument after the strings (`callers`) | `tag`'s 326 |
 | `AwaitExpression`, `YieldExpression` | none: a promise or a generator's input, a call's result above | |
 | `NewExpression`, `ArrowFunction`, `FunctionExpression`, `ClassExpression`, `ObjectLiteralExpression`, `ArrayLiteralExpression` | none as a number: a record is read through its field or element above | |
 | `StringLiteral`, `NoSubstitutionTemplateLiteral`, `TemplateExpression`, `RegularExpressionLiteral` | none: text (a quantifier is read from the pattern) | |
@@ -158,11 +158,11 @@ every call). Every way a function can be named at a call:
 | a destructured rename (`const { strings: texts } = check`) | yes: the binding's source field confirmed | `texts('', 8)` |
 | a subclass's constructor, inherited (`new Big(52)`) or by `super(...)` | yes: each class extending its class, at any depth | `new Big(52)`, `new Bigger(62)`, `super(56)` |
 | an overload's signature | yes: the declaration with a body among its symbol's; a constructor's, the class's constructor with a body (review 6140h) | `over('', 46)`, `new Ctor(36)` |
-| a function value: a parameter's, a returned function (`f(150)`) | owed: its signature is a type, no declaration | `apply`'s 150 unfound |
+| a function value: a parameter's, a returned function (`f(150)`) | since `limits-guard-values.md`: each call through a holder the function's value is handed to (`callers`) | `apply`'s 150, `maker()`'s 314 |
 | an element's function (`[printable][i](v, 8)`) | since `limits-guard-bounds.md`: the function each element the key admits names | `fits[i]!(v, 226, 'x')` |
-| `.call`, `.apply`, `.bind` | owed: the library's method is the callee | `printable.call(null, v, 160)` unfound |
-| an interface's or a type's method (`o.agentsAt(...)`) | owed (decision 4) | |
-| a tagged template, a decorator, a getter, JSX | none: no number argument a bound takes, or no TSX | |
+| `.call`, `.apply`, `.bind` | since `limits-guard-values.md`: `.call`'s arguments after the first, `.apply`'s list, `.bind`'s bound first (`callers`) | `printable.call(null, v, 160)`, `bound(324, 'x')` |
+| an interface's or a type's method (`o.agentsAt(...)`) | since `limits-guard-values.md`: the member an object's field or a class's member is given as (`givenAs`) | `f.fits('', 318)`, `o.agentsAt(1, 320)` |
+| a decorator, a getter, JSX | none: no number argument a bound takes, or no TSX | |
 
 ## What was built
 
@@ -315,22 +315,23 @@ every call). Every way a function can be named at a call:
    `PAIR.0`), or module-state's to refuse (a `let`, a mutable static, a plain enum, a static
    block, a namespace), so the net stops there (`audits`; it leaves `Box.KEPT` and
    `Top.R.most`'s 77). The audit reads a plain name only, so a top destructured default
-   (`deep = 4096`) and a default export are the net's. Any declaration assigned again holds
+   (`deep = 4096`) and a default export are the net's. Any declaration assigned again held
    nothing: `=`, `+=`, `++`, a place in a destructuring assignment, a `for` target, or an
-   element's assignment (its array's), each target resolved as a read is (`assigned`). Every
-   other declaration, with its fixture line in `limits.test.ts`' net fixture (`w/src/c.ts`,
-   `w/src/a.ts`):
+   element's assignment (its array's), each target resolved as a read is (`assigned`); since
+   `limits-guard-values.md`, each later `=`'s value is read, a running value's start none and
+   its step where it bounds (`given`), as the table's row says. Every other declaration, with
+   its fixture line in `limits.test.ts`' net fixture (`w/src/c.ts`, `w/src/a.ts`):
 
    | Kind (`SyntaxKind`) | What the net reads | Fixture |
    |---|---|---|
    | `VariableDeclaration`, never assigned again | its initializer | `most = 4096`, `let bytes = 64`, `wide = 64 * 1024`, the destructured source `o` |
-   | any declaration assigned again | nothing: owed (an accumulator's start) | `grown`, `[a] = [...]`, `({ bytes: b } = next)`, `Box`'s `grown += 1` found nothing |
+   | any declaration assigned again | since `limits-guard-values.md`: each later `=`'s value, an alternative to its initializer; a running value's start none (an accumulator's), its step where it bounds | `({ bytes: b } = next)`'s 24, `lim`'s 332 and 334, `first += 352`; `grown`, `[a] = [...]`, `Box`'s `grown += 1` none |
    | `VariableDeclaration` in `for`/`catch`, no initializer | none to hold | |
    | `Parameter`, a parameter property too | its default and each caller's argument, wherever it is read | `max = 1024`; `Fit`'s `max = 64` and `new Fit(undefined, 128)`; `r.most` outside `Room`, its `new Room(48)` and `super(56)` |
    | `BindingElement` | its default; outside a parameter, its source's field (`getPropertyOfType`) or element | `deep = 4096`, `lim = 333`, `most = 9`; `const { most } = o`'s 72 |
    | `EnumMember` | its initializer | `W.N`'s 128, `P.Q`'s 96 |
    | `PropertyDeclaration`, a local class's static or an instance field, private or not | its initializer, wherever the field is read; read through a base, each subclass's field of that name too (`overriding`) | `#most = 512`, `wide = 2048`, `l.name`'s 128 outside `Limits`, `K.MOST`'s 256, `K.LEAST`'s 3; `b.most`'s 112 and 116 |
-   | `PropertyDeclaration` with no initializer, assigned only in the constructor | owed | `Late`'s `this.#max = 999` unfound |
+   | `PropertyDeclaration` with no initializer, assigned only in the constructor | since `limits-guard-values.md`: each value an `=` gives it (`given`) | `Late`'s `this.#max = 999` |
    | `PropertyAssignment` | its initializer, the field read through the object's type | `o.most`'s 300, `#o.most`'s 300 |
    | `PropertyAssignment` in an object passed to a parameter typed apart from it | since `limits-guard-bounds.md`: the read resolves to the type's `PropertySignature`, given each object's field whose contextual type's field it is (`typed`) | `typed`'s 777 |
    | `ShorthandPropertyAssignment` (`{ max }`) | the name it copies (`getShorthandAssignmentValueSymbol`) | `pack`'s 55 |
@@ -340,7 +341,7 @@ every call). Every way a function can be named at a call:
    | `ImportSpecifier`, `ImportClause`, `NamespaceImport`, `ExportSpecifier`, `ImportEqualsDeclaration` | an alias, followed to its declaration (`getAliasedSymbol`); a function so renamed is found at its calls (`copies`) | `own`; `print` and `say` calling `printable` |
    | a function's, method's, getter's or arrow's result | since `limits-guard-bounds.md`: the call's resolved declaration's returns (`returns`) | `Got`'s 180, `limit`'s 202 and 206 |
    | `SpreadElement`, `SpreadAssignment` | no name: the spread value's own row | |
-   | `ClassStaticBlockDeclaration` | its assignments: a field assigned again, nothing | |
+   | `ClassStaticBlockDeclaration` | its assignments; since `limits-guard-values.md`, each value its `=` gives a field, read as any later `=`'s (`given`) | |
    | `JsxAttribute` | none: no TSX in Worker or runner source | |
    | `TypeParameter`, a type literal's `PropertySignature`, `MethodSignature`, `IndexSignature`, `CallSignature`, `ConstructSignature`, `TypeAliasDeclaration`, `InterfaceDeclaration`, `NamedTupleMember`, `ImportType` | none: types, no runtime value | |
    | `FunctionDeclaration`, `MethodDeclaration`, `ClassDeclaration`, `ModuleDeclaration` | a function, a class or a namespace, no number (its result above) | |

@@ -136,9 +136,12 @@ guards 68, root 591, owner workerd 2049, its guards 456; the recipe check passes
 
 ## Owed
 
-- [ ] `untangle/limits-guard-step`: the limits guard's net reads a compound assignment's figure
+- [x] ~~`untangle/limits-guard-step`: the limits guard's net reads a compound assignment's figure
   (a loop's step, `first += 2`), as it reads a clamp's; a step spelling a page's figure
-  survived alone here.
+  survived alone here.~~
+  Done on `untangle/limits-guard-values` (#6185, `limits-guard-values.md` decision 4): a
+  running value's step is read where its running value bounds, whatever declares it; its
+  start stays no cap.
 - [x] ~~`land/template-pin-limits-literals-sandbox`: `sandbox-template.yml mode=build` on `main`
   after this PR merges, at its recipe (`6252a614…`) or a later one, then that run's
   `passed-json` artifact as `template/passed.json`'s new entry, the `sandbox/wrangler.jsonc`

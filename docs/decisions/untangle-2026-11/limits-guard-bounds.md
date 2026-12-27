@@ -270,8 +270,9 @@ the built tree, and restored after:
   with a function's result read, the migrations `frozen-bounds`'; a held pattern or query read.
   The copies written from their constants, the caps named (`SEGMENT_LINES`, `PURGE_FENCES`,
   `HOLDERS_SHOWN`, `DAYS_READ`) or removed (`ledger.ts`' `LIMIT 2`). agentsAt's 4 is not
-  reached by `LIMIT ?` alone: it stays on `untangle/limits-guard-values`.
-- [ ] `untangle/limits-guard-values`: the limits guard's net reading a value given after its
+  reached by `LIMIT ?` alone: it stays on `untangle/limits-guard-values`. Done,
+  `limits-guard-values.md`: the 4 is found through both reads.
+- [x] ~~`untangle/limits-guard-values`: the limits guard's net reading a value given after its
   declaration or through a function value, each read or decided with its reason: a literal
   compared with, or clamped beside, a name holding no measure it reads (a parameter, a `let`,
   a callback's index), so the read covers clamps as well as orders;
@@ -283,7 +284,12 @@ the built tree, and restored after:
   its callers, read at a key. With them, the caps found so, each named or removed with its row
   once the net reads its shape: the owner's files module's fetch cut tags' 16 (`index < 16`)
   and a sync writer's named agents' 4 (`o.agentsAt(..., 4)`, which `untangle/limits-guard-text`'s
-  `LIMIT ?` read reaches too).
+  `LIMIT ?` read reaches too).~~ Done (`limits-guard-values.md`): each shape read (`callers`,
+  `measured`, `given`, `changes`, `recordsOf`; a later `=` a parameter's too), each search
+  a query of one work-list solver, solved to its least fixpoint (`Solver`), a counter decided
+  no measure; `files.ts`' 16
+  and its `room < 8`s found in the file `untangle/limits-literals-owner` owes and names
+  (#6173), `agentsAt`'s 4 followed to `LIMIT ?`, which the text line's read finds.
 
 ## Sources
 
