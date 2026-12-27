@@ -715,7 +715,7 @@ function isRelative(specifier: string): boolean {
  * file it names), built or not, whatever its extension.
  */
 let OUTPUTS: readonly RegExp[] | undefined;
-export function isBuilt(path: string): boolean {
+function isBuilt(path: string): boolean {
   OUTPUTS ??= workerFolders().flatMap((folder) =>
     ((readWrangler(join(PLATFORM, folder)).rules ?? []) as { type: string; globs: string[] }[])
       .filter((rule) => rule.type === "Data")
@@ -812,7 +812,7 @@ export function pathOf(from: string, specifier: string, has: (path: string) => b
 /**
  * The specifiers of `source` (at `path`) named for its types alone, one per naming: `import
  * type` and `export type` clauses, a type's `import x = require()`, a type's `import("…")`
- * (in a script's JSDoc too) and `/// <reference>`. No run loads them (`loadsOf`'s `"runs"`).
+ * (in a script's JSDoc too) and `/// <reference>`, which `"runs"` leaves out (`LoadQuestion`).
  */
 function typeLoads(path: string, source: string): string[] {
   const named = ts.preProcessFile(source, true, true);
@@ -846,19 +846,16 @@ function typeLoads(path: string, source: string): string[] {
 }
 
 /**
- * What a reader of a module's loads asks, each defined here alone. `"runs"`: the files a run
- * loads (by `pathOf`), a load of types alone left out (`typeLoads`). `"compiles"`: the files a
- * run loads (by `pathOf`), with loads of types alone kept and, beside each landed script, the
- * declaration the compiler reads in its place (`TYPED_BY`). It is not the compiler's own
- * resolution: a `.ts` beside a named `.js`, a manifest's `types`, and `<file>.<ext>.d.ts`
- * beside a file that is no script are not followed.
+ * What a reader of a module's loads asks, defined here alone; every other place names the
+ * question and points here. `"runs"`: what `pathOf` lands, loads of types alone (`typeLoads`)
+ * left out. `"compiles"`: what `pathOf` lands, loads of types alone kept, plus, beside each
+ * landed script, the declaration `TYPED_BY` names for it where `has` holds it, and nothing
+ * else. Whatever the compiler would resolve otherwise is not followed (for example, a `.ts`
+ * beside a named `.js`, or a manifest's `types`).
  */
 export type LoadQuestion = "runs" | "compiles";
 
-/**
- * The declaration a script's own types are in, beside it, by its extension (`x.js`, `x.d.ts`),
- * which the compiler reads in its place.
- */
+/** The declaration `"compiles"` adds beside a script (`LoadQuestion`), by its extension. */
 const TYPED_BY: Readonly<Record<string, string>> = Object.freeze({
   ".js": ".d.ts", ".jsx": ".d.ts", ".mjs": ".d.mts", ".cjs": ".d.cts",
 });
@@ -895,8 +892,8 @@ export function loadsOf(from: string, source: string, has: (path: string) => boo
 /**
  * What each file of the repository loads, as the cutover's dry run asks it (`dryRun`'s
  * `loads`): none for one `tracks` does not hold; a Python module's by `pythonLoads`; any other's
- * what compiles (`loadsOf`'s `"compiles"`), since the dry run's checks typecheck the tree it
- * leaves, so a kept file's type import keeps its file too. `files` holds each text.
+ * by `loadsOf`, asking `"compiles"` (`LoadQuestion`), since the dry run's checks typecheck the
+ * tree it leaves. `files` holds each text.
  */
 export function treeLoads(files: ReadonlyMap<string, string>, tracks: (path: string) => boolean):
     (path: string) => string[] {

@@ -143,7 +143,7 @@ import { describe, expect, it } from "vitest";
 
 import { readerProgram, SERVED } from "../kit/answer-reads";
 import {
-  closure, isBuilt, loadsOf, unwrapped, walk, wrapper,
+  closure, loadsOf, unwrapped, walk, wrapper,
 } from "../kit/imports";
 import { type Hit, type Site, siteProblems, where } from "../kit/sites";
 import { KINDS, parse, platformConfigs, platformFiles, treeFiles, workerSources }
@@ -376,9 +376,8 @@ function sources(): ReadonlyMap<string, string> {
 
 /**
  * Whether a module `path` reaches by its loads over the files `has` holds, each script's text
- * by `read` (none for a data file), itself among them, names one of `CALLS`' packages: only
- * there can the compiler resolve a member to that package's own. It asks `"compiles"`
- * (`LoadQuestion`), since a type import is how the compiler resolves one.
+ * by `read` (none for a data file), itself among them, names one of `CALLS`' packages, as far
+ * as `"compiles"` follows (`LoadQuestion`): a type import can type a member as pi-ai's.
  */
 function reachesCalls(path: string, read: (path: string) => string | undefined,
                       has: (path: string) => boolean): boolean {
@@ -581,14 +580,16 @@ function modelCalls(files: ReadonlyMap<string, string>, at: Compiled): Call[] {
   const calls: Call[] = [];
   const all = new Map([...sources(), ...files]);
   const { checker } = at;
-  // A landed script that is no source (a declaration beside a Worker's `.mjs`): the text the
-  // compiler read of it, else, for a file of the tree, the disk's; else it fails loudly. A
-  // Worker's build output its config imports as data (`isBuilt`) is read as data, built or not.
+  // A reached script that is no source (a declaration beside a Worker's `.mjs`): the program's
+  // text, else, for a file of the tree, the disk's; else it fails loudly. A file a Worker's
+  // config imports as data (`dataFiles`) has no text here, as in `bundles`.
+  const data = workerFolders().flatMap(dataFiles);
   const compiler = new Map(at.program.getSourceFiles().map((file) =>
     [posix.relative(PLATFORM.split(sep).join("/"), file.fileName.split(sep).join("/")),
      file.text] as const).filter(([each]) => !/(?:^|\/)(?:\.\.|node_modules)\//.test(each)));
   const textOf = (each: string): string | undefined => {
-    if (all.has(each) || !(extname(each) in KINDS) || isBuilt(`platform/${each}`)) {
+    if (all.has(each) || !(extname(each) in KINDS)
+        || data.some((pattern) => pattern.test(each))) {
       return all.get(each);
     }
     if (compiler.has(each)) {
@@ -1698,15 +1699,19 @@ describe("the no-model-call guard", () => {
   });
 
   it("finds a call on a receiver it cannot resolve where the module reaches pi-ai by a " +
-     "landed script's declaration, which no source holds", () => {
+     "landed script's declaration, which no source holds, and never by a Worker's data", () => {
+    const output = `${["sandbox", "dist", "runner"].join("/")}.mjs`;
     const files = new Map(Object.entries({
       "gateway/src/ask.ts": 'import { make } from "./x.mjs";\n' +
         "const loose: any = make; void loose.complete(1);",
       "gateway/src/x.mjs": "export const make = 1;",
+      "gateway/src/bytes.ts": `import bytes from "../../${output}";\n` +
+        "const loose: any = bytes; void loose.complete(1);",
     }));
     const overlay = { ...Object.fromEntries(files), "gateway/src/x.d.mts":
       'import type { Model } from "@earendil-works/pi-ai";\n' +
-      "export declare const make: Model<any>;" };
+      "export declare const make: Model<any>;",
+      [output]: 'import { complete } from "@earendil-works/pi-ai";\nexport default complete;' };
     expect(modelCalls(files, compiled(files, overlay))
       .map((call) => `${call.file}:${call.line}: ${call.what} ${call.pkg}`))
       .toEqual(["gateway/src/ask.ts:2: complete unresolved"]);

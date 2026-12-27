@@ -750,8 +750,8 @@ describe("the loads the exits, model-calls and release guards and the dry run re
       .toThrow("WebSite/design-system/package.json has exports");
   });
 
-  it("leave a load of types alone out of what runs, keep it and a script's declaration in " +
-     "what compiles, and refuse a value load of a lone declaration", () => {
+  it("answer each question (`LoadQuestion`) for a load of types alone and a script's " +
+     "declaration, and refuse a value load of a lone declaration", () => {
     const text = ['/// <reference path="./w.d.ts" />', 'import type { T } from "./t.d.ts";',
                   'export type { U } from "./u";', 'type V = import("./v").V;',
                   'import type W = require("./w2");'].join("\n");
@@ -763,7 +763,7 @@ describe("the loads the exits, model-calls and release guards and the dry run re
       .toEqual(app("t.d.ts", "u.ts", "v.ts", "w.d.ts", "w2.ts"));
     expect(() => loadsOf("desktop/app/a.ts", 'import "./t";', held, "platform", "runs"))
       .toThrow("desktop/app/a.ts loads ./t, which lands on no file");
-    // A script with its declaration beside it: a run loads the script, the compiler reads both.
+    // A script with its declaration beside it (`TYPED_BY`), asked each question.
     const scripts = 'import type { C } from "./c";\nimport "./m.mjs";';
     expect(loadsOf("desktop/app/a.ts", scripts, held, "platform", "runs").paths)
       .toEqual(app("m.mjs"));
@@ -771,7 +771,7 @@ describe("the loads the exits, model-calls and release guards and the dry run re
       .toEqual(app("c.js", "c.d.ts", "m.mjs", "m.d.mts"));
   });
 
-  it("read the repository's loads as the dry run asks them: what compiles, a Python module's " +
+  it("read the repository's loads as the dry run asks them: `\"compiles\"`, a Python module's " +
      "by its names, none of a file not tracked", () => {
     const files = new Map([["platform/a.ts", 'import type { T } from "./t";\nimport "./c.js";'],
                            ["platform/t.ts", ""], ["platform/c.js", ""], ["platform/c.d.ts", ""],

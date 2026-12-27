@@ -125,9 +125,8 @@ Each run once on the built tree with `npx vitest run` on the files named, and re
   (decision 4), in each caller's own keys.~~ #6184: `loadsOf(from, source, has, root, asks)`
   replaces it, landing each path on the file a run loads, by the runtime's rule alone
   (`pathOf`: the file it names, else esbuild's extensions, else a folder's `main`, then its
-  index, never a declaration it does not name), in the caller's keys, as each reader asks:
-  `"runs"` (the exits guard) leaves a load of types alone out, `"compiles"` (`reachesCalls`,
-  the dry run) keeps it and a script's declaration; it refuses one that lands on no file;
+  index, never a declaration it does not name), in the caller's keys, as each reader asks
+  (`LoadQuestion`), and refusing one that lands on no file;
   `resolved` lands a package-named specifier
   by `pathOf` too, `pathImports` takes it by `isWorkspaceNamed`, and `relativeImports` is
   gone (`loads-workspace-named.md`).
