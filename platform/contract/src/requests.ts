@@ -126,8 +126,8 @@ export interface DoorRequests {
     | { readonly path: string; readonly version: number; readonly expected_etag: string | null }
     | { readonly path: string; readonly version: number; readonly expected_etag: string };
   readonly packageCopy:
-    | { readonly package: string; readonly agent: string }
-    | { readonly package: string; readonly agent: string };
+    | { readonly package: string; readonly agent: string; readonly owner?: string }
+    | { readonly package: string; readonly agent: string; readonly owner?: string };
   readonly packageList:
     | { readonly owner: string }
     | { readonly owner: string };

@@ -29,7 +29,8 @@ import { served } from "../../sources/src/served";
 import { runEnv } from "../../sources/src/run-env";
 import { FOLDERS_ENV } from "../../contract/src/device";
 import { EGRESS_ORIGIN, runUrls, sandboxEnv } from "../../contract/src/egress";
-import { HEARTBEAT_MS, LEASE_TTL_S } from "../../contract/src/limits";
+import { TIMER_MOST_MS } from "../../contract/src/deadline";
+import { HEARTBEAT_MS, LEASE_TTL_S } from "../../contract/src/lease";
 import { answerAfter, NO_ANSWER, readEvent } from "../../contract/src/run-events";
 import { AUTOMATON_STATES, LIST_BYTES } from "../../contract/src/sync-ignore";
 import { sha256Hex } from "../../contract/src/digest";
@@ -798,9 +799,8 @@ describe("the agent's own hooks (D5)", () => {
                                           cwd: "/workspace/agents/main" });
       expect(pre.kinds[shellOf(engine)[0]!], engine).toBe("shell");
       expect([pre.hooks, prompt.hooks], engine).toEqual([
-        [{ run: ["./hooks/guard.sh"], timeout_s: 30,
-           matcher: `^(?:${shellOf(engine).join("|")})$` }],
-        [{ run: ["./hooks/context.sh"], timeout_s: null, matcher: null }]]);
+        [{ run: ["./hooks/guard.sh"], timeout_s: 30, tools: shellOf(engine) }],
+        [{ run: ["./hooks/context.sh"], timeout_s: null, tools: null }]]);
     }
   });
 
@@ -941,7 +941,7 @@ describe("the agent's own hooks (D5)", () => {
       writeFileSync(box.path(`${other}/hooks.pre_tool.json`), JSON.stringify({
         engine, cut_s: null, cwd: "/", kinds: {},
         hooks: [{ run: ["sh", "-c", "echo theirs >&2; exit 2"], timeout_s: 30,
-                  matcher: null }] }),
+                  tools: null }] }),
                     { mode: 0o644 });
       const program = /exec (.*) "\$run" "\$1"; \}; ta_hooks/.exec(command("pre_tool"))![1]!;
       const theirs = box.exec(["setpriv", `--reuid=${POOL_UIDS[0]}`, `--regid=${POOL_GIDS[0]}`,
@@ -3454,6 +3454,16 @@ describe("prepare, at the sandbox's real paths", () => {
     expect(readFileSync("/etc/sudoers", "utf8")).toBe(hostSudoers);
     expect(readFileSync("/proc/mounts", "utf8")).not.toMatch(/ \/proc proc [^ ]*hidepid/);
   });
+
+  it("refuses a resolver that is no IPv4 address, pinning none", () => {
+    const resolvers = readFileSync(box.path("/etc/resolv.conf"), "utf8");
+    for (const server of ["256.1.1.1", "01.1.1.1", "1.1.1", "::1"]) {
+      const refused = box.runner("prepare", "8.8.8.8", server);
+      expect(refused.code, server).not.toBe(0);
+      expect(refused.err).toMatch(/prepare takes the network's resolvers, IPv4/);
+    }
+    expect(readFileSync(box.path("/etc/resolv.conf"), "utf8")).toBe(resolvers);
+  });
 });
 
 describe("prepare, on a host like GitHub's runner", () => {
@@ -4486,6 +4496,16 @@ describe("a template move's carry", () => {
     expect(existsSync(box.path(CARRY_FILE))).toBe(false);
     expect(existsSync(box.path(`${SYNC_HOME}/carry`))).toBe(false);
     expect(readFileSync(box.path(STORE_FILE), "utf8")).toBe("{\"token\":\"vendor-secret\"}");
+  });
+
+  it("takes a budget of any count of ms a timer waits, and refuses one that is none", () => {
+    for (const none of ["0", "-1", "1.5", "1e3", "", String(TIMER_MOST_MS + 1)]) {
+      expect(box.runner(COMMAND.carryOut, "owner", none).err)
+        .toMatch(/a carry command takes its budget, a count of ms/);
+    }
+    lived();
+    const out = box.runner(COMMAND.carryOut, "owner", String(TIMER_MOST_MS));
+    expect(out.code, out.why).toBe(0);
   });
 
   it("stops a carry-out under way at carry-drop, its sync agent with it, and leaves nothing",

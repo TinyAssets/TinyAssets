@@ -140,7 +140,8 @@ figure that names none (a lump):
   line for it (`limits-literals-frozen.md`'s `untangle/limits-literals-rest`, which #6171
   re-owes to the doors, so the line moves with #6166); this branch, landing after #6166, reads
   it (Review, 1 and 5). A model's 256 (`runs.model`, `egress_reservations.served`,
-  `connection_records.model`) stays owed on `untangle/limits-literals-rest`. Once a bound is in
+  `connection_records.model`) is #6171's `MODEL_NAME_CHARS`, read since main's merge (Main
+  merged, below). Once a bound is in
   `SPELLED`, this check fails until its terms read it, so its builder is shown the terms by the
   guard, not by a note.
 
@@ -246,12 +247,11 @@ from git:
   `limits-audit.test.ts` runs the owner-bound one's: the three files run in 4.5 s (vitest's
   duration, 67 tests), 7.8 s with start-up.
 - The other builders, in the limits PRs' fixed order (#6163, #6169, #6171, #6166, #6168,
-  #6173): this branch lands after #6171 (`untangle/limits-literals-rest`) and #6166
-  (`untangle/limits-literals-doors`), so it merges main once both are in and makes its terms
-  read their bounds (Review, 5 and 6168a); #6173 (`untangle/limits-literals-owner`) lands after
-  it and reconciles the ledger's widths (6168a). A model's bound, once in `SPELLED`, makes
-  `unmoved` name `runs`, `egress_reservations` and `connection_records` until their terms read
-  it in place of `MODEL_NAME_BYTES`.
+  #6173): #6171 (`untangle/limits-literals-rest`) is in, and main's merge reads its bounds
+  (Main merged, below); #6166 (`untangle/limits-literals-doors`) lands before this branch,
+  which then merges main again and reads its `SANDBOX_ID_CHARS` (Main merged); #6173
+  (`untangle/limits-literals-owner`) lands after it and reconciles the ledger's widths
+  (6168a).
 
 ## Review (#6168 at ffa3c38e5)
 
@@ -367,16 +367,53 @@ Not done: 46 uncharged terms of tables no frozen bound is spelled in (`rooms`,
 sums. `unnamed` holds any term that
 names its columns, so naming them is the guard's reach widening, not a new check: owed below.
 
+## Main merged (main 5d1f48fac, 2026-12-27)
+
+Merged after #6163, #6169, #6171, #6162 and #6167 landed; #6166 is not in yet.
+
+1. **`outbox.request`** (#6162, migration 60, `POST_REQUEST_BYTES`, a frozen bound): main
+   counted it as a figure beside the row's sum; the term is a `record` and names it,
+   `request: F.POST_REQUEST_BYTES`. `outbox`'s cost is main's, 30.5 MB.
+2. **A model's 256** is #6171's `MODEL_NAME_CHARS`, in `SPELLED` at its seven places, so
+   `unmoved` doubles it: `runs.model`, `egress_reservations.served` and
+   `connection_records.model` read `F.MODEL_NAME_CHARS` in place of the guard's
+   `MODEL_NAME_BYTES = 256`, which goes. Every writer takes visible ASCII (`gateway.ts`
+   `MODEL_NAME`, `model-record.ts` `MODEL_ID`), so a character is a byte.
+3. **An agent's source reference** reads #6171's `CLIENT_REF_CHARS`: `outside_agents` and
+   `agent_cards` take `4 * F.CLIENT_REF_CHARS` (the binder holds a ref to it, `binding.ts`),
+   in place of `SOURCE_REF_CHARS` read from `ledger.ts`, which goes; this ticks
+   `limits-literals-rest-2.md`'s owed line. `ledger.ts` still spells its own 512
+   (`printable(ref, 512, ...)`), #6173's on the owner's line in `limits-literals.md`.
+4. **The `SIGNIN_LIST_CHARS` comment** (Owed, below): since #6167 a limit the image's install
+   does not read moves no recipe, so the reason it was left is gone; the comment says it bounds
+   frozen text alone, and `sandbox/guards/template.test.ts` holds `RECIPE` unmoved.
+5. **The worst case** is 4,644,087,657 bytes (46.44%, 355.9 MB under half): main's
+   4,615,026,257 (#6162) and this branch's +29,061,400 add with no overlap.
+   `limits-audit.md` and `limits-literals-frozen.md`'s tick state it.
+
+Mutations at this merge, each alone, restored after:
+
+| Mutation | Result |
+|---|---|
+| `connection_records.model` the figure 256 | fails: `unmoved`, "reads each width a frozen bound names from that bound", one table |
+| `outbox.request` not named | fails: `unnamed`, `outbox: request is not named`; `unmoved`, `POST_REQUEST_BYTES: outbox`; and the doc's worst case (4,617,977,157) |
+| `outbox.request` the figure 25,000 | fails: `unmoved`, `POST_REQUEST_BYTES: outbox` |
+| `agent_cards.source_ref` at `4 * 512` | survives, unheld as before (Review, 5): `CLIENT_REF_CHARS` is spelled in no migration and moves no cost here |
+
+When #6166 lands, this branch merges main again: `sandbox_live`'s row and its index key
+`sandbox_live_by_age` read `F.SANDBOX_ID_CHARS` in place of their two 128s (`unmoved` names
+the row; the index key it does not read), and the guard and `limits-audit.md` are rerun.
+
 ## Owed
 
 - [ ] `untangle/owner-bound-columns`: the owner-bound guard's terms of the tables no frozen
   bound is spelled in name every column too (`record`), and `unnamed` requires every
   uncharged term to, so no table's columns can drift from its term (Review, above).
-- [ ] Its next contract change (`untangle/limits-literals-doors` adds a bound beside it): the
+- [x] ~~Its next contract change (`untangle/limits-literals-doors` adds a bound beside it): the
   doc comment of `contract/src/limits.ts` `SIGNIN_LIST_CHARS` names `platform_signins`, a table
   migration 28 dropped, and a lease's list migration 38 dropped; it bounds frozen text alone.
   Say so without naming a table. Left here because a contract file moves the sandbox recipe,
-  which this guard-only change does not.
+  which this guard-only change does not.~~ Done here at main's merge (Main merged, 4).
 
 ## Sources
 

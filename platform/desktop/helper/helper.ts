@@ -23,7 +23,9 @@
  *   report names no tier unless that proof is `proven` (`device-root-install.md` §6).
  * - **It serves each user at a socket of that user's alone**, `<run>/<uid>.sock`, owned by the
  *   user, 0600, in a root-owned folder the user can't write: its peer is that user (or root),
- *   and no one can stand in for it. Nothing it answers holds the key, and nothing a client
+ *   and no one can stand in for it. On a Mac's Developer ID install it serves a connection only
+ *   once its peer's code is the app, signed by the install's Team ID (`client`, `peer.ts`):
+ *   a refused one is closed unanswered. Nothing it answers holds the key, and nothing a client
  *   asks names code to run, so a client the user swapped can neither read the key nor start
  *   anything but the proven runner.
  *
@@ -76,6 +78,7 @@ import { END_MS } from "../runner/stop.ts";
 
 import { helperIdentity, publicKeyOf, stateFolder } from "./identity.ts";
 import { helperSocket } from "./paths.ts";
+import type { ClientCheck } from "./peer.ts";
 
 /**
  * The environment `account`'s runner runs on, started on `runtime` (the install's Node): who
@@ -116,6 +119,11 @@ export interface HelperOptions {
   readonly proof?: Parameters<typeof proveInstall>[1];
   /** The link's network, and the runner's calls': Node's own unless a test's. */
   readonly net?: LinkNet;
+  /**
+   * Each connection's check before it is served (`peer.ts`, a Developer ID install's): none,
+   * the socket's owner and mode alone.
+   */
+  readonly client?: ClientCheck;
   readonly fetch?: typeof fetch;
 }
 
@@ -171,6 +179,14 @@ interface User {
 }
 
 const DEVICE_FILE = "device.json";
+
+/**
+ * How many of a user's connections may be checked at once (`client`), each check a process of
+ * root's: the app holds one connection (`app/store.ts` `Connection`), and a second covers its
+ * reconnect while the first's check ends. More are closed unchecked, so no process of the
+ * user's can make root start more than this many at once.
+ */
+export const CLIENT_CHECKS = 2;
 
 /** A client's request, as it comes: each field checked where it is read. */
 interface Ask {
@@ -250,6 +266,8 @@ export function vouched(report: Record<string, unknown>, install: InstallState):
 export class Helper {
   readonly #o: HelperOptions;
   readonly #users = new Map<number, User>();
+  /** Each user's connections whose check (`client`) is running, by uid. */
+  readonly #checking = new Map<number, number>();
   /** Stopping for good (`close`): no runner is started again. */
   #closing = false;
   /**
@@ -361,7 +379,41 @@ export class Helper {
                                    exited: Promise.resolve(), stopping: null });
   }
 
+  /**
+   * A connection served once its check (`client`) says it may be: until then nothing it sends
+   * is read, as a socket reads nothing before its first listener; else it is closed unanswered.
+   * At most `CLIENT_CHECKS` of a user's run at once: one more is closed unchecked.
+   */
   #client(uid: number, socket: Socket): void {
+    const check = this.#o.client;
+    if (check === undefined) {
+      this.#served(uid, socket);
+      return;
+    }
+    socket.on("error", () => socket.destroy());
+    const running = this.#checking.get(uid) ?? 0;
+    if (running >= CLIENT_CHECKS) {
+      console.error(`user ${uid}'s socket closed a client unchecked: ${running} checks of ` +
+                    "theirs are running");
+      socket.destroy();
+      return;
+    }
+    this.#checking.set(uid, running + 1);
+    void check(socket).catch((error: unknown) => String(error)).then((why) => {
+      this.#checking.set(uid, (this.#checking.get(uid) ?? 1) - 1);
+      if (why === null) {
+        this.#served(uid, socket);
+        // Node stops reading a socket it hands a child (`child_process` `stdio`), so it reads
+        // again only now, once what it hears has its listener.
+        socket.resume();
+      } else {
+        console.error(`user ${uid}'s socket closed a client its check refused: ${why}`);
+        socket.destroy();
+      }
+    });
+  }
+
+  #served(uid: number, socket: Socket): void {
     let buffered = "";
     socket.setEncoding("utf8");
     socket.on("data", (chunk: string) => {

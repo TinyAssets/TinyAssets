@@ -105,7 +105,7 @@ import { AUTHORITY, HEX32, randomHex, RUN_ID, SIGNIN_ID } from "../../contract/s
 import { DurableObject } from "cloudflare:workers";
 
 import { readControl, type SandboxCeilings, SqlKeeper } from "../../contract/src/control";
-import { LEASE_TTL_S } from "../../contract/src/limits";
+import { LEASE_TTL_S } from "../../contract/src/lease";
 import {
   allowList, doorHeaders, EGRESS_HOST, egressTokenOf, generationOf, SANDBOX_HEADER,
   withEgressToken,
@@ -520,17 +520,20 @@ function stateOf(asked: Exec): StateAnswer {
 }
 
 /**
- * The metadata naming an owner's sandboxes, so an erasure finds strays the rows lost: an
- * opaque name, the first 32 hex of a SHA-256.
- */
-/**
  * The metadata naming a sandbox a move made by the move's own token (`move_tag`), kept before the
  * create is sent.
  */
 const MOVE_TAG_METADATA = "ta_move";
 
+/** An owner tag's hex: every sandbox already made carries one this wide. */
+const OWNER_TAG_HEX = 32;
+
+/**
+ * The metadata naming an owner's sandboxes, so an erasure finds strays the rows lost: an
+ * opaque name, the first `OWNER_TAG_HEX` hex of a SHA-256.
+ */
 function ownerTag(owner: string): string {
-  return sha256Hex(`ta_owner\n${owner}`).slice(0, 32);
+  return sha256Hex(`ta_owner\n${owner}`).slice(0, OWNER_TAG_HEX);
 }
 
 

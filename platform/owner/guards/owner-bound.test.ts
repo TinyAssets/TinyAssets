@@ -189,12 +189,6 @@ const MAX_BINDINGS = constant("inbound", "MAX_BINDINGS");
 const STAMP_CHARS = inline("schema", /stamp TEXT CHECK \(stamp IS NULL OR length\(stamp\) <= ([0-9]+)\)/);
 /** An origin's JSON is visible ASCII (the schema's check), so a character is a byte. */
 const ORIGIN_CHARS = inline("schema", /origin TEXT CHECK \(origin IS NULL OR \(length\(origin\) <= ([0-9]+) /);
-/**
- * A model's name, at its columns' check (`runs.model`, `egress_reservations.served`,
- * `connection_records.model`; each byte visible ASCII, `gateway.ts` `MODEL_NAME`): owed a
- * frozen bound (`untangle-2026-11/limits-literals-frozen.md`).
- */
-const MODEL_NAME_BYTES = 256;
 /** A scope's every field, and an owner-set client's name, in code points (`grants.ts`). */
 const SCOPE_FIELD = inline("grants", /codePoints\(v\) > ([0-9]+)/);
 /** A room id, in code points (`ledger.ts`), each up to four bytes. */
@@ -204,11 +198,6 @@ const CMID_CHARS = inline("ledger", /printable\(clientMessageId, ([0-9]+), "clie
 const PARENT_CHARS = inline("ledger", /printable\(parentId, ([0-9]+), "parent_id"\)/);
 /** An agent's display name, in code points (`ledger.ts`'s `displayName`). */
 const AGENT_NAME_CHARS = inline("ledger", /codePoints\(value\) > ([0-9]+) \|\| SECRETISH/);
-/**
- * An agent's source reference, in code points (`ledger.ts`'s `source`; no column checks it): owed
- * a frozen bound, `CLIENT_REF_CHARS` (#6171), which the terms then read.
- */
-const SOURCE_REF_CHARS = inline("ledger", /printable\(ref, ([0-9]+), "source_ref"\)/);
 /** Why the owner turned an agent off, in code points (`ledger.ts`'s `disable`; unchecked). */
 const REASON_CHARS = inline("ledger", /printable\(reason, ([0-9]+), "reason"\)/);
 /**
@@ -425,7 +414,7 @@ export function termsFor(bounds: Bounds = {}): Readonly<Record<string, Term>> {
     outside_agents: { rows: L.maxAgentRows,
                       ...record({
                         agent_id: LEDGER_AGENT_ID, outside_client: 64, outside_family: 64,
-                        source: 7, source_ref: 4 * SOURCE_REF_CHARS,
+                        source: 7, source_ref: 4 * F.CLIENT_REF_CHARS,
                         display_name: 4 * AGENT_NAME_CHARS, delivery_method: 12,
                         revision: NUMBER, disabled_reason: 4 * REASON_CHARS, created_at: NUMBER,
                         max_wakes_per_hour: NUMBER, batch_window_s: NUMBER, wake_tat: NUMBER,
@@ -559,10 +548,10 @@ export function termsFor(bounds: Bounds = {}): Readonly<Record<string, Term>> {
     collection_clock: { rows: 1, bytes: ROW, by: "one row" },
     // A card's request is CARD_REQUEST_MAX code points (`registrations.ts`, the schema's check
     // in characters); its source reference and digest have no CHECK: the binder's source's
-    // reference, which the ledger takes at SOURCE_REF_CHARS, and a SHA-256's hex.
+    // reference, at most CLIENT_REF_CHARS (`binding.ts`), and a SHA-256's hex.
     agent_cards: { rows: K.maxPending,
                    ...record({ card_id: 37, client: 64, family: 64,
-                               source_ref: 4 * SOURCE_REF_CHARS,
+                               source_ref: 4 * F.CLIENT_REF_CHARS,
                                generation: NUMBER, authenticated_at: NUMBER,
                                request: 4 * F.CARD_REQUEST_MAX, digest: 64, filed_at: NUMBER }),
                    by: "maxPending cards of CARD_REQUEST_MAX code points",
@@ -618,8 +607,10 @@ export function termsFor(bounds: Bounds = {}): Readonly<Record<string, Term>> {
                               by: "one row an active connection, when its models are read " +
                                 "next, its revoke deleting it",
                               indexes: { connection_model_reads_due: key(NUMBER, 25) } },
+    // A model's id is visible ASCII (`model-record.ts` `MODEL_ID`), as a run's and a served
+    // model's are (`gateway.ts` `MODEL_NAME`): a character a byte.
     connection_records: { rows: CN.maxModelsKept,
-                          ...record({ connection: 25, model: MODEL_NAME_BYTES,
+                          ...record({ connection: 25, model: F.MODEL_NAME_CHARS,
                                       record: F.MODEL_RECORD_MAX, score: NUMBER }),
                           by: "maxModelsKept models across the connections, each its id and " +
                             "its record at the schema's ceiling, and its score" },
@@ -639,9 +630,9 @@ export function termsFor(bounds: Bounds = {}): Readonly<Record<string, Term>> {
     // each lives only while its act waits on its answer.
     outbox: { rows: F.MAX_LIST,
               ...record({ id: 32, recipient: 4 * F.PRINCIPAL_CHARS, door: 4 * 64,
-                          leased_until: NUMBER }),
-              by: "MAX_LIST in flight, each its id, recipient and door at the schema's widest, " +
-                  "and its mark",
+                          leased_until: NUMBER, request: F.POST_REQUEST_BYTES }),
+              by: "MAX_LIST in flight, each its id, recipient, door and request at the " +
+                  "schema's widest, and its mark",
               indexes: { sqlite_autoindex_outbox_1: key(32) } },
     // The sandbox's egress: its lease is `file_space`'s one row; each request a row.
     egress_reservations: { rows: E.receiptsKept + E.refusalsKept + E.open,
@@ -649,7 +640,7 @@ export function termsFor(bounds: Bounds = {}): Readonly<Record<string, Term>> {
                              id: 32, lease_id: 32, epoch: NUMBER, run: F.RUN_ID_CHARS, token: 64,
                              source: 64, charge: 9, rule: 64, max_output_tokens: NUMBER,
                              est_tokens: NUMBER, est_cost: NUMBER, tokens: NUMBER, cost: NUMBER,
-                             day: 10, month: 7, served: MODEL_NAME_BYTES, connection_id: 25,
+                             day: 10, month: 7, served: F.MODEL_NAME_CHARS, connection_id: 25,
                              version: NUMBER, method: 7, path: F.EGRESS_PATH_MAX,
                              generation: NUMBER, bytes_hint: NUMBER, opened_at: NUMBER,
                              beat_at: NUMBER, state: 8, code: 64, ended: 10, outcome: 8,
@@ -666,7 +657,7 @@ export function termsFor(bounds: Bounds = {}): Readonly<Record<string, Term>> {
             ...record({
               seq: NUMBER, id: F.RUN_ID_CHARS, agent: F.AGENT_ID_CHARS,
               conversation: F.CONVERSATION_ID_CHARS,
-              source: 64, credential: 12, place: F.PLACE_CHARS, model: MODEL_NAME_BYTES,
+              source: 64, credential: 12, place: F.PLACE_CHARS, model: F.MODEL_NAME_CHARS,
               state: 9, initiator: 8, client: 64, stamp: 4 * STAMP_CHARS, request: 64,
               mail: F.MESSAGE_ID_CHARS, result: F.RESULT_BYTES, error: F.ERROR_BYTES, code: 64,
               lease_id: 32, held: 5, vendor_limit: 8,
@@ -1367,8 +1358,8 @@ describe("the owner's database bound", () => {
       .toEqual([10_000, 4 * 1024 ** 2, 1000]);
     expect([FROZEN.SPEND_KEPT, FROZEN.MODELS_JSON_MAX, FROZEN.CONNECTION_BLOB_MAX])
       .toEqual([500, 655_360, 65_536]);
-    expect([SCOPE_FIELD, CLIENT_NAME, SOURCE_REF_CHARS, REASON_CHARS, AGENT_NAME_CHARS])
-      .toEqual([512, 80, 512, 200, 80]);
+    expect([SCOPE_FIELD, CLIENT_NAME, REASON_CHARS, AGENT_NAME_CHARS])
+      .toEqual([512, 80, 200, 80]);
     expect([FROZEN.PLACE_BYTES, ROOM_CHARS, CMID_CHARS, PROPOSAL_ID_CHARS])
       .toEqual([2048, 128, 128, 128]);
     expect(TERMS["file_intents"]).toMatchObject({

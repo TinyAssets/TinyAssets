@@ -2,6 +2,7 @@
   "name": "@tinyassets/contract",
   "private": true,
   "type": "module",
+  "sideEffects": ["./*", "./guards/**"],
   "scripts": {
     "test": "vitest run --tags-filter=!large",
     "test:sizes": "vitest run --tags-filter=large"

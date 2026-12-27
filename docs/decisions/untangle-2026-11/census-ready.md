@@ -438,10 +438,20 @@ Each run against `guards/census.test.ts` and `guards/rules.test.ts`, then restor
   `untangle/census-settle` (`census-settle.md` decisions 1 to 3). Of the shared root's 4, the
   3 folders holding no file are the move's leftovers, taken by shape (decision 4), and the
   commons wiki drops whole as the commons' (decision 5), both the coordinator's calls.
-- [ ] Re-run `census` on `reh2` once `untangle/census-settle` merges: `unknown_entry: 0`, no
+- [x] ~~Re-run `census` on `reh2` once `untangle/census-settle` merges: `unknown_entry: 0`, no
   `described` line, so nothing else unknown; `ready` still false on that copy's
   `pending_work: 1` alone (a box awake at its backup, which the same copy counts again), so
-  `ready: true` is the proof run's below (live: the operator's dispatch).
+  `ready: true` is the proof run's below (live: the operator's dispatch).~~ It ran after
+  #6160 merged, as Actions run 50584226385 (main `e59a6f55f`): its stores all intact, then
+  `refused: a content id names other stored content`, exit 2, before the census's counts. The
+  cause is the census's own storage binding empty bytes as NULL, fixed in
+  `untangle/census-content-id` (`census-content-id.md`). Its counts are still owed below.
+- [x] ~~Re-run `census` on `reh2` once `untangle/census-content-id` merges: no refusal,
+  `unknown_entry: 0`, no `described` line, so nothing else unknown; `ready` still false on that
+  copy's `pending_work: 1` alone, so `ready: true` is the proof run's below (live: the
+  operator's dispatch).~~ It ran as Actions run 50597833880 (main `d7f5de1df`), exit 3: its
+  1,262 stores intact, its 8 owners imported, `problems` holding `pending_work: 1` alone,
+  so no `unknown_entry`; `described` empty and `ready: false`; no `refused:` line.
 - [x] ~~Founder call: what the import does with entries an owner or their agent named at a
   center's or the image root's top, which no public rule can name and `rules.ts` forbids a
   default for, and whether an owner's entry that happens to carry a platform rule's name may
@@ -455,7 +465,14 @@ Each run against `guards/census.test.ts` and `guards/rules.test.ts`, then restor
   `install-host-services.yml`'s, printed right before the backup that step takes
   (`run_backup`), so an agent runs it with the backup in one dispatch
   (`census-host-read.md` decision 5); it has not run yet.
-- [ ] The proof run: `clean` `reh2`; dispatch `install-host-services.yml` with `run_backup`
+- [x] ~~The proof run: `clean` `reh2`; dispatch `install-host-services.yml` with `run_backup`
   until its `drain read:` lines list no work kind; then `census` on a new run, which shows
   `ready: true` end to end once the `#` entries are settled (live: the operator's runs; a box
-  that never sleeps without the window's stop waits for the founder's window).
+  that never sleeps without the window's stop waits for the founder's window).~~ The `#`
+  entries are settled: run 50597833880 above met no `unknown_entry`. The rest is owed below.
+- [ ] The proof run: `clean` `reh2` ran as Actions run 50599055013 (main `d7f5de1df`), green:
+  "the run's copy is unmounted and deleted", "the run's import host (Droplet 631763058) is
+  destroyed". Owed: dispatch `install-host-services.yml` with `run_backup` until its
+  `drain read:` lines list no work kind; then `census` on a new run, which shows
+  `ready: true` end to end (live: the operator's runs; a box that never sleeps without the
+  window's stop waits for the founder's window).

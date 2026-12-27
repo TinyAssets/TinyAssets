@@ -26,7 +26,7 @@ import type {
 } from "./egress-scope.ts";
 import { KID, parseBlob } from "./envelope.ts";
 import {
-  CONNECTION_BLOB_MAX, METERED_COST_MAX, RESET_LATEST_S,
+  CONNECTION_BLOB_MAX, METERED_COST_MAX, MODEL_NAME_CHARS, RESET_LATEST_S,
 } from "./limits.ts";
 import type { ModelRecord } from "./model-record.ts";
 import { Refusal } from "./refusal.ts";
@@ -112,8 +112,11 @@ export interface Metering {
   readonly fallbacks: readonly string[] | null;
 }
 
-/** A model id or a tier option's value, as a call names it and a reservation holds it. */
-export const MODEL_NAME = /^[\x21-\x7e]{1,256}$/;
+/**
+ * A model id or a tier option's value, as a call names it and a reservation holds it: visible
+ * ASCII, `MODEL_NAME_CHARS` at most, the width the owner's frozen SQL keeps.
+ */
+export const MODEL_NAME = new RegExp(`^[\\x21-\\x7e]{1,${MODEL_NAME_CHARS}}$`);
 
 function named(value: unknown): value is string {
   return typeof value === "string" && MODEL_NAME.test(value);

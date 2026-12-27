@@ -1,5 +1,6 @@
 /**
- * The postmaster Worker's config binds the owner objects alone and serves no URL: its
+ * The postmaster Worker's config binds the owner objects and the owner directory
+ * (`DIRECTORY`, CONFIG's one KV namespace) alone and serves no URL: its
  * allow-list (`rules.ts`), held by the platform's config checker (`ci/kit/config.ts`), its
  * `OWNER`, the owner Worker's `OwnerDO` by that Worker's own name as `script_name`, read from
  * the owner's config, as the doors' guard reads it (`doors/guards/config.test.ts`), and its

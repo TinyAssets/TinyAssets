@@ -11,7 +11,7 @@
  * text}`, so every `ta.…` event the doors and the object read is the runner's. A job's posts
  * (`Poster`) are its heartbeat: once none is taken for a lease's TTL, the job ends.
  */
-import { HEARTBEAT_MS, LEASE_TTL_S } from "../../../contract/src/limits";
+import { HEARTBEAT_MS, LEASE_TTL_S } from "../../../contract/src/lease";
 import {
   EVENT_FRAMES_MAX, EVENTS_BODY_MAX, FRAME_UNITS_MAX, MATCH_TEXT_MAX, pointerTo, valueAt,
 } from "../../../contract/src/run-events";

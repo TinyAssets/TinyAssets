@@ -2,9 +2,11 @@
 // untangle-2026-11/device-root-install.md` §13): the release workflow's checking step, in the
 // job that attests, and the root trials'. It checks that the manifest (`release.json`) that
 // `build-release.mjs` wrote is of its shape and of the version given, that each file it
-// names is there with its size and SHA-256, and that the desktop app's zip for each system is
-// there (`appFile`, `desktop-release.md`), then writes `SHA256SUMS`, which the release page
-// lists. It attests and publishes nothing: the workflow attests what was checked
+// names is there with its size and SHA-256, that each Mac's code is signed as one kind
+// (`macSigning`), that the desktop app's zip for each system is there (`appFile`,
+// `desktop-release.md`), and, where that code is Developer ID's, the Mac's installer package
+// (`INSTALL_PKG`, `device-install-macos-signed.md`), then writes `SHA256SUMS`, which the release
+// page lists. It attests and publishes nothing: the workflow attests what was checked
 // (`actions/attest`), and publishes it once the attestation verifies (`verify-release.mjs`).
 //
 // It builds nothing and loads no dependency: only `node:` modules and the repository's own
@@ -19,7 +21,8 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { sha256Hex } from "../../contract/src/digest.ts";
 import {
-  APP_SYSTEMS, appFile, INSTALLER_SCRIPT, RELEASE_JSON, releaseOf, releaseTag,
+  APP_SYSTEMS, appFile, INSTALL_PKG, INSTALLER_SCRIPT, macSigning, RELEASE_JSON, releaseOf,
+  releaseTag,
 } from "./release.ts";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -56,13 +59,26 @@ export function checkRelease({ version, out }) {
       throw new Unpublished(`${name} is not the file release.json names, ${NOT_PUBLISHED}`);
     }
   }
+  let kinds;
+  try {
+    kinds = APP_SYSTEMS.map((system) => macSigning(release, system).kind);
+  } catch (error) {
+    throw new Unpublished(`${error.message}, ${NOT_PUBLISHED}`);
+  }
   const apps = APP_SYSTEMS.map(appFile);
   for (const name of apps) {
     if (!existsSync(join(out, name))) {
       throw new Unpublished(`${name}, the desktop app's zip, is not there, ${NOT_PUBLISHED}`);
     }
   }
-  const sums = [INSTALLER_SCRIPT, RELEASE_JSON, ...Object.keys(release.files), ...apps]
+  const pkg = kinds.includes("developer-id") ? [INSTALL_PKG] : [];
+  for (const name of pkg) {
+    if (!existsSync(join(out, name))) {
+      throw new Unpublished(`${name}, the Mac's installer package, is not there, ${
+        NOT_PUBLISHED}`);
+    }
+  }
+  const sums = [INSTALLER_SCRIPT, RELEASE_JSON, ...Object.keys(release.files), ...apps, ...pkg]
     .map((name) => `${sha256Hex(readFileSync(join(out, name)))}  ${name}`);
   writeFileSync(join(out, "SHA256SUMS"), `${sums.join("\n")}\n`);
   return { release, installer: sha256Hex(readFileSync(join(out, INSTALLER_SCRIPT))) };

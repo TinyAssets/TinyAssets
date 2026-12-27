@@ -15,7 +15,7 @@
 import { mkdirSync, readdirSync, readFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 
-import { HEARTBEAT_MS } from "../../contract/src/limits";
+import { HEARTBEAT_MS } from "../../contract/src/lease";
 import { tryLock, unlock } from "./core/pid-lock";
 
 export interface Identity {

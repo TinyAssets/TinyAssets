@@ -249,6 +249,8 @@ export const NOT_EXPORTED: Readonly<Record<string, string>> = Object.freeze({
     "reports again at its next run there",
   file_space: "the bucket namespace, the wrapped data key, and counters the triggers keep",
   file_intents: "uploads in flight, not yet a file",
+  file_staged: "a copy in flight, not yet files: its install lands it or lets it go, and the " +
+    "object's start lets go any an earlier instance left (`Files.stage`)",
   file_shares: "counters the schema's triggers derive",
   file_scope_contents: "counters the schema's triggers derive",
   file_scope_chunks: "counters the schema's triggers derive",
@@ -545,8 +547,11 @@ export const exportDoors = Object.freeze({
       await o.sync();  // a generation begun or joined goes on at once
     }
     const { ns, key } = await o.files.space();
-    const root = o.backups.finished(open.gen)
-      ? await o.env.FILES.getManifestRoot(ns, open.gen) : null;
+    const finished = o.backups.finished(open.gen);
+    const root = finished ? await o.env.FILES.getManifestRoot(ns, open.gen) : null;
+    if (finished && root === null) {
+      throw new Error("a finished export is missing its manifest root");
+    }
     const object = o.backups.object(open.gen, index, root);
     const answer = (lines: string[], next: string | null, pending = false) =>
       ({ export_id: open.export_id, lines, next, pending });

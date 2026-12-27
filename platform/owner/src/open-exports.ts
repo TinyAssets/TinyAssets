@@ -44,8 +44,11 @@ export class OpenExports {
                      "owner_exports ORDER BY opened_at DESC LIMIT -1 OFFSET ?)", EXPORTS_OPEN - 1);
     const id = randomHex(16);
     const ends = now + EXPORT_LIFE_S;
-    this.#sql.exec("INSERT INTO owner_exports (export_id, opened_at, ends_at, gen) VALUES " +
-                     "(?, ?, ?, ?)", id, now, ends, gen);
+    // Only eviction reads opened_at. Advance it by one clock tick when wall time ties
+    // or goes backwards, without extending the generation's pin.
+    this.#sql.exec("INSERT INTO owner_exports (export_id, opened_at, ends_at, gen) " +
+                     "SELECT ?, MAX(?, COALESCE(MAX(opened_at) + 0.001, 0)), ?, ? " +
+                     "FROM owner_exports", id, now, ends, gen);
     return { export_id: id, ends_at: ends, gen };
   }
 

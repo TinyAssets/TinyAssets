@@ -113,6 +113,7 @@ import {
   manifestObjectKey, manifestPrefix, markKey, namespacesPrefix, segmentKey,
 } from "./keys";
 import { Refusal } from "../../contract/src/refusal";
+import { utf8Text } from "../../contract/src/text";
 import {
   type ChunkCheck, type ChunkGet, type ChunkLocate, type ChunkPut, type ChunkStore,
   type ChunkUpload, GET_READS, type NamespaceFound, type ManifestLists, manifestLists, MARK_BODY,
@@ -693,7 +694,7 @@ export class FilesLocate extends WorkerEntrypoint<FilesEnv> implements ChunkLoca
     const end = part.indexOf(0x0a);
     let first: unknown;
     try {
-      first = JSON.parse(new TextDecoder().decode(part.subarray(0, end < 0 ? part.length : end)));
+      first = JSON.parse(utf8Text(part.subarray(0, end < 0 ? part.length : end), "strip"));
     } catch {
       first = null;
     }

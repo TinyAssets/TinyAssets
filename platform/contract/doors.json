@@ -567,21 +567,23 @@
         "owner": {
           "refused": "invalid package request",
           "required": { "package": { "type": "string" }, "agent": { "type": "string" } },
-          "optional": {}
+          "optional": { "owner": { "type": "string" } }
         },
         "outside": {
           "refused": "invalid package request",
           "required": {
-            "package": { "type": "string", "description": "The package's folder in the owner's files: an agent's folder holding its agent.json and a manifest.json, such as /workspace/agents/main" },
+            "package": { "type": "string", "description": "The package's folder in the owner's files: an agent's folder holding its agent.json and a manifest.json, such as /workspace/agents/main; with owner, the name that owner publishes it under, as package_list lists it" },
             "agent": { "type": "string", "description": "The new agent's name: letters, digits, dots, dashes and underscores, starting with a letter or digit" }
           },
-          "optional": {}
+          "optional": {
+            "owner": { "type": "string", "description": "Another TinyAssets owner's id, as they gave it to you, to copy a package they publish" }
+          }
         }
       },
       "tool": {
         "name": "package_copy", "title": "Copy package", "readOnlyHint": false,
         "destructiveHint": false, "idempotentHint": true, "openWorldHint": false,
-        "description": "Copy a package as a new agent: its folder, whole, to /workspace/agents/<agent>, then change the copy as files. A package is an agent's folder (agent.json, AGENTS.md, SOUL.md, skills, mcp.json, hooks.json) with a manifest.json of its description; the owner's main is one. Nothing is written when an agent of that name exists (exists) or a file of the package does not read (naming it)."
+        "description": "Copy a package as a new agent: its folder, whole, to /workspace/agents/<agent>, then change the copy as files. With owner, the package is one another owner publishes (package_list), copied whole as their files stand when it is read. A package is an agent's folder (agent.json, AGENTS.md, SOUL.md, skills, mcp.json, hooks.json) with a manifest.json of its description; the owner's main is one. Nothing is written when an agent of that name exists (exists) or a file of the package does not read (naming it)."
       }
     },
     {
