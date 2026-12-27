@@ -231,10 +231,11 @@ its merge of `main` after this PR is held to dropping it by the gate.
   scope-guard rule, with what is left owed on a new line that matches the one above.
   Done after the merge of `main` (51626322b): `limits-literals.md`'s owner line is closed so,
   and owed again whole on a new line whose `sandbox-time.ts` clause matches the one above.
-- [ ] `untangle/owner-bound-widths`: `owner/guards/owner-bound.test.ts`' `sandbox_live` term reads
-  `SANDBOX_ID_CHARS` (#6168's `F.SANDBOX_ID_CHARS`) in its row (`ROW + 128 + 8 + NUMBER`) and its
-  age index (`key(128)`). #6168, and #6173 after it, land after this PR and read
-  `SANDBOX_ID_CHARS` there.
+- [ ] `untangle/owner-bound-widths` (#6168, queued to land before this PR), then this branch at its
+  merge of `main` after it: `owner/guards/owner-bound.test.ts`' `sandbox_live` term reads
+  `F.SANDBOX_ID_CHARS` in its row (`sandbox_id`, a figure there) and its age index (`key(128)`,
+  which the guard does not see, so swapped by hand). Until the swap, the guard's `unmoved` test
+  fails on `SANDBOX_ID_CHARS: sandbox_live`. #6173 lands after both.
 
 The E2B sandbox id's 128 is this log's `SANDBOX_ID_CHARS` (decision 1). #6171, merged before
 this PR, closed `limits-literals-frozen.md`'s line with its model half done and the E2B id's
