@@ -458,14 +458,34 @@ solver replaced what they mutated.
 
 ## Owed
 
-- [ ] `untangle/limits-guard-bind`: the `.bind` row's miss. A call typed as a function
+- [x] ~~`untangle/limits-guard-bind`: the `.bind` row's miss. A call typed as a function
   binds the empty list beside a holder's lists, so where its argument is a measure,
   `declaration` and `returns` drop a figure that is an alternative to the parameter. Failing
   case: the row's input, where 500 goes unfound (`t.cut(5)` finds it). The fix needs the net
   to tell which values reach a call typed as the function. It can wait: no Worker or runner
   source passes a figure through `.bind` (the only `.bind(` outside tests is in
   `platform/ci`, binding none), so no cap is missed on the tree, and it gates no
-  commitments row (review 6203).
+  commitments row (review 6203).~~ Re-scoped by `untangle/owner-bound-wording` (review
+  6203a): `platform/owner/guards/cpu.ts` binds outside a test file, and the miss needs no
+  `.bind`, so the line below says so and adds that second failing case; nothing of it is done.
+- [ ] `untangle/limits-guard-bind`: the `.bind` row's miss. A call typed as a function
+  binds the empty list beside a holder's lists, so where its argument is a measure,
+  `declaration` and `returns` drop a figure that is an alternative to the parameter. Failing
+  case: the row's input, where 500 goes unfound (`t.cut(5)` finds it). Second failing case,
+  with no `.bind` (review 6203a): with the row's `cut`, `use({ cut: other })` for another
+  function of that type and a real call `cut(3)`, `t.cut(v.length)` still resolves to `cut`,
+  so 500 is missed, though `cut` is never reached with `v.length`; a fix made only for bound
+  lists does not close this line. The fix needs the net to tell which values reach a call
+  typed as the function. It can wait: no Worker or runner source calls `.bind(`, and none
+  types a field, parameter or variable as a named function (`typeof f`, as `Tools.cut: typeof
+  cut`), so no cap is missed on the tree, and it gates no commitments row (review 6203).
+  Searched (reviews 6204 and 6204a): `grep -E '(:|<|\||&|,)\s*typeof\s+<name>'` over the
+  `.ts` of Worker and runner source as the limits guard defines it (every Worker's `src`,
+  `sandbox/runner` and `desktop/runner`), test files and `test/` and `guards/` left out.
+  Runtime `typeof` tests (`|| typeof says !== "string"`) are set aside; every other hit names
+  a constant, `door.ts`' `minted` or a local value, or is a generic's argument
+  (`ReturnType<typeof f>`), and none types a call as a function. A field with a plain function
+  type (`files.ts`' `agentsAt`) resolves to a signature with no body, so it misses nothing.
 
 Nothing else of this branch. `untangle/limits-guard-step` is #6169's line
 (`limits-literals-sandbox.md`), done here: #6169 merged first (6b3d70798), so this branch,
