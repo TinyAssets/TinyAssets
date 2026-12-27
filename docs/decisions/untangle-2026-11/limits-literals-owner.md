@@ -123,7 +123,8 @@ spells (`owner/src/schema.ts`, read at 33580e163); "costed" is a width the owner
   `HTTP_STATUS_MOST` and names only its 400 (`HTTP_ERROR_LEAST`), so 599 has one name.
 - **`ledger.ts`, 200**: the reason the owner gives an agent's disabling, kept in
   `outside_agents.disabled_reason` (no CHECK): costed, so a width: `DISABLE_REASON_CHARS`.
-  The guard costed it at 64 bytes, below the 800 a 200-point reason takes: now at its width.
+  The guard costed it at 64 bytes, below the 800 a 200-point reason takes: at its width
+  since #6168 (`4 * REASON_CHARS`, read from source text), and by name here.
 - **`ledger.ts`, 128 four times**: a room id (twice), a client message id and a parent id.
   A room id and a parent are looked up, never kept as given: a mail keeps the room its
   lookup found (`rooms.room_id`, frozen 1 to 45 characters) and a parent that is a message
@@ -299,7 +300,7 @@ All five are on main: the merge of main e14c5902f did the first three's part, bf
   it restated the audit's room figures at main's worst case (355.9 MB under half). This
   branch's worst case is 0.8 MB lower (`ledger_usage` as its one row), so it lands second
   and restates them from the owner-bound guard's print at its head: 356.7 MB under half,
-  STARTER's and BRAIN's quarters (332.6 MB) and 24.1 MB in the `maxMessages` row, and the
+  STARTER's and BRAIN's quarters (332.6 MB) and 24.2 MB in the `maxMessages` row, and the
   shares held hot 2,921.8, the recovery copy 394.2, the rest 1,327.3 and the margin 356.7 MB,
   together the 5,000 MB.
 - **#6168** (done, landed ahead of #6166; merged at bf93ea0f4): its guard rebuilt the

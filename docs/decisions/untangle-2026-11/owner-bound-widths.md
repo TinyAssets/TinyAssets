@@ -255,7 +255,8 @@ from git:
   merged, below); #6166 (`untangle/limits-literals-doors`) landed after this branch
   (2026-12-27) and swapped `sandbox_live`'s two 128s for its `SANDBOX_ID_CHARS`; #6173
   (`untangle/limits-literals-owner`) lands after it and reconciles the ledger's widths
-  (6168a).
+  (6168a). (Done in #6173, 2026-12-27: it landed last, at 8ae008949, the ledger's widths
+  read by name.)
 
 ## Review (#6168 at ffa3c38e5)
 
@@ -341,6 +342,8 @@ The review blocked on four findings, each fixed in 5a76a5a08; a fifth came from 
    (`untangle/limits-literals-owner`), which lands after this branch, replaces it with its named
    `DISABLE_REASON_CHARS`: #6173 rebuilds the room, parent, client message id, disabled reason
    and display name widths on this branch's `record`, and this branch leaves those terms to it.
+   (Done in #6173, 2026-12-27: `outside_agents.disabled_reason` reads
+   `4 * DISABLE_REASON_CHARS`, imported from `ledger.ts`; the figure is still 200.)
 
 ## Review 6168a (#6168 at 62c867906)
 
@@ -394,13 +397,16 @@ Merged after #6163, #6169, #6171, #6162 and #6167 landed; #6166 was not in at th
    `agent_cards` take `4 * F.CLIENT_REF_CHARS` (the binder holds a ref to it, `binding.ts`),
    in place of `SOURCE_REF_CHARS` read from `ledger.ts`, which goes; this ticks
    `limits-literals-rest-2.md`'s owed line. `ledger.ts` still spells its own 512
-   (`printable(ref, 512, ...)`), #6173's on the owner's line in `limits-literals.md`.
+   (`printable(ref, 512, ...)`), #6173's on the owner's line in `limits-literals.md`. (Done
+   in #6173, 2026-12-27: `ledger.ts` reads `CLIENT_REF_CHARS`, 512, and spells no figure.)
 4. **The `SIGNIN_LIST_CHARS` comment** (Owed, below): since #6167 a limit the image's install
    does not read moves no recipe, so the reason it was left is gone; the comment says it bounds
    frozen text alone, and `sandbox/guards/template.test.ts` holds `RECIPE` unmoved.
 5. **The worst case** is 4,644,087,657 bytes (46.44%, 355.9 MB under half): main's
    4,615,026,257 (#6162) and this branch's +29,061,400 add with no overlap.
-   `limits-audit.md` and `limits-literals-frozen.md`'s tick state it.
+   `limits-audit.md` and `limits-literals-frozen.md`'s tick state it. (4,643,253,916 bytes
+   since #6173, 2026-12-27, which costs `ledger_usage` as its one row: 46.43%, 356.7 MB under
+   half; both now state that.)
 
 Mutations at this merge, each alone, restored after:
 
