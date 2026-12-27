@@ -18,7 +18,8 @@ this line at #6163's a86d5a104.
   anything of it, an execution whose day's billed ms, vCPU-ms or MB-ms would pass
   `Number.MAX_SAFE_INTEGER` (decision 1).
 - Fixed at the source (the review of 7a28d9854): the commitments gate holds each branch an
-  owed row names to an open line, so a finished slice left in a row fails (decision 5).
+  owed row names to an open line, so a row fails once no open line names one of its branches
+  (decision 5).
 - Hidden link held, owed where its other half is another slice's (review 6166): the
   owner-bound guard's `sandbox_live` term, which still costs the id at a literal 128 (owed
   below, to `untangle/owner-bound-widths`).
@@ -194,17 +195,26 @@ What else the reading found:
 
 ### 5. The commitments gate holds each owed branch (the review of 7a28d9854, Fact 17)
 
+This replaces `window-owed-check.md` decision 4 ("some branch its state names stands"), which
+`commitments-table.md` decision 5 cites; both now say so. Its reason was a row of its day:
+`gradual` named a done branch beside its open one. That row is `proven-by-test-only` now, and no
+owed row on `main` names a branch no open line names, so the reason no longer holds.
+
 The `limits` row of `docs/commitments.md` owed this branch after this PR finished it, and
 `scripts/commitments.py` passed it: an owed row held while any one branch it names was on an
-open line, and the owner's was. Now each branch the row names must be on an unticked line of
-`tasks.md` or a decision log, and each one that is not is named with its row ("owed names
-`<branch>`, which no open line schedules"); a row naming no branch fails as before. The row
-owes `untangle/limits-literals-owner`, `untangle/limits-guard-values` and
-`untangle/limits-guard-step`. Test: `scripts/tests/test_commitments.py` "an owed row holds
-only while an open line schedules each branch", a row of one scheduled and one ticked branch
-among its cases, which the old gate passed; the table's own test failed on this branch's row
-before the edit. Retro-check: on `main` 5d1f48fac the gate fails no row; on this branch before
-the row's edit, the `limits` row alone. Of open work, only #6185
+open line, and the owner's was. Now each branch the row names must be named by an unticked line
+of `tasks.md` or a decision log, and each one that is not is named with its row ("owed names
+`<branch>`, which no open line schedules"); a row naming no branch fails as before. A line
+counts by naming the branch, not by owing it: a done branch an open line mentions in passing
+still passes (that matching is older than this PR). The branches read are a fix's, the prefixes
+`review_checks.py` `FIX_BRANCH` holds for an owed line (`land/` among them, which the gate
+missed), one constant both read. The row owes `untangle/limits-literals-owner`,
+`untangle/limits-guard-values` and `untangle/limits-guard-step`. Test:
+`scripts/tests/test_commitments.py` "an owed row holds only while an open line schedules each
+branch", a row of one scheduled and one ticked branch among its cases, which the old gate
+passed, and a ticked `land/x` beside a scheduled branch; the table's own test failed on this
+branch's row before the edit. Retro-check: on `main` 5d1f48fac the gate fails no row; on this
+branch before the row's edit, the `limits` row alone. Of open work, only #6185
 (`untangle/limits-guard-values`) edits the table; it keeps this branch in the `limits` row, and
 its merge of `main` after this PR is held to dropping it by the gate.
 
@@ -270,6 +280,8 @@ its test run, the file restored from git; the code's and the E2B event's rows ar
 | the check run after the event's `sandbox_live` row is written | fails: the same test (the retry is `counted: false`) |
 | only the first day checked (`parts.slice(0, 1)`, review 6166b) | fails: the same test (its midnight case: the earlier day written) |
 | one past the safe integers let through (`> MAX_SAFE_INTEGER + 1`) | fails: the same test |
+| the commitments gate's old any-branch rule put back (decision 5) | the old gate found no problem in this branch's table before the row's edit (its stale `limits` row); the rule put back fails "an owed row holds only while an open line schedules each branch" at its three rows of a scheduled and an unscheduled branch |
+| `land/` out of the gate's branches (its old `_BRANCH_RE`) | fails: the same test, at its ticked `land/x` and its scheduled `land/y` |
 
 The removals that change no answer (a tool's name, a route token, a shared app's endpoint and
 secret name) have no test of their own: a name no tool or route holds answers as it did.

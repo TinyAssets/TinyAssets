@@ -114,6 +114,7 @@ the runner refuse on the table, `rules.ts` and the manifest too (`window-owed-ch
    backticked path in a proof is a file, every quoted name after it is in that file, an id is never
    repeated, a `proven` row names its `live:` run, a `proven-by-test-only` row cites a file, and an
    `owed:` row names a branch an unticked line schedules (`window-owed-check.md` decision 4).
+   Superseded 2026-12-27 by `limits-literals-doors.md` decision 5: each branch it names.
    Each refusal has its own case. A test name is
    cited by a fragment from one source line, since names wrap across lines. A test file an anchored
    manifest edit cuts by hand (`isolation`'s `binder.test.ts`, `busy`'s `memory-counts.test.ts`,

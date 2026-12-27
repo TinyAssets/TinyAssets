@@ -26,13 +26,13 @@ import subprocess
 import sys
 from pathlib import Path
 
-from review_checks import open_items, owed_items
+from review_checks import FIX_BRANCH, open_items, owed_items
 
 TABLE = "docs/commitments.md"
 PLAN = "openspec/changes/clean-sheet-platform/tasks.md"
 
 _CITE_RE = re.compile(r'`((?:[\w.-]+/)+[\w.-]+\.\w+)`|"([^"]+)"')
-_BRANCH_RE = re.compile(r"`((?:untangle|fix|process)/[\w./-]+)`")
+_BRANCH_RE = re.compile(rf"`({FIX_BRANCH})`")
 _PROVEN = ("proven", "proven-by-test-only")
 
 
@@ -134,7 +134,7 @@ def problems(text: str, root: Path) -> list[str]:
                 found.append(f"{ident}: owed names no branch an open line schedules (an "
                              "unticked line of tasks.md or a decision log)")
             found += [f"{ident}: owed names {branch}, which no open line schedules (an "
-                      "unticked line of tasks.md or a decision log): done, or owed elsewhere"
+                      "unticked line of tasks.md or a decision log)"
                       for branch in branches
                       if not any(re.search(rf"(?<![\w./-]){re.escape(branch)}(?![\w-]|[./]\w)",
                                            line) for line in lines)]

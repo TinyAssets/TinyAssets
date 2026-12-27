@@ -435,8 +435,10 @@ _OWING_LABEL_RE = re.compile(r"^\W*(?P<word>left|owed|later)\b", re.IGNORECASE)
 _OWED_WORD_RE = re.compile(r"\b(?:owed|later)\b", re.IGNORECASE)
 _NOT_OWED_RE = re.compile(r"\bowed\s+(?:no|nothing)\b|\b(?:nothing|none)\s+(?:is\s+)?owed\b",
                           re.IGNORECASE)
-_NAMES_FIX_RE = re.compile(r"#\d+|\b(?:untangle|fix|process|land)/[\w./-]+|\blive:",
-                           re.IGNORECASE)
+# The branch prefixes that name a fix: an owed line's, and a commitments row's owed branch
+# (`commitments.py`).
+FIX_BRANCH = r"(?:untangle|fix|process|land)/[\w./-]+"
+_NAMES_FIX_RE = re.compile(rf"#\d+|\b{FIX_BRANCH}|\blive:", re.IGNORECASE)
 _NOTHING_RE = re.compile(r"^\W*(?:nothing|none)\b", re.IGNORECASE)
 
 
