@@ -212,15 +212,16 @@ still passes (that matching is older than this PR). The branches read are a fix'
 missed), one constant both read. The limits guard, which reads owed lines in TypeScript, spells
 them once too (`ci/guards/limits.test.ts` `FIX_PREFIXES`, `land` now among them), and its test
 holds them equal to `FIX_BRANCH` as `review_checks.py` spells it (review 6166c, pre-existing).
-The row owes `untangle/limits-literals-owner`,
-`untangle/limits-guard-values` and `untangle/limits-guard-step`. Test:
+The row owes `untangle/limits-literals-owner` alone: #6185 (`untangle/limits-guard-values`)
+landed before this PR, finished its branch and `untangle/limits-guard-step`, and took both out
+of the row; this branch's merge of `main` after it (2f4b177b3) keeps that. Test:
 `scripts/tests/test_commitments.py` "an owed row holds only while an open line schedules each
 branch", a row of one scheduled and one ticked branch among its cases, which the old gate
 passed, and a ticked `land/x` beside a scheduled branch; the table's own test failed on this
 branch's row before the edit. Retro-check: on `main` 5d1f48fac the gate fails no row; on this
-branch before the row's edit, the `limits` row alone. Of open work, only #6185
-(`untangle/limits-guard-values`) edits the table; it keeps this branch in the `limits` row, and
-its merge of `main` after this PR is held to dropping it by the gate.
+branch before the row's edit, the `limits` row alone. Of open work then, only #6185
+(`untangle/limits-guard-values`) edited the table, keeping this branch in the `limits` row; it
+landed first, and the merge took its row without this branch.
 
 ## Owed
 
