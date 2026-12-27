@@ -105,10 +105,10 @@ What else the reading found:
 - **An E2B sandbox's id** (`contract/src/limits.ts` `SANDBOX_ID_CHARS`, 128; `e2b-hooks.ts`
   `sandboxId`): a frozen bound, `sandbox_live.sandbox_id`'s CHECK, held by
   `owner/guards/frozen-bounds.test.ts` (`SPELLED`; `SHARED`'s 128 down to 2, its places' count
-  one more, 916 on `main` with #6171's `MODEL_NAME_CHARS`), its row beside `HOOK_BODY_MAX`'s. Only the sandbox's id is held by a column;
-  the owner's `billedEvent` reads the name for it in its own slice (owed below). One past it
-  is refused `400` at the doors. `limits.ts` alone moves no image byte (the recipe test
-  passes with it).
+  one more, 916 on `main` with #6171's `MODEL_NAME_CHARS`), its row beside `HOOK_BODY_MAX`'s.
+  Only the sandbox's id is held by a column; the owner's `billedEvent` reads the name for it in
+  its own slice (owed below). One past it is refused `400` at the doors. `limits.ts` alone moves
+  no image byte (the recipe test passes with it).
 - **An execution's billed time** (`e2b-hooks.ts` `EXECUTION_MAX_MS`, 31 days): a technical
   ceiling, the owner's meter's writes a day an execution ran, held to 32.
   Test: "holds a sandbox's id and the billed time to what the owner keeps, and no other
