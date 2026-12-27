@@ -3755,8 +3755,7 @@ describe("the limits guard", () => {
      "a function returning it or a field typed as it (`.bind`), a parameter it binds named by " +
      "its place in the source", () => {
     /**
-     * Each case: two files, each with a place that starts a search of its own, and the lines
-     * both orders find.
+     * Each case: two files, `k.ts` and `l.ts`, and the lines both read orders find.
      */
     const cases: readonly (readonly [readonly string[], readonly string[], readonly string[]])[] = [
       [[

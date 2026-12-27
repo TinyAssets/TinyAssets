@@ -458,7 +458,16 @@ solver replaced what they mutated.
 
 ## Owed
 
-Nothing of this branch. `untangle/limits-guard-step` is #6169's line
+- [ ] `untangle/limits-guard-bind`: the `.bind` row's miss. A call typed as a function
+  binds the empty list beside a holder's lists, so where its argument is a measure,
+  `declaration` and `returns` drop a figure that is an alternative to the parameter. Failing
+  case: the row's input, where 500 goes unfound (`t.cut(5)` finds it). The fix needs the net
+  to tell which values reach a call typed as the function. It can wait: no Worker or runner
+  source passes a figure through `.bind` (the only `.bind(` outside tests is in
+  `platform/ci`, binding none), so no cap is missed on the tree, and it gates no
+  commitments row (review 6203).
+
+Nothing else of this branch. `untangle/limits-guard-step` is #6169's line
 (`limits-literals-sandbox.md`), done here: #6169 merged first (6b3d70798), so this branch,
 merged with main 84ea6e281, closes that line as `- [x] ~~…~~` with what was done, and drops
 its name, and this branch's own, from the commitments table's `limits` row.
