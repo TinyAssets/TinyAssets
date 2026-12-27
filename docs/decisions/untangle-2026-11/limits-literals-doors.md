@@ -20,9 +20,9 @@ this line at #6163's a86d5a104.
 - Fixed at the source (the review of 7a28d9854): the commitments gate holds each branch an
   owed row names to an open line, so a row fails once no open line names one of its branches
   (decision 5).
-- Hidden link held, owed where its other half is another slice's (review 6166): the
-  owner-bound guard's `sandbox_live` term, which still costs the id at a literal 128 (owed
-  below, to `untangle/owner-bound-widths`).
+- Hidden link fixed once its other half landed (review 6166): the owner-bound guard's
+  `sandbox_live` term, which cost the id at a literal 128, reads `F.SANDBOX_ID_CHARS` in its
+  row and its age index since this branch's merge of `main` after #6168 (Owed, ticked).
 - Surplus removed: twelve widths no fact forces (decision 2), three with a test that failed
   first. The authorization code's is dropped here and at the gateway (#6171) alike, so neither
   holds a copy of the other's (review 6166); its end-to-end test passes with #6171 merged. An
@@ -149,9 +149,9 @@ What else the reading found:
 - **An authorization code** (`connect.ts` `CODE`): `[\x21-\x7e]+`, at the callback and the
   finish. No fact forces a width (RFC 6749 §4.1.2), and the gateway's own 2,048, which it
   checks only after `flowFinish` has spent the flow, goes in #6171 (`untangle/limits-literals-
-  rest`). This relies on #6171 landing first, as the six limits PRs' order fixes it (#6163,
-  #6169, #6171, #6166, #6168, #6173): on a `main` without it, a code past 2,048 would spend its
-  flow at the gateway. Review 6166 weighed holding the doors to the gateway's width as its twin
+  rest`). This relies on #6171 landing first, as it did (the limits PRs landed #6163, #6169,
+  #6171, #6168, #6166): on a `main` without it, a code past 2,048 would spend its flow at the
+  gateway. Review 6166 weighed holding the doors to the gateway's width as its twin
   until then; with #6171 first, no copy is needed. #6171 merged (de60984cf), and this branch
   merged `main` after it. A provider's code past 2,048 characters was handed on as
   `access_denied`. Test: "takes a code as wide as the provider issues it through to its
@@ -159,8 +159,9 @@ What else the reading found:
   Before the merge it failed here (the gateway's `400 invalid_request`); merged, it passes.
 - **A call's declared length** (`egress.ts`): any decimal `Content-Length` is read, and one past
   `EGRESS_BODY_MAX` is refused `egress_too_large` at the door, however many digits; a length
-  of 16 digits or more was taken as no hint and the call opened. Test: "refuses a declared
-  length past the bound however many digits it has".
+  of 16 digits or more was taken as no hint and the call opened. Test (`egress.test.ts`):
+  "reserves the model the gateway's parse read through the door's callback, and refuses one
+  the connection lacks, or a body too large, before any forward", its 21-digit length.
 - **A chunk's index** (`file-bytes.ts` `CHUNK_PATH`): `0|[1-9][0-9]*`. An index of seven digits
   was refused as a malformed path; it is now what any index past the plan is: `404`, "the
   upload has N chunks". Test: the bytes' "no such index".
@@ -231,11 +232,13 @@ its merge of `main` after this PR is held to dropping it by the gate.
   scope-guard rule, with what is left owed on a new line that matches the one above.
   Done after the merge of `main` (51626322b): `limits-literals.md`'s owner line is closed so,
   and owed again whole on a new line whose `sandbox-time.ts` clause matches the one above.
-- [ ] `untangle/owner-bound-widths` (#6168, queued to land before this PR), then this branch at its
+- [x] `untangle/owner-bound-widths` (#6168, queued to land before this PR), then this branch at its
   merge of `main` after it: `owner/guards/owner-bound.test.ts`' `sandbox_live` term reads
   `F.SANDBOX_ID_CHARS` in its row (`sandbox_id`, a figure there) and its age index (`key(128)`,
   which the guard does not see, so swapped by hand). Until the swap, the guard's `unmoved` test
   fails on `SANDBOX_ID_CHARS: sandbox_live`. #6173 lands after both.
+  Done: #6168 merged (bf93ea0f4) and this branch, merging `main` after it, made the swap;
+  the row's 128 put back fails `unmoved` on `SANDBOX_ID_CHARS: sandbox_live`.
 
 The E2B sandbox id's 128 is this log's `SANDBOX_ID_CHARS` (decision 1). #6171, merged before
 this PR, closed `limits-literals-frozen.md`'s line with its model half done and the E2B id's

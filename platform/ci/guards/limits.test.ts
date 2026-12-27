@@ -1897,8 +1897,13 @@ interface Audit {
 /** A class or kind bullet: `- **technical ceiling**: ...`. */
 const BULLET = /^- \*\*([a-z][a-z ]*)\*\*/;
 
+/**
+ * The prefixes of a branch that names a fix, as `scripts/review_checks.py` `FIX_BRANCH`
+ * holds them for an owed line and a commitments row (a test holds the two equal).
+ */
+const FIX_PREFIXES = "untangle|fix|process|land";
 /** A row's class when what it holds is no Fact 15 kind yet: the branch that fixes it. */
-const OWED_CLASS = /^none \(owed to `((?:untangle|fix|process)\/[\w./-]+)`\)$/;
+const OWED_CLASS = new RegExp(`^none \\(owed to \`((?:${FIX_PREFIXES})/[\\w./-]+)\`\\)$`);
 
 /**
  * The kinds of a bound that is no number in our source, each with what its row names and the
@@ -2396,7 +2401,8 @@ function owedBranches(decisions: Iterable<string>): Map<string, Set<string>> {
         items.push({ branches: [], spans: [] });
       }
       items.at(-1)!.branches.push(...[...line.matchAll(
-        /(?<![\w/-])((?:untangle|fix|process)\/[\w./-]*\w)/g)].map((each) => each[1]!));
+        new RegExp(`(?<![\\w/-])((?:${FIX_PREFIXES})/[\\w./-]*\\w)`, "g"))]
+        .map((each) => each[1]!));
       items.at(-1)!.spans.push(...spans(line));
     }
   }
@@ -2913,9 +2919,13 @@ describe("the limits guard", () => {
 
   it("takes the branches only unticked owed lines name, in backticks or not", () => {
     const text = ["- [ ] a (`untangle/one`) and", "  untangle/two.", "- [x] (untangle/done)",
-                  "- [ ] see `.agents/skills/untangle/SKILL.md`, fix/three"].join("\n");
+                  "- [ ] see `.agents/skills/untangle/SKILL.md`, fix/three",
+                  "- [ ] its pin (`land/four`)"].join("\n");
     expect([...owedBranches([text]).keys()].sort())
-      .toEqual(["fix/three", "untangle/one", "untangle/two"]);
+      .toEqual(["fix/three", "land/four", "untangle/one", "untangle/two"]);
+    // The prefixes are the owed record's own, as the Python gates read them.
+    const python = readFileSync(join(REPO, "scripts/review_checks.py"), "utf8");
+    expect(/^FIX_BRANCH = r"\(\?:([a-z|]+)\)\//m.exec(python)?.[1]).toBe(FIX_PREFIXES);
     // Each branch with the code spans its items name: the files a literal cap is owed in.
     expect([...owedBranches([["- [ ] `untangle/limits-literals`: `owner/src/a.ts` (64),",
                               "  `owner/src/b.ts` (8).", "- [x] `untangle/limits-literals`: " +
