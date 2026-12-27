@@ -1866,7 +1866,10 @@ function literalCaps(files: ReadonlyMap<string, string>):
    * another once a holder is reached: the answer only gains, whichever is reached first
    * (`limits-guard-values.md`). That reads a call typed as `at` as unbound even where only a
    * bound value reaches it, since its type admits `at` itself: an argument may be found
-   * binding a parameter it does not, a loud finding, never a silent miss. Its own work list
+   * binding a parameter it does not. That may add a finding, or, where the argument is a
+   * measure, hide a figure that is an alternative to the parameter (`declaration`, `returns`):
+   * `t.cut(v.length)` through `Tools.cut: typeof cut`, given only `cut.bind(null, 3)`, with
+   * `lim = 500` and `lim = n` alternatives in `cut`, misses 500. Its own work list
    * takes each holder and each place once a list; a returned function's callers are asked
    * (`callers`), as are `fieldsAt` and `heirs`.
    */
@@ -3751,7 +3754,10 @@ describe("the limits guard", () => {
      "`Object.assign` copies (`changes`), a function reached both bound and unbound through " +
      "a function returning it or a field typed as it (`.bind`), a parameter it binds named by " +
      "its place in the source", () => {
-    /** Each case: a function in one file, its call in another, and what both orders find. */
+    /**
+     * Each case: two files, each with a place that starts a search of its own, and the lines
+     * both orders find.
+     */
     const cases: readonly (readonly [readonly string[], readonly string[], readonly string[]])[] = [
       [[
         "export const check = (kinds: Record<string, (v: string, max: number) => boolean>,",
