@@ -1578,7 +1578,8 @@ export class Runs {
       throw new Refusal("agent_disabled", AGENT_DISABLED);
     }
     const held = this.#held(ask);
-    if (waiting !== null && this.#run(waiting)?.state !== "waiting") {
+    const prior = waiting === null ? undefined : this.#run(waiting);
+    if (waiting !== null && prior?.state !== "waiting") {
       throw new Refusal("conflict", "conflict: this waiting run was taken meanwhile");
     }
     if (waiting === null && ask.request !== null) {
@@ -1626,6 +1627,18 @@ export class Runs {
       }
       return this.#wait(ask, conversation?.id ?? this.#newConversation(ask, ask.file.engine, now),
                         now, chosen.code);
+    }
+    // A queued joiner can keep a cold lease alive after its opener found no room.
+    // A retry cannot configure that lease. Wait for proof of a running sandbox
+    // (nextWaiting), or lease deletion (runs_rung_by_lease_gone), before another try.
+    if (prior?.code === SANDBOX_WAITING && chosen.place === "sandbox") {
+      const current = this.#host.lease(now, authority);
+      if (current !== null && !this.#sql.exec(
+        "SELECT 1 FROM runs WHERE lease_id = ? AND state = 'running' LIMIT 1",
+        current.lease_id).toArray().length) {
+        this.#sql.exec("UPDATE runs SET held = 'room' WHERE id = ?", prior.id);
+        return { existing: true, run: prior.id, conversation: prior.conversation };
+      }
     }
     if (chosen.credential === "api_key") {
       this.#limits(chosen.source!, now);
@@ -1838,7 +1851,8 @@ export class Runs {
    * no live run, and not one held until a ring (`held`: the platform's line's, room at a place
    * that would take it, or a change of what could place it); none while no tier numbers are
    * kept, which a sandbox's room is counted against. A turn that still finds no room holds the
-   * run again (`admit`), so no pass offers one run twice between rings. A read; null for none.
+   * run again (`admit`). A cold lease becomes joinable when the start reply or the runner's
+   * first report proves it running. A read; null for none.
    */
   nextWaiting(_now: number): RunRow | null {
     if (this.#host.tiers() === null) {
@@ -1848,7 +1862,9 @@ export class Runs {
       "SELECT w.* FROM runs w WHERE w.state = 'waiting' AND NOT EXISTS (SELECT 1 FROM runs r " +
         `WHERE r.conversation = w.conversation AND r.${liveState()}) AND NOT EXISTS ` +
         "(SELECT 1 FROM runs e WHERE e.conversation = w.conversation AND e.state = 'waiting' " +
-        "AND e.seq < w.seq) AND w.held IS NULL ORDER BY w.seq LIMIT 1").toArray()[0] ?? null;
+        "AND e.seq < w.seq) AND (w.held IS NULL OR (w.held = 'room' AND w.code = ? AND " +
+        "EXISTS (SELECT 1 FROM runs p WHERE p.client IS w.client AND p.place = 'sandbox' " +
+        "AND p.state = 'running'))) ORDER BY w.seq LIMIT 1", SANDBOX_WAITING).toArray()[0] ?? null;
   }
 
   /**

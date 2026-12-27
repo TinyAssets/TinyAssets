@@ -139,6 +139,45 @@ describe("sandbox wake during admission", () => {
       .toMatchObject({ state: "running" });
   });
 
+  it.each(["lost", "running"] as const)(
+    "waits for the queued joiner to report %s before retrying a cold lease", async (outcome) => {
+      const r = await gated();
+      await defineAgent(r.stub, r.bind(), "main", SIGNED_IN);
+      const joined = outcome === "running" ? { started: true } as const
+        : { started: false, code: "sandbox_lost" } as const;
+      await scripted(r.stub, { answer: [wait, joined, { started: true }] });
+      const gate = gateFor(env.SANDBOX_GATE, r.name);
+      await gate.arm("start", { hold: "after" }, 2);
+      const first = r.stub.agentSubmit(r.bind(), { message: "first", client_send_id: "first" });
+      const [cold] = await gate.held("start");
+      const second = r.stub.agentSubmit(r.bind(), { message: "second", client_send_id: "second" });
+      try {
+        await until(async () => (await gate.held("start")).length === 2, "the second start");
+        await r.stub.sandboxRung();
+        await env.SANDBOX_GATE.release(cold!.id);
+        expect((await first).code).toBe(SANDBOX_WAITING);
+        await drainDue(r.stub);
+        const { starts } = await recorder(r.stub);
+        expect(starts).toHaveLength(2);
+        expect(starts[1]!.lease).toEqual(starts[0]!.lease);
+        expect(starts[1]!.network).toBeNull();
+      } finally {
+        await gate.release("start");
+        await second;
+      }
+      await drainDue(r.stub);
+      const { starts } = await recorder(r.stub);
+      expect(starts).toHaveLength(3);
+      expect(starts[2]!.run).toBe(starts[0]!.run);
+      if (outcome === "running") {
+        expect(starts[2]!.lease).toEqual(starts[0]!.lease);
+        expect(starts[2]!.network).toBeNull();
+      } else {
+        expect(starts[2]!.lease).not.toEqual(starts[0]!.lease);
+        expect(starts[2]!.network).not.toBeNull();
+      }
+    });
+
   it("rechecks for new work after observing an idle registration", async () => {
     const r = await gated();
     await defineAgent(r.stub, r.bind(), "main", SIGNED_IN);

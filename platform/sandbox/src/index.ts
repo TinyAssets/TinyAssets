@@ -72,8 +72,14 @@ export class Sandbox extends WorkerEntrypoint<SandboxEnv> implements SandboxServ
     return this.#owner(owner).waitTicket();
   }
 
-  async unwait(owner: string, ticket: string): Promise<void> {
-    await this.#owner(owner).unwait(ticket);
+  async unwait(owner: string, ticket?: string): Promise<void> {
+    // During a Sandbox-first rollout the previous Owner can only report idle.
+    // Observe on receipt in that case. Never replace an expired explicit ticket.
+    const control = this.#owner(owner);
+    const observed = ticket === undefined ? await control.waitTicket() : ticket;
+    if (observed !== null) {
+      await control.unwait(observed);
+    }
   }
 
   async erase(owner: string): Promise<{ killed: number }> {

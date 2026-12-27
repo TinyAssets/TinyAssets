@@ -2441,6 +2441,23 @@ describe("whose sandboxes a call reaches", () => {
   const rows = (who: string) => runInDurableObject(stub(who), (_i, state) => state.storage.sql
     .exec("SELECT COUNT(*) AS n FROM sandboxes").one().n);
 
+  it("lets the previous Owner release an idle head during a Sandbox-first rollout", async () => {
+    const first = owner();
+    const peer = owner();
+    await slots().wait(first, CEILING);
+    await slots().wait(peer, CEILING);
+    expect(await turn(peer)).toBe(false);
+    const stale = await entry().waitTicket(first);
+    expect(stale).not.toBeNull();
+    await slots().wait(first, CEILING);
+    await entry().unwait(first, stale!);
+    expect(await turn(peer)).toBe(false);
+    await entry().unwait(first);
+    expect(await turn(peer)).toBe(true);
+    await rung(peer);
+    await slots().leave(peer);
+  });
+
   it("is the call's owner's alone: the entry reaches that owner's control, which acts for " +
      "the owner it is named by", async () => {
     await e2b("/script", { signin: { "claude-code": 0 } });
