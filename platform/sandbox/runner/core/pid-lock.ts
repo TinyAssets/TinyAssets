@@ -55,7 +55,7 @@ const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "
                 "Dec"];
 /** C's `%c`, as `ps -o lstart` prints a start: `Wed Dec  9 10:11:12 2026`. */
 const LSTART = new RegExp(`^(?:${DAYS.join("|")}) (${MONTHS.join("|")}) +` +
-                          "([0-9]{1,2}) ([0-9]{2}):([0-9]{2}):([0-9]{2}) ([0-9]{4})$");
+                          "([0-9]+) ([0-9]{2}):([0-9]{2}):([0-9]{2}) ([0-9]{4})$");
 
 /** `date` in C's `%c`, its day of the month padded with a space as `%e` pads it. */
 function cDate(date: Date): string {

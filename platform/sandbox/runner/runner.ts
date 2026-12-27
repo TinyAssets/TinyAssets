@@ -93,13 +93,14 @@ import { spawnSync } from "node:child_process";
 import { chmodSync, closeSync, existsSync, lchownSync, lstatSync, mkdirSync, mkdtempSync,
          openSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join, relative } from "node:path";
-import { createConnection, createServer, type Server } from "node:net";
+import { createConnection, createServer, isIPv4, type Server } from "node:net";
 
 import { CODE_LOADING_ENV, RUN_BASICS } from "../../sources/src/run-env";
 import type { Definition } from "../../sources/src/schema";
 import { type Served, served, signsIn } from "../../sources/src/served";
 import { SIGNIN_REFUSALS, type SigninRefusal, signinShape } from "../../sources/src/signin";
 import { DECIDE_HEADER, decideDoor, RUNNER_HEADER, SYNC_HEADER } from "../../contract/src/egress";
+import { TIMER_MOST_MS } from "../../contract/src/deadline";
 import { HEARTBEAT_MS } from "../../contract/src/lease";
 import { CHUNK_BYTES, SIGNIN_PASTE_MAX } from "../../contract/src/limits";
 import { WORKSPACE } from "../../contract/src/paths";
@@ -516,8 +517,7 @@ async function signedIn(rec: Served): Promise<boolean> {
 // -- prepare --------------------------------------------------------------------------
 
 async function prepare(servers: readonly string[]): Promise<number> {
-  if (servers.length === 0 || !servers.every((server) => /^[0-9]{1,3}(?:\.[0-9]{1,3}){3}$/
-    .test(server))) {
+  if (servers.length === 0 || !servers.every((server) => isIPv4(server))) {
     throw new Error("prepare takes the network's resolvers, IPv4");
   }
   writeFileSync("/etc/resolv.conf",
@@ -704,11 +704,12 @@ const CARRY_PID = `${STATE}/carry.pid`;
 /**
  * A carry command's budget (ms, its argument), counted on this process's own clock from its
  * start, never on the sandbox's wall clock, which lags after a resume: its deadline on
- * `performance.now()`. One not a count of ms is refused.
+ * `performance.now()`. One not a count of ms, or past the most a timer waits (`TIMER_MOST_MS`:
+ * a carry's sync agent stops on one, `atUntil`), is refused.
  */
 function withinOf(arg: string): number {
-  const ms = /^[0-9]{1,9}$/.test(arg) ? Number(arg) : 0;
-  if (ms <= 0) {
+  const ms = /^[0-9]+$/.test(arg) ? Number(arg) : 0;
+  if (ms <= 0 || ms > TIMER_MOST_MS) {
     throw new Error("a carry command takes its budget, a count of ms");
   }
   return performance.now() + ms;
@@ -825,12 +826,15 @@ function ownersNotHeld(archive: string, until: number): string | null {
   return null;
 }
 
+/** How many of a refused carry's largest parts its refusal names. */
+const LARGEST_SHOWN = 3;
+
 /**
  * A carry of `bytes` past the cap refused, its largest parts named first, so its owner knows
  * what to remove: nothing is carried.
  */
 function tooLarge(bytes: number, parts: readonly { name: string; size: number }[]): number {
-  const largest = [...parts].sort((a, b) => b.size - a.size).slice(0, 3)
+  const largest = [...parts].sort((a, b) => b.size - a.size).slice(0, LARGEST_SHOWN)
     .map((each) => `${each.name} (${each.size} bytes)`).join(", ");
   process.stderr.write(`ta-runner: the carry is ${bytes} bytes, past ${CARRY_MAX_BYTES}; its ` +
                        `largest: ${largest}: nothing is carried\n`);

@@ -7,6 +7,7 @@
  */
 import { keyed, whole } from "./checks.ts";
 import { HEX16 } from "./ids.ts";
+import { principal } from "./text.ts";
 
 export const EXPORT_FORMAT = "tinyassets-export";
 export const EXPORT_VERSION = 3;
@@ -33,10 +34,16 @@ export function exportHeader(line: unknown): ExportHeader | null {
   if (!keyed(line, ["t", "format", "version", "schema", "owner", "at", "gen", "s"])
       || line["t"] !== "header" || line["format"] !== EXPORT_FORMAT
       || line["version"] !== EXPORT_VERSION || !whole(line["schema"], 1)
-      || typeof line["owner"] !== "string" || line["owner"] === "" || !whole(line["at"], 0)
+      || !whole(line["at"], 0)
       || typeof line["gen"] !== "string" || !HEX16.test(line["gen"]) || !whole(line["s"], 1)) {
     return null;
   }
-  return Object.freeze({ schema: line["schema"], owner: line["owner"], at: line["at"],
+  let owner: string;
+  try {
+    owner = principal(line["owner"]);
+  } catch {
+    return null;
+  }
+  return Object.freeze({ schema: line["schema"], owner, at: line["at"],
                          gen: line["gen"], s: line["s"] });
 }

@@ -14,8 +14,8 @@ import { env } from "cloudflare:workers";
 import { MADE_TABLES, sqlIn } from "../../ci/workerd";
 import { GENERATION_SIZES } from "../src/backup";
 import { ChangeLog } from "../src/changelog";
-import { chunkLine, type Cursor, decodeCursor, exported, readPage } from "../src/export";
 import { Deadline } from "../src/clock";
+import { chunkLine, type Cursor, decodeCursor, exported, readPage } from "../src/export";
 import type { Files } from "../src/files";
 import type { WriteGate } from "../src/gate";
 import { type OwnerDO, ownerStores, type Stores } from "../src/owner-do";
@@ -161,10 +161,9 @@ export function generate(stub: DurableObjectStub<OwnerDO>, harness: Harness = {}
     Promise<Generated> {
   return runInDurableObject(stub, async (_instance: OwnerDO, state) => {
     const { gate, files } = storesOn(state);
-    const told = () => state.storage.sql.exec<{ seq: number }>(
+    const before = state.storage.sql.exec<{ seq: number }>(
       `SELECT coalesce(max(seq), 0) AS seq FROM owner_notices WHERE ${MANIFEST_NOTICES}`)
       .one().seq;
-    const before = told();
     // The owner's digest at each E a pass fixes: right after the unit that read the base's
     // last page (its answer names `last`, E), before anything else writes. Only there, so
     // the harness costs one digest a pass, never one a unit.
@@ -226,20 +225,17 @@ export function generate(stub: DurableObjectStub<OwnerDO>, harness: Harness = {}
       await gate.write(() => gate.storage.sql.exec(
         "UPDATE owner_backups SET changed_at = ? WHERE changed_at IS NULL", Date.now() / 1000));
     }
-    let gen = await gate.quiet(() => lane().forExport(Date.now() / 1000));
+    // forExport replaces an obsolete writer in this unit. Cleanup can start a
+    // different nightly backup, which must never supply this attempt's result.
+    const gen = await gate.quiet(() => lane().forExport(Date.now() / 1000));
     for (let pass = 0; pass < 40; pass++) {
-      await lane().run(Date.now() / 1000,
-                       Deadline.afterMs(harness.onePass === true ? 0 : 60_000));
-      const row = state.storage.sql.exec<{ state: string }>(
-        "SELECT state FROM owner_backups WHERE gen = ?", gen).toArray()[0];
-      // One given up for a migration is followed by a fresh one: it is carried on instead.
-      const fresh = row !== undefined ? undefined : state.storage.sql.exec<{ gen: string }>(
-        "SELECT gen FROM owner_backups ORDER BY started_at DESC LIMIT 1").toArray()[0];
-      if (fresh !== undefined && told() > before) {
-        gen = fresh.gen;
-        continue;
-      }
-      if (harness.onePass === true || row === undefined || row.state === "done") {
+      const backups = lane();
+      const now = Date.now() / 1000;
+      await backups.run(now, Deadline.afterMs(harness.onePass === true ? 0 : 60_000));
+      // After a give-up, carry out the sweep while it is due.
+      const at = Date.now() / 1000;
+      if (harness.onePass === true || backups.finished(gen)
+          || (!backups.kept(gen) && backups.next(at) !== at)) {
         break;
       }
     }

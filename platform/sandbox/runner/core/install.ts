@@ -68,6 +68,8 @@ export const FETCH_MAX_BYTES = 1024 ** 3;
 export const UNPACKED_MAX_BYTES = 2 * 1024 ** 3;
 /** The CLI's check, its bound: a cold start of the largest (Codex's native) on a slow disk. */
 export const VERIFY_MS = 60_000;
+/** How much of what a failed check printed its refusal shows. */
+const VERIFY_SHOWN = 300;
 
 /** An install that cannot be made from its record and lock, and why: nothing was installed. */
 export class InstallRefused extends Error {
@@ -257,6 +259,18 @@ async function fetched(fetch: Fetch, url: string, file: string, integrity: unkno
 /** One pax extended header's body, at most: the pinned locks' largest is 984 bytes. */
 const PAX_MAX_BYTES = 64 * 1024;
 
+/** A tar archive's block: a header is one, and an entry's body is padded to whole ones. */
+const TAR_BLOCK = 512;
+/**
+ * The fields of a ustar header this reads, each its first byte and the byte past its last
+ * (POSIX `pax`, "ustar Interchange Format"); `magic` with `version` after it, and `type` the
+ * one byte of `typeflag`.
+ */
+const USTAR = Object.freeze({
+  name: [0, 100], mode: [100, 108], size: [124, 136], checksum: [148, 156], type: 156,
+  magic: [257, 265], prefix: [345, 500],
+} as const);
+
 /**
  * One ustar header: a regular file or a folder (its path below the top folder, its size and
  * mode; the top folder itself an empty path), or a pax extended header (`x`, its body's
@@ -266,29 +280,31 @@ const PAX_MAX_BYTES = 64 * 1024;
 function headerOf(block: Buffer): {
   kind: "file" | "folder" | "pax"; name: string; path: string; size: number; mode: number;
 } {
-  const text = (from: number, to: number) => {
+  const text = ([from, to]: readonly [number, number]) => {
     const raw = block.subarray(from, to);
     const end = raw.indexOf(0);
     return raw.subarray(0, end === -1 ? raw.length : end).toString("utf8");
   };
-  const octal = (from: number, to: number, what: string) => {
-    const value = text(from, to).trim();
-    if (!/^[0-7]{1,12}$/.test(value)) {
+  const octal = (field: readonly [number, number], what: string) => {
+    const value = text(field).trim();
+    if (!/^[0-7]+$/.test(value)) {
       throw new InstallRefused(`a tar entry's ${what} is not an octal number`);
     }
     return parseInt(value, 8);
   };
+  // The checksum is of the header with its own field read as spaces.
+  const [blankFrom, blankTo] = USTAR.checksum;
   let sum = 0;
-  for (let at = 0; at < 512; at += 1) {
-    sum += at >= 148 && at < 156 ? 32 : block[at]!;
+  for (let at = 0; at < TAR_BLOCK; at += 1) {
+    sum += at >= blankFrom && at < blankTo ? 0x20 : block[at]!;
   }
-  if (octal(148, 156, "checksum") !== sum
-      || block.subarray(257, 265).toString("latin1") !== "ustar\u000000") {
+  if (octal(USTAR.checksum, "checksum") !== sum
+      || block.subarray(...USTAR.magic).toString("latin1") !== "ustar\u000000") {
     throw new InstallRefused("a tar header is not a whole ustar one");
   }
-  const name = [text(345, 500), text(0, 100)].filter((part) => part !== "").join("/");
-  const size = octal(124, 136, "size");
-  const type = block[156]!;
+  const name = [text(USTAR.prefix), text(USTAR.name)].filter((part) => part !== "").join("/");
+  const size = octal(USTAR.size, "size");
+  const type = block[USTAR.type]!;
   const kind = type === 0x30 || type === 0 ? "file" : type === 0x35 ? "folder"
     : type === 0x78 ? "pax" : null;
   if (kind === null) {
@@ -307,16 +323,16 @@ function headerOf(block: Buffer): {
   // names the folder it is in, as `agent-base`'s `package/./dist/index.js` does: dropped.
   const parts = (kind === "folder" && name.endsWith("/") ? name.slice(0, -1) : name)
     .split("/");
-  const segments = parts.filter((part) => part !== ".");
-  if (name.startsWith("/") || segments.length < (kind === "folder" ? 1 : 2)
+  const [top, ...below] = parts.filter((part) => part !== ".");
+  if (name.startsWith("/") || top === undefined || (kind === "file" && below.length === 0)
       || parts.some((part) => part === "" || part === "..")) {
     throw new InstallRefused(`${JSON.stringify(name)} is no name a file installs under`);
   }
   if (kind === "folder" && size !== 0) {
     throw new InstallRefused(`${JSON.stringify(name)} is a folder that holds bytes`);
   }
-  return { kind, name, path: segments.slice(1).join("/"), size,
-           mode: (octal(100, 108, "mode") & 0o111) === 0 ? 0o644 : 0o755 };
+  return { kind, name, path: below.join("/"), size,
+           mode: (octal(USTAR.mode, "mode") & 0o111) === 0 ? 0o644 : 0o755 };
 }
 
 /**
@@ -399,10 +415,10 @@ async function unpacked(file: string, next: string, into: string): Promise<void>
         } else if (zeros === 2) {
           at = piece.byteLength;
         } else {
-          const n = Math.min(512 - header.byteLength, piece.byteLength - at);
+          const n = Math.min(TAR_BLOCK - header.byteLength, piece.byteLength - at);
           header = Buffer.concat([header, piece.subarray(at, at + n)]);
           at += n;
-          if (header.byteLength < 512) {
+          if (header.byteLength < TAR_BLOCK) {
             continue;
           }
           const block = header;
@@ -418,7 +434,7 @@ async function unpacked(file: string, next: string, into: string): Promise<void>
             throw new InstallRefused("a tar entry follows the archive's end");
           }
           const entry = headerOf(block);
-          pad = (512 - (entry.size % 512)) % 512;
+          pad = (TAR_BLOCK - (entry.size % TAR_BLOCK)) % TAR_BLOCK;
           if (entry.kind === "pax") {
             if (pending !== null) {
               throw new InstallRefused(`${JSON.stringify(entry.name)} is a pax header after ` +
@@ -601,7 +617,8 @@ async function verified(record: InstallRecord, install: NpmInstall, bin: string,
     const text = Buffer.concat(said).toString("utf8");
     if (code !== 0 || !text.includes(install.version)) {
       throw new InstallRefused(`${record.id}'s ${install.verify_argv.join(" ")} exited ${code}, ` +
-                               `not naming ${install.version}: ${text.slice(0, 300).trim()}`);
+                               `not naming ${install.version}: ` +
+                               `${text.slice(0, VERIFY_SHOWN).trim()}`);
     }
   } catch (error) {
     // The check's refusal is the one told; a home its user still fills is the next try's.

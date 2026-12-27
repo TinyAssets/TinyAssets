@@ -354,9 +354,13 @@ Each applied alone, its test run, then restored from git (the index, or the name
 
 ## Owed
 
-- [ ] Its image built and pinned: the install's bundle moves, so `RECIPE` moves (to `2076ea02…`).
+- [x] ~~Its image built and pinned: the install's bundle moves, so `RECIPE` moves (to
+  `2076ea02…`).
   `limits-literals-rest.md`'s build (run 50580121913) built the recipe before this change, and #6165
   pins that one, so this change needs its own build on `main` once it merges, or the build of a
   later recipe change on `main`, which takes its tag; then its `passed-json` artifact, the pin in
   `sandbox/wrangler.jsonc`, the forward change in `deploy/platform.json` and `template-pin.md`'s
-  section for it (`land/template-pin-image-limits-link`).
+  section for it (`land/template-pin-image-limits-link`).~~ Done by the later recipe's build:
+  run 52011888511 on main aee3cf818, with #6169 on it too, built
+  `tinyassets-sandbox:s164a77ef7646403d`, pinned in `template-pin.md`'s "The pin to
+  s164a77ef7646403d" (`land/template-pin-limits-literals-sandbox`).

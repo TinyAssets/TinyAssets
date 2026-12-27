@@ -89,6 +89,7 @@ describe("the hook helper", () => {
     ["a door with a query", ["http://127.0.0.1:1/decide?allow=1"]],
     ["no door", [""]],
     ["a mode it does not take", ["http://127.0.0.1:1/decide", "allow"]],
+    ["an argument past its mode", ["http://127.0.0.1:1/decide", "check", "check"]],
   ])("refuses a command line with %s", async (_what, args) => {
     answer = () => ({ status: 200, value: { allow: true } });
     const { code, out, err } = await helper(CALL, args);

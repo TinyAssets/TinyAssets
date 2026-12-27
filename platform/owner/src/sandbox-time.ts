@@ -72,6 +72,8 @@ const METER_RETRY_S = 300;
 export const SPANS_KEPT = 1000;
 /** Days of sandbox seconds kept, past a year of the cost view. */
 export const DAYS_KEPT = 400;
+/** Days the cost view reads where it asks for none: a month. */
+const DAYS_READ = 31;
 /**
  * How old an E2B event may be, by its own signed time, and still be counted: a day, past
  * E2B's three delivery attempts; a later one leaves the Worker's log as that execution's
@@ -384,7 +386,7 @@ export const sandboxTimeDoors = Object.freeze({
   sandboxDays(o: SandboxTimeDoorNeeds, { request }: Call<{ days?: number }>): {
     days: { day: string; seconds: number; billed_seconds: number; vcpu_seconds: number;
             gb_seconds: number; unverified_executions: number }[] } {
-    const days = request?.days ?? 31;
+    const days = request?.days ?? DAYS_READ;
     if (typeof days !== "number" || !Number.isSafeInteger(days) || days < 1 || days > DAYS_KEPT) {
       throw new Refusal("invalid", `days is 1 to ${DAYS_KEPT}`);
     }

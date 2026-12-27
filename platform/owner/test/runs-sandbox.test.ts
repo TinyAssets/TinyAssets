@@ -10,6 +10,7 @@
  * - a lease that ends (its last live run settled) is released to the sandbox Worker, which
  *   pauses that sandbox (zero idle tail).
  */
+import { evictDurableObject } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 
 import { SANDBOX_WAITING } from "../../contract/src/sandbox";
@@ -53,6 +54,36 @@ describe("a run the sandbox has no room for", () => {
     expect(await r.stub.agentStatus(r.bind(), { run_id: run.run_id }))
       .toMatchObject({ state: "running", code: null });
     expect((await recorder(r.stub)).unwaits).toEqual([]);
+  });
+
+  it("readmits the remaining runs in order on one ring after eviction", async () => {
+    const r = await gated();
+    await defineAgent(r.stub, r.bind(), "main", SIGNED_IN);
+    const wait = { started: false, code: SANDBOX_WAITING } as const;
+    await scripted(r.stub, { answer: [wait, wait, wait, { started: true }] });
+    const submit = async (message: string) => {
+      const run = await r.stub.agentSubmit(r.bind(), { message, client_send_id: `send-${message}` });
+      expect(run).toMatchObject({ state: "waiting", code: SANDBOX_WAITING });
+      return run.run_id;
+    };
+    const first = await submit("first");
+    const middle = await submit("middle");
+    const last = await submit("last");
+
+    await evictDurableObject(r.stub);
+    expect(await r.stub.agentCancel(r.bind(), { run_id: middle }))
+      .toMatchObject({ state: "failed", code: "cancelled" });
+    expect(await r.stub.sandboxRung()).toEqual({ waiting: 2 });
+    await drainDue(r.stub);
+    for (const run_id of [first, last]) {
+      expect(await r.stub.agentStatus(r.bind(), { run_id }))
+        .toMatchObject({ state: "running", code: null });
+    }
+    const { starts, unwaits } = await recorder(r.stub);
+    expect(starts.map(({ run, prompt }) => [run, prompt])).toEqual([
+      [first, "first"], [middle, "middle"], [last, "last"], [first, "first"], [last, "last"],
+    ]);
+    expect(unwaits).toEqual([]);
   });
 
   it("leaves the line when rung with no run waiting", async () => {

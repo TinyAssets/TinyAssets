@@ -8,7 +8,7 @@
  * bounds agents that mail each other: the tier and the owner's own limits, never a cap of the
  * platform's.
  */
-import { runDurableObjectAlarm } from "cloudflare:test";
+import { evictDurableObject, runDurableObjectAlarm } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 
@@ -26,7 +26,7 @@ import { gated, type Gated } from "./gateway-support";
 import { MCP, MUSE, registerOn, rig, signedIn, dm } from "./ledger-support";
 import {
   ALL_SCOPES, claudeAnswer, defineAgent, framed, inboundEvent, keyPin, OPEN_RECORD, ownerFile,
-  ownerRun, recorder, runBinding, runnerBinding, startOf, TIERS, whileOut,
+  ownerRun, recorder, runBinding, runnerBinding, scripted, startOf, TIERS, whileOut,
 } from "./runs-support";
 import { clock } from "../src/clock";
 import { carried } from "../src/starter-package";
@@ -37,7 +37,7 @@ import { ownerSlots } from "../src/holds";
 import { OPEN, writeControl } from "../../ci/fixtures";
 import { sqlIn } from "../../ci/workerd";
 import { clockAt, drainDue, failure, laneAt, starterSeed } from "./support";
-import type { SandboxStart } from "../../contract/src/sandbox";
+import { SANDBOX_WAITING, type SandboxStart } from "../../contract/src/sandbox";
 
 /** Claude Code on the owner's own sign-in, which its record allows unattended. */
 const SIGNED_IN = Object.freeze({ engine: "claude-code",
@@ -418,6 +418,31 @@ describe("mail to an agent", () => {
     expect(Object.keys(chain)).toEqual(["root", "messages", "more"]);
     // Placed before the settle's unit, posted by reference in it: no upload is left open.
     expect(await r.sql("SELECT COUNT(*) AS n FROM file_intents")).toEqual([{ n: 0 }]);
+  });
+
+  it("keeps mail by reference when the sandbox asks the run to wait", async () => {
+    const r = await gated();
+    await defineAgent(r.stub, r.bind(), "main", SIGNED_IN);
+    const main = await identity(r, "main");
+    await scripted(r.stub, { answer: [{ started: false, code: SANDBOX_WAITING },
+                                      { started: true }] });
+    const body = "a message to read again";
+    const mail = await ownerMail(r, dm(main.agent_id), body);
+    await drainDue(r.stub);
+    const [first] = await starts(r);
+    expect(told(first!)).toMatchObject({ message: mail.message_id, body });
+    expect(await receipt(r, first!.run)).toMatchObject({
+      state: "waiting", code: SANDBOX_WAITING, mail: mail.message_id,
+    });
+    expect(await r.sql("SELECT prompt, bytes FROM run_inputs")).toEqual([{ prompt: "", bytes: 0 }]);
+
+    await evictDurableObject(r.stub);
+    expect(await r.stub.sandboxRung()).toEqual({ waiting: 1 });
+    await drainDue(r.stub);
+    const launches = await starts(r);
+    expect(launches.map((each) => each.run)).toEqual([first!.run, first!.run]);
+    expect(told(launches[1]!)).toMatchObject({ message: mail.message_id, body });
+    expect((await receipt(r, first!.run)).state).toBe("running");
   });
 
   it("waits by reference: a long mail's waiting run keeps only its mail, and is told it " +

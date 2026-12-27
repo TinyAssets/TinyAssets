@@ -8,9 +8,10 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
 
 import { sqlIn } from "../../ci/workerd";
+import { GET_READS } from "../../contract/src/files";
 import { CHUNK_BYTES, INLINE_BYTES } from "../../contract/src/limits";
 import {
-  BATCH_CHUNKS, CHANGED_IN, type Entry, FILE_CONFLICT, FOLDER_ENTRIES, UPLOAD_LARGER,
+  CHANGED_IN, type Entry, FILE_CONFLICT, FOLDER_ENTRIES, UPLOAD_LARGER,
 } from "../src/files";
 import { sha256Hex } from "../../contract/src/digest";
 import type { OwnerDO } from "../src/owner-do";
@@ -19,8 +20,8 @@ import { FILE_DEFAULTS } from "../../contract/src/file-defaults";
 import { apiKeyOrigin } from "../../contract/src/binding";
 import { MUSE, rig, type Rig } from "./ledger-support";
 import {
-  counted, failure, fileCounters, inFiles, laneAt, ownerObject, passEnd, setFiles, starterSeed,
-  storesOn, text,
+  admitted, counted, failure, fileCounters, inFiles, laneAt, OPEN_RECORD, ownerObject, passEnd,
+  setFiles, starterSeed, storesOn, text,
 } from "./support";
 
 const W = "/workspace";
@@ -100,6 +101,21 @@ describe("a file write", () => {
     expect(history.changes.map((c) => [c.op, c.kind])).toEqual(
       [["write", "file"], ["delete", null], ["write", "file"], ["write", "file"]]);
     expect(new Set(history.changes.map((c) => c.version)).size).toBe(4);
+  });
+
+  it("accepts a write after restore finalizes an empty file history", async () => {
+    const owner = `owner-${crypto.randomUUID()}`;
+    const stub = await admitted(owner);
+    const feed = await inFiles(stub, (files, unit) => unit(() => {
+      files.restored();
+      return files.changes(0, 1);
+    }));
+    expect(feed).toEqual({ changes: [], cursor: 0, reset: false });
+    const binding = { owner, caller: owner, origin: null, control: OPEN_RECORD };
+    const path = `${W}/first.txt`;
+    const made = entryOf(await stub.fileWrite(binding, { path, expected_etag: null, content: "ok" }));
+    expect(made.version).toBeGreaterThan(feed.cursor);
+    expect(new TextDecoder().decode((await stub.fileRead(binding, { path })).inline)).toBe("ok");
   });
 
   it("keeps the seq rising in the store itself", async () => {
@@ -190,14 +206,14 @@ describe("a file write", () => {
                                                          first: 0, count: 1 })).chunks)
       .toEqual([first]);
     for (const bad of [{ first: 1, count: 1 }, { first: 0, count: 0 },
-                       { first: 0, count: BATCH_CHUNKS + 1 }]) {
+                       { first: 0, count: GET_READS + 1 }]) {
       expect((await failure(() => r.stub.fileReadChunks(r.bind(null), {
         path: `${W}/v.bin`, version: v1, ...bad }))).message)
-        .toBe(`first and count name 1 to ${BATCH_CHUNKS} of the version's chunks`);
+        .toBe(`first and count name 1 to ${GET_READS} of the version's chunks`);
     }
   });
 
-  it("reads at most BATCH_CHUNKS chunks a door call, of a file with more", async () => {
+  it("reads at most GET_READS chunks a door call, of a file with more", async () => {
     const r = await rig();
     const bytes = new Uint8Array(2 * CHUNK_BYTES + 1).fill(4);
     const { version } = await inFiles(r.stub, (files) => files.write(
@@ -205,8 +221,8 @@ describe("a file write", () => {
     const read = (first: number, count: number) => r.stub.fileReadChunks(
       r.bind(null), { path: `${W}/three.bin`, version, first, count });
     expect((await read(1, 2)).chunks.map((chunk) => chunk.byteLength)).toEqual([CHUNK_BYTES, 1]);
-    expect((await failure(() => read(0, BATCH_CHUNKS + 1))).message)
-      .toBe(`first and count name 1 to ${BATCH_CHUNKS} of the version's chunks`);
+    expect((await failure(() => read(0, GET_READS + 1))).message)
+      .toBe(`first and count name 1 to ${GET_READS} of the version's chunks`);
   });
 
   it("serves door reads and writes that interleave at their FILES calls", async () => {

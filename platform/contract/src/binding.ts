@@ -10,7 +10,7 @@ import { sha256Hex } from "./digest.ts";
 import { hand, type ShapeName, taken } from "./handed.ts";
 import { HEX16, HEX32, HEX64, RUN_ID } from "./ids.ts";
 import { controlOf } from "./control.ts";
-import { NATIVE_ID_CHARS } from "./limits.ts";
+import { CLIENT_REF_CHARS, NATIVE_ID_CHARS } from "./limits.ts";
 import { Refusal, type RefusalCode } from "./refusal.ts";
 import { principal } from "./text.ts";
 
@@ -248,7 +248,8 @@ function source(value: unknown, kind: string): Source {
   if (by === "api_key") {
     return Object.freeze({ kind: by, ref: hex(ref, HEX16, kind) });
   }
-  return by === "mcp" && typeof ref === "string" && ref !== "" && ref.length <= 512
+  return by === "mcp" && typeof ref === "string" && ref !== ""
+    && ref.length <= CLIENT_REF_CHARS
     ? Object.freeze({ kind: by, ref }) : invalid(kind);
 }
 

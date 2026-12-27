@@ -21,15 +21,16 @@ import {
   checkPlaces, LAST_PLACE, ORDERS, PLACE_KINDS, platformOrders, SANDBOX_NOT_LAST,
 } from "../../contract/src/placement";
 import { NOT_AN_AGENT } from "../../contract/src/refusal";
+import { slotBusy } from "../../contract/src/slots";
 import { wakeKinds } from "../../contract/src/wake-records";
 import { mcpOrigin } from "../src/binder";
 import { COOKIE } from "../src/session";
 import { bundledSources } from "../../sources/src/catalog";
 import { profileNames, toolNames } from "../../contract/src/doors";
 import {
-  answerOf, appPost, authorizeUrl, call, connect, doorsEnv, legacyTool, OPEN, OPEN_RECORD,
-  ownDoor, pkce, refresh, registerClient, serveFirstPartyDocument, setControl, signInApp, TIERS,
-  tokenCall, type Tokens, upstreamReturns, url,
+  answerOf, appPost, authorizeUrl, call, connect, crossed, doorsEnv, legacyTool, OPEN, OPEN_RECORD,
+  ownDoor, pkce, refresh, refuseOnce, registerClient, serveFirstPartyDocument, setControl, signInApp,
+  TIERS, tokenCall, type Tokens, upstreamReturns, url,
 } from "./support";
 
 function owner(): string {
@@ -60,6 +61,31 @@ async function answered(response: Response, status = 200): Promise<Record<string
   expect(response.status, JSON.stringify(body)).toBe(status);
   return body;
 }
+
+it("delivers the export cursor before asking for a page that can fail", async () => {
+  const who = owner();
+  const app = await signInApp({ owner: who });
+  const export_id = "ab".repeat(16);
+  const cursor = "next";
+  const header = JSON.stringify({ t: "header" });
+  await env.OWNER_GATE.arm({ method: "ownerExport", name: who, answer: {
+    lines: [header], next: cursor, pending: false, export_id } });
+
+  const response = await appPost("export", app.access_token, app.session, {});
+  expect(response.status).toBe(200);
+  const reader = response.body!.getReader();
+  const requests = async () => (await crossed(who, "ownerExport")).map((call) => call.request);
+  expect(await requests()).toEqual([{}]);
+  const first = await reader.read();
+  expect(new TextDecoder().decode(first.value)).toBe(
+    header + "\n" + JSON.stringify({ t: "cursor", cursor, export_id }) + "\n");
+  // The Owner becomes busy after the client reads the cursor.
+  const busy = slotBusy();
+  await refuseOnce("ownerExport", who, busy);
+  expect(await requests()).toEqual([]);
+  await expect(reader.read()).rejects.toThrow(busy.message);
+  expect(await requests()).toEqual([{ cursor, export_id }]);
+});
 
 describe("a new owner's starter seed, through the owner Worker's own bindings", () => {
   it("lands main and the starter's files, with no failure told: a missing or broken files " +

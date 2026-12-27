@@ -155,7 +155,7 @@ export const URL_MAX = 2048;
 /** An endpoint's path, and a metered call's, in characters. */
 const API_PATH_MAX = 512;
 /** An OAuth client's id, in characters. */
-const CLIENT_ID_MAX = 512;
+export const CLIENT_ID_MAX = 512;
 /** A key of a path through a JSON body or answer, in characters. */
 const KEY_MAX = 64;
 /** The keys a metered call's model or output field is nested under. */

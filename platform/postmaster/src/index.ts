@@ -2,8 +2,9 @@
  * The postmaster Worker (`platform/postmaster`; ADR-032 decision 2, `postmaster.md`,
  * `postmaster-worker.md`, `package-directory-2.md`): the one carrier of traffic between
  * owners, and, beside the doors' binder, the one source that names an owner's object (the
- * binder guard, `doors/guards/binder.test.ts`). It binds only the owner objects' namespace,
- * serves no URL, and no Worker binds it: its one way in is its queue, the owner objects' ring.
+ * binder guard, `doors/guards/binder.test.ts`). It binds only the owner objects' namespace and
+ * the owner directory (`DIRECTORY`), serves no URL, and no Worker binds it: its one way in is
+ * its queue, the owner objects' ring.
  *
  * A ring is `{owner}`, the sender's object's own name (`owner/src/outbox.ts` `boundRing`),
  * and grants nothing: the postmaster reads that owner's outbox, under its own binding (a

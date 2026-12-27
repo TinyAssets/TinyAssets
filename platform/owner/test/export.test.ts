@@ -283,6 +283,25 @@ describe("the owner export", () => {
 });
 
 describe("a generation", () => {
+  it("exports the start and end of a delayed capture in whole milliseconds", async () => {
+    // Past 2³¹ seconds, converting back from seconds puts the start just below and
+    // the end just above the original whole millisecond.
+    const started = 2_147_483_648_002;
+    const ended = started + 15_002;
+    vi.useFakeTimers({ toFake: ["Date"], now: started });
+    const o = await owner();
+    await drainDue(o.stub);
+    const gen = await runInDurableObject(o.stub, (_, state) => {
+      const { gate, backups } = storesOn(state);
+      return gate.quiet(() => backups.begin(clock()));
+    });
+    vi.setSystemTime(ended);
+    const resumed = await generate(o.stub);
+    const { lines } = await exportFrom(o, null);
+    expect(lines[0]).toMatchObject({ t: "header", gen, at: started });
+    expect(lines.at(-1)).toEqual({ t: "end", at: ended, seq: resumed.e });
+  });
+
   it("ends as the owner at E though the owner writes at every outside call and after " +
      "every unit", async () => {
     const o = await owner();
@@ -698,6 +717,32 @@ describe("an open export", () => {
 });
 
 describe("the nightly manifest", () => {
+  it("exports the start of a nightly capture after its sweep", async () => {
+    const o = await owner();
+    await drainDue(o.stub);
+    const passStarted = Date.now();
+    const captureStarted = passStarted + 5_000;
+    vi.useFakeTimers({ toFake: ["Date"], now: passStarted });
+    await sqlIn(o.stub, LAST_YEARS);
+    await sqlIn(o.stub, "UPDATE owner_backups SET changed_at = ?", clock());
+    await sqlIn(o.stub, "UPDATE owner_backup_state SET sweep = 1");
+    const gen = await runInDurableObject(o.stub, async (_, state) => {
+      const { backups } = storesOn(state, through({
+        sweepManifests: async (...args) => {
+          const page = await env.FILES.sweepManifests(...args);
+          vi.setSystemTime(captureStarted);
+          return page;
+        },
+      }));
+      await backups.run(clock(), Deadline.afterMs(PASS_MS));
+      return backups.manifests().at(-1)?.gen;
+    });
+    expect(gen).toBeDefined();
+    expect(gen).not.toBe("ffffffffffffffff");
+    const { lines } = await exportFrom(o, null);
+    expect(lines[0]).toMatchObject({ t: "header", gen, at: captureStarted });
+  });
+
   it("is written by the owner's own schedule, under its key, and the older one let go",
      async () => {
     const o = await owner();

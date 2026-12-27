@@ -122,8 +122,8 @@ export async function decideCommand(args: readonly string[],
     err.write(`${reason}\n`);
     return REFUSE;
   };
-  const [door = "", mode] = args;
-  if (!isDoor(door) || (mode !== undefined && mode !== "check") || args.length > 2) {
+  const [door = "", mode, ...beyond] = args;
+  if (!isDoor(door) || (mode !== undefined && mode !== "check") || beyond.length > 0) {
     return refuse("the owner's rules could not be checked: the hook names no decide door");
   }
   const credential = env[DECIDE_ENV] ?? null;
