@@ -12,7 +12,7 @@
         { "edit": "platform/deploy/checklist.md", "names": ["- **The live stage: `routes` at `stage.tinyassets.io`, before the cutover** (d3 §H,"], "what": "the live stage's section, which goes with the stage" },
 
         { "live": "secret", "name": "IMPORT_KEY", "in": "platform/deploy/checklist.md", "what": "the doors' Worker secret, deleted by the real window's close (import-window.yml) once every owner it staged is admitted or discarded: a replayed admit is accepted by design" },
-        { "live": "workflow", "name": "uptime-canary.yml", "in": ".github/workflows/uptime-canary.yml", "what": "the old stack's pager, disabled as the routes go (gh workflow disable uptime-canary.yml): from then its old-stack probes meet the doors and would page on every run; the platform's canary (platform-canary.yml) watches from routes on (d3 §J2)" },
+        { "live": "workflow", "name": "uptime-canary.yml", "in": "scripts/uptime_coverage.js", "what": "the old stack's pager, disabled as the routes go (gh workflow disable uptime-canary.yml): from then its old-stack probes meet the doors and would page on every run; the platform's canary (platform-canary.yml) watches from routes on (d3 §J2)" },
 
         { "delete": ".github/workflows/deploy-worker.yml", "what": "R1: the old proxy's deploy, so no routine deploy takes routes back (d3 §J1); the live Worker stays until the hold ends" }
       ]
@@ -186,6 +186,7 @@
         { "delete": ".github/workflows/restore-credentials.yml", "what": "restores the old daemon's credentials" },
         { "delete": ".github/workflows/test-shape-prune.yml", "what": "prunes the old suite by shape" },
         { "delete": ".github/workflows/uptime-canary.yml", "what": "the old stack's pager, disabled at routes (above)" },
+        { "delete": "scripts/tests/test_uptime_coverage.py", "what": "the retiring pager's coverage and incident tests" },
         { "delete": "docs/audits", "what": "the old stack's incident repros" },
         { "delete": "docs/concerns", "what": "the old stack's concern files, each about its code, app or suite; the shells' Capacitor advisory is carried in tasks.md §10 step 19" },
         { "delete": "docs/retiring", "what": "the old stack's map and Shape registry and its host actions, moved out of docs/architecture.md and docs/host-actions.md" },
@@ -290,6 +291,7 @@
         { "delete": "scripts/uptime_alarm.py", "what": "an old-stack script: only the old stack, its workflows, tests or runbooks run it" },
         { "delete": "scripts/uptime_canary.py", "what": "an old-stack script: only the old stack, its workflows, tests or runbooks run it" },
         { "delete": "scripts/uptime_canary_layer2.py", "what": "an old-stack script: only the old stack, its workflows, tests or runbooks run it" },
+        { "delete": "scripts/uptime_coverage.js", "what": "an old-stack script: only the old stack, its workflows, tests or runbooks run it" },
         { "delete": "scripts/uptime_observations.py", "what": "an old-stack script: only the old stack, its workflows, tests or runbooks run it" },
         { "delete": "scripts/validate_agent_interchange_hmac.py", "what": "an old-stack script: only the old stack, its workflows, tests or runbooks run it" },
         { "delete": "scripts/validate_host_runtime_hmac_pair.py", "what": "an old-stack script: only the old stack, its workflows, tests or runbooks run it" },

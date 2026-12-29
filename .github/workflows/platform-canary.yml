@@ -95,3 +95,10 @@ jobs:
           PUSHOVER_USER_KEY: ${{ secrets.PUSHOVER_USER_KEY }}
           PUSHOVER_APP_TOKEN: ${{ secrets.PUSHOVER_APP_TOKEN }}
         run: node --experimental-strip-types platform/deploy/alarm.ts "${RUNNER_TEMP}/canary.json"
+
+      - name: Report missing platform coverage
+        if: always() && steps.canary.outcome == 'skipped'
+        run: |
+          echo "::notice::Platform coverage UNKNOWN. The probe was skipped."
+          echo "### Platform coverage UNKNOWN" >> "$GITHUB_STEP_SUMMARY"
+          echo "The probe was skipped. This run provides no platform health measurement." >> "$GITHUB_STEP_SUMMARY"
