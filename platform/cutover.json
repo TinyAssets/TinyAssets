@@ -291,6 +291,7 @@
         { "delete": "scripts/uptime_alarm.py", "what": "an old-stack script: only the old stack, its workflows, tests or runbooks run it" },
         { "delete": "scripts/uptime_canary.py", "what": "an old-stack script: only the old stack, its workflows, tests or runbooks run it" },
         { "delete": "scripts/uptime_canary_layer2.py", "what": "an old-stack script: only the old stack, its workflows, tests or runbooks run it" },
+        { "delete": "scripts/uptime_coverage.js", "what": "an old-stack script: only the old stack, its workflows, tests or runbooks run it" },
         { "delete": "scripts/uptime_observations.py", "what": "an old-stack script: only the old stack, its workflows, tests or runbooks run it" },
         { "delete": "scripts/validate_agent_interchange_hmac.py", "what": "an old-stack script: only the old stack, its workflows, tests or runbooks run it" },
         { "delete": "scripts/validate_host_runtime_hmac_pair.py", "what": "an old-stack script: only the old stack, its workflows, tests or runbooks run it" },
