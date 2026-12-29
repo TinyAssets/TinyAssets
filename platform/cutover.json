@@ -186,6 +186,7 @@
         { "delete": ".github/workflows/restore-credentials.yml", "what": "restores the old daemon's credentials" },
         { "delete": ".github/workflows/test-shape-prune.yml", "what": "prunes the old suite by shape" },
         { "delete": ".github/workflows/uptime-canary.yml", "what": "the old stack's pager, disabled at routes (above)" },
+        { "delete": "scripts/tests/test_uptime_coverage.py", "what": "the retiring pager's coverage and incident tests" },
         { "delete": "docs/audits", "what": "the old stack's incident repros" },
         { "delete": "docs/concerns", "what": "the old stack's concern files, each about its code, app or suite; the shells' Capacitor advisory is carried in tasks.md §10 step 19" },
         { "delete": "docs/retiring", "what": "the old stack's map and Shape registry and its host actions, moved out of docs/architecture.md and docs/host-actions.md" },
