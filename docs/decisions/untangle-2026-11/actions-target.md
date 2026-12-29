@@ -43,8 +43,12 @@ not change that setting, nor depend on it. #5919 moved the required scope guard 
    - **Concurrency.** A `workflow_run` event names no PR, so each group moved from the
      workflow to the decision job and is keyed on the resolve job's PR: `auto-enroll-<pr>`
      (cancel in progress, the newest signal wins, as before), `queue-handoff-<pr>` (no
-     cancel, as before), and `review.yml`'s unchanged `review-<repo>-<kind>-<pr>`. The signal
-     has no group: a cancelled signal is a `cancelled` conclusion, which decides nothing.
+     cancel, as before), and `review.yml`'s unchanged `review-<repo>-<kind>-<pr>`. On #6206
+     two empty inline replies three seconds apart started two decisions. Overlapping
+     submissions of empty COMMENTED reviews now share a signal group per PR, head and
+     reviewed commit. The surviving signal reads through the same decision, including
+     every review time for late approvals. A cancelled signal decides nothing. Every
+     other event has its own run slot, including edits and dismissals.
 3. **What the PR's copy of the signal can do.** It names a PR and sets the run's name.
    - Name another PR: refused, since that PR's branch is not the signal run's.
    - Name an action that did not happen: the decision runs and reads GitHub's data, as it

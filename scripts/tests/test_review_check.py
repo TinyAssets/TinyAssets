@@ -528,7 +528,19 @@ def test_review_yml_decides_per_pr_with_the_app_in_its_environment():
     assert all("concurrency" not in job for name, job in wf["jobs"].items() if name != "decide")
     for name in ("review-signal.yml", "review-queue.yml"):
         signal = yaml.safe_load((_ROOT / ".github" / "workflows" / name).read_text())
-        assert "concurrency" not in signal
+        if name == "review-queue.yml":
+            assert "concurrency" not in signal
+        else:
+            # Only simultaneous empty comments on one PR revision can replace one another.
+            assert signal["concurrency"] == {
+                "group": "${{ github.event_name == 'pull_request_review' && "
+                         "github.event.action == 'submitted' && github.event.review.state == 'commented' && "
+                         "toJSON(github.event.review.body) == '\"\"' && "
+                         "format('review-reply-{0}-{1}-{2}', github.event.pull_request.number, "
+                         "github.event.pull_request.head.sha, github.event.review.commit_id) || "
+                         "format('review-signal-{0}', github.run_id) }}",
+                "cancel-in-progress": True,
+            }
         assert all("concurrency" not in job for job in signal["jobs"].values())
     steps = "\n".join(str(step) for step in decide["steps"])
     assert "create-github-app-token" in steps and "REVIEW_APP_PRIVATE_KEY" in steps
