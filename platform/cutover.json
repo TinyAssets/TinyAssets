@@ -12,7 +12,7 @@
         { "edit": "platform/deploy/checklist.md", "names": ["- **The live stage: `routes` at `stage.tinyassets.io`, before the cutover** (d3 §H,"], "what": "the live stage's section, which goes with the stage" },
 
         { "live": "secret", "name": "IMPORT_KEY", "in": "platform/deploy/checklist.md", "what": "the doors' Worker secret, deleted by the real window's close (import-window.yml) once every owner it staged is admitted or discarded: a replayed admit is accepted by design" },
-        { "live": "workflow", "name": "uptime-canary.yml", "in": ".github/workflows/uptime-canary.yml", "what": "the old stack's pager, disabled as the routes go (gh workflow disable uptime-canary.yml): from then its old-stack probes meet the doors and would page on every run; the platform's canary (platform-canary.yml) watches from routes on (d3 §J2)" },
+        { "live": "workflow", "name": "uptime-canary.yml", "in": "scripts/uptime_coverage.js", "what": "the old stack's pager, disabled as the routes go (gh workflow disable uptime-canary.yml): from then its old-stack probes meet the doors and would page on every run; the platform's canary (platform-canary.yml) watches from routes on (d3 §J2)" },
 
         { "delete": ".github/workflows/deploy-worker.yml", "what": "R1: the old proxy's deploy, so no routine deploy takes routes back (d3 §J1); the live Worker stays until the hold ends" }
       ]
