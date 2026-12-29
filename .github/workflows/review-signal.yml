@@ -30,6 +30,20 @@ on:
   pull_request_review:
     types: [submitted, edited, dismissed]
 
+# Inline replies can submit several empty COMMENTED reviews together (#6206).
+# Only these interchangeable signals share a slot. The surviving signal still
+# causes a full read, including every reply's timestamp for late approvals.
+# Never cancel a verdict, edit, dismissal, PR event or trusted decision.
+concurrency:
+  group: >-
+    ${{ github.event_name == 'pull_request_review' &&
+    github.event.action == 'submitted' && github.event.review.state == 'commented' &&
+    toJSON(github.event.review.body) == '""' &&
+    format('review-reply-{0}-{1}-{2}', github.event.pull_request.number,
+    github.event.pull_request.head.sha, github.event.review.commit_id) ||
+    format('review-signal-{0}', github.run_id) }}
+  cancel-in-progress: true
+
 permissions: {}
 
 jobs:
