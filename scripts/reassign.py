@@ -12,7 +12,7 @@ from pathlib import Path
 
 from queue_attempts import is_capped
 
-QUIET = timedelta(hours=6)
+LEASE = timedelta(hours=6)
 # Claude Code on the web's GitHub proxy appends this to each comment a session
 # posts through it (seen on #6184's claim, comment 8103702613), so a claim
 # posted there arrives with it.
@@ -37,8 +37,59 @@ def _draft(pr):
             and not re.search(r"(?im)^#+[ \t]+(?:review[ \t]+)?hold\b", pr["body"] or ""))
 
 
-def offer(pr, session, now):
-    if not _draft(pr) or not QUIET <= now - _time(pr["updated_at"]) < timedelta(days=7):
+def _candidate(pr, now):
+    return _draft(pr) and timedelta() <= now - _time(pr["updated_at"]) < timedelta(days=7)
+
+
+def _available(pr, owner, comments, now):
+    snapshot = _time(pr["updated_at"])
+    if owner is None:
+        # No activity at all is a sufficient lower bound on builder inactivity.
+        return now - snapshot >= LEASE
+
+    # The coordinator verifies the writer, owning session and latest actual work.
+    # A login alone can't distinguish two sessions using the same subscription.
+    session, ident = owner
+    notes = {c["id"]: c for c in comments}
+    if (len(notes) != len(comments) or len(notes) != pr["comments"] or ident not in notes
+            or any(c["issue_url"] != pr["issue_url"] or _time(c["updated_at"]) > snapshot
+                   for c in comments)):
+        return False
+    progress = notes[ident]
+    writer = progress["user"]
+    sha = pr["head"]["sha"]
+    target = f"#{pr['number']} {sha} {session}"
+    body = _body(progress)
+    header, _, detail = body.partition("\n")
+    # Older builder notes had no fixed header. Check whole tokens on line one.
+    legacy = (header.startswith("Builder and steward ")
+              and re.search(rf"(?<![\w.-]){re.escape(session)}(?![\w-]|\.\w)", header)
+              and re.search(rf"\b{re.escape(sha)}\b", header))
+    if (writer["type"] != "User" or not writer.get("login")
+            or progress["updated_at"] != progress["created_at"]
+            or not re.fullmatch(r"[\w.-]+", session)
+            or not (legacy or (header == f"Steward progress {target}" and detail.strip()))):
+        return False
+
+    started = _time(progress["created_at"])
+    released = False
+    for note in comments:
+        if (note["user"]["type"] == "Bot"
+                or (_time(note["created_at"]), note["id"]) <= (started, ident)):
+            continue
+        text = _body(note)
+        if text.startswith(("Steward transfer ", "Steward progress ", "Builder and steward ")):
+            return False  # never spend a release twice or use superseded progress
+        if (text == f"Steward release {target} after {ident}"
+                and note["user"]["type"] == "User" and note["user"]["login"] == writer["login"]
+                and note["created_at"] == note["updated_at"]):
+            released = True
+    return released or now - started >= LEASE
+
+
+def offer(pr, session, now, *, owner=None, timeline=()):
+    comments = [e for e in timeline if e["event"] == "commented"]
+    if not _candidate(pr, now) or not _available(pr, owner, comments, now):
         return None
     if not re.fullmatch(r"[\w.-]+", session):
         raise ValueError("expected a unique session identifier")
@@ -46,7 +97,7 @@ def offer(pr, session, now):
             f"{session} after {pr['updated_at']}")
 
 
-def won(before, pr, session, timeline, now):
+def won(before, pr, session, timeline, now, *, owner=None):
     snapshot = _time(before["updated_at"])
     if any(e["event"] == "comment_deleted" and _time(e["created_at"]) >= snapshot
            for e in timeline):
@@ -62,6 +113,10 @@ def won(before, pr, session, timeline, now):
     # Anchor the contest to the snapshot, not the moving expiry. A runner-up
     # must never become owner when the first claimant times out.
     recent = [c for c in comments if _time(c["updated_at"]) > snapshot]
+    # Fresh bot chatter cannot win or restart a contest. Keep edits and
+    # deletions fatal, and count every comment for completeness and caps.
+    recent = [c for c in recent if c.get("user", {}).get("type") != "Bot"
+              or c["created_at"] != c["updated_at"]]
     prefix = f"Steward transfer #{before['number']} {before['head']['sha']} "
     pattern = re.escape(prefix) + r"[\w.-]+ after " + re.escape(before["updated_at"])
     if not recent or any(c["created_at"] != c["updated_at"]
@@ -69,23 +124,38 @@ def won(before, pr, session, timeline, now):
         return False
     first = min(recent, key=lambda c: (_time(c["created_at"]), c["id"]))
     created = _time(first["created_at"])
-    ticket = offer(before, session, created)
-    return bool(ticket and _body(first) == ticket and created <= now < created + QUIET)
+    prior = [c for c in comments if _time(c["updated_at"]) <= snapshot]
+    ticket = offer(before, session, created, owner=owner, timeline=prior)
+    return bool(ticket and _body(first) == ticket and created <= now < created + LEASE)
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("session")
-    parser.add_argument("--verify", nargs=2, type=Path, metavar=("BEFORE", "TIMELINE"))
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--offer", type=Path, metavar="TIMELINE")
+    parser.add_argument("--owner", nargs=2, metavar=("BUILDER_SESSION", "PROGRESS_ID"))
+    mode.add_argument("--verify", nargs=2, type=Path, metavar=("BEFORE", "TIMELINE"))
     args = parser.parse_args()
     data = json.load(sys.stdin)
     clock = datetime.now(timezone.utc)
-    if args.verify:
+    owner = (args.owner[0], int(args.owner[1])) if args.owner else None
+    if (args.offer and not owner) or (owner and not (args.offer or args.verify)):
+        parser.error("use --owner with --offer or --verify")
+    if args.offer:
+        timeline = json.loads(args.offer.read_text("utf-8"))
+        ticket = offer(data, args.session, clock, owner=owner, timeline=timeline)
+        if not ticket:
+            sys.exit("Stop: no eligible transfer")
+        print(ticket)
+    elif args.verify:
         before, timeline = (json.loads(path.read_text("utf-8")) for path in args.verify)
-        if not won(before, data, args.session, timeline, clock):
+        if not won(before, data, args.session, timeline, clock, owner=owner):
             sys.exit("Stop: transfer unconfirmed")
         print("First claim confirmed. Recheck the timeline and all holds before writing.")
     else:
         for pull in data:
             if candidate := offer(pull, args.session, clock):
                 print(candidate)
+            elif _candidate(pull, clock):
+                print(f"Inspect #{pull['number']} for builder progress or release", file=sys.stderr)
