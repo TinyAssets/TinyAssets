@@ -218,3 +218,29 @@ class BuilderClock(unittest.TestCase):
             note = self.note(2, prefix + "pending", self.recent["updated_at"])
             self.assertIsNotNone(offer(dict(self.recent, comments=2), "fix", NOW,
                                        owner=self.owner, timeline=[self.progress(), note]))
+
+    def test_delayed_loser_cannot_consume_new_owners_release(self):
+        old = dict(PR, updated_at="2026-12-25T10:00:00Z")
+        winner = self.note(1, offer(old, "A", NOW), "2026-12-25T17:00:00Z")
+        progress = self.note(2, f"Steward progress #4 {SHA} A\nReproduced the failure.",
+                             "2026-12-25T17:01:00Z")
+        loser = self.note(3, offer(old, "B", NOW), "2026-12-25T17:02:00Z")
+        release = self.note(4, f"Steward release #4 {SHA} A after 2", self.recent["updated_at"])
+        prior = [winner, progress, loser, release]
+        before = dict(self.recent, comments=4)
+        owner = ("A", 2)
+        ticket = offer(before, "C", NOW, owner=owner, timeline=prior)
+        self.assertIsNotNone(ticket)
+        claim = self.note(5, ticket, NOW.isoformat())
+        current = dict(before, comments=5, updated_at=NOW.isoformat())
+        self.assertTrue(won(before, current, "C", prior + [claim], NOW, owner=owner))
+        self.assertIsNone(offer(current, "D", NOW, owner=owner, timeline=prior + [claim]))
+        # A ticket on A's progress snapshot before A releases is premature.
+        premature = dict(loser, body=loser["body"].replace(old["updated_at"], progress["created_at"]))
+        self.assertEqual(ticket, offer(before, "C", NOW, owner=owner,
+                                       timeline=[winner, progress, premature, release]))
+        # Even a loser arriving after A's six hours cannot start a fresh contest.
+        later = NOW + timedelta(hours=6)
+        delayed = dict(loser, created_at=later.isoformat(), updated_at=later.isoformat())
+        stale = dict(before, comments=3, updated_at=later.isoformat())
+        self.assertIsNotNone(offer(stale, "C", later, owner=owner, timeline=[winner, progress, delayed]))

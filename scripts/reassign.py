@@ -79,7 +79,7 @@ def _available(pr, owner, comments, now):
         return False
 
     started = _time(progress["created_at"])
-    released = False
+    release = None
     contests = {}
     for note in comments:
         if (note["user"]["type"] == "Bot"
@@ -88,19 +88,29 @@ def _available(pr, owner, comments, now):
         text = _body(note)
         if contest := _contest(pr, text):
             created = _time(note["created_at"])
-            contests[contest] = min(created, contests.get(contest, created))
+            # A delayed loser carries the old snapshot even if posted after
+            # the next owner recorded progress on the same head.
+            try:
+                anchor = _time(contest)
+            except ValueError:
+                continue
+            if started <= anchor < created:
+                contests[anchor] = min(created, contests.get(anchor, created))
         if (text.startswith(f"Steward progress #{pr['number']} {sha} ")
                 or (text.startswith("Builder and steward ") and sha in text.splitlines()[0])):
             return False  # check the newer record instead
         if (text == f"Steward release {target} after {ident}"
                 and note["user"]["type"] == "User" and note["user"]["login"] == writer["login"]
                 and note["created_at"] == note["updated_at"]):
-            released = True
-    if contests:
-        # A prior contest consumes the release. After verified abandonment,
-        # only a fresh contest can win. Losing tickets never extend a lease.
-        return all(now - first >= LEASE for first in contests.values())
-    return released or now - started >= LEASE
+            created = _time(note["created_at"])
+            release = min(created, release) if release else created
+    # Only a contest eligible when it began can consume this release.
+    # The first ticket sets expiry. A later loser never extends it.
+    for anchor, first in contests.items():
+        if first - started >= LEASE or (release and anchor >= release):
+            if now - first < LEASE:
+                return False
+    return release is not None or now - started >= LEASE
 
 
 def offer(pr, session, now, *, owner=None, timeline=()):
