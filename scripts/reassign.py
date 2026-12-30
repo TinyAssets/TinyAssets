@@ -41,6 +41,13 @@ def _candidate(pr, now):
     return _draft(pr) and timedelta() <= now - _time(pr["updated_at"]) < timedelta(days=7)
 
 
+def _contest(pr, text):
+    prefix = f"Steward transfer #{pr['number']} {pr['head']['sha']} "
+    stamp = r"(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:Z|\+00:00))"
+    match = re.fullmatch(re.escape(prefix) + r"[\w.-]+ after " + stamp, text)
+    return match[1] if match else None
+
+
 def _available(pr, owner, comments, now):
     snapshot = _time(pr["updated_at"])
     if owner is None:
@@ -73,17 +80,26 @@ def _available(pr, owner, comments, now):
 
     started = _time(progress["created_at"])
     released = False
+    contests = {}
     for note in comments:
         if (note["user"]["type"] == "Bot"
                 or (_time(note["created_at"]), note["id"]) <= (started, ident)):
             continue
         text = _body(note)
-        if text.startswith(("Steward transfer ", "Steward progress ", "Builder and steward ")):
-            return False  # never spend a release twice or use superseded progress
+        if contest := _contest(pr, text):
+            created = _time(note["created_at"])
+            contests[contest] = min(created, contests.get(contest, created))
+        if (text.startswith(f"Steward progress #{pr['number']} {sha} ")
+                or (text.startswith("Builder and steward ") and sha in text.splitlines()[0])):
+            return False  # check the newer record instead
         if (text == f"Steward release {target} after {ident}"
                 and note["user"]["type"] == "User" and note["user"]["login"] == writer["login"]
                 and note["created_at"] == note["updated_at"]):
             released = True
+    if contests:
+        # A prior contest consumes the release. After verified abandonment,
+        # only a fresh contest can win. Losing tickets never extend a lease.
+        return all(now - first >= LEASE for first in contests.values())
     return released or now - started >= LEASE
 
 
@@ -117,10 +133,8 @@ def won(before, pr, session, timeline, now, *, owner=None):
     # deletions fatal, and count every comment for completeness and caps.
     recent = [c for c in recent if c.get("user", {}).get("type") != "Bot"
               or c["created_at"] != c["updated_at"]]
-    prefix = f"Steward transfer #{before['number']} {before['head']['sha']} "
-    pattern = re.escape(prefix) + r"[\w.-]+ after " + re.escape(before["updated_at"])
     if not recent or any(c["created_at"] != c["updated_at"]
-                         or not re.fullmatch(pattern, _body(c)) for c in recent):
+                         or _contest(before, _body(c)) != before["updated_at"] for c in recent):
         return False
     first = min(recent, key=lambda c: (_time(c["created_at"]), c["id"]))
     created = _time(first["created_at"])

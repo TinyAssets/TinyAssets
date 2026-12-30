@@ -55,6 +55,10 @@ No new timer, reviewer or credential.
    Only the first claim by GitHub time then comment ID wins. On failure stop.
    Never retry a losing ticket. Deletion, edits, missing history or expiry
    invalidate the contest. Start again only from a fresh eligible snapshot.
+   A contest consumes its release. If an attempt failed and its first
+   ticket expired six hours after posting, verify independently that no
+   takeover or work followed. Use a fresh snapshot and session with the last
+   verified progress record. Losing tickets never extend that clock.
    Recheck step 2 excluding exact competing transfer lines. Only then does
    the winner own the existing branch. Record the handoff on the PR, naming
    the prior owner if known, next action and head. Do not change assignees.

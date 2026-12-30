@@ -189,3 +189,32 @@ class BuilderClock(unittest.TestCase):
         for body in (progress["body"].splitlines()[0], progress["body"].replace("#4", "#41")):
             self.assertIsNone(offer(before, "fix", NOW, owner=self.owner,
                                     timeline=[dict(progress, body=body), release]))
+
+    def test_abandoned_attempt_expires_despite_bot_activity(self):
+        progress = self.progress("2026-12-25T05:58:00Z")
+        before = dict(PR, updated_at="2026-12-25T11:58:00Z", comments=1,
+                      issue_url=self.recent["issue_url"])
+        first = self.note(2, offer(before, "gone", NOW - timedelta(hours=6, minutes=1),
+                                   owner=self.owner, timeline=[progress]), "2026-12-25T11:59:00Z")
+        bot = self.note(3, "CI update", "2026-12-25T17:58:00Z", user=dict(type="Bot"))
+        prior = [progress, first, bot]
+        updated = dict(self.recent, comments=3, updated_at=bot["updated_at"])
+        expiry = NOW - timedelta(minutes=1)
+        self.assertIsNone(offer(updated, "fresh", expiry - timedelta(seconds=1),
+                                owner=self.owner, timeline=prior))
+        ticket = offer(updated, "fresh", NOW, owner=self.owner, timeline=prior)
+        self.assertIsNotNone(ticket)
+        attempt = self.note(4, ticket, NOW.isoformat())
+        self.assertTrue(won(updated, dict(updated, comments=4, updated_at=NOW.isoformat()),
+                            "fresh", prior + [attempt], NOW, owner=self.owner))
+        # A later loser on the original snapshot cannot extend that contest.
+        loser = self.note(5, first["body"].replace("gone", "late"), "2026-12-25T12:30:00Z")
+        self.assertEqual(ticket, offer(dict(updated, comments=4), "fresh", expiry,
+                                       owner=self.owner, timeline=[loser] + prior))
+
+    def test_status_prose_does_not_claim_work(self):
+        for prefix in ("Steward transfer ", "Steward progress ", "Builder and steward ",
+                       f"Steward transfer #4 {SHA} fix after "):
+            note = self.note(2, prefix + "pending", self.recent["updated_at"])
+            self.assertIsNotNone(offer(dict(self.recent, comments=2), "fix", NOW,
+                                       owner=self.owner, timeline=[self.progress(), note]))
