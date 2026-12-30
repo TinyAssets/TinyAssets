@@ -41,11 +41,18 @@ def _candidate(pr, now):
     return _draft(pr) and timedelta() <= now - _time(pr["updated_at"]) < timedelta(days=7)
 
 
-def _contest(pr, text):
+def _contest(pr, comment):
     prefix = f"Steward transfer #{pr['number']} {pr['head']['sha']} "
     stamp = r"(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:Z|\+00:00))"
-    match = re.fullmatch(re.escape(prefix) + r"[\w.-]+ after " + stamp, text)
-    return match[1] if match else None
+    match = re.fullmatch(re.escape(prefix) + r"[\w.-]+ after " + stamp, _body(comment))
+    if match:
+        try:
+            anchor = _time(match[1])
+        except ValueError:
+            return None
+        if anchor < _time(comment["created_at"]):
+            return anchor
+    return None
 
 
 def _available(pr, owner, comments, now):
@@ -86,15 +93,11 @@ def _available(pr, owner, comments, now):
                 or (_time(note["created_at"]), note["id"]) <= (started, ident)):
             continue
         text = _body(note)
-        if contest := _contest(pr, text):
+        if anchor := _contest(pr, note):
             created = _time(note["created_at"])
             # A delayed loser carries the old snapshot even if posted after
             # the next owner recorded progress on the same head.
-            try:
-                anchor = _time(contest)
-            except ValueError:
-                continue
-            if started <= anchor < created:
+            if started <= anchor:
                 contests[anchor] = min(created, contests.get(anchor, created))
         if (text.startswith(f"Steward progress #{pr['number']} {sha} ")
                 or (text.startswith("Builder and steward ") and sha in text.splitlines()[0])):
@@ -138,17 +141,28 @@ def won(before, pr, session, timeline, now, *, owner=None):
         return False
     # Anchor the contest to the snapshot, not the moving expiry. A runner-up
     # must never become owner when the first claimant times out.
-    recent = [c for c in comments if _time(c["updated_at"]) > snapshot]
-    # Fresh bot chatter cannot win or restart a contest. Keep edits and
-    # deletions fatal, and count every comment for completeness and caps.
-    recent = [c for c in recent if c.get("user", {}).get("type") != "Bot"
-              or c["created_at"] != c["updated_at"]]
-    if not recent or any(c["created_at"] != c["updated_at"]
-                         or _contest(before, _body(c)) != before["updated_at"] for c in recent):
+    prior = [c for c in comments if _time(c["updated_at"]) <= snapshot]
+    # A delayed ticket can never win a contest already present in the
+    # verified snapshot. Require the earlier ticket, not just an old date.
+    earlier = {_contest(before, c) for c in prior
+               if c["created_at"] == c["updated_at"] and c.get("user", {}).get("type") != "Bot"}
+    recent = []
+    for comment in comments:
+        if _time(comment["updated_at"]) <= snapshot:
+            continue
+        if comment["created_at"] != comment["updated_at"]:
+            return False
+        if comment.get("user", {}).get("type") == "Bot":
+            continue
+        contest = _contest(before, comment)
+        if contest == snapshot:
+            recent.append(comment)
+        elif not contest or contest not in earlier:
+            return False
+    if not recent:
         return False
     first = min(recent, key=lambda c: (_time(c["created_at"]), c["id"]))
     created = _time(first["created_at"])
-    prior = [c for c in comments if _time(c["updated_at"]) <= snapshot]
     ticket = offer(before, session, created, owner=owner, timeline=prior)
     return bool(ticket and _body(first) == ticket and created <= now < created + LEASE)
 

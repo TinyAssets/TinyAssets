@@ -244,3 +244,25 @@ class BuilderClock(unittest.TestCase):
         delayed = dict(loser, created_at=later.isoformat(), updated_at=later.isoformat())
         stale = dict(before, comments=3, updated_at=later.isoformat())
         self.assertIsNotNone(offer(stale, "C", later, owner=owner, timeline=[winner, progress, delayed]))
+
+    def test_prior_loser_during_verification_does_not_veto_fresh_winner(self):
+        old = dict(PR, updated_at="2026-12-25T10:00:00Z")
+        winner = self.note(1, offer(old, "A", NOW), "2026-12-25T17:00:00Z")
+        progress = self.note(2, f"Steward progress #4 {SHA} A\nFixed the race.",
+                             "2026-12-25T17:01:00Z")
+        release = self.note(3, f"Steward release #4 {SHA} A after 2", self.recent["updated_at"])
+        prior = [winner, progress, release]
+        before = dict(self.recent, comments=3)
+        owner = ("A", 2)
+        ticket = offer(before, "C", NOW, owner=owner, timeline=prior)
+        claim = self.note(4, ticket, NOW.isoformat())
+        later = NOW + timedelta(seconds=1)
+        loser = self.note(5, offer(old, "B", NOW), later.isoformat())
+        current = dict(before, comments=5, updated_at=later.isoformat())
+        self.assertTrue(won(before, current, "C", prior + [loser, claim], later, owner=owner))
+        for bad in (dict(loser, created_at=NOW.isoformat()),
+                    dict(loser, body=loser["body"].replace("10:00", "11:00")),
+                    dict(loser, body=loser["body"] + "\n/steward stop"),
+                    dict(loser, body=ticket.replace(" C after", " B after"), id=0,
+                         created_at=NOW.isoformat(), updated_at=NOW.isoformat())):
+            self.assertFalse(won(before, current, "C", prior + [claim, bad], later, owner=owner))
