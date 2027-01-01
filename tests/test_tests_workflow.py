@@ -56,13 +56,6 @@ assert _spec and _spec.loader
 _ci = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(_ci)
 
-# The one expression `heavy-tests` may use: the hourly schedule and manual
-# dispatch, nothing else. Pinned exactly rather than by substring, because a
-# condition that drops `schedule` removes the only automatic coverage of the
-# heavy files, and one that admits `push` (or a future `merge_group`) runs a
-# ~41 min red-at-baseline job on every merge (2026-09-27 lean pipeline).
-_FULL_TESTS_IF = "github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'"
-
 _CONCURRENCY_GROUP = (
     "tests-${{ github.event.pull_request.number || github.run_id }}"
 )
@@ -283,53 +276,6 @@ def _expr(value: object) -> str:
     return re.sub(r"\s+", " ", m.group(1)).strip() if m else text
 
 
-def test_full_suite_runs_on_an_in_repo_schedule() -> None:
-    """`heavy-tests` runs only on a schedule, and `main` is checked hourly.
-
-    Regression guard for bug (2). The queue's merges start `push` runs, but
-    `heavy-tests` runs on none of them, and `workflow_dispatch` needs a human.
-
-    This deliberately requires an **in-repository `schedule`** rather than
-    "any automatic trigger". A `repository_dispatch` driven by some external
-    scheduler would also be automatic, and is even a documented GITHUB_TOKEN
-    exception — but then the tripwire's liveness depends on infrastructure that
-    is not in this repo and cannot be reviewed here. Requiring the schedule is
-    a policy choice, named honestly rather than dressed up as a generic check.
-
-    An empty `schedule:` or `schedule: []` parses cleanly and fires nothing, so
-    presence of the key proves nothing on its own.
-    """
-    schedule = _triggers(_load()).get("schedule")
-    assert isinstance(schedule, list) and schedule, (
-        f"tests.yml needs a non-empty `schedule:` — got {schedule!r}. Without "
-        f"it heavy-tests never runs: it skips `push`, and workflow_dispatch "
-        f"needs a human."
-    )
-    for entry in schedule:
-        assert isinstance(entry, dict) and "cron" in entry, (
-            f"each schedule entry needs a `cron:` key, got {entry!r}"
-        )
-        # Structure plus numeric ranges only. A full re-implementation of
-        # GitHub's cron grammar got day-of-week `7` and symbolic `SUN-SAT`
-        # wrong in review, and a validator that rejects a VALID cron is a
-        # false-positive gate. But pure structure accepted `99 99 99 99 99`,
-        # so numeric values are range-checked and anything containing letters
-        # (`JAN-DEC`, `SUN-SAT`) is left to actionlint.
-        fields = str(entry["cron"]).split()
-        assert len(fields) == 5, (
-            f"cron must have 5 fields, got {len(fields)}: {entry['cron']!r}"
-        )
-        bounds = [(0, 59), (0, 23), (1, 31), (1, 12), (0, 6)]
-        for field, (lo, hi) in zip(fields, bounds):
-            if re.search(r"[A-Za-z]", field):
-                continue  # symbolic form — actionlint owns it
-            for number in re.findall(r"\d+", field.split("/")[0]):
-                assert lo <= int(number) <= hi, (
-                    f"cron field {field!r} has {number} outside {lo}-{hi} in "
-                    f"{entry['cron']!r}"
-                )
-
-
 def test_schedule_declares_at_most_one_nominal_slot_per_hour() -> None:
     """Cadence policy: the schedule declares AT MOST one nominal slot per hour.
 
@@ -398,15 +344,10 @@ def test_schedule_declares_at_most_one_nominal_slot_per_hour() -> None:
     )
 
 
-def test_heavy_tests_runs_on_schedule_and_dispatch_only() -> None:
-    """Pinned exactly: dropping `schedule` strands the tripwire; adding `push`
-    puts a ~41 min job back on every merge."""
-    condition = _expr(_load()["jobs"]["heavy-tests"].get("if", ""))
-    assert condition == _FULL_TESTS_IF, (
-        f"heavy-tests `if:` must be exactly {_FULL_TESTS_IF!r}; got "
-        f"{condition!r}. Without `schedule` nothing automatic covers "
-        f".github/heavy-test-files.txt; with `push` it runs on every merge."
-    )
+def test_the_old_suite_runs_by_hand_alone() -> None:
+    jobs = _load()["jobs"]
+    for name in ("structural-guards", "select", "required-tests-shard", "heavy-tests"):
+        assert _expr(jobs[name].get("if", "")) == "github.event_name == 'workflow_dispatch'", name
 
 
 def test_non_pr_runs_never_cancel_or_queue_behind_each_other() -> None:
@@ -1122,13 +1063,12 @@ pytestmark = pytest.mark.verifies(
 )
 
 
-# The old suite's scheduled prune (`test-shape-prune.yml`), which leaves with this file.
+# The old suite's prune (`test-shape-prune.yml`), which leaves with this file.
 @pytest.mark.verifies(
     "test-suite-follows-shape:A test already checked another way is pruned automatically"
 )
-def test_scheduled_prune_is_one_draft_pr_with_no_deploy_or_auto_merge():
+def test_prune_is_one_draft_pr_with_no_deploy_or_auto_merge():
     workflow = yaml.safe_load((_REPO / ".github/workflows/test-shape-prune.yml").read_text())
-    assert "schedule" in workflow.get("on", workflow.get(True))
     steps = workflow["jobs"]["prune"]["steps"]
     create = next(
         s for s in steps if s.get("uses", "").startswith("peter-evans/create-pull-request@")

@@ -1,8 +1,7 @@
 name: Prune tests against current shape
 
 on:
-  schedule:
-    - cron: '23 7 * * 1'
+  # By hand alone: the old suite stopped running on a schedule (2027-01-01).
   workflow_dispatch:
 
 permissions:
