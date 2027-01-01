@@ -23,6 +23,11 @@ def test_new_work_waits_while_finished_work_is_not_live() -> None:
     # A ticked item opens nothing; the pull request that ticks one still names it.
     assert _refused("Launch: backup")
     assert not _refused("Launch: accounts", listed={**LIST, "accounts": (True, "moved")})
+    # All ticked and the switch not made: what fixes the switch still merges.
+    done = {name: (True, words) for name, (_, words) in LIST.items()}
+    assert go_live.refusal(body="Launch: fixes the failed switch", waited=9, switched=False,
+                           listed=done, base=done) is None
+    assert go_live.refusal(body="", waited=9, switched=False, listed=done, base=done)
 
 
 def test_the_launch_list_is_frozen_until_the_switch() -> None:
@@ -44,4 +49,6 @@ def test_live_is_the_newest_deploy_once_the_address_is_handed_over() -> None:
     assert live() is None
     # The host has changed and nothing has handed the address over: still not live.
     assert live(("dark", "flip"), ("routes", "old")) is None
-    assert live(("dark", "new"), ("routes", "flip"), ("routes", "old")) == "new"
+    assert live(("dark", "new"), ("routes", "flip"), ("handback", "old"),
+                ("routes", "old")) == "new"
+    assert live(("dark", "new"), ("handback", "new"), ("routes", "flip")) is None

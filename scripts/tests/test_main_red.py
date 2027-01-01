@@ -72,8 +72,8 @@ def _serve(monkeypatch, jobs: list[dict]) -> None:
     ([_job(GATE, "cancelled")], "cancelled"),
     # The gate needs the must-work list alone: another red job is main's break too.
     ([_job(GATE, "success"), _job(LEG, "failure")], "failure"),
-    ([_job(GATE, "success"), _job("site", "cancelled"), _job(LEG, "failure")], "failure"),
-    ([_job(GATE, "success"), _job(LEG, "cancelled")], "cancelled"),
+    # One that hit its time limit reads cancelled.
+    ([_job(GATE, "success"), _job(LEG, "cancelled")], "failure"),
     # The known red baseline is no news.
     ([_job(GATE, "success"), _job("heavy-tests", "failure"), _job(LEG, "skipped")], "success"),
 ])

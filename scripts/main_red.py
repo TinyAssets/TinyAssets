@@ -33,9 +33,9 @@ LABEL = "main-red"
 GH_TIMEOUT = 120
 #: The conclusions that say the code is red.
 RED = ("failure", "timed_out")
-#: The conclusions of a job that did not fail its run. Every other conclusion, cancelled
-#: included, fails the gate (`tests.yml`), so the alarm names it. This is the set
-#: `queue_attempts.py`'s `_failed_jobs` reads as passed.
+#: The conclusions of a job that did not fail its run. Every other one, cancelled included
+#: (GitHub's word for a job that hit its time limit), is a break the alarm names. This is the
+#: set `queue_attempts.py`'s `_failed_jobs` reads as passed.
 PASSED = ("success", "skipped", "neutral")
 #: The job whose red is a known baseline, not news.
 BASELINE = "heavy-tests"
@@ -56,12 +56,12 @@ def decide(*, attempt: int, required: str | None, head_is_main_tip: bool) -> str
 
 
 def verdict(gate: dict, jobs: list[dict]) -> str | None:
-    """The run's: red if any job but the baseline is red, green only if all passed."""
+    """The gate's own unless it is green; then red if any job but the baseline did not pass.
+    A run cancelled whole ends with its gate not green."""
     if gate["conclusion"] != "success":
         return gate["conclusion"]
-    left = [job["conclusion"] for job in jobs
-            if job["name"] != BASELINE and job["conclusion"] not in PASSED]
-    return next((each for each in left if each in RED), left[0] if left else "success")
+    passed = all(job["conclusion"] in PASSED for job in jobs if job["name"] != BASELINE)
+    return "success" if passed else "failure"
 
 
 def render_body(*, sha: str, subject: str, run_url: str, gate: dict, jobs: list[dict]) -> str:

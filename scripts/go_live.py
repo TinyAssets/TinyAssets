@@ -11,8 +11,8 @@ succeeded on the public address. Until the switch (the first `routes` deploy of 
 
 When finished work has waited past `LIMIT_DAYS`, the gate refuses every pull request but one
 that gets it live, which says how on a line of its body: `Launch: <item>`, an open item of
-`docs/launch.md` (until the switch) or a few words (after it). Until then the launch list is
-frozen: the gate refuses a pull request that adds an item to it or takes one away.
+`docs/launch.md`, or a few words once none is open or the switch is made. Until the switch the
+launch list is frozen: the gate refuses a pull request that adds an item or takes one away.
 """
 
 from __future__ import annotations
@@ -32,6 +32,8 @@ LIST = "docs/launch.md"
 IDENTITY = "platform/contract/identity.json"
 HOST = "tinyassets.io"
 ROUTES = "Platform deploy: routes"
+#: Gives the address back to the old app.
+HANDBACK = "Platform deploy: handback"
 #: The deploy modes that put main's code on the public address (`platform-deploy.yml`'s run name).
 DEPLOYS = ("Platform deploy: dark", ROUTES)
 _ITEM = re.compile(r"^- \[([ x])\] `([a-z-]+)`: (.+)$", re.M)
@@ -53,9 +55,10 @@ def refusal(*, body: str, waited: float, switched: bool, listed: dict, base: dic
     named = _LINE.search(body.replace("\r\n", "\n"))
     # Main's list says what is open: a pull request that ticks an item still names it.
     still = [name for name, (done, _) in base.items() if not done] if base else list(listed)
-    if named and (switched or named[1] in still):
+    free = switched or not still
+    if named and (free or named[1] in still):
         return None
-    how = "what it gets live" if switched else f"an open item of {LIST}: {', '.join(still)}"
+    how = "what it gets live" if free else f"an open item of {LIST}: {', '.join(still)}"
     return (f"finished work has waited {waited:.0f} days to go live (the limit is {LIMIT_DAYS}), "
             f"so only work that gets it live merges. If this does, add a line to the body: "
             f"`Launch: <{how}>`")
@@ -76,22 +79,24 @@ def host(ref: str) -> str:
 
 
 def deploys(repo: str) -> Iterator[dict]:
-    """The deploys that succeeded, newest first."""
+    """The deploys and handbacks that succeeded, newest first."""
     for page in range(1, 11):  # GitHub serves a search's newest 1,000 runs
         runs = json.loads(subprocess.run(
             ["gh", "api", f"repos/{repo}/actions/workflows/platform-deploy.yml/runs"
                           f"?branch=main&status=success&per_page=100&page={page}"],
             check=True, capture_output=True, text=True, timeout=60).stdout)["workflow_runs"]
-        yield from (run for run in runs if run["display_title"] in DEPLOYS)
+        yield from (run for run in runs if run["display_title"] in (*DEPLOYS, HANDBACK))
         if len(runs) < 100:
             return
 
 
 def live_sha(runs: Iterable[dict], host_at: Callable[[str], str]) -> str | None:
     """The commit live on the public address: the newest deploy's, once a `routes` deploy has
-    handed that address to the new app; None before."""
+    handed that address to the new app; None before, and after a handback."""
     newest = None
     for run in runs:
+        if run["display_title"] == HANDBACK:
+            return None
         newest = newest or run["head_sha"]
         if run["display_title"] == ROUTES and host_at(run["head_sha"]) == HOST:
             return newest
