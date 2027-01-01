@@ -19,7 +19,7 @@ name: Quarantine oracle
 # entry do on Linux?", which is a question, not a gate. `required-tests` remains
 # the gate.
 #
-# Weekly it also runs the test inventory (scripts/test_inventory.py) against
+# It also runs the test inventory (scripts/test_inventory.py) against
 # the latest CI junit and rewrites ONE issue, "Test suite inventory": expired or
 # soon-expiring skips, ledger lines that pass or name deleted tests, dead
 # imports, and what CI never executes. Dates are reported here and never
@@ -28,8 +28,7 @@ name: Quarantine oracle
 # triggers no workflows here, so it could never pass the required checks.
 
 on:
-  schedule:
-    - cron: '23 6 * * 1'
+  # By hand alone: the old suite stopped running on a schedule (2027-01-01).
   workflow_dispatch:
     inputs:
       filter:

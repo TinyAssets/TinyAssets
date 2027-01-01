@@ -2,7 +2,9 @@ name: Tests
 
 # `required-tests` blocks a merge on the app's must-work list alone (`promises`), and that is
 # all a pull request runs here. Every other job runs on main, after the merge and hourly, where
-# a red one raises the `main-red` alarm (main-red.yml). No path filter: a required
+# a red one raises the `main-red` alarm (main-red.yml). The old app's suite (`structural-guards`,
+# `select`, its shards and `heavy-tests`) runs by hand alone, for an emergency fix to the old
+# app, until the switch deletes both. No path filter: a required
 # check that never reports leaves its pull request waiting forever.
 
 on:
@@ -126,7 +128,7 @@ concurrency:
 
 jobs:
   structural-guards:
-    if: github.event_name != 'pull_request' && github.event_name != 'merge_group'
+    if: github.event_name == 'workflow_dispatch'
     # The old stack's structural guards, under the selection the shards run under
     # (`affected_tests.py --gate`, see `select` below): a guard runs when its test file is
     # selected, and every guard runs when the selection is the whole surface. A diff no guard
@@ -694,12 +696,7 @@ jobs:
     # cannot disagree about it (lean-CI lever L1,
     # docs/decisions/ADR-020-lean-ci-successor.md).
     #
-    # On `merge_group` the queue branch is base_sha + this entry's commits, so
-    # `affected_tests.py --base <base_sha>` is exactly the entry's own diff. On
-    # EVERY other event -- push to main, schedule, dispatch -- the answer is ALL,
-    # unconditionally: the post-merge run is the one that sees the whole surface,
-    # and `main-red.yml` alarms on it. That split is the whole design; a selective
-    # push run would leave nothing covering the rest.
+    # By hand alone, so the answer is ALL: the whole old suite.
     #
     # The selection is ALL for any diff that touches the old stack: its code, its
     # tests, its packaging, any Python outside `platform/`, or a path that starts its
@@ -717,7 +714,7 @@ jobs:
     # fails closed on `needs.required-tests-shard.result` -- it never reads a
     # missing selection as "nothing to do".
     name: select
-    if: github.event_name != 'pull_request' && github.event_name != 'merge_group'
+    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 4
     outputs:
@@ -807,13 +804,7 @@ jobs:
     # Deliberately NOT `required-tests`: only the aggregate may carry the
     # protection context, or a green shard could satisfy it alone.
     name: required-tests shard ${{ matrix.shard }}/6
-    # ONE heavy run per change (founder 2026-09-30: "cut the double CI run in
-    # the merge queue"). Every PR reaches main through the merge queue, which
-    # runs these shards on the merge-group commit -- the tree that actually
-    # lands. Running them on the PR too was a second full run of the same code,
-    # ~10-17 min of every PR's wall clock. The aggregate below still REPORTS on
-    # the PR (it cannot be skipped), explicitly deferring to the queue.
-    if: github.event_name != 'pull_request' && github.event_name != 'merge_group'
+    if: github.event_name == 'workflow_dispatch'
     needs: select
     runs-on: ubuntu-latest
     timeout-minutes: 26
@@ -1015,15 +1006,7 @@ jobs:
           fi
 
   heavy-tests:
-    # The other half of the split: the COMPLETE surface, on a best-effort
-    # schedule (one nominal slot per hour; delivered count and spacing are
-    # unspecified — see the `schedule:` trigger comment), its only automatic run.
-    # It runs only what the required gate excludes, so its scheduled run repeats
-    # nothing.
-    # NOT required — this is the post-merge tripwire, not the merge gate. It
-    # exists because `required-tests` deliberately trades coverage for a wall
-    # clock that fits main's commit cadence; without this the excluded files
-    # would have no CI at all. Same quarantine ledger.
+    # The other half of the split: what the shards exclude, with the same quarantine ledger.
     #
     # This job is RED at baseline and a failure here is NOT by itself a
     # regression. Measured 2026-08-27 on the first run of the split: 2,236 run,
@@ -1035,13 +1018,6 @@ jobs:
     # job without that comparison reverts the wrong change.
     # Tracked: docs/concerns/2026-08-27-full-tests-permanently-red.md
     #
-    # Schedule and manual dispatch ONLY (2026-09-27). It used to be every
-    # non-PR event, and once merges started raising `push` it ran on every
-    # merge: 18 main pushes x ~41 min in one 4 h window, 15 of 15 red at
-    # baseline, on a runner pool capped near 20 jobs that PR CI and the deploy
-    # were queuing for. An hourly tripwire needs no per-merge copy. Naming the
-    # events also keeps a future `merge_group` trigger from inheriting it.
-    # docs/decisions/ADR-020-lean-ci-successor.md
     # Was `full-tests`, which re-ran the ENTIRE required suite a second time.
     # Measured on Linux CI run 33037400288: required-tests 7m26s / 10,700 tests;
     # full-tests 45m09s / 13,865. The ~3,100-test difference IS the heavy list;
@@ -1055,7 +1031,7 @@ jobs:
     # run of zero tests). `--profile heavy` selects a reviewed floor rather than
     # letting the job pick a number it can meet.
     name: heavy-tests
-    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
