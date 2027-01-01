@@ -132,7 +132,7 @@ jobs:
     # can read runs none. The job reads the selection as the selector gives it, before the
     # shards' own exclusions (a guard on the heavy list still runs here). On a pull request
     # the diff is the PR's own (HEAD^1 of the merge commit is the base tip), so a builder
-    # sees the guards the queue will run. Required through `required-tests`' needs.
+    # sees the guards the queue will run. It reports, and blocks no merge.
     name: structural-guards
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -165,8 +165,7 @@ jobs:
   # The platform's spec change, validated when the run's diff touches openspec/: the diff the
   # structural guards read (the merge group's base, or HEAD^1 of the PR's merge commit), and
   # the whole change on every other event. Only `clean-sheet-platform`: `--all` fails on the
-  # old stack's changes and specs, which the cutover deletes. Required through
-  # `required-tests`' needs.
+  # old stack's changes and specs, which the cutover deletes. It reports, and blocks no merge.
   openspec:
     if: github.event_name != 'merge_group'
     name: openspec
@@ -201,7 +200,7 @@ jobs:
 
   # The process's own tests, beside the gates' scripts that outlast the old stack
   # (`scripts/tests/`). Plain pytest on the runner, on every event: no image, no old-stack
-  # package, and no conftest. Required through `required-tests`' needs. Held by
+  # package, and no conftest. It reports, and blocks no merge. Held by
   # platform/ci/guards/legs.test.ts, where the pin outlasts the Python suite.
   #
   # timeout-minutes is a watchdog, as the platform legs' are: about 6 x the slowest
@@ -229,8 +228,7 @@ jobs:
   # Node: its tests, its static export, then the export's texts naming this repository held to
   # the strings lib/site.ts makes, each held to the tree (`npm run check:links`,
   # scripts/repo-links.mjs), so a link to a path main no longer holds, or one the site's builder
-  # did not make, fails the pull request that moves the path or writes the link. Required
-  # through `required-tests`' needs; nothing here deploys.
+  # did not make, fails the pull request that moves the path or writes the link. It reports, and blocks no merge; nothing here deploys.
   #
   # timeout-minutes is a watchdog, as the platform legs' are: about 6 x the slowest measured
   # run. deploy-site-react's build job, the same steps less the check, took 59 s at its
@@ -260,9 +258,8 @@ jobs:
       - run: npm run check:links
 
   # The TypeScript platform workspace (ADR-032): its Vitest tests, in the real workerd
-  # runtime or in Node. Required through `required-tests`' needs; nothing here deploys.
-  # One leg a workspace, in parallel. A matrix job's result is every leg's, so one red leg
-  # fails `required-tests`. Every workspace in `platform/package.json` has its leg, the
+  # runtime or in Node. It reports, and blocks no merge; nothing here deploys.
+  # One leg a workspace, in parallel. A matrix job's result is every leg's, so one red leg fails the job. Every workspace in `platform/package.json` has its leg, the
   # sandbox's `test` split in three (workerd, guards and the runner as root: the guards'
   # template builds never beside the workerd tests, untangle-2026-11/sandbox-stall-1005.md),
   # the owner's and the gateway's (each suite here, each memory leg in `platform-checks`), and the
@@ -358,8 +355,7 @@ jobs:
   # bundles, the same way), and the desktop app end to end (Electron with no display, signing
   # in at the doors in workerd: 45 s on the build host, Electron's binary fetched at its first
   # launch), after its protected install's root trials (`desktop/test/root.mjs`: as root by
-  # the runner's passwordless `sudo`, in a mount namespace of their own). Required through
-  # `required-tests`' needs.
+  # the runner's passwordless `sudo`, in a mount namespace of their own). It reports, and blocks no merge.
   #
   # timeout-minutes is a watchdog: about 6 x the slowest leg's measured time, at most 30, as
   # `platform-tests`' (the desktop app, 5m43s of job in merge-group run 49151118460, the
@@ -399,9 +395,8 @@ jobs:
 
   # The platform's large tests (platform/ci/classes.ts): production sizes, real-size data,
   # and anything slower than its project's medium budget, sharded so no shard is longer
-  # than the medium legs' critical path. Required through `required-tests`' needs, on every
-  # event: the PR's builder sees a production-size failure before anyone stamps it, and the
-  # queue and the hourly run hold main to it. Every workspace with a large test has its
+  # than the medium legs' critical path. It reports, and blocks no merge: the PR's
+  # builder and the hourly run see a production-size failure. Every workspace with a large test has its
   # `test:sizes` here, every shard, `1/1` when whole (platform/ci/guards/legs.test.ts).
   #
   # timeout-minutes is a watchdog: about 6 x the slowest shard's measured time, at most 30,
@@ -462,8 +457,7 @@ jobs:
           overwrite: true
 
   # The owner app in a real browser (slice APP): Chromium at the Playwright version the
-  # platform lockfile pins, against the doors in workerd. Required through
-  # `required-tests`' needs. It fails, never skips, when Playwright or Chromium is missing.
+  # platform lockfile pins, against the doors in workerd. It reports, and blocks no merge. It fails, never skips, when Playwright or Chromium is missing.
   platform-app:
     if: github.event_name != 'merge_group'
     name: platform-app
@@ -489,8 +483,7 @@ jobs:
   # other than prose: a recorder that differs fails its shard unless the PR body's `Recorders-Differ:`
   # line names it, and each shard's log shows its lines that differ, for the reviewer. The
   # body is read when the leg runs, so a re-run reads it as edited. Every other event has no
-  # change to compare. Each shard records its part of base and head at once. Required through
-  # `required-tests`' needs; held by platform/ci/guards/legs.test.ts.
+  # change to compare. Each shard records its part of base and head at once. It reports; held by platform/ci/guards/legs.test.ts.
   #
   # The count: past 7 minutes a shard, it rises before the watchdog moves
   # (docs/decisions/untangle-2026-11/recorder-shards.md). At six, 223 of 482 shards took
@@ -600,9 +593,7 @@ jobs:
     # names main, which is this tree once the cutover merges) run on that tree. Green when what
     # stays holds without what goes, each edited test as its edit leaves it. The tree is never
     # pushed, no job holds a secret, and nothing live is reached.
-    # Required through `required-tests`' needs, as the platform legs are, on every event: strict
-    # status checks are off, so the merge group is the one run of a PR merged onto the main it lands
-    # on (docs/decisions/untangle-2026-11/dry-run-queue.md). Deleted at the cutover with dry-run.ts.
+    # It reports, and blocks no merge. Deleted at the cutover with dry-run.ts.
     #
     # timeout-minutes is a watchdog, about 6 x the slowest measured time as the platform legs'
     # are, held under the queue's ceiling (`required-tests`' watchdog). The legs job took 29 s
@@ -994,8 +985,7 @@ jobs:
     # plus path mentions, the whole suite when unsure (scripts/affected_tests.py)
     # -- on the PR, before anyone stamps it.
     #
-    # Required through the required-tests aggregate: a failed, skipped or cancelled
-    # PR shard blocks admission. The queue still checks the combined commit.
+    # It reports, and blocks no merge.
     name: affected-tests ${{ matrix.shard }}/4
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest

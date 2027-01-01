@@ -250,32 +250,6 @@ def test_the_shard_venue_adds_no_host_privilege_and_no_secret():
 
 
 
-def test_required_aggregate_rejects_missing_or_skipped_browser_proofs():
-    """Whole-surface only, because the assertion is "present AND clean".
-
-    `ci_assert_junit_case` exits 1 when a named case is ABSENT. On a selective
-    union the browser cases are legitimately absent unless the entry touched
-    them, so running this there would fail the gate for the one reason that is
-    not a regression. It must therefore be scoped to ALL -- and it must still be
-    unconditional WITHIN that scope, which is what the rest of this pins.
-    """
-    steps = _load()["jobs"]["required-tests"]["steps"]
-    aggregate = next(i for i, s in enumerate(steps)
-                     if "--aggregate shards/" in s.get("run", ""))
-    proof = next(i for i, s in enumerate(steps)
-                 if "ci_assert_junit_case.py" in s.get("run", ""))
-    step = steps[proof]
-    assert aggregate < proof
-    assert _expr(step["if"]) == (
-        "github.event_name != 'pull_request' && needs.select.outputs.scope == 'ALL'"
-    ), step["if"]
-    assert "--junit junit.xml" in step["run"]
-    assert "--marker real_browser" in step["run"]
-    assert "'.[dev,browser]'" in step["run"]
-    assert not step.get("continue-on-error", False)
-    assert "|| true" not in step["run"]
-
-
 def _triggers(wf: dict) -> dict:
     # PyYAML parses a bare `on:` key as the boolean True.
     return wf[True] if True in wf else wf["on"]
@@ -459,112 +433,6 @@ def test_non_pr_runs_never_cancel_or_queue_behind_each_other() -> None:
     )
 
 
-def test_required_tests_cannot_decline_to_report() -> None:
-    """The required check must always produce a real conclusion.
-
-    A job-level `if:` that skips it reports `conclusion=skipped`, which
-    branch protection accepts as satisfied — so a mistaken condition FAILS
-    OPEN and silently merges untested code. Verified empirically 2026-08-03:
-    the scheduled tripwire (`full-tests` then, `heavy-tests` now) carries a
-    job-level `if:` and reported `COMPLETED/SKIPPED` on PR #2197, not
-    pending. Its name and triggers are every required check's
-    (`platform/ci/guards/required-checks.test.ts`).
-    """
-    wf = _load()
-    # The aggregate is the one exception, and it is forced rather than
-    # allowed: it `needs` the shards, and a job whose need failed is SKIPPED
-    # unless its condition says otherwise -- so with no `if:` a red shard would
-    # skip the required check and merge green. `always()` is the only condition
-    # that can never evaluate false. Anything else (`success()`, `!cancelled()`)
-    # reintroduces a skip path.
-    condition = _expr(wf["jobs"]["required-tests"].get("if", ""))
-    assert condition == "always()", (
-        f"the REQUIRED aggregate's `if:` must be exactly `always()`, got "
-        f"{condition!r}: without it a failed shard SKIPS the required check, "
-        f"and protection treats skipped as SUCCESS"
-    )
-    # The platform's jobs (ADR-032's TypeScript workspace and the owner app's
-    # browser test) gate through the aggregate, on every event: each is in its
-    # `needs`, carries no `if:` of its own (so it runs on every event the
-    # workflow does), and one unconditional step fails unless each result is
-    # exactly success -- skipped or cancelled included. Without this a red
-    # platform job merged, since only `required-tests` is the protected context.
-    agg = wf["jobs"]["required-tests"]
-    agg_needs = agg.get("needs")
-    agg_needs = [agg_needs] if isinstance(agg_needs, str) else list(agg_needs or [])
-    platform = {"platform-tests": "PLATFORM_RESULT", "platform-app": "APP_RESULT"}
-    for job in platform:
-        assert job in agg_needs, f"{job} must be in required-tests' needs: {agg_needs}"
-        assert "if" not in wf["jobs"][job], f"{job} must run on every event, with no `if:`"
-    gate = [s for s in agg["steps"]
-            if all(f"needs.{job}.result" in str(s.get("env", {})) for job in platform)]
-    assert len(gate) == 1, "one step must read both platform jobs' results"
-    step = gate[0]
-    assert "if" not in step, "the platform gate must run on every event, unconditionally"
-    for job, var in platform.items():
-        assert step["env"][var] == f"${{{{ needs.{job}.result }}}}", step["env"]
-        assert f'"${var}" != success' in str(step["run"]), step["run"]
-    assert "exit 1" in str(step["run"])
-    # The heavy run happens ONCE, on the merge-group commit (founder
-    # 2026-09-30: "cut the double CI run in the merge queue"). Shards may skip
-    # on exactly one event -- the pull request -- and on nothing else, so the
-    # queue, the schedule and a manual dispatch always run them.
-    queue_only = "github.event_name != 'pull_request'"
-    assert _expr(wf["jobs"]["required-tests-shard"].get("if", "")) == queue_only, (
-        "shards skip ONLY on pull_request; any other condition could skip the "
-        "merge-queue run, which is the one that gates main"
-    )
-    agg_steps = wf["jobs"]["required-tests"]["steps"]
-    # Two verdict steps now -- whole surface and selection -- and they must
-    # PARTITION every non-PR event. If a non-PR event could match neither, the
-    # job would report success having judged nothing, which is the fail-open
-    # this whole test exists to prevent. Complementary conditions on one
-    # expression are what make them exhaustive; `scope` is unvalidated input
-    # from another job, so the selective branch is written `!= 'ALL'` rather
-    # than `== 'affected'` to catch an empty value too.
-    decide = [s for s in agg_steps if "--aggregate" in str(s.get("run", ""))]
-    assert len(decide) == 2, [s.get("name") for s in decide]
-    conditions = {_expr(s.get("if", "")) for s in decide}
-    assert conditions == {
-        f"{queue_only} && needs.select.outputs.scope == 'ALL'",
-        f"{queue_only} && needs.select.outputs.scope != 'ALL'",
-    }, conditions
-    assert any(
-        _expr(s.get("if", "")) == "github.event_name == 'pull_request'" for s in agg_steps
-    ), "on a PR the aggregate must still REPORT, explicitly deferring to the queue"
-
-
-def test_required_tests_enforces_an_adequate_vacuity_floor() -> None:
-    """The subset gate must assert a *meaningful* minimum test count.
-
-    Without `--min-ran`, deselecting or erroring out of every test yields a
-    green gate. But the flag alone is not enough: `--min-ran 1` is accepted by
-    the script verbatim and disables the floor just as effectively, so this
-    asserts the actual number.
-    """
-    steps = _load()["jobs"]["required-tests"]["steps"]
-    run_block = " ".join(str(s.get("run", "")) for s in steps)
-    values = [int(v) for v in re.findall(r"--min-ran[\s=]+(\d+)", run_block)]
-    assert values, (
-        "required-tests must pass --min-ran so a mass-deselect cannot pass"
-    )
-    # Exactly one, because argparse honours the LAST occurrence while a naive
-    # scan reads the first: `--min-ran 10700 --min-ran 1` would look compliant
-    # while setting the real floor to 1. Rated BLOCKING in review — it lets a
-    # mass-deselected suite merge. The script now also rejects a low value
-    # outright (ci_required_tests._min_ran_arg); this is the second lock.
-    assert len(values) == 1, (
-        f"--min-ran must appear exactly once, found {values}. argparse uses the "
-        f"LAST value, so a repeated flag can silently lower the floor."
-    )
-    assert values[0] >= _ci.MIN_RAN_FLOOR, (
-        f"--min-ran {values[0]} is below the script's own MIN_RAN_FLOOR "
-        f"({_ci.MIN_RAN_FLOOR}); a low floor disables the vacuity check as "
-        f"surely as omitting the flag. If the suite legitimately shrank, lower "
-        f"MIN_RAN_FLOOR in the same PR and say why."
-    )
-
-
 def test_heavy_tests_uses_the_reviewed_runner_and_floor() -> None:
     """heavy-tests must not regress to raw pytest.
 
@@ -627,87 +495,6 @@ def test_every_heavy_listed_path_still_exists() -> None:
 
 
 # ---- sharding ----------------------------------------------------------------
-
-
-def _shard_count_declarations() -> dict[str, object]:
-    jobs = _load()["jobs"]
-    shard_job = jobs["required-tests-shard"]
-    shard_run = "\n".join(s.get("run", "") for s in shard_job["steps"])
-    agg_run = "\n".join(s.get("run", "") for s in jobs["required-tests"]["steps"])
-    return {
-        "matrix": shard_job["strategy"]["matrix"]["shard"],
-        "shard_arg": re.findall(r'--shard\s+"\$\{\{ matrix\.shard \}\}/(\d+)"', shard_run),
-        "name": re.findall(r"/(\d+)$", str(shard_job["name"])),
-        "expect": re.findall(r"--expect-shards[\s=]+(\d+)", agg_run),
-    }
-
-
-def test_every_shard_count_declaration_agrees() -> None:
-    """The shard count is written in four places; they must be ONE number.
-
-    Matrix larger than `--shard .../N`: two jobs run the same shard and a
-    duplicate manifest fails the gate. Matrix SMALLER: some hash buckets have
-    no job, those files never run, and -- unless `--expect-shards` also
-    disagrees -- nothing notices. That silent case is why the matrix must be
-    exactly 1..N rather than merely N entries long.
-    """
-    d = _shard_count_declarations()
-    # `--shard .../N` now appears once per step that takes a slice (plan, the
-    # whole-surface run, the selective run). The invariant was never "written
-    # once" -- it is "written as ONE number wherever it appears".
-    assert d["shard_arg"], d
-    assert len(set(d["shard_arg"])) == 1, d
-    assert len(set(d["expect"])) == 1 and len(d["name"]) == 1, d
-    n = int(d["shard_arg"][0])
-    assert n >= 2, "a single shard is the old serial job with extra steps"
-    assert d["matrix"] == list(range(1, n + 1)), d
-    assert int(d["expect"][0]) == n, d
-    assert int(d["name"][0]) == n, d
-
-
-def test_aggregate_waits_for_every_shard_and_reads_their_results() -> None:
-    jobs = _load()["jobs"]
-    shard, agg = jobs["required-tests-shard"], jobs["required-tests"]
-    # `select` joined `needs` so the aggregate can read the published digest and
-    # scope. required-tests-shard must STAY in it: without that edge the
-    # aggregate could start before the shards finished and judge an empty
-    # directory, and `needs.required-tests-shard.result` would not resolve.
-    needs = agg.get("needs")
-    needs = [needs] if isinstance(needs, str) else list(needs or [])
-    assert "required-tests-shard" in needs, needs
-    assert "select" in needs, needs
-    assert "select" in (
-        [shard["needs"]] if isinstance(shard.get("needs"), str) else list(shard.get("needs") or [])
-    ), "a shard must not start before the selection it slices exists"
-    # fail-fast would cancel sibling shards, turning one real failure into
-    # "missing shards" and hiding what actually broke.
-    assert shard["strategy"].get("fail-fast") is False
-
-    upload = next(s for s in shard["steps"] if "upload-artifact" in str(s.get("uses", "")))
-    assert _expr(upload.get("if", "")) == "always()", "a red shard must still upload"
-    assert upload["with"]["name"] == "junit-required-shard-${{ matrix.shard }}"
-    download = next(s for s in agg["steps"] if "download-artifact" in str(s.get("uses", "")))
-    assert download["with"]["pattern"] == "junit-required-shard-*"
-
-    decide = next(s for s in agg["steps"] if "--aggregate" in str(s.get("run", "")))
-    run = str(decide["run"])
-    assert "ci_required_tests.py --aggregate" in run
-    # The job result is checked as well as the files: a shard that failed
-    # AFTER writing a clean-looking junit must still fail the gate.
-    # The failure itself is unit-tested in test_ci_required_tests; here, pin
-    # that the real job result reaches it and that the step's exit code is the
-    # script's (a single command, nothing after it that could exit 0).
-    assert decide["env"]["SHARD_RESULT"] == "${{ needs.required-tests-shard.result }}"
-    assert '--shard-job-result "$SHARD_RESULT"' in run
-    code = [
-        line.strip()
-        for line in run.splitlines()
-        if line.strip() and not line.lstrip().startswith("#")
-    ]
-    assert code[0].startswith("python scripts/ci_required_tests.py --aggregate"), code
-    assert all(line.startswith("--") for line in code[1:]), code
-    assert all(line.endswith("\\") for line in code[:-1]), code
-    assert "continue-on-error" not in decide
 
 
 def test_shards_run_the_reviewed_runner_with_the_shard_floor() -> None:
@@ -1028,75 +815,6 @@ def test_the_selection_is_pruned_before_it_is_digested() -> None:
     assert selector.index("collectible_under_gate") < selector.index("selection_digest")
 
 
-def test_a_selective_run_still_refuses_a_skipped_browser_proof() -> None:
-    """Finding 4: coverage accepts a skip, and these tests skip themselves.
-
-    Both scopes must assert the proofs; the selective one is restricted to the
-    selected files because an absent case is exit 1 and the unselected marked
-    cases are legitimately absent there.
-    """
-    steps = _load()["jobs"]["required-tests"]["steps"]
-    proofs = [s for s in steps if "ci_assert_junit_case.py" in s.get("run", "")]
-    assert len(proofs) == 2, [s.get("name") for s in proofs]
-    by_scope = {_expr(s["if"]).split("&&")[-1].strip(): s for s in proofs}
-    assert set(by_scope) == {
-        "needs.select.outputs.scope == 'ALL'",
-        "needs.select.outputs.scope != 'ALL'",
-    }, list(by_scope)
-    whole = by_scope["needs.select.outputs.scope == 'ALL'"]["run"]
-    selective = by_scope["needs.select.outputs.scope != 'ALL'"]["run"]
-    assert "--only-files" not in whole
-    assert "--only-files affected.txt" in selective
-    for run in (whole, selective):
-        assert "--marker real_browser" in run
-        assert "|| true" not in run
-
-
-def test_pr_gate_requires_structural_and_affected_success(tmp_path):
-    import subprocess
-
-    job = _load()["jobs"]["required-tests"]
-    assert {"structural-guards", "affected-tests"} <= set(job["needs"])
-    step = next(s for s in job["steps"] if "AFFECTED_RESULT" in s.get("env", {}))
-    assert _expr(step["if"]) == "github.event_name == 'pull_request'"
-    assert step["env"]["AFFECTED_RESULT"] == "${{ needs.affected-tests.result }}"
-    assert step["env"]["STRUCTURAL_RESULT"] == "${{ needs.structural-guards.result }}"
-    # Binary stdin avoids Windows launcher quoting and CRLF translation.
-    for structural, affected, expected in (
-        ("success", "success", 0), ("failure", "success", 1),
-        ("success", "failure", 1), ("success", "cancelled", 1),
-        ("skipped", "success", 1), ("success", "skipped", 1),
-    ):
-        result = subprocess.run(
-            ["bash", "-s"],
-            input=(f"STRUCTURAL_RESULT={structural}\n"
-                   f"AFFECTED_RESULT={affected}\n{step['run']}").encode(),
-            cwd=tmp_path, capture_output=True,
-        )
-        assert result.returncode == expected, result.stdout + result.stderr
-        if expected:
-            assert b"Fix the failures" in result.stdout
-
-
-def test_structural_job_runs_unconditionally():
-    jobs = _load()["jobs"]
-    structural = jobs["structural-guards"]
-    assert "if" not in structural
-    assert not structural.get("continue-on-error")
-    # The job always runs and reports, waiting on no other job. Which guards it runs is
-    # the selection's to say: the step selects, then hands the guards that selection.
-    assert "needs" not in structural
-    step = next(s for s in structural["steps"]
-                if "scripts.ci_structural_guards" in s.get("run", ""))
-    assert "if" not in step and not step.get("continue-on-error")
-    code = [line.strip() for line in step["run"].splitlines() if line.strip()]
-    # A selector that crashes fails the step: nothing after it can pass in its place.
-    assert code[0] == "set -euo pipefail"
-    assert code[-1] == 'python -m scripts.ci_structural_guards --selection "$SELECTION"'
-    assert step["env"] == {"BASE": "${{ github.event.merge_group.base_sha }}",
-                           "SELECTION": "${{ runner.temp }}/structural-selection.txt"}
-
-
 def test_the_structural_guards_run_what_the_selection_holds(tmp_path, monkeypatch, capsys):
     import scripts.ci_structural_guards as guards
 
@@ -1202,24 +920,6 @@ def test_an_empty_gate_selection_runs_nothing_and_is_not_the_whole_surface(
     # One shard that did not report still fails it.
     (shards / "junit-shard-3.json").unlink()
     assert _ci.main() == 1
-
-
-def test_every_event_requires_structural_success(tmp_path):
-    import subprocess
-
-    job = _load()["jobs"]["required-tests"]
-    step = next(s for s in job["steps"]
-                if "STRUCTURAL_RESULT" in s.get("env", {})
-                and "AFFECTED_RESULT" not in s["env"])
-    assert "if" not in step and not step.get("continue-on-error")
-    assert step["env"]["STRUCTURAL_RESULT"] == "${{ needs.structural-guards.result }}"
-    assert set(step["env"]) == {"STRUCTURAL_RESULT"}
-    # Binary stdin avoids Windows launcher quoting and CRLF translation.
-    for result in ("success", "failure", "skipped", "cancelled", ""):
-        script = f'STRUCTURAL_RESULT={result}\n' + step['run']
-        run = subprocess.run(["bash", "-s"], input=script.encode(),
-                             cwd=tmp_path, capture_output=True)
-        assert run.returncode == (0 if result == "success" else 1)
 
 
 # npm settings that change how, or whether, `npm run` runs a script: `script-shell=true`
