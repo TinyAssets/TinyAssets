@@ -99,3 +99,170 @@ class Transfer(unittest.TestCase):
                               created_at=PR["updated_at"], updated_at=PR["updated_at"])
                 self.assertEqual(won(labeled, dict(PR, labels=labels, comments=2),
                                      "s", [record, claim], NOW), wins)
+
+
+class BuilderClock(unittest.TestCase):
+    owner = ("builder-2", 1)
+    writer = dict(type="User", login="shared")
+    recent = dict(PR, updated_at="2026-12-25T17:59:00Z", comments=1,
+                  issue_url="https://api.github.com/repos/TinyAssets/TinyAssets/issues/4")
+
+    def note(self, ident, body, stamp, **changes):
+        return dict(dict(event="commented", id=ident, user=self.writer, body=body,
+                         issue_url=self.recent["issue_url"],
+                         created_at=stamp, updated_at=stamp), **changes)
+
+    def progress(self, stamp=PR["updated_at"]):
+        return self.note(1, f"Builder and steward builder-2 continues on {SHA}. Fixed retry.", stamp)
+
+    def release(self):
+        return self.note(2, f"Steward release #4 {SHA} builder-2 after 1", self.recent["updated_at"])
+
+    def test_review_and_automation_do_not_renew_progress(self):
+        # #6207: a review changed updated_at long after the last builder update.
+        review = dict(event="reviewed", submitted_at=self.recent["updated_at"], user=self.writer)
+        bot = self.note(2, "CI update", self.recent["updated_at"], user=dict(type="Bot"))
+        before = dict(self.recent, comments=2)
+        prior = [self.progress(), review, bot]
+        ticket = offer(before, "fix", NOW, owner=self.owner, timeline=prior)
+        self.assertIsNotNone(ticket)
+        self.assertIn("after " + before["updated_at"], ticket)
+        first = self.note(3, ticket, NOW.isoformat())
+        current = dict(before, comments=3, updated_at=NOW.isoformat())
+        self.assertTrue(won(before, current, "fix", prior + [first], NOW, owner=self.owner))
+        during = dict(bot, id=4, created_at=NOW.isoformat(), updated_at=NOW.isoformat())
+        self.assertTrue(won(before, dict(current, comments=4), "fix", prior + [during, first],
+                            NOW, owner=self.owner))
+        self.assertIsNone(offer(before, "fix", NOW, owner=self.owner,
+                                timeline=[self.progress("2026-12-25T12:00:01Z"), review, bot]))
+        self.assertIsNone(offer(current, "late", NOW, owner=self.owner, timeline=prior + [first]))
+
+    def test_explicit_release_and_competing_sessions(self):
+        before = dict(self.recent, comments=2)
+        prior = [self.progress("2026-12-25T17:50:00Z"), self.release()]
+        a, b = [offer(before, s, NOW, owner=self.owner, timeline=prior) for s in ("A", "B")]
+        self.assertIsNotNone(a)
+        timeline = prior + [self.note(4, b, NOW.isoformat()), self.note(3, a + FOOTER, NOW.isoformat())]
+        current = dict(before, comments=4, updated_at=NOW.isoformat())
+        self.assertTrue(won(before, current, "A", timeline, NOW, owner=self.owner))
+        self.assertFalse(won(before, current, "B", timeline, NOW, owner=self.owner))
+        self.assertFalse(won(before, current, "A", timeline, NOW + timedelta(hours=6), owner=self.owner))
+        self.assertIsNone(offer(current, "C", NOW, owner=self.owner, timeline=timeline))
+        self.assertFalse(won(before, current, "A", timeline[1:], NOW, owner=self.owner))
+        for bad in (dict(user=dict(type="User", login="other")), dict(user=dict(type="Bot")),
+                    dict(updated_at=NOW.isoformat()), dict(body=self.release()["body"] + "\n/steward stop"),
+                    *(dict(body=self.release()["body"].replace(old, "wrong"))
+                      for old in ("#4", SHA, "builder-2", "after 1"))):
+            with self.subTest(bad=bad):
+                changed = [prior[0], dict(prior[1], **bad)] + timeline[2:]
+                self.assertFalse(won(before, current, "A", changed, NOW, owner=self.owner))
+
+    def test_stale_missing_or_untrusted_evidence_fails_closed(self):
+        p = self.progress()
+        for bad in ([], [p, p], [dict(p, issue_url=p["issue_url"] + "2")],
+                    [dict(p, user=dict(type="Bot"))],
+                    [dict(p, updated_at=self.recent["updated_at"])],
+                    [dict(p, body=p["body"].replace(SHA, "b"*40))],
+                    [dict(p, body=p["body"].replace("builder-2", "builder-22"))]):
+            self.assertIsNone(offer(self.recent, "fix", NOW, owner=self.owner, timeline=bad))
+        renewed = self.note(2, f"Steward progress #4 {SHA} builder-2\nFixed tests.", self.recent["updated_at"])
+        before = dict(self.recent, comments=2)
+        for owner in (self.owner, ("builder-2", 2)):
+            self.assertIsNone(offer(before, "fix", NOW, owner=owner, timeline=[p, renewed]))
+
+    def test_progress_record_and_release_are_bound_to_one_snapshot(self):
+        progress = self.note(1, f"Steward progress #4 {SHA} builder-2\nFixed retry.",
+                             "2026-12-25T17:45:00Z")
+        release = dict(self.release(), body=self.release()["body"] + FOOTER)
+        before = dict(self.recent, comments=2)
+        prior = [progress, release]
+        ticket = offer(before, "fix", NOW, owner=self.owner, timeline=prior)
+        self.assertIsNotNone(ticket)
+        attempt = self.note(3, ticket, NOW.isoformat())
+        current = dict(before, comments=3, updated_at=NOW.isoformat())
+        self.assertTrue(won(before, current, "fix", prior + [attempt], NOW, owner=self.owner))
+        self.assertFalse(won(before, current, "fix", prior + [attempt], NOW))
+        for body in (progress["body"], "/steward stop", f"<!-- queue-handoff:{SHA} -->"):
+            changed = dict(current, comments=4, labels=[dict(name="queue-handoff")])
+            self.assertFalse(won(before, changed, "fix", prior + [attempt, self.note(4, body, NOW.isoformat())],
+                                 NOW, owner=self.owner))
+        for body in (progress["body"].splitlines()[0], progress["body"].replace("#4", "#41")):
+            self.assertIsNone(offer(before, "fix", NOW, owner=self.owner,
+                                    timeline=[dict(progress, body=body), release]))
+
+    def test_abandoned_attempt_expires_despite_bot_activity(self):
+        progress = self.progress("2026-12-25T05:58:00Z")
+        before = dict(PR, updated_at="2026-12-25T11:58:00Z", comments=1,
+                      issue_url=self.recent["issue_url"])
+        first = self.note(2, offer(before, "gone", NOW - timedelta(hours=6, minutes=1),
+                                   owner=self.owner, timeline=[progress]), "2026-12-25T11:59:00Z")
+        bot = self.note(3, "CI update", "2026-12-25T17:58:00Z", user=dict(type="Bot"))
+        prior = [progress, first, bot]
+        updated = dict(self.recent, comments=3, updated_at=bot["updated_at"])
+        expiry = NOW - timedelta(minutes=1)
+        self.assertIsNone(offer(updated, "fresh", expiry - timedelta(seconds=1),
+                                owner=self.owner, timeline=prior))
+        ticket = offer(updated, "fresh", NOW, owner=self.owner, timeline=prior)
+        self.assertIsNotNone(ticket)
+        attempt = self.note(4, ticket, NOW.isoformat())
+        self.assertTrue(won(updated, dict(updated, comments=4, updated_at=NOW.isoformat()),
+                            "fresh", prior + [attempt], NOW, owner=self.owner))
+        # A later loser on the original snapshot cannot extend that contest.
+        loser = self.note(5, first["body"].replace("gone", "late"), "2026-12-25T12:30:00Z")
+        self.assertEqual(ticket, offer(dict(updated, comments=4), "fresh", expiry,
+                                       owner=self.owner, timeline=[loser] + prior))
+
+    def test_status_prose_does_not_claim_work(self):
+        for prefix in ("Steward transfer ", "Steward progress ", "Builder and steward ",
+                       f"Steward transfer #4 {SHA} fix after "):
+            note = self.note(2, prefix + "pending", self.recent["updated_at"])
+            self.assertIsNotNone(offer(dict(self.recent, comments=2), "fix", NOW,
+                                       owner=self.owner, timeline=[self.progress(), note]))
+
+    def test_delayed_loser_cannot_consume_new_owners_release(self):
+        old = dict(PR, updated_at="2026-12-25T10:00:00Z")
+        winner = self.note(1, offer(old, "A", NOW), "2026-12-25T17:00:00Z")
+        progress = self.note(2, f"Steward progress #4 {SHA} A\nReproduced the failure.",
+                             "2026-12-25T17:01:00Z")
+        loser = self.note(3, offer(old, "B", NOW), "2026-12-25T17:02:00Z")
+        release = self.note(4, f"Steward release #4 {SHA} A after 2", self.recent["updated_at"])
+        prior = [winner, progress, loser, release]
+        before = dict(self.recent, comments=4)
+        owner = ("A", 2)
+        ticket = offer(before, "C", NOW, owner=owner, timeline=prior)
+        self.assertIsNotNone(ticket)
+        claim = self.note(5, ticket, NOW.isoformat())
+        current = dict(before, comments=5, updated_at=NOW.isoformat())
+        self.assertTrue(won(before, current, "C", prior + [claim], NOW, owner=owner))
+        self.assertIsNone(offer(current, "D", NOW, owner=owner, timeline=prior + [claim]))
+        # A ticket on A's progress snapshot before A releases is premature.
+        premature = dict(loser, body=loser["body"].replace(old["updated_at"], progress["created_at"]))
+        self.assertEqual(ticket, offer(before, "C", NOW, owner=owner,
+                                       timeline=[winner, progress, premature, release]))
+        # Even a loser arriving after A's six hours cannot start a fresh contest.
+        later = NOW + timedelta(hours=6)
+        delayed = dict(loser, created_at=later.isoformat(), updated_at=later.isoformat())
+        stale = dict(before, comments=3, updated_at=later.isoformat())
+        self.assertIsNotNone(offer(stale, "C", later, owner=owner, timeline=[winner, progress, delayed]))
+
+    def test_prior_loser_during_verification_does_not_veto_fresh_winner(self):
+        old = dict(PR, updated_at="2026-12-25T10:00:00Z")
+        winner = self.note(1, offer(old, "A", NOW), "2026-12-25T17:00:00Z")
+        progress = self.note(2, f"Steward progress #4 {SHA} A\nFixed the race.",
+                             "2026-12-25T17:01:00Z")
+        release = self.note(3, f"Steward release #4 {SHA} A after 2", self.recent["updated_at"])
+        prior = [winner, progress, release]
+        before = dict(self.recent, comments=3)
+        owner = ("A", 2)
+        ticket = offer(before, "C", NOW, owner=owner, timeline=prior)
+        claim = self.note(4, ticket, NOW.isoformat())
+        later = NOW + timedelta(seconds=1)
+        loser = self.note(5, offer(old, "B", NOW), later.isoformat())
+        current = dict(before, comments=5, updated_at=later.isoformat())
+        self.assertTrue(won(before, current, "C", prior + [loser, claim], later, owner=owner))
+        for bad in (dict(loser, created_at=NOW.isoformat()),
+                    dict(loser, body=loser["body"].replace("10:00", "11:00")),
+                    dict(loser, body=loser["body"] + "\n/steward stop"),
+                    dict(loser, body=ticket.replace(" C after", " B after"), id=0,
+                         created_at=NOW.isoformat(), updated_at=NOW.isoformat())):
+            self.assertFalse(won(before, current, "C", prior + [claim, bad], later, owner=owner))
