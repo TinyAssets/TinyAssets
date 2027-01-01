@@ -89,7 +89,7 @@
  * variables alone, every Cloudflare read and the discovery check, the checks that need a
  * production secret left to the apply job and said so in the plan. `--yes` is the `apply`
  * job's, in the main-only `production` environment, with that environment's secrets, never a
- * host's (Direction 8). With neither, a mode checks and plans with the secrets it is given,
+ * host's (Direction 5). With neither, a mode checks and plans with the secrets it is given,
  * and changes nothing. The Cloudflare account is the zone's (`Cloudflare.zone`).
  *
  * The apply job runs the plan it was approved on (`Plan`). The plan job writes its plan to

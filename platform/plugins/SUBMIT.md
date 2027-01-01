@@ -74,7 +74,7 @@ from the starter's skills and `platform/contract/identity.json`. Don't edit them
 
 - **Gemini.** Google's Connected Apps policy forbids agent-to-agent interaction, and
   `converse`, rooms and mail are exactly that. A listing would need a profile without them,
-  and Gemini isn't one of Direction 7's directories. Gemini stays a custom app.
+  and Gemini isn't one of Direction 5's directories. Gemini stays a custom app.
 
 ## After a listing is live
 

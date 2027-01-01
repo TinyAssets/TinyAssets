@@ -1,5 +1,5 @@
 /**
- * The sandbox Worker down (`engines-replan.md` §4.4, Direction 8;
+ * The sandbox Worker down (`engines-replan.md` §4.4, Direction 5;
  * `untangle-2026-11/sandbox-down-test.md`), in workerd through the doors and the real owner
  * Worker: every call of the owner's object to its `SANDBOX` throws, as a binding whose Worker
  * does not answer, from the owner's sign-up on, except in the last case, whose sign-in begins

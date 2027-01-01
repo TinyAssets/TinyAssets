@@ -1,14 +1,16 @@
 # Architecture
 
-What the system is today, as a map for finding code. Intent and principles live
-in [README § Direction](../README.md#direction); why a choice stands lives in
+What the system is today, as a map for finding code. Intent lives in
+[README § Direction](../README.md#direction); why a choice was made, as history, in
 [`docs/decisions/`](decisions/INDEX.md). This file holds no rationale, history or
 status. Update it when a module boundary moves.
 The old stack's map and registry: [`docs/retiring/architecture.md`](retiring/architecture.md).
 
 ## `platform/` (the build)
 
-TypeScript on Cloudflare Workers, one Durable Object per owner, R2 and E2B.
+TypeScript on Cloudflare Workers, one Durable Object per owner, R2 and E2B. An agent is
+files plus TinyAssets state, run by an unmodified engine (a provider's CLI, the user's own
+main agent over MCP, or pi's CLI); engine differences are data, not code.
 Why: [ADR-032](decisions/ADR-032-clean-sheet-platform.md),
 [033](decisions/ADR-033-any-source-powers-any-agent.md),
 [034](decisions/ADR-034-agents-run-on-unmodified-engines.md),

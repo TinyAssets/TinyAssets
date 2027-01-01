@@ -79,7 +79,7 @@ class Budget:
 # one fact means a reflow that removes words can still fail — a second authority
 # for the same thing, which is what the 2026-09-26 cut was removing.
 CONFIG: tuple[Budget, ...] = (
-    Budget("AGENTS.md", "hard", 2660, 0,
+    Budget("AGENTS.md", "hard", 2384, 0,
            "The loop and the un-inferable facts. Direction lives in README.md."),
     Budget("CLAUDE.md", "hard", 215, 0,
            "The import and one harness quirk. Nothing else belongs here."),
@@ -99,7 +99,7 @@ FORBIDDEN: tuple[str, ...] = (
 
 # HARD ceiling for the combined always-loaded payload (AGENTS.md + CLAUDE.md +
 # anything they @import), pinned at the achieved post-recut total.
-COMBINED_HARD_BYTES = 2875
+COMBINED_HARD_BYTES = 2599
 
 
 @dataclass

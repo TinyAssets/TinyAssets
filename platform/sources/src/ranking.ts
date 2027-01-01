@@ -1,5 +1,5 @@
 /**
- * Which connected model is strongest (Direction 4), as data: the ranking the virtual engine
+ * Which connected model is strongest (Direction 2), as data: the ranking the virtual engine
  * `auto` ranks the owner's sources by (`owner/src/auto.ts`). The platform ships one
  * (`model-ranking.json`, beside the engine records whose plans' models it must rank); an owner
  * replaces it whole with its own file of the same shape (`owner/src/launch.ts`).

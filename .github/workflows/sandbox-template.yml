@@ -2,7 +2,7 @@ name: Sandbox template (manual, founder-approved)
 
 # The sandbox's E2B template (platform/sandbox/template/image.py, its spec and tag
 # image.ts), built in the deploying E2B team with that team's key, from no host
-# (Direction 8). The template is the image alone (Node, the engines from their
+# (Direction 5). The template is the image alone (Node, the engines from their
 # locks, the user pool, the runner's loader): a runner change is a Worker deploy,
 # and a build is due only when image.ts's tag moves (an engine's pin, the pool's
 # size, the loader, image.py, the E2B SDK's lock).

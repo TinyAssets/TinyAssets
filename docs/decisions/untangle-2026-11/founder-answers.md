@@ -1,5 +1,8 @@
 # founder-answers as built (2026-11-21)
 
+**History, not rules (2027-01-01).** Its "cutover rule" below is withdrawn: cleanup never
+holds the launch (`docs/launch.md` is the whole list).
+
 `untangle/founder-answers`, doc only. The conformance check read the platform against the
 Direction, the Facts, ADR-032 to ADR-037, the founder's Clean-Sheet Architecture doc and
 `main-agents.md`. One mapper wrote the rows; four verifiers then tried to prove each area wrong;
