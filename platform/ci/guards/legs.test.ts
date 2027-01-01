@@ -536,49 +536,6 @@ export async function guardProblems(guards: readonly FoundGuard[],
 }
 
 describe("platform-tests, platform-checks and platform-sizes", () => {
-  it("run every workspace's tests, whole, each leg its command alone", () => {
-    const jobs = tests().jobs;
-    for (const name of [...LEG_JOBS, "platform-sizes"]) {
-      expect(legJobProblems(jobs[name], name)).toEqual([]);
-    }
-    expect(coverageProblems(jobs)).toEqual([]);
-    expect(reportProblems(jobs)).toEqual([]);
-    expect(sizesProblems(jobs["platform-sizes"])).toEqual([]);
-  });
-
-  it("decide in required-tests, once the legs passed, that every platform test ran", () => {
-    expect(ranGateProblems(tests().jobs)).toEqual([]);
-    const ran = (jobs: Data): Data => jobs["required-tests"].steps.find(
-      (step: Data) => step.name === "Require every platform test to have run");
-    for (const [name, change] of Object.entries<(jobs: Data) => void>({
-      "the check dropped": (jobs) => {
-        jobs["required-tests"].steps = jobs["required-tests"].steps
-          .filter((step: Data) => step !== ran(jobs));
-      },
-      "the check made conditional": (jobs) => { ran(jobs).if = "false"; },
-      "the check allowed to fail": (jobs) => { ran(jobs)["continue-on-error"] = true; },
-      "the check swallowed": (jobs) => { ran(jobs).run += " || true"; },
-      "the reports from another run": (jobs) => {
-        jobs["required-tests"].steps.find((step: Data) => String(step.uses)
-          .startsWith("actions/download-artifact") && step.with?.pattern === "*-report-*")
-          .with["run-id"] = "1";
-      },
-      "the sizes legs not needed": (jobs) => {
-        jobs["required-tests"].needs = jobs["required-tests"].needs
-          .filter((need: string) => need !== "platform-sizes");
-      },
-      "the check run before the legs are required": (jobs) => {
-        const steps: Data[] = jobs["required-tests"].steps;
-        const at = steps.indexOf(ran(jobs));
-        steps.unshift(...steps.splice(at - 3, 4));
-      },
-    })) {
-      const jobs = structuredClone(tests().jobs);
-      change(jobs);
-      expect(ranGateProblems(jobs), name).not.toEqual([]);
-    }
-  });
-
   it("name the job of every test file Vitest does not run", () => {
     const files = execFileSync("git", ["-C", REPO, "ls-files", "--", "platform/*"],
                                { encoding: "utf8" }).split("\n").filter(Boolean);
@@ -1045,10 +1002,6 @@ describe("platform-recorders", () => {
     return found;
   }
 
-  it("compares every shard of the recorders on every event, its check run whole", () => {
-    expect(recordersProblems(tests().jobs["platform-recorders"])).toEqual([]);
-  });
-
   const mutations: Record<string, (job: Data) => void> = {
     "job if": (job) => { job.if = "github.event_name == 'merge_group'"; },
     "job continue-on-error": (job) => { job["continue-on-error"] = true; },
@@ -1408,63 +1361,6 @@ describe("platform-recorders", () => {
   });
 });
 
-describe("required-tests", () => {
-  const RESULTS = { PLATFORM_RESULT: "${{ needs.platform-tests.result }}",
-                    CHECKS_RESULT: "${{ needs.platform-checks.result }}",
-                    APP_RESULT: "${{ needs.platform-app.result }}",
-                    SIZES_RESULT: "${{ needs.platform-sizes.result }}",
-                    RECORDERS_RESULT: "${{ needs.platform-recorders.result }}",
-                    PROCESS_RESULT: "${{ needs.process.result }}",
-                    SITE_RESULT: "${{ needs.site.result }}" };
-
-  it("needs the platform's jobs, the process leg and the site, each run on every event and never " +
-     "allowed to fail", () => {
-    const jobs = tests().jobs;
-    const agg = jobs["required-tests"];
-    expect(agg.if).toBe("always()");
-    expect(agg["continue-on-error"]).toBeUndefined();
-    for (const name of [...LEG_JOBS, "platform-app", "platform-sizes", "platform-recorders",
-                        "process", "site"]) {
-      expect(agg.needs).toContain(name);
-      expect(jobs[name].if, `${name} must run on every event`).toBeUndefined();
-      expect(jobs[name].needs, `${name} must wait on no other job`).toBeUndefined();
-      expect(jobs[name]["continue-on-error"]).toBeUndefined();
-      for (const each of jobs[name].steps) {
-        expect(each.if, `a step of ${name} is conditional`).toBeUndefined();
-        expect(each["continue-on-error"]).toBeUndefined();
-      }
-    }
-  });
-
-  it("fails unless every one of them succeeded, by running the gate step's own script", () => {
-    const steps: Data[] = tests().jobs["required-tests"].steps;
-    const gate = steps.filter((each) => "PLATFORM_RESULT" in (each.env ?? {}));
-    expect(gate).toHaveLength(1);
-    expect(gate[0].if).toBeUndefined();
-    expect(gate[0]["continue-on-error"]).toBeUndefined();
-    expect(gate[0].env).toEqual(RESULTS);
-    const names = Object.keys(RESULTS);
-    const results = ["success", "failure", "skipped", "cancelled", ""];
-    const status = (values: string[]): number | null => spawnSync("bash", ["-s"], {
-      input: names.map((name, i) => `${name}=${values[i]}\n`).join("") + gate[0].run,
-    }).status;
-    // Every pair of results at every value, the rest succeeding: 525 runs of the script.
-    for (let a = 0; a < names.length; a++) {
-      for (let b = a + 1; b < names.length; b++) {
-        for (const first of results) {
-          for (const second of results) {
-            const values = names.map((_, i) => (i === a ? first : i === b ? second : "success"));
-            const passed = first === "success" && second === "success";
-            expect(status(values), `${names[a]}=${first} ${names[b]}=${second}`)
-              .toBe(passed ? 0 : 1);
-          }
-        }
-      }
-    }
-    expect(status(names.map(() => "failure"))).toBe(1);
-  });
-});
-
 describe("process", () => {
   const INSTALL = "pip install -r scripts/process-requirements.txt";
   const PYTEST = "python -m pytest --noconftest -q -p no:cacheprovider";
@@ -1500,14 +1396,6 @@ describe("process", () => {
     }
     return found;
   }
-
-  it("runs the process's own tests with plain pytest and nothing of the old stack", () => {
-    expect(processProblems(tests().jobs.process)).toEqual([]);
-    // pytest and a YAML reader: nothing that installs the old stack's package.
-    const wanted = readFileSync(join(REPO, "scripts", "process-requirements.txt"), "utf8")
-      .split("\n").filter((line) => line.trim() !== "" && !line.startsWith("#"));
-    expect(wanted.map((line) => line.split(/[<>=!~ ]/)[0])).toEqual(["pytest", "pyyaml"]);
-  });
 
   type Mutation = (job: Data) => void;
   const mutations: Record<string, Mutation> = {

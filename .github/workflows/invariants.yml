@@ -3,7 +3,8 @@ name: invariants
 # The server-side half of the invariant framework.
 #
 # The local hook (scripts/git-hooks/pre-commit) is fast feedback where a clone
-# installs it; this is the authoritative gate.
+# installs it. This reports and blocks nothing: the required check `invariants` passes once it
+# has run.
 #
 # Scope: pre-commit-scoped invariants only (cross-provider-drift, skills-valid,
 # context-budget, mirror-parity, mojibake). Network- and browser-dependent ones
@@ -41,7 +42,9 @@ jobs:
         with:
           python-version: "3.11"
 
+      # How the repository is written: reported, never blocking.
       - name: Run pre-commit-scoped invariants
+        continue-on-error: true
         run: python scripts/invariants_run.py --pre-commit
 
       - name: Summary

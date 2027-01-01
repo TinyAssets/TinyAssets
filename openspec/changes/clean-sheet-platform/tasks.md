@@ -170,10 +170,9 @@ d3 §A10), held to the tree by `ci/guards/cutover.test.ts`.
   - [x] 8. Onboarding tells imported owners what came across (#5463). The text is in the
     importer's README, out of the starter (d2 B20).
 - [ ] **Step 10. Backup, census, off-site copy.**
-  - Before it opens: `ci/guards/rules.ts` owes the cutover guard nothing (`manifest-content.md`),
-    no row of `docs/commitments.md` is owed (`commitments-table.md`), and no manifest entry is
-    marked `anchors`. The window's gate (`platform/ci/window.ts`) refuses while any is: the
-    founder's run of it, before Stripe or the old stack is touched, opens the window
+  - Before it opens: every item of `docs/launch.md` but the move itself is ticked. The window's
+    gate (`platform/ci/window.ts`) refuses while one is not: the founder's run of it, before
+    Stripe or the old stack is touched, opens the window
     (`checklist.md`), and the real census runs it first, before any host, as the runner's
     backstop inside the open window (`window-owed-check.md`).
   - The old platform's billing is turned off as the window opens (off without its Stripe

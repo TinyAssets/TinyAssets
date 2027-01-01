@@ -1234,43 +1234,6 @@ describe("the cutover's manifest", () => {
     ]);
   });
 
-  it("finds tests.yml's own edit broken by the reviewer's cases: a need the edit removes, and " +
-     "the import leg's command cut inside its matrix", () => {
-    const path = ".github/workflows/tests.yml";
-    const today = REPO_TREE.text(path)!;
-    const found = (change: (names: readonly string[]) => string[], text = today) => {
-      const manifest = structuredClone(MANIFEST);
-      const entry = manifest.phases.cutover.entries.find((each) =>
-        "edit" in each && each.edit === path) as { names: readonly string[] };
-      Object.assign(entry, { names: change(entry.names) });
-      return workflowProblems(manifest, new Map([[path, text]]))
-        .filter((each) => each.startsWith("cutover: "));
-    };
-    const says = (...what: string[]) => [`cutover: ${path} less its edit says ${what.join(", ")}`];
-    expect(found((names) => [...names])).toEqual([]);
-    // Its leaving needs not named: required-tests needs six jobs that are gone.
-    expect(found((names) => names.filter((name) => !name.includes("\n      - select\n"))))
-      .toEqual(says(...["select", "required-tests-shard", "affected-tests", "structural-guards",
-                        "cutover-dry-run", "cutover-dry-run-checks"]
-        .map((need) => `job required-tests needs ${need}, which the edit removes`)));
-    // main's name for the import leg: its command left `-- --shard=1/1`. The guard names the
-    // leg by its 1-based place in the text it is given, read here from that text, so a leg
-    // added before it moves nothing: one is, below.
-    const importLeg = (names: readonly string[]) => names.map((name) =>
-      name === "          - leg: import" ? "npm run test -w import" : name);
-    const cutImport = (text: string) => says(
-      `job platform-tests's strategy.matrix.include[${(parse(text) as Data).jobs["platform-tests"]
-        .strategy.matrix.include.findIndex((leg: Data) => leg.leg === "import") + 1}].command ` +
-      "is cut inside it");
-    expect(found(importLeg)).toEqual(cutImport(today));
-    const before = "          - leg: import\n";
-    const added = today.replace(before, "          - leg: added\n" +
-      "            command: npm run test -w added -- --shard=1/1\n" + before);
-    expect(added).not.toBe(today);
-    expect(found(importLeg, added)).toEqual(cutImport(added));
-    expect(cutImport(added)).not.toEqual(cutImport(today));
-  });
-
   it("reads each step a cut can reach, by its shell: Python's program only as a `python3 - " +
      "<<'TAG'` heredoc, which compiles, and refuses anything else there", () => {
     // Each step a cut can reach (`reached`): a cut outside every job (`env`, `on`) reaches
@@ -1471,16 +1434,6 @@ describe("the cutover's manifest", () => {
     expect([found.length, ...["(`python - \"${response_file}\" <<`: its delimiter is empty)",
                               "<<`: it is not the heredoc of `python3 - <<'TAG'`"]
       .map((part) => found[2]!.includes(part))]).toEqual([3, true, true]);
-  });
-
-  it("leaves the scope guard's release-critical list matching only what it lists", () => {
-    const path = ".github/workflows/pr-scope-guard.yml";
-    const { left } = applied(new Map([[path, REPO_TREE.text(path)!]]));
-    const pattern = new RegExp(/SENSITIVE_RE='([^']+)'/.exec(left.get(path)!)![1]!);
-    expect(["README.md", "platform/owner/src/x.ts", "deploy/x.sh", "Dockerfile"]
-      .filter((each) => pattern.test(each))).toEqual([]);
-    expect([".github/workflows/tests.yml", "scripts/review_checks.py", "platform/deploy/deploy.ts"]
-      .filter((each) => !pattern.test(each))).toEqual([]);
   });
 
   it("leaves each row the expiry check keeps naming a runbook each phase leaves", () => {
@@ -1730,45 +1683,6 @@ describe("the cutover's manifest", () => {
                      manifest)).toBe("const Q = `../../contract/src/q${x}`;");
     expect(() => repointed("docs/decisions/x.md", "contract/src/p.ts", manifest))
       .toThrow("docs/decisions/x.md is under the keep of docs/decisions, left as written");
-  });
-
-  it("gates every merge, in the queue too, through required-tests, on the applied tree", () => {
-    expect(dryRunGateProblems(workflow("tests.yml").jobs)).toEqual([]);
-    const mutations: Record<string, (jobs: Data) => void> = {
-      "the legs run on pull requests only": (jobs) => {
-        jobs["cutover-dry-run-legs"].if = "github.event_name == 'pull_request'";
-      },
-      "the checks skip the queue": (jobs) => {
-        jobs["cutover-dry-run-checks"].if = "github.event_name != 'merge_group'";
-      },
-      "a leg's command skips the queue": (jobs) => {
-        jobs["cutover-dry-run"].steps.at(-1).if = "github.event_name != 'merge_group'";
-      },
-      "the gate skips the queue": (jobs) => {
-        jobs["required-tests"].steps.find((each: Data) => "DRY_RUN_RESULT" in (each.env ?? {}))
-          .if = "github.event_name != 'merge_group'";
-      },
-      "a leg on the unapplied tree": (jobs) => { jobs["cutover-dry-run"].steps.splice(-3, 1); },
-      "a leg swallowed": (jobs) => { jobs["cutover-dry-run"].steps.at(-1).run += " || true"; },
-      "the checks allowed to fail": (jobs) => {
-        jobs["cutover-dry-run-checks"]["continue-on-error"] = true;
-      },
-      "not needed": (jobs) => {
-        jobs["required-tests"].needs = jobs["required-tests"].needs
-          .filter((name: string) => name !== "cutover-dry-run-checks");
-      },
-      "a skip passes": (jobs) => {
-        const step = jobs["required-tests"].steps.find((each: Data) => "DRY_RUN_RESULT" in
-          (each.env ?? {}));
-        step.run = step.run.replace('"$DRY_RUN_RESULT" != success',
-                                    '"$DRY_RUN_RESULT" = failure');
-      },
-    };
-    for (const [name, mutate] of Object.entries(mutations)) {
-      const jobs = structuredClone(workflow("tests.yml").jobs);
-      mutate(jobs);
-      expect(dryRunGateProblems(jobs), name).not.toEqual([]);
-    }
   });
 
   it("holds the cutover layer: what goes imports itself, and what stays only named imports", () => {

@@ -357,6 +357,7 @@ DOC_HOMES = (
     "docs/architecture.md",
     "docs/commitments.md",
     "docs/host-actions.md",
+    "docs/launch.md",
     "docs/retiring/",
     "docs/decisions/",
     "docs/concerns/",

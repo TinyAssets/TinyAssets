@@ -51,14 +51,13 @@ Map, why: `docs/architecture.md`, `docs/decisions/`.
     platform control record), the owner's own settings (off by default),
     vendors' limits, and recorded technical ceilings, each with its reason.
     Every path honours the owner's limits.
-16. At start and before dispatch, read main's untangle, steward and peer-agents
-    skills under `.agents/skills/`. Follow their work limits and review rules.
-    Any AI family can supply builder and fresh independent reviewer.
-    Apply steward transfers on every coordinator pass.
-17. A known fix lands on discovery, in the PR at hand or its own, never as a
-    note. A process change counts only once merged (a skill, gate or doc),
-    with its retro-check: the built, planned or open work it would have
-    changed, fixed there or in PRs it names.
+16. Two process rules, and no others:
+    - **Finished work goes live within 2 days, or new work stops.**
+      `scripts/go_live.py` says what waits; its gate lets through only PRs that
+      get it live (`docs/launch.md`, frozen, until the switch).
+    - **Never add to the founder's request.** What you find beyond it goes in
+      one comment for their list and holds nothing: no extra fix, cleanup,
+      check, test or rule.
 
 Python-stack sandbox, filesystem or process-limit work needs
 `scripts/linux_oracle.py`; in `platform/`, `npm run test:root -w sandbox` and

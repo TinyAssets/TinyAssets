@@ -70,13 +70,17 @@ def _serve(monkeypatch, jobs: list[dict]) -> None:
     ([_job(GATE, "timed_out")], "timed_out"),
     ([_job(GATE, "success")], "success"),
     ([_job(GATE, "cancelled")], "cancelled"),
-    # A red job that no required check names is no verdict.
-    ([_job(GATE, "success"), _job("heavy-tests", "failure")], "success"),
+    # The gate needs the must-work list alone: another red job is main's break too.
+    ([_job(GATE, "success"), _job(LEG, "failure")], "failure"),
+    # One that hit its time limit reads cancelled.
+    ([_job(GATE, "success"), _job(LEG, "cancelled")], "failure"),
+    # The known red baseline is no news.
+    ([_job(GATE, "success"), _job("heavy-tests", "failure"), _job(LEG, "skipped")], "success"),
 ])
-def test_the_verdict_is_the_one_job_a_required_check_names(monkeypatch, jobs, expected) -> None:
+def test_the_verdict_is_every_job_but_the_baseline(monkeypatch, jobs, expected) -> None:
     _serve(monkeypatch, jobs)
     gate, listed = main_red.attempt_jobs("o/r", 7, 2)
-    assert (gate["conclusion"], listed) == (expected, jobs)
+    assert (main_red.verdict(gate, listed), listed) == (expected, jobs)
 
 
 def test_a_run_with_no_gate_or_several_fails_loudly(monkeypatch) -> None:
