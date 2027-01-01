@@ -674,6 +674,37 @@ describe("the platform's line", () => {
     expect(await turn("nobody")).toBe(true);
   });
 
+  it("keeps the retry behind its peer when a status read returns 503 after creation",
+     async () => {
+    const first = owner();
+    const next = owner();
+    const wait = { started: false, code: "sandbox_waiting" };
+    await e2b("/script", { full: true });
+    for (const who of [first, next]) {
+      expect(await stub(who).start(start(ON_KEY))).toEqual(wait);
+    }
+    // On retry the owner has cleared its hold. A ring to it now would see no
+    // waiting runs. Deliver the resulting cleanup after the new wait was saved.
+    await e2b("/script", { full: false, busyInfo: true });
+    expect(await stub(first).start(start(ON_KEY))).toEqual(wait);
+    expect(await turn(next)).toBe(true);
+    await slots().freed();
+    await rung(next);
+    const before = (await seen()).rings.filter(r => r.owner === first || r.owner === next);
+    for (const ring of before) {
+      if (ring.owner === first) {
+        await stub(first).unwait();
+      }
+    }
+    expect(await turn(next)).toBe(true);
+    expect(await stub(next).start(start(ON_KEY))).toEqual({ started: true });
+    expect(await turn("nobody")).toBe(false);
+    expect(before.map(r => r.owner)).toEqual([next]);
+    await rung(first);
+    expect(await stub(first).start(start(ON_KEY))).toEqual({ started: true });
+    expect((await seen()).sandboxes).toHaveLength(2);
+  });
+
   it("starts, its sandbox prepared, though the line refuses its leave after the create",
      async () => {
     await e2b("/script", { full: true, signin: { "claude-code": 0 } });
@@ -702,6 +733,45 @@ describe("the platform's line", () => {
     expect(await stub(holder).release({ lease_id: LEASE.lease_id }))
       .toEqual({ paused: true });
     await rung(waiter);
+  });
+
+  it.each(["wait", "retry"] as const)("keeps the pending wake after %s across later registration",
+     async method => {
+    const line = env.LINE.getByName(crypto.randomUUID());
+    const first = owner();
+    const next = owner();
+    if (method === "retry") {
+      await line.wait(next, CEILING);
+    }
+    await line.wait(first, CEILING);
+    if (method === "retry") {
+      await line.retry(next, CEILING);
+    }
+    const alarm = () => runInDurableObject(line, (_i, state) => state.storage.getAlarm());
+    const due = await alarm();
+    expect(due).not.toBeNull();
+    vi.setSystemTime(due! - 1000);
+    await line.wait(next, CEILING);
+    await evictDurableObject(line);
+    const after = await alarm();
+    await line.leave(next);
+    await line.leave(first);
+    expect(after).toBe(due);
+  });
+
+  it("still shortens a pending back-off when the runtime ceiling falls", async () => {
+    const line = env.LINE.getByName(crypto.randomUUID());
+    const first = owner();
+    const next = owner();
+    await line.wait(first, CEILING);
+    await runDurableObjectAlarm(line);
+    await rung(first);
+    await line.wait(next, LEASE_TTL_S);
+    await evictDurableObject(line);
+    expect(await runInDurableObject(line, (_i, state) => state.storage.getAlarm()))
+      .toBe(Date.now() + LEASE_TTL_S * 1000);
+    await line.leave(next);
+    await line.leave(first);
   });
 
   async function rejectRings(line: ReturnType<typeof env.LINE.getByName>): Promise<void> {
@@ -797,6 +867,59 @@ describe("the platform's line", () => {
       await rung(next);
       await line.leave(next);
     });
+
+  it("leaves a fresh wait intact when the prior owner's notification returns", async () => {
+    const line = env.LINE.getByName(crypto.randomUUID());
+    const first = owner();
+    await line.wait(first, CEILING);
+    await runInDurableObject(line, instance => {
+      const object = instance as unknown as { env: Record<string, unknown> };
+      const send = async () => {
+        await instance.leave(first);
+        await instance.wait(first, CEILING);
+      };
+      object.env = { ...object.env, RING: { send } };
+    });
+    await line.took(first);
+    await evictDurableObject(line);
+    expect((await line.turn("nobody")).turn).toBe(false);
+    await line.leave(first);
+  });
+
+  it("retains both turns when a free slot cannot notify the peer after a retry", async () => {
+    const line = env.LINE.getByName(crypto.randomUUID());
+    const first = owner();
+    const next = owner();
+    await line.wait(first, CEILING);
+    await line.wait(next, CEILING);
+    await rejectRings(line);
+    await line.retry(first, CEILING);
+    expect(await line.freed().catch((error: Error) => error.message)).toContain("ring down");
+    await evictDurableObject(line);
+    expect((await line.turn(next)).turn).toBe(true);
+    await runDurableObjectAlarm(line);
+    await rung(next);
+    await line.leave(next);
+    await rung(first);
+    await line.leave(first);
+  });
+
+  it("keeps a retry for the displaced owner if its own ring fails", async () => {
+    const line = env.LINE.getByName(crypto.randomUUID());
+    const first = owner();
+    const next = owner();
+    await line.wait(first, CEILING);
+    await line.wait(next, CEILING);
+    await rejectRings(line);
+    expect(await line.took(first).catch((error: Error) => error.message)).toContain("ring down");
+    await evictDurableObject(line);
+    expect((await line.turn(next)).turn).toBe(true);
+    await line.leave(next);
+    expect((await line.turn("nobody")).turn).toBe(false);
+    await runDurableObjectAlarm(line);
+    await rung(first);
+    await line.leave(first);
+  });
 
   it("keeps the next wake when the ring queue rejects an alarm notification", async () => {
     const line = env.LINE.getByName(crypto.randomUUID());
@@ -2303,6 +2426,62 @@ describe("a sign-in", () => {
              ...over };
   }
 
+  it("retains the retry when a sign-in peer can leave before the wait reply", async () => {
+    const first = owner();
+    const peer = owner();
+    const wait = { started: false, code: "sandbox_waiting" };
+    await e2b("/script", { full: true });
+    expect(await stub(first).start(start(ON_KEY))).toEqual(wait);
+    expect(await stub(peer).signin(signin() as never)).toEqual(wait);
+    await e2b("/script", { full: false, busyInfo: true });
+    await env.SLOTS_GATE.arm({ method: "retry", hold: "after" });
+    const reply = stub(first).start(start(ON_KEY));
+    try {
+      expect(await polled(() => env.SLOTS_GATE.held(), held => held.length > 0)).toHaveLength(1);
+      // Neither owner has a held run until the answer lands. Drain any handoff now.
+      if ((await seen()).rings.some(r => r.owner === peer)) {
+        await stub(peer).unwait();
+        await rung(first);
+      }
+      if ((await seen()).rings.some(r => r.owner === first)) {
+        await stub(first).unwait();
+      }
+    } finally {
+      await env.SLOTS_GATE.release();
+      expect(await reply).toEqual(wait);
+    }
+    expect(await turn("nobody")).toBe(false);
+    await slots().freed();
+    await rung(peer);
+    await stub(peer).unwait();
+    await rung(first);
+    expect(await stub(first).start(start(ON_KEY))).toEqual({ started: true });
+  });
+
+  it("wakes both waiting runs when a separate sign-in takes the first turn then fails",
+     async () => {
+    const first = owner();
+    const next = owner();
+    await e2b("/script", { full: true });
+    const wait = { started: false, code: "sandbox_waiting" };
+    for (const who of [first, next]) {
+      expect(await stub(who).start(start(ON_KEY))).toEqual(wait);
+    }
+    await e2b("/script", { full: false, down: 1 });
+    const { got } = await faulted(() => stub(first).signin(signin() as never));
+    expect(got).toBe("sandbox_start_failed");
+    expect(await turn(next)).toBe(true);
+    // Drive admission from the queue deliveries alone, without retrying the sign-in.
+    await rung(next);
+    await rung(first);
+    const rings = (await seen()).rings.filter(r => r.owner === first || r.owner === next);
+    expect(rings.map(r => r.owner).sort()).toEqual([first, next].sort());
+    for (const ring of rings) {
+      expect(await stub(ring.owner).start(start(ON_KEY))).toEqual({ started: true });
+    }
+    expect((await seen()).sandboxes).toHaveLength(2);
+  });
+
   it("starts the record's login in the authority's sandbox, the hosts it hands let out",
      async () => {
     const who = owner();
@@ -2598,6 +2777,25 @@ describe("a live lease's network re-applied", () => {
     expect(String(await stub(who).network(reapply()).then(() => null, (error: unknown) => error)))
       .toMatch(/the egress generation it was made under/);
     expect((await networkOf()).generation).toBeNull();
+  });
+
+  it("applies a pending restriction before a resumed start waits on the line", async () => {
+    const who = owner();
+    await stub(who).start(start(ON_KEY));
+    await e2b("/pause", { id: (await seen()).sandboxes[0]!.id });
+    expect(await stub(who).network(reapply())).toEqual({ state: "at_resume" });
+    await env.SLOTS_GATE.arm({ method: "took", hold: "before" });
+    const joined = stub(who).start(start({ ...ON_KEY, run: `run_${hex(32, "2")}`,
+                                           tokens: null, network: null }));
+    try {
+      expect(await polled(() => env.SLOTS_GATE.held(), held => held.length > 0)).toHaveLength(1);
+      const network = await networkOf();
+      expect(network.generation).toBe(2);
+      expect(network.allowOut).not.toContain("github.com");
+    } finally {
+      await env.SLOTS_GATE.release();
+      await joined;
+    }
   });
 
   it("keeps it for a paused sandbox, applied as the sandbox resumes", async () => {
