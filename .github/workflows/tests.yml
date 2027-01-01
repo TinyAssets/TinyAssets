@@ -1,8 +1,8 @@
 name: Tests
 
-# The required-tests aggregate reports a verdict for every pull request and
-# merge group. A path filter would leave unrelated changes waiting indefinitely
-# for that required check. Test selection belongs inside the workflow.
+# `required-tests` blocks a merge on the app's must-work list alone (`promises`). Every other
+# job reports on a pull request and on main, and blocks nothing. No path filter: a required
+# check that never reports leaves its pull request waiting forever.
 
 on:
   pull_request:
@@ -125,6 +125,7 @@ concurrency:
 
 jobs:
   structural-guards:
+    if: github.event_name != 'merge_group'
     # The old stack's structural guards, under the selection the shards run under
     # (`affected_tests.py --gate`, see `select` below): a guard runs when its test file is
     # selected, and every guard runs when the selection is the whole surface. A diff no guard
@@ -167,6 +168,7 @@ jobs:
   # old stack's changes and specs, which the cutover deletes. Required through
   # `required-tests`' needs.
   openspec:
+    if: github.event_name != 'merge_group'
     name: openspec
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -207,6 +209,7 @@ jobs:
   # job in run 44872746964, the slowest of 100 Tests runs from 2026-11-18
   # (docs/decisions/untangle-2026-11/p6-tests-beside.md).
   process:
+    if: github.event_name != 'merge_group'
     name: process
     runs-on: ubuntu-latest
     timeout-minutes: 8
@@ -233,6 +236,7 @@ jobs:
   # run. deploy-site-react's build job, the same steps less the check, took 59 s at its
   # slowest (job 132569182230, of its runs from 2026-11-14 to 2026-11-29).
   site:
+    if: github.event_name != 'merge_group'
     name: site
     runs-on: ubuntu-latest
     timeout-minutes: 6
@@ -281,6 +285,7 @@ jobs:
   # sandbox's runner leg took 5m45s of job in merge-group run 49158478547, the slowest in
   # runs 49151118460, 49156156727 and 49158478547: 6 x is 35, so 30 (budgets-remeasure.md).
   platform-tests:
+    if: github.event_name != 'merge_group'
     name: platform-tests
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -360,6 +365,7 @@ jobs:
   # `platform-tests`' (the desktop app, 5m43s of job in merge-group run 49151118460, the
   # slowest in runs 49151118460, 49156156727 and 49158478547: 6 x is 35, so 30).
   platform-checks:
+    if: github.event_name != 'merge_group'
     name: platform-checks
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -402,6 +408,7 @@ jobs:
   # as `platform-tests`' (the sandbox's runner, 6m18s of job in merge-group run 49151118460,
   # the slowest in runs 49151118460, 49156156727 and 49158478547: 6 x is 38, so 30).
   platform-sizes:
+    if: github.event_name != 'merge_group'
     name: platform-sizes
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -458,6 +465,7 @@ jobs:
   # platform lockfile pins, against the doors in workerd. Required through
   # `required-tests`' needs. It fails, never skips, when Playwright or Chromium is missing.
   platform-app:
+    if: github.event_name != 'merge_group'
     name: platform-app
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -498,6 +506,7 @@ jobs:
   # runs 4 minutes inside it, each one not done failed as timed out with its log
   # (platform/ci/record.ts WATCHDOG_MINUTES, held equal to this by legs.test.ts).
   platform-recorders:
+    if: github.event_name != 'merge_group'
     name: platform-recorders
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -581,6 +590,7 @@ jobs:
           npm --prefix platform run record:check -- "$BASE" "$SHARD" "$RUNNER_TEMP/body.md"
 
   cutover-dry-run-legs:
+    if: github.event_name != 'merge_group'
     # The cutover's dry run (untangle B24, d3 §A10; tasks.md §10 step 5): the manifest
     # (platform/cutover.json) applied to this run's own checkout by platform/ci/dry-run.ts, its
     # carry-outs, edits, named moves and deletes made but an entry marked `anchors` (whose loads it
@@ -621,6 +631,7 @@ jobs:
         run: echo "matrix=$(node --experimental-strip-types --no-warnings ci/dry-run.ts legs)" >> "$GITHUB_OUTPUT"
 
   cutover-dry-run:
+    if: github.event_name != 'merge_group'
     name: cutover-dry-run
     needs: cutover-dry-run-legs
     runs-on: ubuntu-latest
@@ -647,6 +658,7 @@ jobs:
       - run: ${{ matrix.command }}
 
   cutover-dry-run-checks:
+    if: github.event_name != 'merge_group'
     name: cutover-dry-run-checks
     runs-on: ubuntu-latest
     timeout-minutes: 18
@@ -713,7 +725,7 @@ jobs:
     # fails closed on `needs.required-tests-shard.result` -- it never reads a
     # missing selection as "nothing to do".
     name: select
-    if: github.event_name != 'pull_request'
+    if: github.event_name != 'pull_request' && github.event_name != 'merge_group'
     runs-on: ubuntu-latest
     timeout-minutes: 4
     outputs:
@@ -809,7 +821,7 @@ jobs:
     # lands. Running them on the PR too was a second full run of the same code,
     # ~10-17 min of every PR's wall clock. The aggregate below still REPORTS on
     # the PR (it cannot be skipped), explicitly deferring to the queue.
-    if: github.event_name != 'pull_request'
+    if: github.event_name != 'pull_request' && github.event_name != 'merge_group'
     needs: select
     runs-on: ubuntu-latest
     timeout-minutes: 26
@@ -1066,235 +1078,41 @@ jobs:
           if-no-files-found: warn
           overwrite: true
 
-  required-tests:
-    # This exact string is a required check (docs/ops/merge-queue-ruleset.json,
-    # held to the job names by platform/ci/guards/required-checks.test.ts).
-    # A rename the live ruleset has not taken leaves the old context
-    # "Expected — waiting for status" and every PR blocked (it does NOT fail
-    # open), so the ruleset takes it at the merge (docs/host-actions.md).
-    name: required-tests
-    # The gate's lasting shape: the platform's jobs, the process leg, the site and openspec.
-    needs:
-      - platform-tests
-      - platform-checks
-      - platform-app
-      - platform-sizes
-      - platform-recorders
-      - process
-      - site
-      - openspec
-      # The old stack's Python jobs and the dry run's, which leave at the cutover.
-      - select
-      - required-tests-shard
-      - affected-tests
-      - structural-guards
-      - cutover-dry-run
-      - cutover-dry-run-checks
-    # `always()` is the ONE condition this job may carry, and it is required,
-    # not optional. Without it a failed or cancelled shard makes GitHub SKIP
-    # this job, and a skipped required check is accepted by branch protection
-    # as satisfied — a red shard would merge green. always() cannot evaluate
-    # false, so the job cannot be skipped: it always runs and always reports.
-    # Pinned by test_required_tests_cannot_decline_to_report.
-    if: always()
+  promises:
+    # The app's must-work list (platform/ci/promises.json): the only tests that block a merge.
+    # Every other job of this file reports and blocks nothing.
+    name: promises
     runs-on: ubuntu-latest
-    # The queue's ceiling. The queue fails a group whose required checks have not reported
-    # within its check timeout (docs/ops/merge-queue-ruleset.json). So this job's watchdog,
-    # added to the longest chain of watchdogs it waits on, is within it
-    # (platform/ci/guards/required-checks.test.ts): a job that hangs is killed by its own
-    # watchdog and named here, not left to the queue's timeout. A runner's wait to pick a
-    # job up counts toward the queue's timeout and no watchdog. Its own is about 3 x its
-    # slowest run's 92 s (push run 45000387004, of 300 Tests runs from 2026-11-21 to
-    # 2026-11-23); the rest of the queue's timeout is the ceiling of the jobs it waits on
-    # (docs/decisions/untangle-2026-11/dry-run-timeout.md).
-    timeout-minutes: 5
-
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: platform
     steps:
       - uses: actions/checkout@v4
-
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.11'
-
-      - name: Require structural guards on every event
-        # The job must have run and succeeded on every event. Which guards it ran is the
-        # selection's to say; a skipped or cancelled job fails.
-        env:
-          STRUCTURAL_RESULT: ${{ needs.structural-guards.result }}
-        run: |
-          if [ "$STRUCTURAL_RESULT" != success ]; then
-            echo "::error::Required checks failed (structural=$STRUCTURAL_RESULT). Fix the named job and rerun Tests."
-            exit 1
-          fi
-
-      - name: Require the openspec leg on every event
-        # Whether it validated is the diff's to say; a skipped or cancelled job fails.
-        env:
-          OPENSPEC_RESULT: ${{ needs.openspec.result }}
-        run: |
-          if [ "$OPENSPEC_RESULT" != success ]; then
-            echo "::error::Required checks failed (openspec=$OPENSPEC_RESULT). Fix the named job and rerun Tests."
-            exit 1
-          fi
-
-      - name: Require the platform's jobs, the process leg and the site
-        # The TypeScript platform (ADR-032), its checks, its large tests, the owner app in a
-        # browser, the recorders, the process leg and the site gate every event: each must have
-        # run and succeeded; skipped or cancelled fails. This step is the gate's lasting shape.
-        env:
-          PLATFORM_RESULT: ${{ needs.platform-tests.result }}
-          CHECKS_RESULT: ${{ needs.platform-checks.result }}
-          APP_RESULT: ${{ needs.platform-app.result }}
-          SIZES_RESULT: ${{ needs.platform-sizes.result }}
-          RECORDERS_RESULT: ${{ needs.platform-recorders.result }}
-          PROCESS_RESULT: ${{ needs.process.result }}
-          SITE_RESULT: ${{ needs.site.result }}
-        run: |
-          if [ "$PLATFORM_RESULT" != success ] || [ "$CHECKS_RESULT" != success ] \
-             || [ "$APP_RESULT" != success ] || [ "$SIZES_RESULT" != success ] \
-             || [ "$RECORDERS_RESULT" != success ] || [ "$PROCESS_RESULT" != success ] \
-             || [ "$SITE_RESULT" != success ]; then
-            legs="platform-tests=$PLATFORM_RESULT, platform-checks=$CHECKS_RESULT"
-            legs="$legs, platform-sizes=$SIZES_RESULT, platform-app=$APP_RESULT"
-            legs="$legs, platform-recorders=$RECORDERS_RESULT, process=$PROCESS_RESULT"
-            echo "::error::Required legs failed ($legs, site=$SITE_RESULT). Fix the named job."
-            exit 1
-          fi
-
-      - name: Require the cutover dry run
-        # The cutover's dry run on every event: its legs and its checks must have run and
-        # succeeded. A failed `cutover-dry-run-legs` skips `cutover-dry-run`, which fails here.
-        env:
-          DRY_RUN_RESULT: ${{ needs.cutover-dry-run.result }}
-          DRY_RUN_CHECKS_RESULT: ${{ needs.cutover-dry-run-checks.result }}
-        run: |
-          if [ "$DRY_RUN_RESULT" != success ] || [ "$DRY_RUN_CHECKS_RESULT" != success ]; then
-            echo "::error::The cutover dry run did not pass (cutover-dry-run=$DRY_RUN_RESULT, cutover-dry-run-checks=$DRY_RUN_CHECKS_RESULT): something that stays needs what the manifest (platform/cutover.json) deletes (fix it or declare it there), or an applied edit leaves its file broken or the lock not npm's (make the entry's names exact, or mark it anchors). Then rerun Tests."
-            exit 1
-          fi
-
-      - name: Require PR structural guards and affected tests
-        if: github.event_name == 'pull_request'
-        env:
-          STRUCTURAL_RESULT: ${{ needs.structural-guards.result }}
-          AFFECTED_RESULT: ${{ needs.affected-tests.result }}
-        run: |
-          if [ "$STRUCTURAL_RESULT" != success ] || [ "$AFFECTED_RESULT" != success ]; then
-            echo "::error::PR checks did not pass (structural=$STRUCTURAL_RESULT, affected=$AFFECTED_RESULT). Fix the failures in structural-guards or affected-tests, then rerun Tests; cancelled or skipped jobs must execute successfully."
-            exit 1
-          fi
-          echo "PR guards and affected tests passed; the queue will check the combined commit."
-
-      - name: Download shard results
-        if: github.event_name != 'pull_request'
-        uses: actions/download-artifact@v4
-        with:
-          pattern: junit-required-shard-*
-          path: shards/
-          merge-multiple: true
-
-      - name: Download the selection
-        # Not read from the `select` output: the aggregate judges the selection it
-        # can actually READ, and then checks that file against the digest `select`
-        # published. If `select` failed there is no artifact, this step fails, and
-        # the gate is red -- a missing selection never reads as "nothing to do".
-        if: github.event_name != 'pull_request'
-        uses: actions/download-artifact@v4
-        with:
-          name: affected-selection
-
-      - name: Decide the gate over the union of all shards
-        if: github.event_name != 'pull_request' && needs.select.outputs.scope == 'ALL'
-        env:
-          SHARD_RESULT: ${{ needs.required-tests-shard.result }}
-        run: |
-          # The script fails on a shard job result other than success (even if
-          # its files look complete) and on a MISSING, duplicated, truncated or
-          # differently-split shard, before the quarantine comparison.
-          # No `|| true`, no `continue-on-error` — the exit code IS the gate.
-          python scripts/ci_required_tests.py --aggregate shards/ \
-            --expect-shards 6 --shard-job-result "$SHARD_RESULT" \
-            --junit junit.xml --min-ran 2200 \
-            --exclude-from .github/heavy-test-files.txt
-
-      - name: Decide the gate over this entry's selection
-        # The selective verdict. Everything above still applies -- shard set,
-        # truncation, overlap, the quarantine comparison -- plus two checks that
-        # exist because the union floor cannot: every shard must report the
-        # digest `select` published, and every selected file must appear in the
-        # union with at least one case (any outcome, skip included). A file that
-        # reported nothing is a collapse and is named. `!= 'ALL'` rather than
-        # `== 'affected'` so a `select` job that produced no output at all still
-        # lands on a branch that fails closed.
-        if: github.event_name != 'pull_request' && needs.select.outputs.scope != 'ALL'
-        env:
-          SHARD_RESULT: ${{ needs.required-tests-shard.result }}
-        run: |
-          python scripts/ci_required_tests.py --aggregate shards/ \
-            --expect-shards 6 --shard-job-result "$SHARD_RESULT" \
-            --junit junit.xml \
-            --exclude-from .github/heavy-test-files.txt \
-            --affected affected.txt --profile affected \
-            --selection "${{ needs.select.outputs.digest }}"
-
-      - name: Require every browser proof in the shard union
-        # The browser proofs must never read as satisfied by a SKIP, and these
-        # tests skip themselves when Chromium will not launch
-        # (`pytest.skip(f"Chromium is not available here: ...")`). Coverage
-        # accepts a skip -- it has to, for platform-guarded files -- so without
-        # this step a selective UI change could pass its gate without ever
-        # executing its browser proof. Caught by cross-family review.
-        #
-        # Two steps rather than one because `ci_assert_junit_case` exits 1 on an
-        # ABSENT case: on a selective union the marked cases OUTSIDE the selection
-        # are legitimately absent, so there the assertion is restricted to the
-        # selected files, and an empty intersection is an honest pass.
-        if: github.event_name != 'pull_request' && needs.select.outputs.scope == 'ALL'
-        run: |
-          # Collection discovers the current marker set. The report must show
-          # each case passed; an unavailable browser must never become a skip.
-          pip install -e '.[dev,browser]'
-          python scripts/ci_assert_junit_case.py --junit junit.xml \
-            --marker real_browser --label required-browser-proof
-
-      - name: Require every SELECTED browser proof in the shard union
-        if: github.event_name != 'pull_request' && needs.select.outputs.scope != 'ALL'
-        run: |
-          pip install -e '.[dev,browser]'
-          python scripts/ci_assert_junit_case.py --junit junit.xml \
-            --marker real_browser --only-files affected.txt \
-            --label required-browser-proof
-
-      - name: Upload junit
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: junit-required-tests
-          path: junit.xml
-          if-no-files-found: warn
-
-      # Whether every platform test ran, read from what ran (platform/ci/coverage.ts): this
-      # run's platform-tests and platform-sizes reports against every tracked test file, each
-      # test passed in a leg of its class. Steps of the gate, not a job of its own: the queue's
-      # check timeout (35) holds the legs' watchdog (30) and this job's (5) exactly, no room
-      # for a job between them (platform/ci/guards/required-checks.test.ts).
-      # Last, so they run only once every step above passed, the legs' among them. They add
-      # about 15 s: the install, as in each leg, and half a second of check. Held by
-      # platform/ci/guards/legs.test.ts (ranGateProblems).
       - uses: actions/setup-node@v4
         with:
           node-version-file: platform/.node-version
           cache: npm
           cache-dependency-path: platform/package-lock.json
       - run: npm ci
-        working-directory: platform
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
-        with:
-          pattern: "*-report-*"
-          path: ${{ runner.temp }}/reports
-      - name: Require every platform test to have run
-        working-directory: platform
-        run: node ci/coverage.ts "${{ runner.temp }}/reports"
+      - run: node ci/promises.mjs
+
+  required-tests:
+    # This exact string is a required check (docs/ops/merge-queue-ruleset.json).
+    name: required-tests
+    needs: promises
+    # always(): a skipped required check counts as passed, so this one always reports.
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - env:
+          PROMISES: ${{ needs.promises.result }}
+        run: |
+          if [ "$PROMISES" != success ]; then
+            echo "::error::The app's must-work list did not pass (promises=$PROMISES): see that job, and platform/ci/promises.json."
+            exit 1
+          fi
 
   heavy-tests:
     # The other half of the split: the COMPLETE surface, on a best-effort

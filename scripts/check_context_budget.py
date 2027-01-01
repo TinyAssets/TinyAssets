@@ -79,11 +79,11 @@ class Budget:
 # one fact means a reflow that removes words can still fail — a second authority
 # for the same thing, which is what the 2026-09-26 cut was removing.
 CONFIG: tuple[Budget, ...] = (
-    Budget("AGENTS.md", "hard", 2800, 0,
+    Budget("AGENTS.md", "hard", 2660, 0,
            "The loop and the un-inferable facts. Direction lives in README.md."),
     Budget("CLAUDE.md", "hard", 215, 0,
            "The import and one harness quirk. Nothing else belongs here."),
-    Budget("docs/reference/executable-gates.md", "hard", 1231, 0,
+    Budget("docs/reference/executable-gates.md", "hard", 763, 0,
            "Index of gates -> scripts. Add a row only by deleting one.",
            always_loaded=False),
 )
@@ -99,7 +99,7 @@ FORBIDDEN: tuple[str, ...] = (
 
 # HARD ceiling for the combined always-loaded payload (AGENTS.md + CLAUDE.md +
 # anything they @import), pinned at the achieved post-recut total.
-COMBINED_HARD_BYTES = 3015
+COMBINED_HARD_BYTES = 2875
 
 
 @dataclass
@@ -123,12 +123,12 @@ class Aggregate:
 # endpoints and claims) and grow when the product does, which is not rulebook
 # growth. Every other docs/reference file is procedure, and procedure is capped.
 AGGREGATES: tuple[Aggregate, ...] = (
-    Aggregate("docs/reference/*.md", "docs/reference/*.md", 5459,
+    Aggregate("docs/reference/*.md", "docs/reference/*.md", 4991,
               exclude=("environment-variables.md", "workos-authkit-integration.md"),
               note="Procedure docs. A new gate here displaces an old one."),
-    Aggregate(".agents/skills/*/SKILL.md", ".agents/skills/*/SKILL.md", 39379,
+    Aggregate(".agents/skills/*/SKILL.md", ".agents/skills/*/SKILL.md", 32932,
               note="Skills are rulebook too -- a rule moved into a skill is still a rule."),
-    Aggregate("REVIEW.md", "REVIEW.md", 5082,
+    Aggregate("REVIEW.md", "REVIEW.md", 2846,
               note="The reviewer's rules; the skills it includes are pinned above."),
     Aggregate("docs/reviews/*", "docs/reviews/*", 0,
               note="Retired reviews cannot grow back outside the document homes."),

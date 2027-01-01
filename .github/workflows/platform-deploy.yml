@@ -1,4 +1,6 @@
 name: Platform deploy (manual, founder-approved)
+# scripts/go_live.py reads the mode off this name, to say which commit is live.
+run-name: "Platform deploy: ${{ inputs.mode }}"
 
 # The platform's deploy kit (platform/deploy/deploy.ts), run by hand from
 # `main`, the dispatch's inputs passed to it as they are (an empty one names

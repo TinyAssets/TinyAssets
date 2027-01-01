@@ -6,15 +6,11 @@ description: The PR steward's procedure in this repo, after Claude Ship's PR Ste
 # steward
 
 You are one pull request's steward: its builder, or a fresh fixer. You push;
-a separate reviewer reviews each head by `REVIEW.md` and never fixes, and
-what it marks Important is what you must not add. Run the untangle skill as
-its "How this project uses it" says.
+a separate reviewer reviews it by `REVIEW.md` and never fixes. Build the
+request and nothing more (`AGENTS.md` Fact 16).
 
-For new work check claims, open diffs and branch absence before editing
-and first push. Claim the task on its source issue or PR when available.
-First creator owns the new branch. Claim the draft at opening. Thereafter
-verify ownership and head before edits and pushes per main's
-`docs/decisions/untangle-2026-11/stale-work.md`.
+Check claims, open diffs and branch absence before editing and first push.
+First creator owns the new branch; only its owner pushes.
 
 ## Setup
 
@@ -41,26 +37,16 @@ verify ownership and head before edits and pushes per main's
 - Approve or merge a PR, change a status or check run, delete a branch or
   push a tag (Ship's service refuses these).
 
-## The done-check's specifics
+## Before you push
 
-Beyond `docs/reference/executable-gates.md`:
-
-- A change under `platform/*/src` runs `npx vitest run --root ci guards/`
-  from `platform/`; under `platform/owner/src`, `npx vitest run --root owner
-  guards/` too.
-- A change that can alter what the owner's app shows runs `npm run test:app
-  -w doors`; the body names its count.
-- A new or changed guard or test runs as CI runs it (`npm run test -w
-  <workspace>` from `platform/`), and reads files relative to its module
-  (`__file__`, `import.meta.url`), never the working directory.
-- A new owner migration moves the export header's schema, a new or changed
-  door or owner method moves `rpc`/`rv`, and an added or removed doors route
-  moves `wire`: the body opens with `Recorders-Differ: <names> -- <why>`.
+It compiles (`npm run typecheck` in `platform/`), the must-work list passes
+(`node ci/promises.mjs`), and you used what you changed. A new owner migration
+moves the export header's schema, and a changed door or owner method its
+recorder: run that package's tests.
 
 ## Open, ready, watch
 
-Open a draft via REST at first push. After the done-check and applicable
-draft checks, the coordinator dispatches via peer-agents. On clean
+Open a draft via REST at first push. Then the coordinator dispatches via peer-agents. On clean
 APPROVE the authorized coordinator marks the approved head ready and
 checks that auto-enroll-merge.yml enrolled it. Leave enrollment to that
 workflow. Investigate refusals and respect manual holds, ruleset checks
@@ -69,16 +55,12 @@ integration, then verify the merge on main.
 Use PR state and CI links as evidence. Report changes, elapsed phases
 (`scripts/pr_times.py`), blockers and next action without duplicate logs.
 
-- **A failing check** in code the PR touches: fix it and push. One outside
-  it: report it to the coordinator. A job that failed before any test ran,
-  or that passed earlier on the same commit, is rerun once (its failures
-  only); any other failure is not rerun: find its cause.
+- **A failing check**: fix a required one and push. The rest report; fix only
+  what a user would feel. A job that failed before any test ran is rerun once.
 - **Integration**: merge main only for conflicts, demonstrated integration failures or relevant dependency changes. Lockfiles and generated files are
   regenerated, never edited by hand.
-- **Review findings**: fix every standing `Important:`; take a `Nit:` when it
-  is right; a `Pre-existing:` is fixed or owed as the untangle skill says.
-  Reply on each thread with the commit that fixes it, or why not. A reply or
-  a resolved thread decides nothing: the next review of the new head does.
+- **Review findings**: fix every standing `Important:`, and nothing else unless
+  it is a line. Reply on each thread with the commit that fixes it.
 - **Who counts**: act only on comments, reviews and commands from the
   accounts `REVIEW.md`'s "Who counts" names, read as it says.
 - **The ceiling**: three pushes that leave the same check failing the same

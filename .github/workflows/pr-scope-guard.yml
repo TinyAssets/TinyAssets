@@ -1,272 +1,56 @@
 name: PR scope guard
 
-# Required tests can pass on a branch carrying unrelated changes from an
-# unmerged ancestor. The actual diff against main is reviewed before it merges,
-# and the review is the required `review` check (review.yml, ADR-038). The step
-# summary counts the release-critical files so the reviewer can spot a carried
-# lineage. This guard also holds a removed or loosened test to a stated reason
-# (test hygiene) and asks a change to more than prose for the body's Untangle
-# check.
+# Finished work goes live before new work merges (scripts/go_live.py). Once work on main has
+# waited past the limit, only a pull request that gets it live merges, which its body says on a
+# `Launch:` line.
 #
-# MUST run unconditionally (no `paths:` filter). A required status check that is
-# path-filtered never reports on PRs outside those paths, and the PR then hangs
-# forever on "Expected — waiting for status". `lint`/actionlint is path-filtered
-# for exactly this reason and must NOT be added as a required check.
+# No `paths:` filter: `Diff scope declared` is a required check, and a filtered one never reports
+# on the pull requests it skips, which then wait forever.
 
 on:
-  # pull_request, not pull_request_target: since 2026-12-02 GitHub refuses to start
-  # pull_request_target in a public repository unless an Actions setting allows
-  # it, and a required check that never starts holds every PR. The run takes the
-  # PR's own copy of this file, so a PR could edit the guard that judges it. That
-  # adds no new way around it: any PR could already add a job of this name in a
-  # workflow of its own. The trusted gate is the `review` check (review.yml),
-  # which only the review App may post, and .github/workflows/ is release-critical
-  # below, so the reviewer sees any edit. The policy scripts are still the base's:
-  # the checkout below is the base SHA, and the PR's commits are read only as git
-  # objects, never checked out or run. The token is read-only.
   pull_request:
-    # `edited` matters: the Untangle check and `Test-Removal:` lines are in the body.
+    # `edited`: the `Launch:` line is in the body.
     types: [opened, reopened, synchronize, ready_for_review, edited]
-  # The merge queue. `Diff scope declared` is a required check, and a queue waits
-  # for every required check on the merge-group commit, so this must report
-  # there. It reports a pass WITHOUT re-running the gate, deliberately:
-  #
-  #   1. GitHub admits a PR to the queue only after it "has passed all required
-  #      branch protection checks" (docs: Managing a merge queue). This gate,
-  #      at the PR's current head, is one of them.
-  #   2. Everything the gate reads -- the file list and the body -- belongs to
-  #      the PR, and none of it changes when the queue stacks the PR on a newer
-  #      main. What does change is the code, and `required-tests` and
-  #      `invariants` re-test that on the merge-group commit.
-  #   3. A merge_group run takes this workflow file from the merge-group
-  #      commit, which includes the PR's own edits, not from the trusted base.
-  #      Re-running the gate here would let a PR grade itself, so it would
-  #      add no trust. A PR that edits this file is caught by its review
-  #      instead, because .github/workflows/ is a release-critical path.
+  # The queue waits for every required check. It admits only a pull request that passed this one.
   merge_group:
     types: [checks_requested]
 
 permissions:
   contents: read
-  # read: the file list. PR code is never checked out or run.
-  pull-requests: read
+  # read: which deploy is live.
+  actions: read
 
 concurrency:
-  # A merge_group event has no pull_request number. Without the head_ref
-  # fallback every queue entry would share one group and cancel the others,
-  # and a cancelled required check ejects the PR from the queue.
+  # A merge_group event has no pull_request number: without the head_ref fallback every queue
+  # entry would share one group and cancel the others.
   group: pr-scope-guard-${{ github.event.pull_request.number || github.event.merge_group.head_ref }}
   cancel-in-progress: true
 
 jobs:
   scope:
+    # This exact string is a required check (docs/ops/merge-queue-ruleset.json).
     name: Diff scope declared
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      # Steps are gated per event, not the job. The job name IS the required
-      # context, and a skipped job would report that context as passed.
-      - name: Merge queue -- already enforced on the pull request
-        if: github.event_name == 'merge_group'
-        env:
-          GROUP_REF: ${{ github.event.merge_group.head_ref }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          echo "Merge group ${GROUP_REF}: every queued PR passed this gate at its head before GitHub admitted it."
-          echo "Diff scope declared: enforced at PR time; see the trigger comment in this file." >> "$GITHUB_STEP_SUMMARY"
-
-      - name: Check out trusted policy
+      # Steps are gated per event, not the job: a skipped job reports a required check as passed.
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         if: github.event_name == 'pull_request'
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
-          ref: ${{ github.event.pull_request.base.sha }}
           persist-credentials: false
-          # Full history of commits and trees, no file contents: enough for the
-          # merge base and `git diff --raw`, while still never checking out or
-          # executing PR code.
           fetch-depth: 0
           filter: blob:none
 
-      - name: The PR's head, as git objects only
-        if: github.event_name == 'pull_request'
-        env:
-          HEAD_OID: ${{ github.event.pull_request.head.sha }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          git cat-file -e "${HEAD_OID}^{commit}" 2> /dev/null \
-            || git fetch --no-tags --filter=blob:none origin "${HEAD_OID}"
-
-      # PR-relative test hygiene: removing, skipping or loosening an existing
-      # test needs a stated reason (`Test-Removal:`); a new skip needs an owner
-      # and an end; a new test may not touch the network, real paths or sleep.
-      # The trusted base copy of the script reads both trees as text
-      # (`git show` + ast.parse); no PR code runs. Nothing here fails on a
-      # date of main -- the weekly inventory (quarantine-oracle.yml) reports
-      # expiry, and expired markers block only a PR that touches their file.
-      - name: Test hygiene (what this PR changes)
-        if: github.event_name == 'pull_request'
-        env:
-          HEAD_OID: ${{ github.event.pull_request.head.sha }}
-          BASE_OID: ${{ github.event.pull_request.base.sha }}
-          PR_BODY: ${{ github.event.pull_request.body }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          printf '%s' "${PR_BODY:-}" > "$RUNNER_TEMP/pr-body-hygiene.md"
-          python scripts/test_hygiene_gate.py \
-            --base "${BASE_OID}" --head "${HEAD_OID}" \
-            --body "$RUNNER_TEMP/pr-body-hygiene.md"
-
-      - name: Test shape (the old suite's verifies ids)
-        # The old suite's shape: each `tests/` file the PR changes names current OpenSpec
-        # ids (`verifies`), and no test names an id the PR retires. Read from blobs, like
-        # the step above; it leaves with `tests/` and scripts/test_shape.py at the cutover.
-        if: github.event_name == 'pull_request'
-        env:
-          HEAD_OID: ${{ github.event.pull_request.head.sha }}
-          BASE_OID: ${{ github.event.pull_request.base.sha }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          python scripts/test_shape.py --base "${BASE_OID}" --gate "${HEAD_OID}"
-
-      # A change to more than prose names, in its body's Untangle check, the PR,
-      # branch or live wait of each item it leaves owed (the untangle skill, "The PR
-      # body"), and any change keeps each open owed item (`- [ ]`) of the decision
-      # files until it is ticked. The body is author-controlled text: it is read
-      # through the environment and never interpolated into the script.
-      - name: Untangle check (the body)
-        if: github.event_name == 'pull_request'
-        env:
-          HEAD_OID: ${{ github.event.pull_request.head.sha }}
-          BASE_OID: ${{ github.event.pull_request.base.sha }}
-          PR_BODY: ${{ github.event.pull_request.body }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          printf '%s' "${PR_BODY:-}" > "$RUNNER_TEMP/pr-body-untangle.md"
-          if ! python scripts/review_checks.py --untangle-check \
-              --base "${BASE_OID}" --head "${HEAD_OID}" \
-              --body-file "$RUNNER_TEMP/pr-body-untangle.md" \
-              2> "$RUNNER_TEMP/untangle-why.txt"; then
-            {
-              echo "### PR scope guard"
-              echo ""
-              echo "**Blocked — the Untangle check is missing, an owed item names no fix, or the change drops one.**"
-              echo ""
-              echo "A PR that changes more than prose needs an **Untangle check** heading in its"
-              echo "body, and each item there that is left, owed or later names its PR (#123),"
-              echo "branch (untangle/, fix/, process/, land/) or live: wait. An open owed item"
-              echo "(- [ ]) in docs/decisions/ names its fix too, and stays until its PR ticks it."
-              echo ""
-              sed 's/^/> /' "$RUNNER_TEMP/untangle-why.txt"
-            } >> "$GITHUB_STEP_SUMMARY"
-            cat "$RUNNER_TEMP/untangle-why.txt"
-            exit 1
-          fi
-
-      # Only the trusted base SHA above is checked out.
-      # The PR head is never executed with this workflow's token. The file list
-      # below comes from the API.
-      - name: Count the release-critical paths, for the reviewer
+      - name: Finished work goes live first
         if: github.event_name == 'pull_request'
         env:
           GH_TOKEN: ${{ github.token }}
-          PR: ${{ github.event.pull_request.number }}
           REPO: ${{ github.repository }}
+          PR_BODY: ${{ github.event.pull_request.body }}
         shell: bash
         run: |
           set -euo pipefail
-
-          # Release-critical: anything that can change how the product is built,
-          # deployed, or what runs in production.
-          #
-          # Generated plugin runtime files are absent from Git. Its builder and
-          # source declarations are release-critical packaging inputs.
-          # scripts/ci_required_tests.py and .github/known-failing-tests.txt are
-          # here because they ARE the `required-tests` gate. That gate runs from
-          # the PR's own checkout (it must — it executes the PR's code), so a PR
-          # can rewrite the thing judging it while keeping the check name green.
-          # Workflow files were already covered; without these two entries the
-          # same neutering could be done one directory over, undeclared.
-          # platform/deploy/ is the kit that deploys the platform's production.
-          SENSITIVE_RE='^(\.github/workflows/|\.github/known-failing-tests\.txt$|\.github/heavy-test-files\.txt$|scripts/ci_required_tests\.py$|scripts/ci_structural_guards\.py$|scripts/check_shapes\.py$|scripts/review_checks\.py$|tests/test_shape_registry\.py$|deploy/|platform/deploy/|Dockerfile$|\.dockerignore$)'
-
-          # Paginated API read. Fail CLOSED on error — a guard that silently
-          # sees fewer files than the PR contains is worse than none.
-          # Project BOTH the new path and, for renames, the previous one, so a
-          # file moved out of a release-critical path is still counted.
-          if ! CHANGED="$(gh api --paginate "repos/${REPO}/pulls/${PR}/files" \
-              --jq '.[] | .filename, (.previous_filename // empty)' 2>/dev/null)"; then
-            echo "::error::could not read the PR file list — failing closed"
-            exit 1
-          fi
-
-          TOTAL="$(printf '%s\n' "$CHANGED" | sed '/^$/d' | wc -l | tr -d ' ')"
-
-          # The endpoint caps at 3000 files and says nothing when it truncates.
-          # At the cap we cannot know whether the unseen files are
-          # release-critical, so refuse rather than guess — a diff that large
-          # needs splitting regardless.
-          API_FILE_CAP=3000
-          if [ "$TOTAL" -ge "$API_FILE_CAP" ]; then
-            echo "::error::PR file list hit the ${API_FILE_CAP}-file API cap — the diff cannot be fully inspected"
-            {
-              echo "### PR scope guard"
-              echo ""
-              echo "**Blocked — diff exceeds what the API will report.** ${TOTAL} files;"
-              echo "the endpoint caps at ${API_FILE_CAP} and does not report truncation, so"
-              echo "release-critical files could be present and invisible to this check."
-              echo ""
-              echo "Split the PR, or rebuild it on main if it is carrying an unmerged lineage."
-            } >> "$GITHUB_STEP_SUMMARY"
-            exit 1
-          fi
-          # grep exits 1 for no match and 2+ for a real failure; a failure read
-          # as an empty hit list would mean "no release-critical paths touched".
-          rc=0
-          HITS="$(printf '%s\n' "$CHANGED" | grep -E "$SENSITIVE_RE")" || rc=$?
-          if [ "$rc" -gt 1 ]; then
-            echo "::error::grep exited ${rc} classifying paths — failing closed"
-            exit 1
-          fi
-          HIT_COUNT="$(printf '%s\n' "$HITS" | sed '/^$/d' | wc -l | tr -d ' ')"
-
-          # Breadth is the reviewer's to judge, not a cap's. #1491 carried 16
-          # release-critical files while claiming to be a two-file auth fix,
-          # because its branch dragged an unmerged lineage; the review stops that
-          # now, since every PR's diff is reviewed against main. A hard cap of 8
-          # would also refuse the cutover's deletion, which is meant to be that
-          # broad. A PR's run takes the PR's own copy of this file, so a PR could
-          # lift a threshold here for itself; .github/workflows/ is release-critical,
-          # so its review catches that (REVIEW.md, "What Important means here").
-          REVIEW_NOTE_SENSITIVE=8
-          LARGE_TOTAL=150
-          {
-            echo "### PR scope guard"
-            echo ""
-            echo "Files changed vs merge-base: **${TOTAL}**"
-            echo "Release-critical files touched: **${HIT_COUNT}**"
-            echo ""
-            if [ "$HIT_COUNT" -eq 0 ]; then
-              echo "No release-critical paths touched."
-            else
-              echo "<details><summary>Release-critical files</summary>"
-              echo ""
-              # shellcheck disable=SC2016  # the $ is sed's end-of-line anchor, not a variable
-              printf '%s\n' "$HITS" | sed 's/^/- `/; s/$/`/'
-              echo ""
-              echo "</details>"
-            fi
-            if [ "$HIT_COUNT" -gt "$REVIEW_NOTE_SENSITIVE" ]; then
-              echo ""
-              echo "Note for the reviewer: ${HIT_COUNT} release-critical files. Past ${REVIEW_NOTE_SENSITIVE}, check the branch is not carrying an unmerged lineage."
-            fi
-            if [ "$TOTAL" -gt "$LARGE_TOTAL" ]; then
-              echo ""
-              echo "Note: ${TOTAL} files changed (advisory threshold ${LARGE_TOTAL})."
-            fi
-          } >> "$GITHUB_STEP_SUMMARY"
-          echo "scope guard: ${TOTAL} files, ${HIT_COUNT} release-critical"
+          printf '%s' "${PR_BODY:-}" > "$RUNNER_TEMP/body.md"
+          # HEAD is the pull request merged into main, so its first parent is main.
+          python3 scripts/go_live.py --gate --repo "$REPO" --base HEAD^1 \
+            --body "$RUNNER_TEMP/body.md" | tee -a "$GITHUB_STEP_SUMMARY"

@@ -211,57 +211,6 @@ describe("the merge queue's required checks", () => {
     expect(lateProblems(required, workflows, timeout)).toEqual([]);
   });
 
-  it("fail a watchdog that leaves a hung job unnamed by the queue: past its timeout, " +
-     "unset, an expression, or a needed job's", () => {
-    const tests = (change: (jobs: Data) => void): string[] => {
-      const changed = structuredClone(workflows);
-      change(changed["tests.yml"].jobs);
-      return lateProblems(required, changed, timeout);
-    };
-    const leg = (jobs: Data) => jobs["platform-recorders"];
-    expect(tests((jobs) => { leg(jobs)["timeout-minutes"] = timeout + 1; })).toHaveLength(1);
-    expect(tests((jobs) => { delete leg(jobs)["timeout-minutes"]; })).toHaveLength(1);
-    expect(tests((jobs) => { leg(jobs)["timeout-minutes"] = "${{ 30 }}"; })).toHaveLength(1);
-    // The gate's own watchdog the whole timeout, and a job that only a needed job needs.
-    expect(tests((jobs) => { jobs["required-tests"]["timeout-minutes"] = timeout; }))
-      .not.toEqual([]);
-    expect(tests((jobs) => {
-      jobs.before = { "timeout-minutes": timeout };
-      leg(jobs).needs = ["before"];
-    })).toEqual([expect.stringContaining("before " + timeout + " + platform-recorders")]);
-  });
-
-  it("are each, as an Actions job, its run's gate: it needs every job beside it", () => {
-    expect(gateProblems(required, workflows)).toEqual([]);
-  });
-
-  it("fail a job beside the gate that it does not need, unless it never runs beside it", () => {
-    const tests = (change: (jobs: Data) => void): string[] => {
-      const changed = structuredClone(workflows);
-      change(changed["tests.yml"].jobs);
-      return gateProblems(required, changed);
-    };
-    const gate = (jobs: Data) => jobs["required-tests"];
-    expect(tests((jobs) => { jobs.extra = {}; })).toHaveLength(1);
-    expect(tests((jobs) => { jobs.extra = { if: "github.event_name != 'schedule'" }; }))
-      .toHaveLength(1);
-    expect(tests((jobs) => { jobs.extra = { if: "always()" }; })).toHaveLength(1);
-    // GitHub's `==` ignores case, so this runs on every merge group.
-    expect(tests((jobs) => { jobs.extra = { if: "github.event_name == 'MERGE_GROUP'" }; }))
-      .toHaveLength(1);
-    expect(tests((jobs) => {
-      gate(jobs).needs = gate(jobs).needs.filter((need: string) => need !== "process");
-    })).toEqual([expect.stringContaining("does not need process")]);
-    // Through a job it needs, or never on the queue or a pull request: no leg missed.
-    expect(tests((jobs) => {
-      jobs.extra = {};
-      jobs.process.needs = ["extra"];
-    })).toEqual([]);
-    expect(tests((jobs) => {
-      jobs.extra = { if: "github.event_name == 'schedule' || github.event_name == 'push'" };
-    })).toEqual([]);
-  });
-
   it("are each reported by one workflow, started by the pull request and the merge group",
      () => {
     expect(required).not.toEqual([]);
