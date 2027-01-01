@@ -1020,8 +1020,8 @@ platform's tests, and `platform/deploy/` is release-critical (d3 §B2–§B4, §
     whose only reason is the Python restated as the platform's own; each with its owner
     migration (call 18; `untangle/old-names`). `pkce_key_exchange`, the source `openrouter`,
     the salts' and limits' values kept; owner migration 45 (`untangle-2026-11/old-names.md`).
-- [ ] The founder's answers of 2026-11-21 (`untangle-2026-11/founder-answers.md`, by call), each
-  before the cutover: every shape fix stays before it, internal code shape included.
+- [ ] The founder's answers of 2026-11-21 (`untangle-2026-11/founder-answers.md`, by call).
+  None holds the launch: `docs/launch.md` is the whole list.
   - [x] Strongest, the plan's half: each sign-in record declares its plan's model, so a plan
     ranks on it (#5723).
   - [x] Isolation: an owner object can name no other owner's sandbox (#5724).

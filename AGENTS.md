@@ -6,37 +6,28 @@
 The founder owns this section. To re-steer, replace a line; never add one beside it.
 `python scripts/sync_direction.py` copies it verbatim into `AGENTS.md`.
 
-1. Product: a default bubble agent that continuously matches and beats the industry-leading main agents (Grok Bot, Muse, ChatGPT dots, Claude Duet), shipped as a starter package of agent files that runs on the user's own engine: their provider's unmodified CLI on their subscription or key, or their own main agent; users customize the agent's files and interface to build anything.
-2. Plumbing: an agent is files (`AGENTS.md`, skills, MCP config, hooks) plus TinyAssets state, run by an unmodified engine (a provider's CLI in the user's sandbox, the user's main agent over MCP, or pi's CLI); TinyAssets is everything around the engine and reaches every engine through one MCP door; one agent definition for every engine; no provider-specific code: engine differences are data.
-3. The agent's abilities are editable files, skills and packages. The platform does not build feature editors or pre-built features.
-4. Users connect any model source; default to their strongest connected source.
-5. Foundational patches are brought FORWARD, so pre-migration band-aids never delay positive architectural moves. Weigh the totality of pending work, so each module is always pursuing or maintaining its best architecture, and refactor and reorder the remaining work to get there. (Today that foundation is the clean-sheet platform, as one clean cutover: `platform/` is the only path, one migration in a short maintenance window after a full backup, and the old stack, with its docs, skills and rules, is deleted in the same change.)
-6. Ship live fast and verify live. LESS process: delete stale docs, tests and notes rather than adding more.
-7. Long-term goal: in both the Google Play and Apple App Store, and listed in the major agents' connector directories (Meta Muse, ChatGPT, Claude) so users find TinyAssets by search, not only as a custom connector, with growing downloads and positive reviews.
-8. 24/7 uptime with zero hosts online: every surface works with no host machine on.
+1. Give people their own AI agent, as good as or better than the leading ones.
+2. It runs on whatever AI they connect, using their strongest by default.
+3. People shape their agent by editing its files. We don't build feature editors.
+4. Ship the new platform first, then improve it live in small steps. Improvements never hold a launch.
+5. Get into the app stores and AI connector directories, and stay up 24/7 without anyone's computer on.
 
-No longer the direction: "a global goals engine", Goal ladders, and fantasy as the default domain.
 Where any older doc disagrees with this section, this section wins.
 <!-- direction:end -->
 
-Map, why: `docs/architecture.md`, `docs/decisions/`.
+Map: `docs/architecture.md`. `docs/decisions/` is history, never rules: nothing in it binds new work.
 
 `platform/` is the build (ADR-032 to ADR-037). The old Python stack
 (`tinyassets/`, `deploy/`, the droplet) is retiring: fixes only.
 
 ## Facts (numbers are cited repo-wide and never reused)
 
-1. `SqliteSaver`, never `AsyncSqliteSaver`.
-2. Reuse the LanceDB connection; never recreate it.
 4. Gates (`docs/reference/executable-gates.md`) default autonomously; names,
    repo settings, PR splits and small spend are the agent's call; ask only for
    other spending, irreversible acts, or outward-facing acts outside the
    agreed work (host-only: a host-actions row that blocks nothing).
-5. Accumulating state needs `Annotated[list, operator.add]`.
-6. `FactWithContext` carries truth-value typing.
 8. Fail loudly; a real-looking mock fallback is worse than a crash.
 9. Uploads are verbatim.
-10. Ship-time attribution — `tinyassets/attribution/`.
 11. Doors: `tinyassets.io/mcp`, `/api` (keyed), `/hooks/inbound`. Until the
     cutover's `routes` run, the old proxy serves them (`mcp.` internal); after
     it, the doors Worker does (`platform/contract/identity.json` `routes`), and
@@ -44,20 +35,19 @@ Map, why: `docs/architecture.md`, `docs/decisions/`.
     connector edits, run the handles canary.
 13. Prove a path is pushed or in history before destroying it; never switch
     a dirty worktree to `main`.
-14. Research before building. Reuse settled decisions. Choose new designs
-    from evidence and check intent before implementation. Revisit the design
-    if scope grows or patches suggest a bad shape.
 15. The only limits: the tier's simultaneous sandboxes and storage (the
     platform control record), the owner's own settings (off by default),
     vendors' limits, and recorded technical ceilings, each with its reason.
     Every path honours the owner's limits.
-16. Two process rules, and no others:
+16. Three process rules, and no others:
     - **Finished work goes live within 2 days, or new work stops.**
       `scripts/go_live.py` says what waits; its gate lets through only PRs that
       get it live (`docs/launch.md`, frozen, until the switch).
     - **Never add to the founder's request.** What you find beyond it goes in
       one comment for their list and holds nothing: no extra fix, cleanup,
       check, test or rule.
+    - **What the founder says in chat is for that task only**, unless they say to
+      make it permanent. Never write it down as a rule.
 
 Python-stack sandbox, filesystem or process-limit work needs
 `scripts/linux_oracle.py`; in `platform/`, `npm run test:root -w sandbox` and

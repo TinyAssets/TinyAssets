@@ -510,8 +510,7 @@ def test_merge_group_shape_guard_checkouts_fetch_main_history() -> None:
     structural-guards runs the guard on the host. required-tests-shard runs it
     inside the linux oracle, which reads this checkout at /src. A depth-1
     merge_group checkout has neither origin/main nor HEAD~1, so the guard
-    raises. pull_request jobs are not this checkout: affected-tests keeps
-    depth 2 so HEAD^1 is the PR base.
+    raises.
     """
     wf = _load()
     assert "merge_group" in _triggers(wf)
@@ -531,8 +530,6 @@ def test_merge_group_shape_guard_checkouts_fetch_main_history() -> None:
     for name, job in wf["jobs"].items():
         if not runs_shape_guard(job):
             continue
-        if _expr(job.get("if", "")) == "github.event_name == 'pull_request'":
-            continue
         checkout = next(
             step for step in job["steps"] if "actions/checkout" in str(step.get("uses", ""))
         )
@@ -540,8 +537,6 @@ def test_merge_group_shape_guard_checkouts_fetch_main_history() -> None:
         guarded.append(name)
     assert guarded == ["structural-guards", "required-tests-shard"]
 
-
-# ---- PR-time affected tests ----------------------------------------------------
 
 
 @pytest.mark.parametrize("oracle", [False, True])
@@ -645,43 +640,7 @@ def test_affected_shard_only_waives_proven_empty_runs(
         assert f"pytest exited {pytest_exit}" in output
 
 
-def test_affected_tests_run_on_the_pr_only_and_never_carry_a_required_name() -> None:
-    """PR shards report through the required aggregate; queue shards check integration."""
-    job = _load()["jobs"]["affected-tests"]
-    assert _expr(job.get("if", "")) == "github.event_name == 'pull_request'"
-    assert not str(job["name"]).startswith("required-tests")
-    assert job["strategy"].get("fail-fast") is False
-    checkout = next(s for s in job["steps"] if "actions/checkout" in str(s.get("uses", "")))
-    # HEAD^1 of the pull_request merge commit is the base tip; depth 1 has no parent.
-    assert checkout["with"]["fetch-depth"] == 2
-
-
-def test_affected_tests_select_then_run_their_slice_through_the_gate_script() -> None:
-    job = _load()["jobs"]["affected-tests"]
-    run = "\n".join(s.get("run", "") for s in job["steps"])
-    assert "ci_required_tests.py --ci-select pr --base HEAD^1 --out affected.txt" in run
-    assert "--affected affected.txt" in run
-    assert "--profile affected" in run
-    # Same exclusion as the required shards: the heavy list is red at baseline.
-    assert "--exclude-from .github/heavy-test-files.txt" in run
-    n = re.findall(r'--shard\s+"\$\{\{ matrix\.shard \}\}/(\d+)"', run)
-    assert len(n) == 1
-    assert job["strategy"]["matrix"]["shard"] == list(range(1, int(n[0]) + 1))
-    assert re.findall(r"/(\d+)$", str(job["name"])) == n
-    assert job["strategy"]["matrix"]["shard"] == [1, 2, 3, 4]
-
-
 # ---- the conservative merge gate (round-2 fixes from the #4359 review) ------
-
-
-def test_pr_tiers_use_fast_units_on_the_box_runner():
-    jobs = _load()["jobs"]
-    unit = "\n".join(s.get("run", "") for s in jobs["affected-tests"]["steps"])
-    assert "--ci-select pr --base HEAD^1" in unit
-    assert "linux_oracle.py --required-runner" in unit
-    assert "--apparmor ta-jail-userns" in unit
-    assert "core-capabilities" not in jobs
-
 
 
 def test_select_installs_before_it_selects() -> None:

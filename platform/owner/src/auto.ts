@@ -1,5 +1,5 @@
 /**
- * `auto`, the owner's strongest connected source (Direction 4; agent research §2.2): the
+ * `auto`, the owner's strongest connected source (Direction 2; agent research §2.2): the
  * runs slice (R) picks a run's source from this order (ADR-034 decision 4), by the ranking it
  * is handed (`sources/src/ranking.ts`: the platform's, or the owner's own file).
  *

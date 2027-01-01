@@ -1,5 +1,9 @@
 # Decisions Index
 
+**These are history: why something was done, when it was done. None is a rule, and none
+binds new work.** An answer the founder gave here was for that task. What holds now is
+[README § Direction](../../README.md#direction) and `AGENTS.md`.
+
 The platform's set first; the superseded ADRs after it. An ADR is never edited after
 acceptance except its Status line (ADR-039 decision 1).
 

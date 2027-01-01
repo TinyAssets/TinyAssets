@@ -1,6 +1,6 @@
 /**
  * `auto`, the owner's strongest connected source (`auto.ts`): the order it gives the owner's
- * keys and plans (Direction 4; founder call 4), on the platform's ranking and on an owner's
+ * keys and plans (Direction 2; founder call 4), on the platform's ranking and on an owner's
  * own, for the owner setups it decides between. The ranking's file and its reader are the
  * sources guard's (`sources/guards/ranking.test.ts`).
  */
