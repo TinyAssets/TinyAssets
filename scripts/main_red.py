@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
-"""React to a red required-test run on main: re-run once, then alarm.
+"""React to a red Tests run on main: re-run once, then alarm.
 
 The merge gate runs only what a diff can reach, so the whole surface runs on main
 (every push, and the hourly schedule). A red main is acted on at once, so this runs
 after every Tests run on main (.github/workflows/main-red.yml):
 
-* Only the REQUIRED surface counts: the run's gate, its one job a required check names
-  (`docs/ops/merge-queue-ruleset.json`). A red job outside it never triggers anything,
-  and a run with no such job, or several, fails this loudly.
+* Every job counts but `heavy-tests`, a known red baseline: most block no merge, so here is
+  where their break is seen. A run with no gate (its one job a required check names,
+  `docs/ops/merge-queue-ruleset.json`), or several, fails this loudly.
 * First red attempt: re-run the failed jobs once. A flake costs one re-run.
 * Still red: raise the alarm, naming the gate's job, then the run's other jobs that
   did not pass, each with its link.
@@ -37,6 +37,8 @@ RED = ("failure", "timed_out")
 #: included, fails the gate (`tests.yml`), so the alarm names it. This is the set
 #: `queue_attempts.py`'s `_failed_jobs` reads as passed.
 PASSED = ("success", "skipped", "neutral")
+#: The job whose red is a known baseline, not news.
+BASELINE = "heavy-tests"
 
 
 # ---- the decision (pure) -----------------------------------------------------
@@ -53,15 +55,22 @@ def decide(*, attempt: int, required: str | None, head_is_main_tip: bool) -> str
     return "rerun" if attempt < 2 else "alarm"
 
 
+def verdict(gate: dict, jobs: list[dict]) -> str | None:
+    """The run's: red if any job but the baseline is red, green only if all passed."""
+    if gate["conclusion"] != "success":
+        return gate["conclusion"]
+    left = [job["conclusion"] for job in jobs
+            if job["name"] != BASELINE and job["conclusion"] not in PASSED]
+    return next((each for each in left if each in RED), left[0] if left else "success")
+
+
 def render_body(*, sha: str, subject: str, run_url: str, gate: dict, jobs: list[dict]) -> str:
-    """The alarm: the gate's job first, then the run's other jobs that did not pass.
-    Those are its legs, and on a scheduled run also jobs it does not need (`tests.yml`'s
-    `needs`, which nothing here reads)."""
+    """The alarm: the gate's job first, then the run's other jobs that did not pass."""
     others = [f"- [{job['name']}]({job['html_url']}): {job['conclusion']}" for job in jobs
               if job["conclusion"] not in PASSED and job is not gate]
     return "\n".join([
         f"<!-- main-red:{sha} -->",
-        f"The required tests went red on main at `{sha[:12]}` ({subject}) and stayed red "
+        f"Tests went red on main at `{sha[:12]}` ({subject}) and stayed red "
         f"after one re-run: {run_url}",
         "",
         "The cause is not established, and nothing is reverted automatically. Fix it "
@@ -107,14 +116,14 @@ def attempt_jobs(repo: str, run_id: int, attempt: int) -> tuple[dict, list[dict]
 
 
 def tip_conclusion(repo: str, tip: str) -> str | None:
-    """The gate's verdict on the newest completed main run (push/schedule) of ``tip``."""
+    """The verdict on the newest completed main run (push/schedule) of ``tip``."""
     runs = json.loads(_gh(
         "api", f"repos/{repo}/actions/workflows/tests.yml/runs?head_sha={tip}"
         "&status=completed&per_page=20", "--jq",
         '[.workflow_runs[] | select(.head_branch == "main" and '
         '(.event == "push" or .event == "schedule")) | {id, run_attempt}]'))
     for run in sorted(runs, key=lambda run: run["id"], reverse=True):
-        conclusion = attempt_jobs(repo, run["id"], run["run_attempt"])[0]["conclusion"]
+        conclusion = verdict(*attempt_jobs(repo, run["id"], run["run_attempt"]))
         if conclusion == "success" or conclusion in RED:
             return conclusion
     return None
@@ -134,8 +143,8 @@ def _alarm(repo: str, body: str, sha: str) -> None:
             _gh("issue", "comment", number, "-R", repo, "--body", body)
         return
     _gh("label", "create", LABEL, "-R", repo, "--force", "--color", "B60205",
-        "--description", "The required tests are red on main")
-    _gh("issue", "create", "-R", repo, "--title", "Main is red on the required tests",
+        "--description", "Tests are red on main")
+    _gh("issue", "create", "-R", repo, "--title", "Main is red",
         "--label", LABEL, "--body", body)
 
 
@@ -144,7 +153,7 @@ def _close_alarm(repo: str, sha: str, run_url: str) -> None:
                             "--json", "number", "--limit", "5"))
     for issue in issues:
         _gh("issue", "close", str(issue["number"]), "-R", repo, "--comment",
-            f"Required tests are green on main again at `{sha[:12]}`: {run_url}")
+            f"Tests are green on main again at `{sha[:12]}`: {run_url}")
 
 
 def handle(repo: str, run_id: int, sha: str, event: str, attempt: int, run_url: str,
@@ -155,7 +164,7 @@ def handle(repo: str, run_id: int, sha: str, event: str, attempt: int, run_url: 
         # or interpret a pending attempt's missing conclusion as a verdict.
         return "defer" if latest["status"] != "completed" else "none"
     gate, jobs = attempt_jobs(repo, run_id, attempt)
-    required = gate["conclusion"]
+    required = verdict(gate, jobs)
     main_tip = _run("git", "ls-remote", "origin", "refs/heads/main").stdout.split()[0]
     if sha != main_tip and tip_conclusion(repo, main_tip) == "success":
         return "none"

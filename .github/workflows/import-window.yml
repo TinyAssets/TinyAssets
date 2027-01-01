@@ -190,7 +190,8 @@ jobs:
       - name: Hold the real census while the launch list has an open item
         # The runner's backstop inside the window the founder's hand-run gate opened
         # (deploy/checklist.md): before any host is made, platform/ci/window.ts refuses while an
-        # item of docs/launch.md but the move itself is unticked. The later modes are not held: a
+        # item of docs/launch.md but the move itself is unticked, or the contract's host is
+        # not yet the zone. The later modes are not held: a
         # gate that shut after the census would strand the window. A rehearsal is not held.
         if: inputs.mode == 'census' && inputs.rehearsal == false
         run: node --experimental-strip-types --no-warnings platform/ci/window.ts

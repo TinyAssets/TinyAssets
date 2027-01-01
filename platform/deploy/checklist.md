@@ -780,7 +780,8 @@ read, so there is nothing to rescan by hand.
 
 **The window's gate comes first, and opens the window.** Before Stripe's endpoint or the old stack
 is touched, run `node --no-warnings --experimental-strip-types platform/ci/window.ts` on a checkout
-of main: it refuses while an item of `docs/launch.md` but the move itself is unticked. The window may open only when it prints `the window may open`; any other
+of main: it refuses while an item of `docs/launch.md` but the move
+itself is unticked, or the contract's `host` is not yet the zone. The window may open only when it prints `the window may open`; any other
 output, or none, is a refusal. From this run until the real census, nothing merges to main: the
 census checks out main and runs the same gate first, before any host is made, as the runner's
 backstop inside the window this run opened. A census refusal means the handback's step 2 above (no

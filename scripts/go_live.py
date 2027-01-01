@@ -5,13 +5,14 @@
     python scripts/go_live.py --gate --body <file>  # `Diff scope declared`, on a pull request
 
 Finished work is a commit on main that touches `platform/`. It is live once a deploy of it
-succeeded on the public address. Until the switch (`platform/contract/identity.json` `host`
-still names the stage) none of it is live, and what is left is `docs/launch.md`.
+succeeded on the public address. Until the switch (the first `routes` deploy of a commit whose
+`platform/contract/identity.json` `host` is the zone) none of it is live, and what is left is
+`docs/launch.md`.
 
 When finished work has waited past `LIMIT_DAYS`, the gate refuses every pull request but one
-that gets it live, which says how on a line of its body: `Launch: <item>`, an item of
-`docs/launch.md` (until the switch) or a few words (after it). The launch list is frozen: the
-gate refuses a pull request that adds an item to it.
+that gets it live, which says how on a line of its body: `Launch: <item>`, an open item of
+`docs/launch.md` (until the switch) or a few words (after it). Until then the launch list is
+frozen: the gate refuses a pull request that adds an item to it or takes one away.
 """
 
 from __future__ import annotations
@@ -22,6 +23,7 @@ import re
 import subprocess
 import sys
 import time
+from collections.abc import Callable, Iterable, Iterator
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -29,8 +31,9 @@ LIMIT_DAYS = 2
 LIST = "docs/launch.md"
 IDENTITY = "platform/contract/identity.json"
 HOST = "tinyassets.io"
+ROUTES = "Platform deploy: routes"
 #: The deploy modes that put main's code on the public address (`platform-deploy.yml`'s run name).
-DEPLOYS = ("Platform deploy: dark", "Platform deploy: routes")
+DEPLOYS = ("Platform deploy: dark", ROUTES)
 _ITEM = re.compile(r"^- \[([ x])\] `([a-z-]+)`: (.+)$", re.M)
 _LINE = re.compile(r"^Launch:[ \t]*(\S.*?)[ \t]*$", re.M)
 
@@ -42,15 +45,17 @@ def items(text: str) -> dict[str, tuple[bool, str]]:
 
 def refusal(*, body: str, waited: float, switched: bool, listed: dict, base: dict) -> str | None:
     """Why a pull request may not merge now, or None."""
-    added = sorted(set(listed) - set(base)) if base else []
-    if added:
-        return f"{LIST} is frozen: this adds {', '.join(added)}"
+    moved = sorted(set(listed) ^ set(base)) if base and not switched else []
+    if moved:
+        return f"{LIST} is frozen: this adds or takes away {', '.join(moved)}"
     if waited <= LIMIT_DAYS:
         return None
     named = _LINE.search(body.replace("\r\n", "\n"))
-    if named and (switched or named[1] in listed):
+    # Main's list says what is open: a pull request that ticks an item still names it.
+    still = [name for name, (done, _) in base.items() if not done] if base else list(listed)
+    if named and (switched or named[1] in still):
         return None
-    how = "what it gets live" if switched else f"an item of {LIST}: {', '.join(listed)}"
+    how = "what it gets live" if switched else f"an open item of {LIST}: {', '.join(still)}"
     return (f"finished work has waited {waited:.0f} days to go live (the limit is {LIMIT_DAYS}), "
             f"so only work that gets it live merges. If this does, add a line to the body: "
             f"`Launch: <{how}>`")
@@ -66,16 +71,31 @@ def show(ref: str, path: str) -> str:
     return git("show", f"{ref}:{path}") if git("ls-tree", ref, "--", path).strip() else ""
 
 
-def live_sha(repo: str) -> str:
-    """The commit of the newest deploy that succeeded."""
-    runs = json.loads(subprocess.run(
-        ["gh", "api", f"repos/{repo}/actions/workflows/platform-deploy.yml/runs"
-                      "?branch=main&status=success&per_page=100"],
-        check=True, capture_output=True, text=True, timeout=60).stdout)["workflow_runs"]
+def host(ref: str) -> str:
+    return json.loads(show(ref, IDENTITY))["host"]
+
+
+def deploys(repo: str) -> Iterator[dict]:
+    """The deploys that succeeded, newest first."""
+    for page in range(1, 11):  # GitHub serves a search's newest 1,000 runs
+        runs = json.loads(subprocess.run(
+            ["gh", "api", f"repos/{repo}/actions/workflows/platform-deploy.yml/runs"
+                          f"?branch=main&status=success&per_page=100&page={page}"],
+            check=True, capture_output=True, text=True, timeout=60).stdout)["workflow_runs"]
+        yield from (run for run in runs if run["display_title"] in DEPLOYS)
+        if len(runs) < 100:
+            return
+
+
+def live_sha(runs: Iterable[dict], host_at: Callable[[str], str]) -> str | None:
+    """The commit live on the public address: the newest deploy's, once a `routes` deploy has
+    handed that address to the new app; None before."""
+    newest = None
     for run in runs:
-        if run["display_title"] in DEPLOYS:
-            return run["head_sha"]
-    raise SystemExit("go_live: no successful deploy among the newest 100 runs")
+        newest = newest or run["head_sha"]
+        if run["display_title"] == ROUTES and host_at(run["head_sha"]) == HOST:
+            return newest
+    return None
 
 
 def waiting(ref: str, live: str | None) -> list[tuple[int, str]]:
@@ -92,8 +112,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--gate", action="store_true")
     parser.add_argument("--body", type=Path)
     args = parser.parse_args(argv)
-    switched = json.loads(show(args.base, IDENTITY))["host"] == HOST
-    left = waiting(args.base, live_sha(args.repo) if switched else None)
+    live = live_sha(deploys(args.repo), host) if host(args.base) == HOST else None
+    switched = live is not None
+    left = waiting(args.base, live)
     days = (time.time() - left[0][0]) / 86400 if left else 0.0
     listed = items((ROOT / LIST).read_text(encoding="utf-8")) if (ROOT / LIST).exists() else {}
     if args.gate:

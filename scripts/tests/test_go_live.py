@@ -20,9 +20,28 @@ def test_new_work_waits_while_finished_work_is_not_live() -> None:
     assert not _refused("words\r\nLaunch: accounts\r\n")
     assert _refused("", switched=True)
     assert not _refused("Launch: fixes the failed deploy", switched=True)
+    # A ticked item opens nothing; the pull request that ticks one still names it.
+    assert _refused("Launch: backup")
+    assert not _refused("Launch: accounts", listed={**LIST, "accounts": (True, "moved")})
 
 
-def test_the_launch_list_is_frozen() -> None:
+def test_the_launch_list_is_frozen_until_the_switch() -> None:
     more = {**LIST, "polish": (False, "one more thing")}
-    assert _refused("Launch: polish", listed=more)
-    assert _refused("", waited=0, listed=more)
+    less = {"backup": LIST["backup"]}
+    for listed in (more, less):
+        assert _refused("Launch: accounts", listed=listed)
+        assert _refused("", waited=0, listed=listed)
+        assert not _refused("", waited=0, listed=listed, switched=True)
+
+
+def test_live_is_the_newest_deploy_once_the_address_is_handed_over() -> None:
+    hosts = {"new": go_live.HOST, "flip": go_live.HOST, "old": "stage.tinyassets.io"}
+
+    def live(*runs: tuple[str, str]) -> str | None:
+        return go_live.live_sha([{"display_title": f"Platform deploy: {mode}", "head_sha": sha}
+                                 for mode, sha in runs], hosts.__getitem__)
+
+    assert live() is None
+    # The host has changed and nothing has handed the address over: still not live.
+    assert live(("dark", "flip"), ("routes", "old")) is None
+    assert live(("dark", "new"), ("routes", "flip"), ("routes", "old")) == "new"
