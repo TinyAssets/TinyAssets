@@ -5,7 +5,7 @@
  * numbers' hand-off, and cases no other test holds. The rest of the runs' tests are
  * `runs.test.ts`.
  */
-import { runInDurableObject } from "cloudflare:test";
+import { evictDurableObject, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -21,7 +21,7 @@ import {
   ERROR_BYTES, GRANT_ID_CHARS, INLINE_BYTES, RUN_WAIT_MS,
 } from "../../contract/src/limits";
 import { SAID_BESIDE } from "../src/notices";
-import { SIGNIN_REQUIRED } from "../../contract/src/sandbox";
+import { SANDBOX_WAITING, SIGNIN_REQUIRED } from "../../contract/src/sandbox";
 import { NO_CONVERSATION, RUN_ENDED, type RunReceipt, RUNS_KEPT } from "../src/runs";
 import { agentsOwnerOnly } from "../src/paths";
 import { OWNER } from "../src/authority";
@@ -37,7 +37,7 @@ import {
   ALL_SCOPES, answeredEnd, cancelled, claudeAnswer, defineAgent, framed, hashed, keyPin, later,
   meteredFallback,
   OPEN_RECORD, openRecord, ownerRun, recorder, runBinding, runnerBinding, runnerSandbox,
-  sandboxOf, scripted, startOf, syncOf,
+  sandboxOf, scripted, startOf, syncOf, whileOut,
 } from "./runs-support";
 import { OPEN, writeControl } from "../../ci/fixtures";
 import { secretOf, until } from "../../ci/workerd";
@@ -80,6 +80,153 @@ async function laneRuns(r: Gated): Promise<void> {
 
 const notices = async (r: Gated) =>
   (await r.stub.noticeList(r.bind())).notices.map((notice) => notice.detail);
+
+describe("sandbox wake during admission", () => {
+  const wait = { started: false, code: SANDBOX_WAITING } as const;
+
+  it("keeps the imminent sign-in ring across a delayed duplicate wait and eviction", async () => {
+    const r = await gated();
+    await defineAgent(r.stub, r.bind(), "main", SIGNED_IN);
+    await scripted(r.stub, { signinAnswer: wait, answer: [wait, { started: true }] });
+    expect(await r.stub.signinStart(r.bind(), { engine: "codex" })).toEqual(wait);
+    later(LEASE_TTL_S - 1);
+    const run = await whileOut(r.name, "start", () => r.stub.agentSubmit(r.bind(),
+      { message: "only once", client_send_id: "early" }), async () => {
+      later(2);
+      await r.stub.sandboxRung();
+      await r.stub.sandboxRung();
+    });
+    await evictDurableObject(r.stub);
+    await drainDue(r.stub);
+    const { starts, unwaits } = await recorder(r.stub);
+    expect(unwaits).toEqual([]);
+    expect(starts.map((s) => s.run)).toEqual([run.run_id, run.run_id]);
+    expect(starts[1]!.lease.lease_id).not.toBe(starts[0]!.lease.lease_id);
+    expect(await r.stub.agentStatus(r.bind(), { run_id: run.run_id }))
+      .toMatchObject({ state: "running" });
+  });
+
+  it("keeps a single wake when another authority takes the turn before the wait reply",
+     async () => {
+    const r = await gated();
+    await defineAgent(r.stub, r.bind(), "main", await keyed(r));
+    const client = { ...await fullClient(r), control: OPEN_RECORD };
+    await scripted(r.stub, { answer: [wait, wait, { started: true }, wait, { started: true }] });
+    const first = await r.stub.agentSubmit(r.bind(), { message: "a", client_send_id: "a" });
+    const second = await r.stub.agentSubmit(client, { message: "b", client_send_id: "b" });
+    expect([first.code, second.code]).toEqual([SANDBOX_WAITING, SANDBOX_WAITING]);
+    const gate = gateFor(env.SANDBOX_GATE, r.name);
+    await gate.arm("start", { hold: "after" }, 2);
+    expect(await r.stub.sandboxRung()).toEqual({ waiting: 2 });
+    const due = drainDue(r.stub);
+    try {
+      const [one] = await gate.held("start");
+      await env.SANDBOX_GATE.release(one!.id);
+      await gate.held("start");
+      expect((await recorder(r.stub)).starts.map((s) => s.authority))
+        .toEqual([OWNER, MUSE.client, OWNER, MUSE.client]);
+      await r.stub.sandboxRung();
+    } finally {
+      await gate.release("start");
+      await due;
+    }
+    await drainDue(r.stub);
+    const { starts, unwaits } = await recorder(r.stub);
+    expect(unwaits).toEqual([]);
+    expect(starts.slice(2).map((s) => s.run)).toEqual([first.run_id, second.run_id, second.run_id]);
+    expect(starts[4]!.authority).toBe(MUSE.client);
+    expect(await r.stub.agentStatus(client, { run_id: second.run_id }))
+      .toMatchObject({ state: "running" });
+  });
+
+  it.each(["lost", "running"] as const)(
+    "waits for the queued joiner to report %s before retrying a cold lease", async (outcome) => {
+      const r = await gated();
+      await defineAgent(r.stub, r.bind(), "main", SIGNED_IN);
+      const joined = outcome === "running" ? { started: true } as const
+        : { started: false, code: "sandbox_lost" } as const;
+      await scripted(r.stub, { answer: [wait, joined, { started: true }] });
+      const gate = gateFor(env.SANDBOX_GATE, r.name);
+      await gate.arm("start", { hold: "after" }, 2);
+      const first = r.stub.agentSubmit(r.bind(), { message: "first", client_send_id: "first" });
+      const [cold] = await gate.held("start");
+      const second = r.stub.agentSubmit(r.bind(), { message: "second", client_send_id: "second" });
+      try {
+        await until(async () => (await gate.held("start")).length === 2, "the second start");
+        await r.stub.sandboxRung();
+        await env.SANDBOX_GATE.release(cold!.id);
+        expect((await first).code).toBe(SANDBOX_WAITING);
+        await drainDue(r.stub);
+        const { starts } = await recorder(r.stub);
+        expect(starts).toHaveLength(2);
+        expect(starts[1]!.lease).toEqual(starts[0]!.lease);
+        expect(starts[1]!.network).toBeNull();
+      } finally {
+        await gate.release("start");
+        await second;
+      }
+      await drainDue(r.stub);
+      const { starts } = await recorder(r.stub);
+      expect(starts).toHaveLength(3);
+      expect(starts[2]!.run).toBe(starts[0]!.run);
+      if (outcome === "running") {
+        expect(starts[2]!.lease).toEqual(starts[0]!.lease);
+        expect(starts[2]!.network).toBeNull();
+      } else {
+        expect(starts[2]!.lease).not.toEqual(starts[0]!.lease);
+        expect(starts[2]!.network).not.toBeNull();
+      }
+    });
+
+  it("rechecks for new work after observing an idle registration", async () => {
+    const r = await gated();
+    await defineAgent(r.stub, r.bind(), "main", SIGNED_IN);
+    await scripted(r.stub, { answer: [wait, { started: true }] });
+    await whileOut(r.name, "waitTicket", () => r.stub.sandboxRung(), async () => {
+      const run = await r.stub.agentSubmit(r.bind(), { message: "new", client_send_id: "new" });
+      expect(run.code).toBe(SANDBOX_WAITING);
+    });
+    expect((await recorder(r.stub)).unwaits).toEqual([]);
+    expect(await r.stub.sandboxRung()).toEqual({ waiting: 1 });
+    await drainDue(r.stub);
+    expect((await recorder(r.stub)).starts).toHaveLength(2);
+  });
+
+  it("passes the turn during suspension and retains the input for resumption", async () => {
+    const r = await gated();
+    await defineAgent(r.stub, r.bind(), "main", SIGNED_IN);
+    const platform = { owner: r.name, caller: PLATFORM_CALLER, origin: null };
+    await scripted(r.stub, { answer: [wait, { started: true }] });
+    const run = await r.stub.agentSubmit(r.bind(), { message: "keep", client_send_id: "keep" });
+    expect(run.code).toBe(SANDBOX_WAITING);
+    await r.stub.admissionSet(platform, { reason: "billing", suspended: true });
+    await r.stub.sandboxRung();
+    await evictDurableObject(r.stub);
+    await r.stub.sandboxRung();
+    await drainDue(r.stub);
+    const { starts, unwaits } = await recorder(r.stub);
+    expect(starts).toHaveLength(1);
+    expect(unwaits).toEqual([r.name]);
+    await r.stub.admissionSet(platform, { reason: "billing", suspended: false });
+    await drainDue(r.stub);
+    expect((await recorder(r.stub)).starts.map((s) => s.run)).toEqual([run.run_id, run.run_id]);
+  });
+
+  it("leaves on a fresh ring after the last waiting run is cancelled", async () => {
+    const r = await gated();
+    await defineAgent(r.stub, r.bind(), "main", SIGNED_IN);
+    await scripted(r.stub, { answer: wait });
+    const run = await r.stub.agentSubmit(r.bind(), { message: "stop", client_send_id: "stop" });
+    expect(run.code).toBe(SANDBOX_WAITING);
+    await r.stub.agentCancel(r.bind(), { run_id: run.run_id });
+    await evictDurableObject(r.stub);
+    await r.stub.sandboxRung();
+    await drainDue(r.stub);
+    const { starts, unwaits } = await recorder(r.stub);
+    expect(starts).toHaveLength(1);
+    expect(unwaits).toEqual([r.name]);
+  });
+});
 
 describe("one sandbox an authority", () => {
   it("never puts a client's run in the owner's sandbox, nor lets it act as the owner's run",

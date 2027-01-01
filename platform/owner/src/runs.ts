@@ -1372,6 +1372,13 @@ export function agentsAt(storage: OwnerStorage, epoch: number, most: number): st
 export class Runs {
   readonly #storage: OwnerStorage;
   readonly #host: RunHost;
+  // A start and its reply live in this instance. A ring between them is already
+  // the run's permission to retry. Commit that fact with its input, before eviction.
+  #ring = Symbol();
+
+  get sandboxRing(): symbol {
+    return this.#ring;
+  }
 
   constructor(storage: OwnerStorage, host: RunHost) {
     this.#storage = storage;
@@ -1571,7 +1578,8 @@ export class Runs {
       throw new Refusal("agent_disabled", AGENT_DISABLED);
     }
     const held = this.#held(ask);
-    if (waiting !== null && this.#run(waiting)?.state !== "waiting") {
+    const prior = waiting === null ? undefined : this.#run(waiting);
+    if (waiting !== null && prior?.state !== "waiting") {
       throw new Refusal("conflict", "conflict: this waiting run was taken meanwhile");
     }
     if (waiting === null && ask.request !== null) {
@@ -1619,6 +1627,18 @@ export class Runs {
       }
       return this.#wait(ask, conversation?.id ?? this.#newConversation(ask, ask.file.engine, now),
                         now, chosen.code);
+    }
+    // A queued joiner can keep a cold lease alive after its opener found no room.
+    // A retry cannot configure that lease. Wait for proof of a running sandbox
+    // (nextWaiting), or lease deletion (runs_rung_by_lease_gone), before another try.
+    if (prior?.code === SANDBOX_WAITING && chosen.place === "sandbox") {
+      const current = this.#host.lease(now, authority);
+      if (current !== null && !this.#sql.exec(
+        "SELECT 1 FROM runs WHERE lease_id = ? AND state = 'running' LIMIT 1",
+        current.lease_id).toArray().length) {
+        this.#sql.exec("UPDATE runs SET held = 'room' WHERE id = ?", prior.id);
+        return { existing: true, run: prior.id, conversation: prior.conversation };
+      }
     }
     if (chosen.credential === "api_key") {
       this.#limits(chosen.source!, now);
@@ -1831,7 +1851,8 @@ export class Runs {
    * no live run, and not one held until a ring (`held`: the platform's line's, room at a place
    * that would take it, or a change of what could place it); none while no tier numbers are
    * kept, which a sandbox's room is counted against. A turn that still finds no room holds the
-   * run again (`admit`), so no pass offers one run twice between rings. A read; null for none.
+   * run again (`admit`). A cold lease becomes joinable when the start reply or the runner's
+   * first report proves it running. A read; null for none.
    */
   nextWaiting(_now: number): RunRow | null {
     if (this.#host.tiers() === null) {
@@ -1841,7 +1862,9 @@ export class Runs {
       "SELECT w.* FROM runs w WHERE w.state = 'waiting' AND NOT EXISTS (SELECT 1 FROM runs r " +
         `WHERE r.conversation = w.conversation AND r.${liveState()}) AND NOT EXISTS ` +
         "(SELECT 1 FROM runs e WHERE e.conversation = w.conversation AND e.state = 'waiting' " +
-        "AND e.seq < w.seq) AND w.held IS NULL ORDER BY w.seq LIMIT 1").toArray()[0] ?? null;
+        "AND e.seq < w.seq) AND (w.held IS NULL OR (w.held = 'room' AND w.code = ? AND " +
+        "EXISTS (SELECT 1 FROM runs p WHERE p.client IS w.client AND p.place = 'sandbox' " +
+        "AND p.state = 'running'))) ORDER BY w.seq LIMIT 1", SANDBOX_WAITING).toArray()[0] ?? null;
   }
 
   /**
@@ -1852,8 +1875,8 @@ export class Runs {
    * admitted whole and placed again. The app reads it as
    * waiting to start (`code` `sandbox_waiting`). False when it was no longer queued.
    */
-  waitForSandbox(runId: string, prompt: string): boolean {
-    return this.#unplace(runId, prompt, "line", SANDBOX_WAITING);
+  waitForSandbox(runId: string, prompt: string, sent: symbol): boolean {
+    return this.#unplace(runId, prompt, sent === this.#ring ? "line" : null, SANDBOX_WAITING);
   }
 
   /**
@@ -1993,18 +2016,25 @@ export class Runs {
     return offered;
   }
 
-  /** How many runs wait for a sandbox now. A read. */
-  waitingForSandbox(): number {
-    return this.#sql.exec<{ n: number }>(
-      "SELECT COUNT(*) AS n FROM runs WHERE held = 'line'").one().n;
+  /** A start can already be in the line before its wait reply. A run woken
+   * by an earlier ring keeps its position until the lane tries it again. */
+  needsSandboxTurn(): boolean {
+    // A fresh hold still needs its ring. Once woken, a suspended owner retains
+    // its input but cannot use the head of the line.
+    const admitted = this.#host.unadmitted() === null && this.#host.tiers() !== null;
+    return this.#sql.exec(
+      "SELECT 1 FROM runs WHERE held = 'line' OR (state = 'queued' AND place = 'sandbox') OR " +
+        "(? AND state = 'waiting' AND code = ? AND held IS NULL) LIMIT 1",
+      Number(admitted), SANDBOX_WAITING).toArray().length > 0;
   }
 
   /**
    * In a unit: the platform's line rang the owner (a sandbox freed): every run waiting for
    * a sandbox may start again, oldest first, through its whole admission. How many there
-   * were: none, and the owner leaves the line.
+   * were. With none, recheck before leaving the line.
    */
   sandboxRung(): number {
+    this.#ring = Symbol();
     return this.#sql.exec("UPDATE runs SET held = NULL WHERE held = 'line' RETURNING id")
       .toArray().length;
   }
@@ -4208,8 +4238,8 @@ export const runsDoors = Object.freeze({
    * through its whole admission, oldest first (`held = 'line'` cleared). It takes no binding
    * and grants nothing, and answers how many were held: the doors reach it only through the
    * binder's `sandboxRungBy`, from a message of the ring queue's batch, which only the sandbox
-   * Worker puts, and drop that answer. With no run waiting the owner leaves the line, so the
-   * next owner is rung.
+   * Worker puts, and drop that answer. If no work still needs this turn, release
+   * the observed registration so the next owner is rung.
    * An erased or erasing owner does nothing (its erasure takes it out of the line).
    */
   async sandboxRung(o: RunsDoorNeeds, door: Door<undefined, "none">):
@@ -4218,10 +4248,15 @@ export const runsDoors = Object.freeze({
       return { waiting: 0 };
     }
     const waiting = await o.door(() => o.runs.sandboxRung());
-    if (waiting === 0) {
-      await o.sandbox.unwait();
-    }
     await o.sync();
+    if (waiting === 0) {
+      // Observe before checking for new work. Registration after the check
+      // invalidates the ticket even when the owner's FIFO position is unchanged.
+      const ticket = await o.sandbox.waitTicket();
+      if (ticket !== null && await o.door(() => !o.gone() && !o.runs.needsSandboxTurn())) {
+        await o.sandbox.unwait(ticket);
+      }
+    }
     return { waiting };
   },
 });

@@ -803,6 +803,7 @@ export class Launcher implements RunHost {
   async #start({ start, waitingInput }: PendingStart): Promise<void> {
     const { run } = start;
     const stands = () => this.runs.grant(run) !== null;
+    const sent = this.runs.sandboxRing;
     const answer = await startOutcome("a run", () => this.#o.sandbox.start(start),
                                       () => this.#o.door(stands));
     const stopped = await this.#o.door(() => {
@@ -816,7 +817,7 @@ export class Launcher implements RunHost {
         // the lane starts it again when the platform's line rings the owner (`sandboxRung`).
         // The founder's alert reads E2B's own count (owed: `sandbox-probe.md`); this line is
         // the Worker log's record of it.
-        if (this.runs.waitForSandbox(run, waitingInput)) {
+        if (this.runs.waitForSandbox(run, waitingInput, sent)) {
           console.warn(`${SANDBOX_WAITING}: a run waits for a sandbox to free`);
         }
       } else {

@@ -711,6 +711,31 @@ describe("the platform's line", () => {
     });
   }
 
+  it("rejects stale cleanup across renewed waits and eviction without changing FIFO", async () => {
+    const line = env.LINE.getByName(crypto.randomUUID());
+    const first = owner();
+    const peer = owner();
+    await line.wait(first, CEILING);
+    await line.wait(peer, CEILING);
+    const before = await line.waitTicket(first);
+    expect(before).not.toBeNull();
+    await line.wait(first, CEILING);
+    await line.unwait(first, before!);
+    expect((await line.turn(peer)).turn).toBe(false);
+    const renewed = await line.waitTicket(first);
+    expect(renewed).not.toBeNull();
+    await evictDurableObject(line);
+    await line.unwait(first, renewed!);
+    expect((await line.turn(peer)).turn).toBe(false);
+    const fresh = await line.waitTicket(first);
+    await line.wait(peer, CEILING);
+    await line.unwait(first, fresh!);
+    await rung(peer);
+    expect((await line.turn(peer)).turn).toBe(true);
+    await line.leave(peer);
+    expect(await runInDurableObject(line, (_i, state) => state.storage.getAlarm())).toBeNull();
+  });
+
   it("gives the first owner time to act on a successful ring before retrying", async () => {
     const line = env.LINE.getByName(crypto.randomUUID());
     const first = owner();
@@ -2416,6 +2441,23 @@ describe("whose sandboxes a call reaches", () => {
   const rows = (who: string) => runInDurableObject(stub(who), (_i, state) => state.storage.sql
     .exec("SELECT COUNT(*) AS n FROM sandboxes").one().n);
 
+  it("lets the previous Owner release an idle head during a Sandbox-first rollout", async () => {
+    const first = owner();
+    const peer = owner();
+    await slots().wait(first, CEILING);
+    await slots().wait(peer, CEILING);
+    expect(await turn(peer)).toBe(false);
+    const stale = await entry().waitTicket(first);
+    expect(stale).not.toBeNull();
+    await slots().wait(first, CEILING);
+    await entry().unwait(first, stale!);
+    expect(await turn(peer)).toBe(false);
+    await entry().unwait(first);
+    expect(await turn(peer)).toBe(true);
+    await rung(peer);
+    await slots().leave(peer);
+  });
+
   it("is the call's owner's alone: the entry reaches that owner's control, which acts for " +
      "the owner it is named by", async () => {
     await e2b("/script", { signin: { "claude-code": 0 } });
@@ -2432,9 +2474,12 @@ describe("whose sandboxes a call reaches", () => {
     expect(await entry().start(who, start({ run: `run_${hex(32, "2")}`,
                                             authority: hex(64, "c") })))
       .toEqual({ started: false, code: "sandbox_waiting" });
-    await entry().unwait(other);
+    const ticket = await entry().waitTicket(who);
+    expect(ticket).not.toBeNull();
+    expect(await entry().waitTicket(other)).toBeNull();
+    await entry().unwait(other, ticket!);
     expect(await turn("nobody")).toBe(false);
-    await entry().unwait(who);
+    await entry().unwait(who, ticket!);
     expect(await turn("nobody")).toBe(true);
   });
 
