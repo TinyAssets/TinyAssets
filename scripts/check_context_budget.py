@@ -126,7 +126,7 @@ AGGREGATES: tuple[Aggregate, ...] = (
     Aggregate("docs/reference/*.md", "docs/reference/*.md", 4991,
               exclude=("environment-variables.md", "workos-authkit-integration.md"),
               note="Procedure docs. A new gate here displaces an old one."),
-    Aggregate(".agents/skills/*/SKILL.md", ".agents/skills/*/SKILL.md", 32932,
+    Aggregate(".agents/skills/*/SKILL.md", ".agents/skills/*/SKILL.md", 27676,
               note="Skills are rulebook too -- a rule moved into a skill is still a rule."),
     Aggregate("REVIEW.md", "REVIEW.md", 2846,
               note="The reviewer's rules; the skills it includes are pinned above."),

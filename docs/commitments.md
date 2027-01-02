@@ -20,7 +20,7 @@ ADR-040; ADR-040's placement commitments are the `place-` rows.
   directory listings: the founder put missing capabilities after the cutover, whose bar is
   that the shapes exist (the founder's answers of 2026-11-21; `tasks.md` Step 19). Nor
   Direction 4's cutover itself: its checks are the window's own (the manifest's dry run, a
-  required check on every PR; the import's rehearsal, `tasks.md` §9 item 7) and leave with it.
+  job of main's Tests; the import's rehearsal, `tasks.md` §9 item 7) and leave with it.
   Among them is founder call 7's, that a published user app never goes dark at `routes`
   (ADR-039 2.19): the window's census holds every owner with one (`published_app`), and the
   checklist runs `close`, which refuses while its bundle met one, excluded owners too, before
