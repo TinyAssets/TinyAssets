@@ -41,9 +41,8 @@ jobs:
           fetch-depth: 0
           filter: blob:none
 
-      # The founder let #6213 past once (2027-01-01).
       - name: Finished work goes live first
-        if: github.event_name == 'pull_request' && github.event.pull_request.number != 6213
+        if: github.event_name == 'pull_request'
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
