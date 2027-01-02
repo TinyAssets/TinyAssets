@@ -8,7 +8,7 @@ cleanup, the signed Mac app and the Copilot test come after.
 
 - [ ] `accounts`: every account is moved, its files with it, and checked
 - [ ] `sign-in`: a person signs in and their agent answers
-- [ ] `sandbox`: an agent runs in its cloud sandbox
+- [x] `sandbox`: an agent runs in its cloud sandbox
 - [ ] `ai-app`: an agent runs in the person's own AI app
 - [ ] `computer`: an agent runs on the person's own computer
 - [ ] `backup`: a fresh backup restores
